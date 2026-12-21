@@ -21,6 +21,8 @@ const LinkFields = Schema.Struct({
   installation: Schema.String,
   pairing: Schema.String,
   secret: Schema.String,
+  /** The thread an invitation's guest joins (D122); absent for the owner's own phone. */
+  thread: Schema.optionalKey(Schema.String),
 })
 
 const Phase = Schema.Literals(['ready', 'pairing', 'paired', 'failed'])
@@ -64,13 +66,13 @@ export class PairThisDevice extends Command.Service<PairThisDevice>()('pair/Pair
 }
 
 export class OpenApp extends Command.Service<OpenApp>()('pair/OpenApp', {
-  args: {},
+  args: { thread: Schema.optionalKey(Schema.String) },
   success: PairMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(() =>
+    Effect.succeed((args: { readonly thread?: string }) =>
       Effect.sync(() => {
-        Pairing.openApp()
+        Pairing.openApp(args.thread)
         return PairMessage.Left()
       }),
     ),
@@ -132,6 +134,7 @@ const styles = {
 /** `did:key:z6Mk…` is long; the head and tail are what a person compares with `notre relay status`. */
 const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 16)}…${did.slice(-8)}` : did)
 
+/** What the handshake needs from the link; the thread is the page's to open afterwards, not the handshake's. */
 const linkOf = (props: PairingLink): PairingLink => ({
   relay: props.relay,
   rendezvous: props.rendezvous,
@@ -155,7 +158,7 @@ export const PairNoDeps = PairDef.make({
       },
       Paired: ({ deviceId, sas }) => $.evolve({ phase: 'paired' as const, deviceId, sas }),
       Failed: ({ message: error }) => $.evolve({ phase: 'failed' as const, error }),
-      Opened: () => $.run(OpenApp.make({})),
+      Opened: () => $.run(OpenApp.make($.props.thread === undefined ? {} : { thread: $.props.thread })),
       Left: () => $.evolve({}),
     }),
   view: (h, model) =>
@@ -180,12 +183,14 @@ export const PairNoDeps = PairDef.make({
                 .attr('id', 'pair-sas-note')
                 .class(settingsNote)
                 .children(
-                  'Compare this code with the installation before it lets this device in; the installation confirms the device with notre devices confirm.',
+                  h.props.thread === undefined
+                    ? 'Compare this code with the installation before it lets this device in; the installation confirms the device with notre devices confirm.'
+                    : 'Read this code to the person who invited you: they let this device in from Share, and it opens only the thread they shared.',
                 ),
               Button(h, { props: { type: 'button' }, onPress: PairMessage.Opened() })
                 .attr('id', 'pair-open')
                 .class(buttonClasses.primary)
-                .children('Open NOTREcode'),
+                .children(h.props.thread === undefined ? 'Open NOTREcode' : 'Open the shared thread'),
             )
           : h.form
               .class(styles.form)
@@ -217,7 +222,8 @@ export const mountPairing = (link: PairingLink, container: HTMLElement): void =>
   Effect.runFork(
     Effect.scoped(
       Effect.gen(function* () {
-        yield* BrowserHost.mountEffect(Pair, linkOf(link), container, { head: false })
+        // The props keep the thread the link names, so the page opens it after pairing; the handshake gets `linkOf`.
+        yield* BrowserHost.mountEffect(Pair, link.thread === undefined ? linkOf(link) : { ...linkOf(link), thread: link.thread }, container, { head: false })
         yield* Effect.never
       }),
     ),

@@ -12,6 +12,7 @@ import { islandDevtools } from './effect-ui/island.ts'
 import { KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { artifactBaseOf, connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
+import { relayKernel } from './relay-kernel.ts'
 import { servedKernel } from './served-kernel.ts'
 import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
@@ -53,14 +54,20 @@ const connection = () => connectionOf(declarations())
 // Pictures and videos a thread shows are fetched over HTTP from the server that stores them, never inlined as data.
 viewer.artifactBase = artifactBaseOf(declarations())
 
+/** Through the relay with this browser's device credentials; a refused device reads that its access ended (`relay-kernel.ts`). */
 const relayConnection = async () => {
   const { Pairing } = await import('@notrecode/relay/pairing')
   return Option.map(Pairing.transport(), relay =>
-    kernelClientLayer({ url: relay.url, token: relay.token }).pipe(
-      Layer.provide(relay.socket),
-      Layer.provide(BrowserSocket.layerWebSocketConstructor),
-      Layer.orDie,
-    ),
+    relayKernel({
+      kernel: renewToken =>
+        kernelClientLayer({ url: relay.url, token: relay.token, renewToken }).pipe(
+          Layer.provide(relay.socket),
+          Layer.provide(BrowserSocket.layerWebSocketConstructor),
+        ),
+      // A guest phone opens on its one thread (`?relay=1&thread=<id>`), which picks the guest's wording.
+      refused: reason => Pairing.showRefused({ container, thread: new URLSearchParams(globalThis.location.search).get('thread') ?? undefined, reason }),
+      reload: Effect.sync(() => globalThis.location.reload()),
+    }),
   )
 }
 

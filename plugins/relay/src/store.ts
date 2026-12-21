@@ -94,6 +94,44 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Appended (M48, D122): a device may pair from a named person's invitation and speak for its guest. Nullable columns,
+    // so every existing device and pairing stays an owner-side one exactly as before.
+    id: '007-relay-device-guest-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'ALTER TABLE relay_devices ADD COLUMN guest TEXT',
+          'ALTER TABLE relay_devices ADD COLUMN invite TEXT',
+          'ALTER TABLE relay_pairings ADD COLUMN guest TEXT',
+          'ALTER TABLE relay_pairings ADD COLUMN invite TEXT',
+          'CREATE INDEX IF NOT EXISTS relay_devices_invite ON relay_devices (invite)',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
+  {
+    // Appended (M48, D122): a guest phone ends no later than the invitation it paired from. The pairing row keeps that
+    // instant until a phone opens the link; null for every other pairing, which keeps its own lifetime as before.
+    id: '008-relay-guest-expiry-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql.unsafe('ALTER TABLE relay_pairings ADD COLUMN device_expires_by INTEGER').pipe(Effect.asVoid),
+    ),
+  },
+  {
+    // Appended (M48, D122): the invitation's label (the invited person's name, else its id), copied when the phone pairs
+    // so every device list can say "guest · <label>" without asking the invitations plugin for each row. Null elsewhere.
+    id: '009-relay-guest-label-m48',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        ['ALTER TABLE relay_pairings ADD COLUMN guest_label TEXT', 'ALTER TABLE relay_devices ADD COLUMN guest_label TEXT'],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 const maxPairingAttempts = 5
 
@@ -133,6 +171,9 @@ const DeviceRow = Schema.Struct({
   created_at: Schema.Number,
   last_seen_at: Schema.NullOr(Schema.Number),
   revoked_at: Schema.NullOr(Schema.Number),
+  guest: Schema.NullOr(Schema.String),
+  invite: Schema.NullOr(Schema.String),
+  guest_label: Schema.NullOr(Schema.String),
 })
 const decodeDevices = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
 const PairingRow = Schema.Struct({
@@ -142,6 +183,10 @@ const PairingRow = Schema.Struct({
   device_ttl_ms: Schema.NullOr(Schema.Number),
   approve: Schema.Number,
   confirm: Schema.Number,
+  guest: Schema.NullOr(Schema.String),
+  invite: Schema.NullOr(Schema.String),
+  device_expires_by: Schema.NullOr(Schema.Number),
+  guest_label: Schema.NullOr(Schema.String),
 })
 const decodePairings = Schema.decodeUnknownEffect(Schema.Array(PairingRow))
 const CountRow = Schema.Array(Schema.Struct({ count: Schema.Number }))
@@ -216,7 +261,26 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
   createdAt: row.created_at,
   lastSeenAt: row.last_seen_at,
   revokedAt: row.revoked_at,
+  guest: row.guest,
+  invite: row.invite,
+  guestLabel: row.guest_label,
 })
+
+/**
+ * The invitation guest a device speaks for (D122), `undefined` for the owner's own devices: the one place a host, a guard
+ * and a list decide which of the two a row is.
+ */
+export const deviceGuest = (device: Device): string | undefined => (device.guest === undefined || device.guest === null ? undefined : device.guest)
+
+/**
+ * When a device paired at `now` ends: its lifetime from then, but never past `expiresBy` (a guest phone's invitation,
+ * D122), so the earlier of the two wins; `null` when neither bounds it.
+ */
+const deviceExpiry = (options: { readonly now: number; readonly deviceTtlMs: number | null; readonly expiresBy: number | null }): number | null => {
+  const lifetime = options.deviceTtlMs === null ? null : options.now + options.deviceTtlMs
+  if (options.expiresBy === null) return lifetime
+  return lifetime === null ? options.expiresBy : Math.min(lifetime, options.expiresBy)
+}
 
 /** Why the installation must refuse this device at `now`, in the order the refusal text names: revoked, out of lifetime, unconfirmed. */
 export type DeviceRefusal = 'revoked' | 'expired' | 'unconfirmed'
@@ -227,6 +291,25 @@ export const deviceRefusal = (device: Device, now: number): DeviceRefusal | unde
   if (device.expiresAt !== null && device.expiresAt <= now) return 'expired'
   return device.confirmedAt === null ? 'unconfirmed' : undefined
 }
+
+/**
+ * The device that holds an invitation's guest at `now` (D122): bound to it and neither revoked nor expired. A phone still
+ * waiting for its match code holds it too, so the sharer decides that one (Deny frees it) before another phone binds.
+ */
+export const holdsInvite = (device: Device, now: number): boolean => {
+  const refusal = deviceRefusal(device, now)
+  return device.invite !== null && device.invite !== undefined && (refusal === undefined || refusal === 'unconfirmed')
+}
+
+/** Why a phone may not bind this invitation: another phone holds its guest already (D122, one holder per guest). */
+export const inviteHeld = (options: { readonly invite: string; readonly holder: Device }) =>
+  new RelayFailure({
+    message: `invitation ${options.invite} already has a phone: ${options.holder.name}`,
+    hint:
+      options.holder.confirmedAt === null
+        ? 'One invitation binds one phone. Deny the phone waiting in Share first, then pair again.'
+        : 'One invitation binds one phone. To move the person to another phone, revoke this invitation and invite them again.',
+  })
 
 const storageFailure = (cause: { readonly message: string }) =>
   new RelayFailure({ message: `relay storage failed: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
@@ -252,7 +335,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 
   /** The device columns every read selects, in one place: each one builds the same `Device`. */
-  const deviceColumns = sql`id, did, name, expose, expires_at, approve, owner, owner_granted_at, owner_granted_by, confirmed_at, sas, created_at, last_seen_at, revoked_at`
+  const deviceColumns = sql`id, did, name, expose, expires_at, approve, owner, owner_granted_at, owner_granted_by, confirmed_at, sas, created_at, last_seen_at, revoked_at, guest, invite, guest_label`
 
   /** A parked request with the door it waits at: its expiry decides whether a pending one still counts as waiting. */
   const requestSelect = sql`SELECT r.id, r.door, r.did, r.name, r.code, r.status, r.device_id, r.created_at, p.expires_at AS door_expires_at FROM relay_requests r JOIN relay_pairings p ON p.id = r.door`
@@ -266,6 +349,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     readonly approve: boolean
     /** Whether the owner must confirm the match code both screens show before the device reaches anything. */
     readonly confirm: boolean
+    /**
+     * The invitation guest the device will speak for (D122), the invitation's label device lists show, and the instant it
+     * ends at the latest (its invitation's expiry), whatever its lifetime says; absent for an owner-side pairing.
+     */
+    readonly bind?: { readonly guest: string; readonly invite: string; readonly label: string; readonly expiresBy: number } | undefined
   }) {
     const random = yield* SecureRandom.SecureRandom
     const id = yield* randomId('p_', 12)
@@ -273,16 +361,17 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const now = yield* Clock.currentTimeMillis
     const expiresAt = now + options.ttlMs
     const deviceTtlMs = options.deviceTtlMs ?? null
+    const expiresBy = options.bind?.expiresBy ?? null
     yield* run(sql`DELETE FROM relay_pairings WHERE expires_at < ${now}`)
     yield* run(
-      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link')`,
+      sql`INSERT INTO relay_pairings (id, secret, expose, expires_at, device_ttl_ms, approve, confirm, kind, guest, invite, device_expires_by, guest_label) VALUES (${id}, ${secret}, ${JSON.stringify(options.expose)}, ${expiresAt}, ${deviceTtlMs}, ${options.approve ? 1 : 0}, ${options.confirm ? 1 : 0}, 'link', ${options.bind?.guest ?? null}, ${options.bind?.invite ?? null}, ${expiresBy}, ${options.bind?.label ?? null})`,
     )
 
     return {
       id,
       secret: Base64Url.encode(secret),
       expiresAt,
-      deviceExpiresAt: deviceTtlMs === null ? null : now + deviceTtlMs,
+      deviceExpiresAt: deviceExpiry({ now, deviceTtlMs, expiresBy }),
       approve: options.approve,
       confirm: options.confirm,
     }
@@ -292,7 +381,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   const pairingSecret = Effect.fn('relay pairing secret')(function* (id: string) {
     const now = yield* Clock.currentTimeMillis
     const rows = yield* run(
-      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
+      sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm, guest, invite, device_expires_by, guest_label FROM relay_pairings WHERE id = ${id} AND kind = 'link' AND expires_at >= ${now} AND attempts < ${maxPairingAttempts}`.pipe(
         Effect.flatMap(decodePairings),
       ),
     )
@@ -312,12 +401,19 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     readonly sas: string | null
     readonly pairing: string | null
     readonly now: number
+    /** The invitation guest this device speaks for and that invitation's label (D122); absent for an owner-side device. */
+    readonly bind?: { readonly guest: string; readonly invite: string; readonly label: string | null } | null | undefined
+    /** The instant the device ends at the latest, whatever its lifetime says (a guest's invitation expiry, D122). */
+    readonly expiresBy?: number | null | undefined
   }) {
     const { token, hash: tokenHash } = yield* mintToken
     const id = yield* randomId('dev_', 9)
     yield* sql`DELETE FROM relay_devices WHERE did = ${options.did}`
-    const expiresAt = options.grant.deviceTtlMs === null ? null : options.now + options.grant.deviceTtlMs
-    yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing})`
+    const expiresAt = deviceExpiry({ now: options.now, deviceTtlMs: options.grant.deviceTtlMs, expiresBy: options.expiresBy ?? null })
+    const guest = options.bind?.guest ?? null
+    const invite = options.bind?.invite ?? null
+    const guestLabel = options.bind?.label ?? null
+    yield* sql`INSERT INTO relay_devices (id, did, name, token_hash, expose, expires_at, approve, confirmed_at, sas, created_at, pairing, guest, invite, guest_label) VALUES (${id}, ${options.did}, ${options.name}, ${tokenHash}, ${JSON.stringify(options.grant.expose)}, ${expiresAt}, ${options.grant.approve ? 1 : 0}, ${options.confirmedAt}, ${options.sas}, ${options.now}, ${options.pairing}, ${guest}, ${invite}, ${guestLabel})`
 
     return {
       device: {
@@ -335,6 +431,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         createdAt: options.now,
         lastSeenAt: null,
         revokedAt: null,
+        guest,
+        invite,
+        guestLabel,
       } satisfies Device,
       token,
     }
@@ -352,11 +451,19 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     const device = yield* transaction(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm FROM relay_pairings WHERE id = ${options.pairing} AND kind = 'link' AND expires_at >= ${now}`.pipe(
+          yield* sql`SELECT secret, expose, expires_at, device_ttl_ms, approve, confirm, guest, invite, device_expires_by, guest_label FROM relay_pairings WHERE id = ${options.pairing} AND kind = 'link' AND expires_at >= ${now}`.pipe(
             Effect.flatMap(decodePairings),
           )
         const pairing = rows[0]
         if (pairing === undefined) return undefined
+        // One phone per invitation (D122): two links minted before either was opened bind only the first phone to open one.
+        if (pairing.invite !== null) {
+          const bound = yield* sql`SELECT ${deviceColumns} FROM relay_devices WHERE invite = ${pairing.invite} AND revoked_at IS NULL`.pipe(
+            Effect.flatMap(decodeDevices),
+          )
+          const holder = bound.map(deviceOf).find(device => holdsInvite(device, now))
+          if (holder !== undefined) return { held: inviteHeld({ invite: pairing.invite, holder }) } as const
+        }
         yield* sql`DELETE FROM relay_pairings WHERE id = ${options.pairing}`
         // A pairing that asked for confirmation starts unconfirmed: the owner's code check is what admits the device.
         const confirmedAt = pairing.confirm === 1 ? null : now
@@ -368,9 +475,12 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           sas: confirmedAt === null ? options.sas : null,
           pairing: options.pairing,
           now,
+          bind: pairing.guest === null || pairing.invite === null ? null : { guest: pairing.guest, invite: pairing.invite, label: pairing.guest_label },
+          expiresBy: pairing.device_expires_by,
         })
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+    if (device !== undefined && 'held' in device) return yield* device.held
 
     return device
   })
@@ -595,6 +705,24 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     completePairing,
     byDid: (did: string) => select('did', did),
     byId: (id: string) => select('id', id),
+    /** The devices paired from these invitations (D122), revoked ones included, newest first. */
+    byInvites: (invites: ReadonlyArray<string>) =>
+      invites.length === 0
+        ? Effect.succeed([] as ReadonlyArray<Device>)
+        : run(
+            sql`SELECT ${deviceColumns} FROM relay_devices WHERE ${sql.in('invite', invites)} ORDER BY created_at DESC`.pipe(Effect.flatMap(decodeDevices)),
+          ).pipe(Effect.map(rows => rows.map(deviceOf))),
+    /**
+     * Drops the pairing links minted for this invitation (or for one of its guests) that no phone opened yet (D122): a
+     * revoked invitation or a removed guest must not be paired again from a link handed out earlier. How many it dropped.
+     */
+    dropInvitePairings: (options: { readonly invite: string; readonly guest?: string | undefined }) =>
+      run(
+        (options.guest === undefined
+          ? sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} RETURNING id`
+          : sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} AND guest = ${options.guest} RETURNING id`
+        ).pipe(Effect.map(rows => rows.length)),
+      ),
     /** The device a token belongs to, when it is still active. */
     byToken: (token: string) => Effect.flatMap(hashToken(token), hash => select('token_hash', hash)),
     touch: (id: string) => Effect.flatMap(Clock.currentTimeMillis, now => run(sql`UPDATE relay_devices SET last_seen_at = ${now} WHERE id = ${id}`)),

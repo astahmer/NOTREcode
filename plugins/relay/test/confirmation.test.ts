@@ -14,6 +14,7 @@ import { devicesConfirm, devicesList, devicesPair, type RelayEvent, relayServe }
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
+import { waitingRefusal } from '../src/refusals.ts'
 
 /** Crockford base32: no I, L, O or U, so a person reading a code aloud cannot swap it with 1, 0 or another letter. */
 const crockford = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/
@@ -95,6 +96,8 @@ describe('a device paired for confirmation', () => {
           const reason = refused._tag === 'Unauthenticated' ? refused.reason : ''
           assert.include(reason, 'waiting for its owner')
           assert.include(reason, 'notre devices confirm')
+          // The relay page tells "waiting to be let in" from "access ended" by this wording alone (`web/pairing.ts`).
+          assert.strictEqual(reason, waitingRefusal)
 
           // A code that differs means someone sat between the two: it lets nothing in.
           const mismatch = yield* Effect.flip(kernel.invoke(devicesConfirm, { id: credentials.deviceId, code: 'ZZZZ-ZZZZ' }))

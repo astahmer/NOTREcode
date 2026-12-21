@@ -15,7 +15,8 @@ import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import { defaultLinkPacing, defaultPortalPacing, makeRelayPacer, type RelayPacer, type RelayPacing } from './pace.ts'
 import type { DeviceStore } from './store.ts'
-import { deviceRefusal } from './store.ts'
+import { deviceGuest, deviceRefusal } from './store.ts'
+import { waitingRefusal } from './refusals.ts'
 
 /** Close codes the installation sends a device through the relay. */
 export const HostCloseCodes = {
@@ -354,11 +355,7 @@ const serveDevice = (
       })
     }
     if (refusal === 'unconfirmed') {
-      yield* answer({
-        _tag: 'Refused',
-        reason:
-          'this device is waiting for its owner to compare the 8-character match code; on the installation run notre devices list, then notre devices confirm <id> --code XXXX-XXXX',
-      })
+      yield* answer({ _tag: 'Refused', reason: waitingRefusal })
       return yield* new DeviceClosed({
         code: HostCloseCodes.unconfirmed,
         reason: 'waiting for confirmation',
@@ -417,7 +414,9 @@ const serveDevice = (
           'Run `notre plugins enable portals` on the installation, then open the portal again from the thread.',
         )
       // The one authz decision every portal carrier makes, as the viewer: a closed, expired or forbidden portal stops here.
-      const admitted = yield* Effect.result(server.admit({ portal, participant: device.did, path: options.carrier.path }))
+      // An invitation's guest opens a portal as that guest (D122), so the portal's own rule sees who it is for.
+      const viewer = deviceGuest(device) ?? device.did
+      const admitted = yield* Effect.result(server.admit({ portal, participant: viewer, path: options.carrier.path }))
       if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`, admitted.failure.hint)
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
@@ -425,7 +424,7 @@ const serveDevice = (
         new PortalRecordTooLarge({ bytes, max: portalRecordBytes, hint: 'A portal mux splits a response into 16 KiB records; lower its payload size.' })
       const channel: PortalChannel = {
         portal,
-        participant: device.did,
+        participant: viewer,
         path: options.carrier.path,
         receive: next.pipe(
           Effect.flatMap(session.open),
@@ -448,6 +447,15 @@ const serveDevice = (
     }
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
+      // The peer channel is another installation's federation door; a phone paired as an invitation's guest never opens it.
+      if (deviceGuest(device) !== undefined) {
+        yield* answer({ _tag: 'Refused', reason: 'an invitation’s guest reaches this installation as a phone, not as a peer installation' })
+        return yield* new DeviceClosed({
+          code: HostCloseCodes.refused,
+          reason: 'guest device on the peer channel',
+          hint: 'Open the app on the phone instead; a peer installation pairs with `notre devices pair --peer`.',
+        })
+      }
       if (Option.isNone(app)) {
         yield* answer({ _tag: 'Refused', reason: 'this installation serves no peer app over the relay; enable federation on it' })
         return yield* new DeviceClosed({
@@ -496,12 +504,7 @@ const serveDevice = (
         if (refusal === 'expired')
           return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with notre pair` }))
         // The same for a device the owner has not let in yet: no call runs before the code check.
-        if (refusal === 'unconfirmed')
-          return yield* Effect.fail(
-            new Unauthenticated({
-              reason: 'this device is waiting for its owner to confirm the match code; the owner runs notre devices confirm <id> --code XXXX-XXXX',
-            }),
-          )
+        if (refusal === 'unconfirmed') return yield* Effect.fail(new Unauthenticated({ reason: waitingRefusal }))
       })
     // Every call re-reads the row, whatever operation it names: a revocation or expiry written by any process (or a
     // lifetime that ran out) refuses the next call, not only the next handshake or the session's periodic check. The
@@ -531,6 +534,13 @@ const serveDevice = (
             return yield* Effect.fail(new Unauthenticated({ reason: 'this token does not belong to the paired device; pair again with notre pair' }))
           yield* admits(found)
 
+          // D122: a phone paired from an invitation speaks for that invitation's guest, with the guest ceiling a browser on the
+          // link carries, so the members rule confines it to the invited thread and a widened exposure never widens it.
+          const guest = deviceGuest(found)
+          if (guest !== undefined) {
+            const ceiling = options.exposureOf(found)
+            return { participant: { id: guest, kind: 'human' as const }, scope: {}, owner: false, recheck, granted: ceiling, ceiling }
+          }
           const credential = { participant: { id: found.did, kind: 'human' as const }, scope: {}, owner: found.owner, recheck }
           // An owner device acts as the owner, not as a granted caller: no `CallerGrant`, like the runtime's owner credential.
           return found.owner ? credential : { ...credential, granted: options.exposureOf(found) }
@@ -539,7 +549,7 @@ const serveDevice = (
     const exposure = options.exposureOf(device)
     // The owner's own device reaches every operation this server serves, exactly like the runtime's owner credential;
     // every other device stays within its pairing's exposure.
-    const owned = device.owner
+    const owned = device.owner && deviceGuest(device) === undefined
     // A relay channel is always remote, and the peer it speaks for is the paired device, not the socket's address.
     const connections = Option.getOrUndefined(yield* Effect.serviceOption(ServerConnections))
     const transport = serveSocket({

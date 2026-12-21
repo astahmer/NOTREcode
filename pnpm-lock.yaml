@@ -7636,9 +7636,18 @@ importers:
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../inbox
+      '@notrecode/invites':
+        specifier: workspace:*
+        version: link:../invites
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../members
+      '@notrecode/participants':
+        specifier: workspace:*
+        version: link:../participants
       '@notrecode/reviews':
         specifier: workspace:*
         version: link:../reviews
@@ -7648,6 +7657,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/web-auth':
+        specifier: workspace:*
+        version: link:../web-auth
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

@@ -20,9 +20,11 @@ import { RelayPeerApp, type RelayOptions } from './config.ts'
 import {
   type Device,
   devicesConfirm,
+  devicesInvited,
   devicesList,
   devicesPair,
   devicesRevoke,
+  devicesRevokeInvited,
   devicesSelf,
   devicesTrust,
   operations,
@@ -41,7 +43,7 @@ import { relayPairingMethods } from './pairing-methods.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
-import { deviceRefusal, makeDeviceStore, migrations } from './store.ts'
+import { deviceGuest, deviceRefusal, holdsInvite, inviteHeld, makeDeviceStore, migrations } from './store.ts'
 import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
@@ -91,6 +93,16 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: devicesTrust.id, destructive: true },
     { _tag: 'Tool', operation: relayPair.id },
     { _tag: 'Tool', operation: devicesRevoke.id, destructive: true },
+    {
+      _tag: 'Internal',
+      operation: devicesInvited.id,
+      reason: 'invite plumbing: Share lists and revokes the phones paired from an invitation; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: devicesRevokeInvited.id,
+      reason: 'invite plumbing: Revoke and Remove in Share end the phones and unused pairing links of an invitation; in-process only, never a tool',
+    },
   ],
 })
 
@@ -126,6 +138,32 @@ const PairingAsk = Schema.Struct({
 })
 
 const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
+
+/**
+ * What `invites.relayGuest` answers (D122): the guest a phone paired from that invitation speaks for, its thread, when
+ * the invitation ends (the phone never outlives it), and its label for device lists.
+ */
+const decodeRelayGuest = Schema.decodeUnknownOption(
+  Schema.Struct({
+    guest: Schema.String.check(Schema.isStartingWith('guest:')),
+    thread: Schema.String,
+    expiresAt: Schema.Number,
+    label: Schema.String,
+  }),
+)
+/**
+ * How long a guest phone lasts (D122): the same 7 days as a browser guest's session (web-auth's `sessionDays` default),
+ * so a phone is no stronger a guest than a browser. Mirrored, not imported: plugins do not import one another.
+ */
+const guestDeviceTtlSeconds = 7 * 24 * 60 * 60
+/** An invitation refusal, as the kernel hands it over: the failure itself or wrapped in `OperationFailed`. */
+const decodeRefusal = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ error: Schema.Struct({ message: Schema.String, hint: Schema.String }) }),
+    Schema.Struct({ message: Schema.String, hint: Schema.String }),
+  ]),
+)
+const decodeResolution = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.Literal('UnknownOperation') }))
 
 /**
  * What a pairing call asks this installation to grant the device it pairs: its exposure entries (an empty list is the
@@ -296,30 +334,55 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         }),
       )
 
-      const pair = (input: {
+      interface PairInput {
         readonly expose?: ReadonlyArray<string> | undefined
         readonly ttlSeconds?: number | undefined
         readonly deviceTtlSeconds?: number | undefined
         readonly approve?: boolean | undefined
         readonly confirm?: boolean | undefined
         readonly peer?: boolean | undefined
-      }) =>
+      }
+      /** `devices.pair`: an invitation's guest when it names one (D122), otherwise the owner-side pairing it always was. */
+      const pair = (input: PairInput & { readonly invite?: string | undefined }) =>
+        Effect.gen(function* () {
+          if (options.url === undefined) return yield* notConfigured('url')
+          const invited = input.invite === undefined ? undefined : yield* invitedGuest({ ...input, invite: input.invite })
+          return yield* mint(input, invited)
+        })
+
+      const mint = (
+        input: PairInput,
+        invited: { readonly invite: string; readonly guest: string; readonly thread: string; readonly expiresAt: number; readonly label: string } | undefined,
+      ) =>
         Effect.gen(function* () {
           if (options.url === undefined) return yield* notConfigured('url')
           const peer = input.peer === true
           const appUrl = peer ? peerLinkBase : options.appUrl
           if (appUrl === undefined) return yield* notConfigured('appUrl')
-          const expose = input.expose ?? (peer ? [] : ['@default'])
+          // An invitation's guest gets the guest ceiling and nothing else, whatever else the call asked for (D122).
+          const expose = invited !== undefined ? ['@guest'] : (input.expose ?? (peer ? [] : ['@default']))
           const ttlSeconds = input.ttlSeconds ?? options.pairingTtlSeconds ?? 600
           // Peer pairings are another installation joining the federation: their device row is this installation's own
           // key, so neither a lifetime nor an approval grant applies.
-          const deviceTtl = peer ? undefined : input.deviceTtlSeconds
-          const approve = peer ? false : input.approve === true
+          // A guest phone ends like a browser guest; the caller may only shorten that (D122).
+          const deviceTtl = peer
+            ? undefined
+            : invited !== undefined
+              ? Math.min(input.deviceTtlSeconds ?? guestDeviceTtlSeconds, guestDeviceTtlSeconds)
+              : input.deviceTtlSeconds
+          const approve = peer || invited !== undefined ? false : input.approve === true
           // Peer pairings hand federation channels to another installation; holding one on a code only the terminal shows
           // would strand it. A device that will act for a person is the case confirmation is for.
           const confirm = peer ? false : input.confirm === true
           const pending = yield* store
-            .createPairing({ expose, ttlMs: ttlSeconds * 1_000, deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000, approve, confirm })
+            .createPairing({
+              expose,
+              ttlMs: ttlSeconds * 1_000,
+              deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000,
+              approve,
+              confirm,
+              bind: invited === undefined ? undefined : { guest: invited.guest, invite: invited.invite, label: invited.label, expiresBy: invited.expiresAt },
+            })
             .pipe(withCrypto)
 
           const link = PairingLinks.format(appUrl, {
@@ -328,6 +391,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             installation: identity.did,
             pairing: pending.id,
             secret: pending.secret,
+            ...(invited === undefined ? {} : { thread: invited.thread }),
           })
           return {
             id: pending.id,
@@ -341,7 +405,56 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             deviceExpiresAt: pending.deviceExpiresAt,
             approve: pending.approve,
             confirm: pending.confirm,
+            ...(invited === undefined ? {} : { guest: invited.guest, thread: invited.thread }),
           }
+        })
+
+      /**
+       * D122: the guest a phone paired from a named person's invitation speaks for. The invitations plugin decides it (a
+       * live invitation for one person nobody joined, and a caller who may manage its thread); the relay only insists on
+       * what makes the binding safe here: the sharer compares the match code (`confirm`), and it is a phone, not a peer.
+       */
+      const invitedGuest = (input: { readonly invite: string; readonly confirm?: boolean | undefined; readonly peer?: boolean | undefined }) =>
+        Effect.gen(function* () {
+          if (input.peer === true)
+            return yield* new RelayFailure({
+              message: 'an invitation binds a phone, not another installation',
+              hint: 'Drop --peer to pair a phone as the invitation’s guest, or drop --invite to pair another installation.',
+            })
+          if (input.confirm !== true)
+            return yield* new RelayFailure({
+              message: 'a phone paired from an invitation needs --confirm',
+              hint: `Run \`notre devices pair --invite ${input.invite} --confirm\`: the person who shares the thread compares the phone’s match code in Share before it reaches anything.`,
+            })
+          const kernel = yield* Kernel
+          const answer = yield* kernel.invokeEncoded('invites.relayGuest', { id: input.invite }).pipe(
+            Effect.mapError(error => {
+              if (Option.isSome(decodeResolution(error)))
+                return new RelayFailure({
+                  message: 'invitations are not loaded here, so no phone can pair as a guest',
+                  hint: 'Enable them with `notre plugins enable invites`, then invite the person from Share and pair with that invitation.',
+                })
+              const refusal = decodeRefusal(error)
+              if (Option.isNone(refusal))
+                return new RelayFailure({
+                  message: `invitation ${input.invite} could not be read`,
+                  hint: 'Retry; `notre invites list <thread>` shows the thread’s invitations.',
+                })
+              const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
+              return new RelayFailure({ message: reason.message, hint: reason.hint })
+            }),
+          )
+          const decoded = decodeRelayGuest(answer)
+          if (Option.isNone(decoded))
+            return yield* new RelayFailure({
+              message: 'invites.relayGuest returned an unexpected answer',
+              hint: 'Retry; if it keeps failing, run `notre doctor`.',
+            })
+          // One phone per invitation (D122): the host checks again when a phone opens the link, for links minted earlier.
+          const now = yield* Clock.currentTimeMillis
+          const holder = (yield* store.byInvites([input.invite])).find(device => holdsInvite(device, now))
+          if (holder !== undefined) return yield* inviteHeld({ invite: input.invite, holder })
+          return { invite: input.invite, ...decoded.value }
         })
 
       const pairPeer = (input: { readonly link: string; readonly name?: string | undefined }) =>
@@ -481,6 +594,27 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       return [
         whenLoaded(exposeTools({ name: 'relay-catalog', defaults: true, entries: catalogRows })),
         contribute(devicesPair).impl({ name: 'sqlite', strength: 'default', run: pair }),
+        contribute(devicesInvited).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Effect.map(store.byInvites(input.invites), devices => ({ devices })),
+        }),
+        contribute(devicesRevokeInvited).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const bound = (yield* store.byInvites([input.invite])).filter(
+                device => device.revokedAt === null && (input.guest === undefined || device.guest === input.guest),
+              )
+              // The links first: a phone opening one while the devices are revoked must not land after them.
+              const pairings = yield* store.dropInvitePairings({ invite: input.invite, guest: input.guest })
+              yield* Effect.forEach(bound, device => Effect.andThen(store.revoke(device.id), PubSub.publish(revoked, device.id)), { discard: true })
+              const devices = yield* store.byInvites([input.invite])
+
+              return { devices: devices.filter(device => bound.some(each => each.id === device.id)), pairings }
+            }),
+        }),
         contribute(devicesList).impl({
           name: 'sqlite',
           strength: 'default',
@@ -553,6 +687,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 return yield* new RelayFailure({
                   message: `device ${input.id} was revoked`,
                   hint: 'Pair it again with notre pair, confirm its match code, then name it as yours.',
+                })
+              // An invitation's guest is somebody else's phone on one thread (D122): it never acts as the owner.
+              if (input.owner && deviceGuest(before) !== undefined)
+                return yield* new RelayFailure({
+                  message: `${before.name} (${before.id}) joined as an invitation’s guest, not as your device`,
+                  hint: 'Pair your own phone with `notre devices pair` (no --invite), then name that one as yours.',
                 })
               // A device's calls run as its did: the device making this call can never name itself, whichever standing it has.
               const caller = (yield* CurrentInvocation).participant.id
@@ -639,7 +779,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           directReaches: Ref.get(directReaches),
           carriers: currentCarriers,
           headStarts: options.headStarts,
-          mintLink: input => pair(input).pipe(Effect.mapError(error => new PairingFailure({ message: error.message, hint: error.hint }))),
+          mintLink: input => mint(input, undefined).pipe(Effect.mapError(error => new PairingFailure({ message: error.message, hint: error.hint }))),
           check: options.pairingCheck ?? Duration.seconds(1),
         }).map(whenLoaded),
         whenLoaded(exposures),

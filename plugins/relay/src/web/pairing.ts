@@ -1,5 +1,6 @@
 import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket } from '../client.ts'
-import { Option, Schema } from 'effect'
+import { waitingRefusal } from '../refusals.ts'
+import { Effect, Option, Schema } from 'effect'
 
 /**
  * What the pairing page (`pair-page.ts`), its route and the page's relay connection share: the link a phone opens from
@@ -26,7 +27,22 @@ const rememberCredentials = (credentials: DeviceCredentials): void => globalThis
 /** The pairing link in this page's fragment, if it holds one. */
 const pairingLinkOf = (hash: string): Option.Option<PairingLink> => (hash.length > 1 ? PairingLinks.parse(hash) : Option.none())
 
-/** Leaves the pairing page for the app, which connects through the relay with the stored credentials. */
-const openApp = (): void => globalThis.location.assign(`${globalThis.location.pathname}?relay=1`)
+/**
+ * Leaves the pairing page for the app, which connects through the relay with the stored credentials. A phone paired from
+ * an invitation (D122) opens on the one thread it was invited to, as a browser guest opens `/?thread=<id>`.
+ */
+const openApp = (thread?: string): void =>
+  globalThis.location.assign(`${globalThis.location.pathname}?relay=1${thread === undefined ? '' : `&thread=${encodeURIComponent(thread)}`}`)
 
-export const Pairing = { linkOf: pairingLinkOf, transport: storedTransport, remember: rememberCredentials, openApp }
+/**
+ * The page a device the installation refuses shows in place of the app (`access-ended.ts`), from the refusal's reason:
+ * one still waiting to be let in is told to wait, any other was let go. A chunk of its own, fetched only by a page whose
+ * credentials do not open the installation.
+ */
+const showRefused = (options: { readonly container: HTMLElement; readonly thread: string | undefined; readonly reason: string }): Effect.Effect<never> =>
+  Effect.flatMap(
+    Effect.promise(() => import('./access-ended.ts')),
+    page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
+  )
+
+export const Pairing = { linkOf: pairingLinkOf, transport: storedTransport, remember: rememberCredentials, openApp, showRefused }

@@ -10,15 +10,20 @@ export const PairingLink = Schema.Struct({
   installation: Schema.String.check(Schema.isStartingWith('did:key:z')),
   pairing: Schema.String,
   secret: Schema.String,
+  /**
+   * The one thread a phone paired from an invitation joins (D122), which the pair page opens afterwards. A hint for the
+   * page only: what the device may reach is the guest grant on the installation, never this field.
+   */
+  thread: Schema.optionalKey(Schema.String),
 })
 export type PairingLink = typeof PairingLink.Type
 
-const fields = { relay: 'relay', rendezvous: 'rv', installation: 'did', pairing: 'pid', secret: 'sk' } as const
+const fields = { relay: 'relay', rendezvous: 'rv', installation: 'did', pairing: 'pid', secret: 'sk', thread: 'th' } as const
 
 const decodeLink = Schema.decodeUnknownOption(PairingLink)
 
 export const PairingLinks = {
-  /** `<appUrl>#relay=…&rv=…&did=…&pid=…&sk=…`; any fragment `appUrl` had is replaced. */
+  /** `<appUrl>#relay=…&rv=…&did=…&pid=…&sk=…[&th=…]`; any fragment `appUrl` had is replaced. */
   format: (appUrl: string, link: PairingLink): string => {
     const params = new URLSearchParams([
       [fields.relay, link.relay],
@@ -26,6 +31,7 @@ export const PairingLinks = {
       [fields.installation, link.installation],
       [fields.pairing, link.pairing],
       [fields.secret, link.secret],
+      ...(link.thread === undefined ? [] : [[fields.thread, link.thread] as [string, string]]),
     ])
     return `${appUrl.split('#')[0]}#${params.toString()}`
   },
@@ -33,7 +39,9 @@ export const PairingLinks = {
   parse: (urlOrFragment: string) => {
     const hash = urlOrFragment.includes('#') ? urlOrFragment.slice(urlOrFragment.indexOf('#') + 1) : urlOrFragment
     const params = new URLSearchParams(hash)
+    const thread = params.get(fields.thread)
     return decodeLink({
+      ...(thread === null || thread === '' ? {} : { thread }),
       relay: params.get(fields.relay),
       rendezvous: params.get(fields.rendezvous),
       installation: params.get(fields.installation),

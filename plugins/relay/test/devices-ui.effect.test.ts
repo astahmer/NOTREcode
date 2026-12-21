@@ -131,6 +131,30 @@ describe('Settings › Devices', () => {
     }),
   )
 
+  it.effect('a phone paired from an invitation says whose guest it is, offers no owner choice, and is approved in Share', () =>
+    Effect.gen(function* () {
+      const guest = device({
+        id: 'dev_bea',
+        name: 'Bea phone',
+        expose: ['@guest'],
+        guest: 'guest:inv_bea:1',
+        invite: 'inv_bea',
+        guestLabel: 'Bea',
+      })
+      const s = yield* HtmlScene.make(DevicesNoDeps, {})
+      s.resolve(
+        LoadDevices,
+        DevicesMessage.Loaded({ devices: [guest, { ...guest, id: 'dev_wait', confirmedAt: null, sas: 'ABCD-EFGH' }], owner: true, self: '' }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-device', 'dev_bea'), Locator.text('guest · Bea'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-device', 'dev_bea'), Locator.text('guest access · last used', { exact: false }))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-device', 'dev_bea'), action('make-mine'))).toBeAbsent()
+      // The sharer lets a waiting guest phone in from Share, so the command it names is the invitation's, not devices.confirm.
+      s.expect(Locator.text('notre invites approve ABCD-EFGH')).toExist()
+      s.expect(Locator.text('notre devices confirm dev_wait --code ABCD-EFGH')).toBeAbsent()
+    }),
+  )
+
   it.effect('an empty installation names the command that pairs one', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(DevicesNoDeps, {})

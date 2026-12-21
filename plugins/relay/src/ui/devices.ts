@@ -12,6 +12,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { admitCommand, guestStanding } from '../standing.ts'
 
 /**
  * Settings › Devices: the phones and laptops paired with this installation, and the one choice only the owner can make —
@@ -356,6 +357,7 @@ const grantNames = new Map([
   ['@ui', 'ui access'],
   ['@admin', 'admin access'],
   ['@tools', 'tools access'],
+  ['@guest', 'guest access'],
 ])
 
 const grantWords = (entry: string): string => grantNames.get(entry) ?? entry
@@ -375,7 +377,10 @@ const facts = (device: Device): string => {
 /** One paired device: its name and standing, what it may do, and the one choice only the owner can make. */
 const deviceRow = DevicesDef.fragment((h, model: Model, device: Device) => {
   const waiting = device.confirmedAt === null
-  const canName = model.owner && !waiting
+  const guest = guestStanding(device)
+  // An invitation's guest is someone else's phone (D122): it never becomes the owner's device.
+  const canName = model.owner && !waiting && guest === undefined
+  const admit = admitCommand(device)
   const mine = model.self !== '' && device.did === model.self
   return h.li
     .key(device.id)
@@ -384,14 +389,18 @@ const deviceRow = DevicesDef.fragment((h, model: Model, device: Device) => {
     .class(styles.row)
     .children(
       h.div.class(styles.head).children(
-        h.span
-          .class(styles.title)
-          .children(
-            device.name,
-            mine ? h.span.class(styles.badge).children('This device') : [],
-            device.owner ? h.span.class(styles.badge).children('Owner device') : [],
-            waiting ? h.span.class(styles.badge).children('Waiting for its match code') : [],
-          ),
+        h.span.class(styles.title).children(
+          device.name,
+          mine ? h.span.class(styles.badge).children('This device') : [],
+          device.owner ? h.span.class(styles.badge).children('Owner device') : [],
+          guest === undefined
+            ? []
+            : h.span
+                .class(styles.badge)
+                .attr('data-device-guest', device.invite ?? '')
+                .children(guest),
+          waiting ? h.span.class(styles.badge).children('Waiting for its match code') : [],
+        ),
         h.div.class(styles.actions).children(
           canName && device.owner
             ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DevicesMessage.ClickedStopMine({ id: device.id, name: device.name }) })
@@ -418,16 +427,13 @@ const deviceRow = DevicesDef.fragment((h, model: Model, device: Device) => {
       h.span.class(styles.facts).children(facts(device)),
       waiting
         ? h.div.class(styles.commandRow).children(
-            h.code
-              .class(styles.code)
-              .attr('data-command', 'confirm')
-              .children(`notre devices confirm ${device.id} --code ${device.sas ?? ''}`),
+            h.code.class(styles.code).attr('data-command', 'confirm').children(admit),
             Button(h, {
               props: { type: 'button', disabled: model.busy },
-              onPress: DevicesMessage.CopyText({ key: device.id, text: `notre devices confirm ${device.id} --code ${device.sas ?? ''}` }),
+              onPress: DevicesMessage.CopyText({ key: device.id, text: admit }),
             })
               .attr('data-device-action', 'copy-confirm')
-              .attr('aria-label', 'Copy confirm command')
+              .attr('aria-label', guest === undefined ? 'Copy confirm command' : 'Copy approve command')
               .class(classes(buttonClasses.secondarySm, styles.phoneButton))
               .children(model.copied === device.id ? 'Copied' : 'Copy'),
           )

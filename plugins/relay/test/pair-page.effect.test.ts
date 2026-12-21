@@ -73,6 +73,23 @@ describe('the pairing page on Effect UI', () => {
     }),
   )
 
+  it.effect('a link from an invitation tells the guest who lets it in, and opens only the invited thread', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PairNoDeps, { ...link, thread: 'thr-42' })
+      s.click(submit)
+      s.expectExact(PairThisDevice.make({ link, name: 'Phone' }))
+      s.resolve(PairThisDevice, PairMessage.Paired({ deviceId: 'dev-1', sas: 'AB12-CD34' }))
+      s.expect(Locator.attr('id', 'pair-sas')).toHaveText('AB12-CD34')
+      s.expect(Locator.attr('id', 'pair-sas-note')).toHaveText(
+        'Read this code to the person who invited you: they let this device in from Share, and it opens only the thread they shared.',
+      )
+      s.expect(Locator.attr('id', 'pair-open')).toHaveText('Open the shared thread')
+      s.click(Locator.attr('id', 'pair-open'))
+      s.expectExact(OpenApp.make({ thread: 'thr-42' }))
+      s.resolve(OpenApp, PairMessage.Left())
+    }),
+  )
+
   it.effect('a failed handshake says why and lets the person try again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PairNoDeps, link)

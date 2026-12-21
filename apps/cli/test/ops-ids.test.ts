@@ -138,9 +138,11 @@ delegation.threadBackgroundJobs
 delegation.threadSubagents
 delegation.turnChildren
 devices.confirm
+devices.invited
 devices.list
 devices.pair
 devices.revoke
+devices.revokeInvited
 devices.self
 devices.trust
 drafts.append
