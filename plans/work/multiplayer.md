@@ -523,3 +523,15 @@ written by hand.
 
 Left: Join with a code from the palette (D100); the profile owning its plugin set (the solo set still carries
 agent-mail and web-auth); a boot-closure test per profile; the status-line chip, hidden by default.
+
+## 14. Routed Gateway review (M60, 2026-12-21)
+
+Two fixes, each with a failing-first test. The moved conversation's digest now starts with the post that opened the
+thread: Discord keeps it in the parent channel and leaves an empty starter line (type 21) in the thread, which the
+digest dropped, so `earlier` reads the referenced post in its place and leaves it out when it cannot be read
+(`rest.test.ts`; the routed system test's fake Discord now opens threads with that line and checks the post leads the
+digest). And a relay session that got through starts the reconnect backoff over: the HTTP pull ends every five minutes
+on purpose and a hub's peers always pull, so the backoff kept for the listener's life grew to a minute offline every
+few minutes after about half an hour, four times the 15 s presence window, giving waiting lines and failovers for
+nothing (`relay.test.ts`). Left for the owner: the relay token travels in clear on an `http://` relay URL to a hub on
+another machine (the setting accepts it; HTTPS in front of the hub, or a private network, keeps it private).
