@@ -3874,6 +3874,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7

@@ -1,7 +1,7 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { HttpMount } from '@notrecode/transport/http-mount'
-import { Effect } from 'effect'
-import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { ByteSize, Effect, Option, Schema } from 'effect'
+import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { chatBridgeEvents } from './contracts.ts'
 
 /**
@@ -10,25 +10,53 @@ import { chatBridgeEvents } from './contracts.ts'
  */
 const eventsInvocation = { participant: { id: 'chat-bridge-events', kind: 'webhook' as const }, scope: {}, correlationId: 'chat-bridge-events' }
 
-/** Slack caps an event payload well below this; one delivery is read whole because the signature covers the exact bytes. */
-const maxBodyBytes = 1_048_576
+/**
+ * Slack caps an event payload well below this; one delivery is read whole because the signature covers the exact bytes.
+ * The limit holds while reading, so an anonymous sender cannot make the server hold an endless body before the check.
+ */
+const maxBody = ByteSize.bytes(1_048_576)
+
+/**
+ * The platforms that push their events to this server over HTTP. Discord is read over its Gateway or the relay, so an
+ * installation bridging it serves no anonymous route at all, exactly as before M57.
+ */
+const pushPlatforms: ReadonlySet<string> = new Set(['slack'])
+
+/** The one setting the route reads from `plugins.builtin.chat-bridge.config`: anything unreadable is Discord's default. */
+const decodePlatform = Schema.decodeUnknownOption(Schema.Struct({ platform: Schema.optionalKey(Schema.String) }))
+
+/** The platform named in the path, or undefined when the path is not one (a malformed escape included). */
+const platformIn = (path: string) => {
+  try {
+    const platform = decodeURIComponent(path)
+    return /^[a-z][a-z0-9-]{1,31}$/u.test(platform) ? platform : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * `POST <prefix><platform>` (M57, D140 PROPOSED): a chat platform that pushes its events over HTTP (Slack's Events API)
- * delivers them here; the bridge's adapter verifies and answers them. Off with the bridge: the entry disabled, or the
- * bridge not loaded, answers 404 with the repair.
+ * delivers them here; the bridge's adapter verifies and answers them. Served only while the bridge is on and its
+ * platform pushes events; a bridge that is not loaded answers 404 with the repair.
  */
 export const httpMount: HttpMount = context => {
   if (context.entry?.enabled !== true) return Effect.succeed(undefined)
+  const configured = Option.getOrUndefined(decodePlatform(context.entry.config ?? {}))?.platform ?? 'discord'
+  if (!pushPlatforms.has(configured)) return Effect.succeed(undefined)
   return Effect.succeed({
     prefix: context.prefix,
     app: Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
       if (request.method !== 'POST') return HttpServerResponse.text('POST only', { status: 405 })
-      const platform = decodeURIComponent((request.url.split('?')[0] ?? '').slice(context.prefix.length))
-      if (!/^[a-z][a-z0-9-]{1,31}$/u.test(platform)) return HttpServerResponse.text(`POST ${context.prefix}<platform>`, { status: 404 })
-      const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
-      if (body.length > maxBodyBytes) return HttpServerResponse.text('the event is too large', { status: 413 })
+      const platform = platformIn((request.url.split('?')[0] ?? '').slice(context.prefix.length))
+      if (platform === undefined) return HttpServerResponse.text(`POST ${context.prefix}<platform>`, { status: 404 })
+      const read = yield* request.text.pipe(Effect.provideService(HttpIncomingMessage.MaxBodySize, maxBody), Effect.result)
+      if (read._tag === 'Failure')
+        return read.failure.reason._tag === 'RequestParseError' && read.failure.reason.reason === 'BodyTooLarge'
+          ? HttpServerResponse.text('the event is too large', { status: 413 })
+          : HttpServerResponse.text('the event could not be read', { status: 400 })
+      const body = read.success
       const headers: Record<string, string> = {}
       for (const [name, value] of Object.entries(request.headers)) if (typeof value === 'string') headers[name] = value
       return yield* context.kernel.invoke(chatBridgeEvents, { platform, headers, body }).pipe(
