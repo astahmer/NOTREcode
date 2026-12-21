@@ -1,5 +1,5 @@
 import { Caller, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
-import { isTeamLink, joinTargetOf, joinTeamBy } from '@notrecode/plugin-manager/join-flow'
+import { bareCodeHint, isTeamCode, isTeamLink, joinTargetOf, joinTeamBy } from '@notrecode/plugin-manager/join-flow'
 import { Effect, Ref, Schema } from 'effect'
 import { PairingCodes, pairingAccept, pairingMethods } from '../contracts.ts'
 
@@ -56,6 +56,9 @@ const joinTeamLink = Effect.fn('pairing join team')(function* (value: string) {
  */
 const join = Effect.fn('pairing join')(function* (options: { readonly value: string; readonly name: string; readonly method?: 'link' | 'code' | undefined }) {
   if (options.method === undefined && isTeamLink(options.value)) return yield* joinTeamLink(options.value)
+  // A team invite code copied without its link (`mt_…`) is neither a pairing value nor joinable alone: say what to paste
+  // before the relay answers that it is not a pairing link.
+  if (options.method === undefined && isTeamCode(options.value)) return yield* failure('an invite code alone cannot be joined', bareCodeHint, 'invalid_value')
   const caller = yield* Caller
   const out = yield* Output
   // Joining runs the pairing methods the relay plugin contributes: an installation with the relay off says so instead

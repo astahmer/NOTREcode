@@ -113,6 +113,16 @@ describe('notre join <invite link>', () => {
     }),
   )
 
+  it.effect('a bare invite code says to paste the whole link, and reaches neither the team nor the relay', () =>
+    Effect.gen(function* () {
+      const { caller, calls } = recording({})
+      const exit = yield* Effect.exit(join(caller, 'mt_abc123'))
+      assert.isTrue(exit._tag === 'Failure')
+      assert.include(JSON.stringify(exit), 'paste the whole invite link your teammate sent')
+      assert.deepStrictEqual(calls, [])
+    }),
+  )
+
   it.effect('a device pairing value still goes to the relay’s pairing methods', () =>
     Effect.gen(function* () {
       const { caller, calls } = recording({})

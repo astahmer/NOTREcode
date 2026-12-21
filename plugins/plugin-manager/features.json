@@ -821,7 +821,7 @@
     {
       "id": "join-with-a-code",
       "title": "Join a team from the palette, on a solo home too",
-      "summary": "The command palette's \"Join with a code\" opens one form that takes the invite link a teammate sent. On an installation only you use, Join turns sharing on (`sharing.start`) and loads the Team plugin (with the federation it needs) when it is off, then runs `team.join` and opens the Team panel on the team joined. Nothing is written before Join; a line that is not an invite link says what to paste. `notre join <invite link>` runs the same steps from a terminal (M55).",
+      "summary": "The command palette's \"Join with a code\" opens one form that takes the invite link a teammate sent. On an installation only you use, Join turns sharing on (`sharing.start`) and loads the Team plugin (with the federation it needs) when it is off, then runs `team.join` and opens the Team panel on the team joined. Nothing is written before Join; a line that is not an invite link says what to paste, and a bare invite code, which does not say where the team's owner answers, asks for the whole link. `notre join <invite link>` runs the same steps from a terminal, and refuses a bare code the same way (M55).",
       "surfaces": ["web"],
       "operations": ["sharing.status", "sharing.start", "plugins.enable"],
       "vision": ["6.27"],
@@ -862,6 +862,16 @@
           "kind": "unit",
           "file": "plugins/pairing/test/join-team-link.test.ts",
           "test": "a solo home without the team plugin turns sharing, federation and the team plugin on, then joins and picks the team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
+          "test": "a bare invite code says to paste the whole link, since it does not say where the owner answers, and calls nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/join-team-link.test.ts",
+          "test": "a bare invite code says to paste the whole link, and reaches neither the team nor the relay"
         },
         {
           "kind": "screenshot",

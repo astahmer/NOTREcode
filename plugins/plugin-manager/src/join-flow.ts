@@ -21,12 +21,25 @@ export const isTeamLink = (text: string) => {
 }
 
 /**
+ * Whether `text` is a team invite code on its own (`mt_` and 18 random bytes, `team.invite`), copied without its link.
+ * The code names its team only in the owner's own store, and nothing in it says where that owner answers, so it cannot
+ * be joined alone: trying it on every address this home knows would hand a single-use code to installations that are not
+ * the owner. The join answers with what to paste instead.
+ */
+export const isTeamCode = (text: string) => /^mt_[\w-]+$/u.test(text.trim())
+
+/** What to paste instead of a bare code: the palette's form and `notre join` say the same sentence. */
+export const bareCodeHint =
+  'That is the invite code alone, and it does not say where the team’s owner answers: paste the whole invite link your teammate sent, from `notre://` to `#code=…`.'
+
+/**
  * The invite link a teammate sends (`notre://<owner>/team/<id>?at=<url>#code=<code>`) read into `team.join`'s input. A
  * link without a code is still a link: an open team takes it alone, and an invite-only owner answers with what to ask
- * for. Anything else gets the sentence that says what to paste.
+ * for. A bare code, or anything else, gets the sentence that says what to paste.
  */
 export const joinTargetOf = (text: string): JoinTarget | { readonly hint: string } => {
   const value = text.trim()
+  if (isTeamCode(value)) return { hint: bareCodeHint }
   if (!isTeamLink(value)) return { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' }
   const hash = value.indexOf('#')
   const body = hash === -1 ? value : value.slice(0, hash)
