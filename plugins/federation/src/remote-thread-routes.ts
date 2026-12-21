@@ -69,6 +69,15 @@ const threadFieldOperations = new Set([
 const draftWrites = new Set(['drafts.open', 'drafts.update', 'drafts.append', 'drafts.cursor', 'drafts.claim'])
 
 /**
+ * A claim's text leaves unredacted. D31 keys a revision by its position and its text, and the host compares the text a
+ * peer's Send claims with the one its own people's Send claims: a redacted copy is another revision, so both would win
+ * and the message would go twice. The text is the host's own draft at that position, already there raw in its Yjs
+ * updates, so redacting it hides nothing.
+ */
+const draftClaimOperation = 'drafts.claim'
+const claimedText: ReadonlyArray<ReadonlyArray<string>> = [['input', 'text']]
+
+/**
  * The share a person needs for their tab's lease to live on the host (M49): writing in the thread, the composer being
  * the reason, and following it live. Anyone else keeps the lease here, as before.
  */
@@ -397,6 +406,7 @@ export const remoteThreadRoutes = (options: {
     resource: call.thread,
     operation: peerOperationOf(call.operation),
     input: { thread: call.thread, operation: call.operation, input: call.input },
+    verbatim: call.operation === draftClaimOperation ? claimedText : undefined,
   })
 
   const callPeer = (call: ForwardedThreadCall): Effect.Effect<Json, PeerError | OperationDenied, Kernel> =>

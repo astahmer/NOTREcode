@@ -9,7 +9,7 @@ import { type BuiltinPlugin, builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Ref, Result, Schema, Stream } from 'effect'
 // The drafts plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type DraftEvent, draftsAppend, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
+import { type DraftEvent, draftsAppend, draftsClaim, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
 import { DraftDocuments } from '../../drafts/src/document.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall, peersWatch } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -286,6 +286,31 @@ describe('federation: two installations co-edit a shared thread composer (multip
         assert.strictEqual(still.draft.thread, shared.resource, 'the first thread keeps its draft')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     30_000,
+  )
+
+  it.live(
+    "bob's Send on B and alice's on A claim the same revision when the draft holds a string the redactor rewrites",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared()
+        const hosted = yield* shared.a.kernel.invoke(draftsOpen, { thread: shared.thread.id, purpose: 'composer' }).pipe(as(shared.alice))
+        const pasted = yield* typed(hosted, `deploy with ${secret}`)
+        const written = yield* shared.a.kernel.invoke(draftsUpdate, { draftId: hosted.draft.id, update: pasted }).pipe(as(shared.alice))
+
+        // Both editors hold the same revision: the draft's position and the raw text its Yjs state carries.
+        const opened = yield* shared.b.kernel.invoke(draftsOpen, { thread: shared.resource, purpose: 'composer' }).pipe(as(shared.bob))
+        assert.strictEqual(opened.seq, written.seq)
+        const fromBob = yield* shared.b.kernel
+          .invoke(draftsClaim, { draftId: opened.draft.id, seq: opened.seq, text: `deploy with ${secret}` })
+          .pipe(as(shared.bob))
+        assert.isTrue(fromBob.claimed, "bob's press claims first")
+        const fromAlice = yield* shared.a.kernel
+          .invoke(draftsClaim, { draftId: hosted.draft.id, seq: written.seq, text: `deploy with ${secret}` })
+          .pipe(as(shared.alice))
+        assert.isFalse(fromAlice.claimed, 'the same revision is sent once, whoever presses Send')
+        assert.strictEqual(fromAlice.by, shared.bob.id)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
   )
 
   it.live(

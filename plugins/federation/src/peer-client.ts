@@ -9,7 +9,7 @@ import { type FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCall
 import type { KeyIdentity } from './identity.ts'
 import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
-import type { Json } from './redaction.ts'
+import { type Json, withVerbatim } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { Redirect, RequestWire, StreamLine, FederationProtocol } from './wire.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -89,16 +89,23 @@ const noKey = (operation: string, participant: Participant) =>
     hint: `Create one with identities.ensure { name: "${participant.id}" } (or act as a did:key participant), then share its did with the owner.`,
   })
 
+/** JSON paths inside a request's input that leave unredacted: values the receiver already holds raw and compares exactly. */
+type VerbatimPaths = ReadonlyArray<ReadonlyArray<string>>
+
 interface SignOptions {
   readonly operation: string
   readonly input: Json
+  readonly verbatim?: VerbatimPaths | undefined
   readonly participant: Participant
   readonly capability: SignedCapability | undefined
   readonly audience: string
   readonly correlationId: string
 }
 
-/** Signs one request envelope; the input is redacted first, because it is about to leave this installation. */
+/**
+ * Signs one request envelope; the input is redacted first, because it is about to leave this installation, except the
+ * paths the caller names as verbatim (see `withVerbatim`).
+ */
 const signEnvelope = Effect.fn('sign envelope')(function* (
   deps: FederationDeps,
   options: SignOptions,
@@ -107,7 +114,7 @@ const signEnvelope = Effect.fn('sign envelope')(function* (
   if (signer === undefined) return yield* noKey(options.operation, options.participant)
   const base = {
     operation: options.operation,
-    input: deps.redactor.json(options.input),
+    input: withVerbatim(deps.redactor.json(options.input), options.input, options.verbatim ?? []),
     participant: signer.wire,
     audience: options.audience,
     correlationId: options.correlationId,
@@ -197,6 +204,8 @@ interface PeerCallOptions {
   /** How long the peer request may take; a call whose input declares its own budget keeps it. Default: 10 000 ms. */
   readonly timeoutMs?: number | undefined
   readonly input: Json
+  /** Input paths that leave unredacted; see `withVerbatim`. Default: none. */
+  readonly verbatim?: VerbatimPaths | undefined
   readonly participant: Participant
   readonly correlationId: string
 }
