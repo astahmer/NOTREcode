@@ -13,14 +13,18 @@ import { ResourceIds } from './resources.ts'
  * Multiplayer M49: the shared composer binds once two people watch the thread, so people co-editing the draft of a thread
  * shared across installations must see each other where the draft lives. A person whose share lets them write there
  * keeps their tab's lease on the installation hosting the thread and follows that installation's view of who is
- * there; everyone else (a share that only reads, an agent, a service) keeps the lease here, as before. Selected by
+ * there, and types there; everyone else (a share that only reads, an agent, a service) keeps the lease here, as before. Selected by
  * operation id: federation takes no dependency on the presence plugin, and an installation without it routes nothing.
  */
 
 /** The heartbeat a tab keeps its lease with; on the host it never presents nor takes over (a peer only edits). */
 export const presenceWatchOperation = 'presence.watch'
-/** The lease a tab keeps and ends (`peers.thread.act`, the send grant) and the view it follows (`peers.thread.watch`). */
-export const presenceLeaseOperations: ReadonlySet<string> = new Set([presenceWatchOperation, 'presence.leave'])
+/**
+ * What a co-editor's tab writes on the host (`peers.thread.act`, the send grant): the lease it keeps and ends, and its
+ * typing, so the host's people see the typing line where the draft lives rather than nobody seeing it.
+ */
+export const presenceLeaseOperations: ReadonlySet<string> = new Set([presenceWatchOperation, 'presence.leave', 'presence.typing'])
+/** The view a co-editor's tab follows on the host (`peers.thread.watch`). */
 export const presenceFollowOperation = 'presence.changed'
 export const presenceThreadOperations: ReadonlySet<string> = new Set([...presenceLeaseOperations, presenceFollowOperation])
 

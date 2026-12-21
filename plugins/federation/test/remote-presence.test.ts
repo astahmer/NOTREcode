@@ -2,9 +2,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 // The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type PresenceView, presenceChanged, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts.ts'
+import {
+  type PresenceView,
+  presenceChanged,
+  presenceLeave,
+  presenceList,
+  presenceOverview,
+  presenceTyping,
+  presenceWatch,
+} from '../../presence/src/contracts.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -73,6 +81,52 @@ describe('federation: people co-editing a shared thread see each other on its ho
         assert.strictEqual(left.thread, shared.resource)
         const after = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
         assert.notInclude(watching(after), shared.bob.id, 'leaving on B ends the lease on A')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    "bob typing on B reads as typing on A, where alice's page draws the typing line",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch', 'messages.send'])
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        const typing = yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: true }).pipe(as(shared.bob))
+        assert.strictEqual(typing.thread, shared.resource, 'B reads the answer under the resource id')
+        assert.isTrue(typing.typing)
+
+        // Alice's typing line reads her page's overview on A: bob's row there is marked typing.
+        const typists = (overview: typeof presenceOverview.output.Type) =>
+          (overview.threads.find(row => row.thread === shared.thread.id)?.watchers ?? [])
+            .filter(watcher => watcher.typing === true)
+            .map(watcher => watcher.participant)
+        const seen = yield* shared.a.kernel.stream(presenceOverview, {}).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.alice)),
+          Stream.filter(overview => typists(overview).length > 0),
+          Stream.runHead,
+          Effect.timeout('5 seconds'),
+        )
+        assert.deepStrictEqual(
+          seen.pipe(
+            Option.map(typists),
+            Option.getOrElse(() => []),
+          ),
+          [shared.bob.id],
+          'bob types in the composer alice sees',
+        )
+
+        yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: false }).pipe(as(shared.bob))
+        const stopped = yield* shared.a.kernel
+          .stream(presenceOverview, {})
+          .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.alice)), Stream.runHead, Effect.timeout('5 seconds'))
+        assert.deepStrictEqual(
+          stopped.pipe(
+            Option.map(typists),
+            Option.getOrElse(() => []),
+          ),
+          [],
+          'his send stops it there',
+        )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
