@@ -489,7 +489,7 @@ export const ChatChannel = Schema.Struct({
   configured: Schema.Boolean,
   /**
    * The platform the channel is on (M59), recorded when it was added; absent for a channel added before both platforms
-   * could run together, which belongs to the first configured platform.
+   * could run together, whose id then says which (numeric is Discord's, `C…` Slack's).
    */
   platform: Schema.optionalKey(Schema.String),
   addedBy: Schema.NullOr(Schema.String),

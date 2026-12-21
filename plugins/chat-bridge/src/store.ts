@@ -188,7 +188,7 @@ export const migrations: ReadonlyArray<Migration> = [
   {
     /**
      * Multiplayer M59 (D145): the platform a listened channel is on, so with Discord and Slack bridged together each
-     * listener is handed only its own channels. Null for a channel added before: it belongs to the first platform.
+     * listener is handed only its own channels. Null for a channel added before: its id says whose it is.
      * Additive.
      */
     id: '011-chat-bridge-channel-platform-m59',

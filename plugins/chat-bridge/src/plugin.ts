@@ -200,9 +200,19 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const whereOf = (platform: string) => platformName(adapterOf(platform).platform)
       /** Whether a binding is this listener's to read and answer: with one platform, every binding the store reads is. */
       const mine = (on: ChatAdapter) => (binding: { readonly platform: string }) => !together || binding.platform === on.platform
-      /** The platform a listed channel is on: the one recorded when it was added, else the first configured one. */
-      const platformOfChannel = (channel: { readonly platform?: string | undefined }) => channel.platform ?? adapter.platform
-      const onPlatform = (on: ChatAdapter) => (channel: { readonly platform?: string | undefined }) => !together || platformOfChannel(channel) === on.platform
+      /**
+       * The platform a listed channel is on: the one recorded when it was added. A row written while one platform ran
+       * alone may carry none (before M59, or the configured channel's first settings change), and listing the other
+       * platform first must not hand it to the wrong listener: its id says whose it is, Discord's being numeric
+       * snowflakes and Slack's starting with a letter (C…, G…). Anything else is the first configured platform's.
+       */
+      const platformOfChannel = (channel: { readonly channel: string; readonly platform?: string | undefined }) => {
+        if (channel.platform !== undefined) return channel.platform
+        const byId = /^\d+$/u.test(channel.channel) ? 'discord' : /^[CGD][A-Z0-9]+$/u.test(channel.channel) ? 'slack' : undefined
+        return adapters.some(each => each.platform === byId) ? (byId ?? adapter.platform) : adapter.platform
+      }
+      const onPlatform = (on: ChatAdapter) => (channel: { readonly channel: string; readonly platform?: string | undefined }) =>
+        !together || platformOfChannel(channel) === on.platform
       const prompters = options.prompters ?? 'owner'
       const promptChannels = options.promptChannels ?? 'all'
       const offersEnabled = options.catchUp !== 'off'

@@ -1,3 +1,4 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { slackAdapter } from '@notrecode/chat-slack'
 import {
@@ -12,9 +13,9 @@ import {
   signedHeaders,
 } from '@notrecode/chat-slack-test/fake-slack'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Redacted, Schedule, Schema } from 'effect'
+import { Effect, FileSystem, Path, Redacted, Schedule, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { chatBridgeBind, chatBridgeBindings, chatBridgeChannelsAvailable, chatBridgeEvents, chatBridgeStatus } from '../src/index.ts'
+import { chatBridgeBind, chatBridgeBindings, chatBridgeChannelsAvailable, chatBridgeChannelsSet, chatBridgeEvents, chatBridgeStatus } from '../src/index.ts'
 import { messagesOf, serving, session, textOf } from './harness.ts'
 
 /**
@@ -135,6 +136,38 @@ describe('Discord and Slack bridged together (M59)', () => {
           }),
         )
       }).pipe(Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'a channel set up while Slack ran alone stays Slack’s once Discord is bridged first beside it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-both-' }), 'home')
+        const slack = yield* fakeSlack
+        const onSlack = yield* slackAdapter({
+          token: Redacted.make(fakeToken),
+          signingSecret: Redacted.make(fakeSigningSecret),
+          channelId: fakeChannel,
+          baseUrl: slack.url,
+        }).pipe(Effect.provide(FetchHttpClient.layer))
+        const agents = [{ id: 'reviewer', systemPrompt: 'You review.' }]
+        // Slack alone: its configured channel gets a profile, so it has a row, written with no platform before M59.
+        yield* session({ adapter: onSlack, home, agents }, ({ kernel }) => kernel.invoke(chatBridgeChannelsSet, { channel: fakeChannel, profile: 'reviewer' }))
+        // Then `chat-bridge.platforms: ["discord","slack"]`: Discord is first, the default for binds.
+        yield* session({ alongside: [onSlack], home, agents, prompters: ['U0ADA'] }, ({ kernel }) =>
+          Effect.gen(function* () {
+            yield* serving(kernel)
+            const command = commandBody({ fake: slack, user: 'U0ADA', text: 'status' })
+            const said = yield* kernel.invoke(chatBridgeEvents, { platform: 'slack', headers: yield* signedFormHeaders(command), body: command })
+            const line = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ text: Schema.String })))(said.body).text
+            assert.include(line, 'The bridge listens in this channel', 'the Slack channel is still heard on Slack')
+            assert.include(line, 'agent profile reviewer', 'with the profile set while Slack ran alone')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )
 })
