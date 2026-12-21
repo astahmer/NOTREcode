@@ -832,6 +832,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const browserOn = (id: string) =>
         Effect.gen(function* () {
           const hold = yield* store.browserHold(id)
+
           if (hold.browserApprovedAt !== null) return true
           return (yield* guestSessions(id)).some(session => session.removedAt === undefined || session.removedAt === null)
         })
@@ -1182,6 +1183,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
 
           if (!(yield* phonesHere)) return { thread: thread ?? null, invites }
           const askLink = thread === undefined ? undefined : yield* openAskLink(thread)
+
           return { thread: thread ?? null, invites, phones: true, ...(askLink === undefined ? {} : { askLink }) }
         })
 
@@ -1197,6 +1199,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const open = Option.getOrUndefined(Option.flatMap(decodeOpened(output), found => Option.fromNullishOr(found.opened?.[0])))
           if (open === undefined) return undefined
           if (open.by !== undefined) yield* openerManages(thread, open.by, `invite-ask-link:${thread}`)
+
           return open.link
         }).pipe(
           // A relay that cannot say, or an opener who no longer manages, leaves the row closed; Open answers with the link.
@@ -1218,6 +1221,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const phonesHere = Effect.gen(function* () {
         const kernel = yield* Kernel
         const output = yield* kernel.invokeEncoded('relay.status', {}).pipe(Effect.option)
+
         return Option.isSome(output) && Option.isSome(decodePairingReady(output.value))
       })
 
@@ -1746,6 +1750,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             )
           const minutes = yield* codeMinutesLeft(row.id, yield* now)
           if (minutes > 0) return yield* codeOutstanding(row, minutes, 'no phone pairs as the same guest yet')
+
           return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at, label: row.name ?? row.id }
         })
 
@@ -1778,15 +1783,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           })
           const found = [...phones, ...asks, ...browsers]
           const named = found.some(each => each.byId) ? found.filter(each => each.byId) : found
-          const mayDecide = new Map<string, boolean>()
-          for (const thread of new Set(named.map(each => each.thread)))
-            mayDecide.set(
-              thread,
-              yield* requireManage(thread).pipe(
+          const mayDecide = new Map(
+            yield* Effect.forEach(new Set(named.map(each => each.thread)), thread =>
+              requireManage(thread).pipe(
                 Effect.as(true),
                 Effect.orElseSucceed(() => false),
+                Effect.map(may => [thread, may] as const),
               ),
-            )
+            ),
+          )
+
           return named.filter(each => mayDecide.get(each.thread) === true)
         })
 

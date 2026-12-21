@@ -399,6 +399,14 @@ const rolePicker = (h: Html.H<Message>, picked: AskedRole) =>
       ),
   })
 
+/** The page's heading: the in-person code page, a named link's join, a thread's own address, or the owner's sign-in. */
+const pageTitle = (page: { readonly joining: boolean; readonly guest: boolean; readonly asking: boolean }): string => {
+  if (page.joining) return 'Join with a code'
+  if (page.guest) return 'Join a shared thread'
+  if (page.asking) return 'Ask to join this thread'
+  return 'Sign in to NOTREcode'
+}
+
 const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model, message: LoginMessage })
 
 /** The sign-in island. It is mounted in place of the app, so it owns `#app` until a session exists. */
@@ -585,9 +593,7 @@ export const LoginNoDeps = LoginDef.make({
       .attr('id', 'login')
       .class(`${phoneTargets} ${styles.page}`)
       .children(
-        h.h1
-          .class(styles.title)
-          .children(joining ? 'Join with a code' : guest ? 'Join a shared thread' : asking ? 'Ask to join this thread' : 'Sign in to NOTREcode'),
+        h.h1.class(styles.title).children(pageTitle({ joining, guest, asking })),
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),

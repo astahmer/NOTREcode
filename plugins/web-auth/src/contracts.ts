@@ -83,7 +83,7 @@ export const AccessRequestRole = Schema.Literals(['viewer', 'commenter', 'owner'
 export type AccessRequestRole = typeof AccessRequestRole.Type
 
 /** The order an approval may not climb: the owner grants the role asked or one below it, never one above. */
-export const accessRoleRank: Readonly<Record<AccessRequestRole, number>> = { viewer: 0, commenter: 1, owner: 2 }
+export const accessRoleRank = { viewer: 0, commenter: 1, owner: 2 } as const satisfies Readonly<Record<AccessRequestRole, number>>
 
 /** A thread id as a pre-auth page may send it: bounded, never checked before the owner decides (no existence oracle). */
 export const AccessRequestThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))

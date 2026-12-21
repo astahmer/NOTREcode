@@ -54,14 +54,14 @@ const homePathPattern = /(\/Users|\/home)\/[^/\s]+/g
 const redact = (text: string): string => redactText(text).text.replace(homePathPattern, '~')
 
 /** One replacement in a redacted line: offsets into the redacted text. */
-export interface RedactionMark {
+interface RedactionMark {
   readonly start: number
   readonly end: number
   readonly kind: 'secret' | 'path'
 }
 
 /** One line after redaction: its text, what was replaced, and where. */
-export interface RedactedLine {
+interface RedactedLine {
   readonly text: string
   readonly secrets: number
   readonly paths: number
@@ -105,7 +105,7 @@ export interface RedactionReport {
 }
 
 /** A page's entries as served, and the redaction report the Publish tab shows for them. */
-export interface RedactedPage {
+interface RedactedPage {
   readonly entries: ReadonlyArray<ShareEntry>
   readonly report: RedactionReport
 }

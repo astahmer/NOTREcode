@@ -1291,6 +1291,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const output = yield* kernel.invokeEncoded('threads.get', { thread })
+
           return Option.getOrNull(Option.map(Schema.decodeUnknownOption(ThreadTitle)(output), found => found.title))
         }).pipe(Effect.orElseSucceed(() => null))
 

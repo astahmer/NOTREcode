@@ -38,19 +38,30 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
     })
   })
 
+/** What the page keeps under `notrecode.session`, of which this test sends the token. */
+const KeptSession = Schema.fromJsonString(Schema.Struct({ token: Schema.optionalKey(Schema.String) }))
+
 /** A send with the session this page holds, straight to the server: the refusal is the server's, not the page's. */
 const sendWithPageSession = (page: Page, thread: string) =>
-  Effect.promise(() =>
-    page.evaluate(async thread => {
-      const kept = JSON.parse(globalThis.localStorage.getItem('notrecode.session') ?? '{}') as { token?: string }
-      const response = await fetch('/invoke/messages.send', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${kept.token ?? ''}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ thread, parts: [{ _tag: 'Text', text: 'let me write' }] }),
-      })
-      return { status: response.status, held: typeof kept.token === 'string' && kept.token !== '' }
-    }, thread),
-  )
+  Effect.gen(function* () {
+    const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') ?? '{}'))
+    const token = (yield* Schema.decodeUnknownEffect(KeptSession)(kept)).token ?? ''
+    const status = yield* Effect.promise(() =>
+      page.evaluate(
+        async ({ thread, token }) => {
+          const response = await fetch('/invoke/messages.send', {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ thread, parts: [{ _tag: 'Text', text: 'let me write' }] }),
+          })
+          return response.status
+        },
+        { thread, token },
+      ),
+    )
+
+    return { status, held: token !== '' }
+  })
 
 describe('web: asking to view one thread from the sign-in page', () => {
   it.layer(platform, { excludeTestServices: true })(it => {

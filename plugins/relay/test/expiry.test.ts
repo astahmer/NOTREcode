@@ -16,7 +16,7 @@ import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { PairOptions } from '../src/pair-options.ts'
 import { relayPlugin } from '../src/plugin.ts'
-import { deviceRefusal, makeDeviceStore, migrations } from '../src/store.ts'
+import { DeviceRules, makeDeviceStore, migrations } from '../src/store.ts'
 
 const database = SqlitePlatform.node({ filename: ':memory:' })
 
@@ -46,7 +46,7 @@ describe('a paired device lifetime', () => {
       const paired = yield* pairedDevice({ deviceTtlMs: 3_600_000, approve: false })
       const now = yield* Clock.currentTimeMillis
       assert.strictEqual(paired.device.expiresAt, now + 3_600_000)
-      assert.isUndefined(deviceRefusal(paired.device, now))
+      assert.isUndefined(DeviceRules.refusal(paired.device, now))
       // The pairing link keeps its own, shorter lifetime: only the device gets the new column.
       assert.strictEqual(paired.pairing.expiresAt, now + 600_000)
       assert.strictEqual(paired.pairing.deviceExpiresAt, now + 3_600_000)
@@ -54,12 +54,12 @@ describe('a paired device lifetime', () => {
       yield* TestClock.adjust(Duration.minutes(59))
       const early = yield* paired.store.byDid(deviceDid)
       if (early === undefined) throw new Error('the device disappeared')
-      assert.isUndefined(deviceRefusal(early, yield* Clock.currentTimeMillis))
+      assert.isUndefined(DeviceRules.refusal(early, yield* Clock.currentTimeMillis))
 
       yield* TestClock.adjust(Duration.minutes(1))
       const late = yield* paired.store.byDid(deviceDid)
       if (late === undefined) throw new Error('the device disappeared')
-      assert.strictEqual(deviceRefusal(late, yield* Clock.currentTimeMillis), 'expired')
+      assert.strictEqual(DeviceRules.refusal(late, yield* Clock.currentTimeMillis), 'expired')
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 
@@ -80,6 +80,7 @@ describe('a paired device lifetime', () => {
             bind: { guest: `guest:${options.invite}:1`, invite: options.invite, label: 'Bea', expiresBy: options.expiresBy },
           })
           const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did, name: 'phone', sas: '0000-0000' })
+
           if (completed === undefined) throw new Error('the pairing did not complete')
           return { pairing, device: completed.device }
         })
@@ -95,11 +96,11 @@ describe('a paired device lifetime', () => {
       yield* TestClock.adjust(Duration.hours(1))
       const ended = yield* store.byDid('did:key:z6MkguestSoon')
       if (ended === undefined) throw new Error('the device disappeared')
-      assert.strictEqual(deviceRefusal(ended, yield* Clock.currentTimeMillis), 'expired')
+      assert.strictEqual(DeviceRules.refusal(ended, yield* Clock.currentTimeMillis), 'expired')
       yield* TestClock.adjust(Duration.days(7))
       const week7 = yield* store.byDid('did:key:z6MkguestLater')
       if (week7 === undefined) throw new Error('the device disappeared')
-      assert.strictEqual(deviceRefusal(week7, yield* Clock.currentTimeMillis), 'expired')
+      assert.strictEqual(DeviceRules.refusal(week7, yield* Clock.currentTimeMillis), 'expired')
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 
@@ -113,7 +114,7 @@ describe('a paired device lifetime', () => {
       if (listed === undefined) throw new Error('the device is not listed')
       assert.isNull(listed.expiresAt, 'a device without a lifetime never expires')
       assert.isTrue(listed.approve)
-      assert.isUndefined(deviceRefusal(listed, yield* Clock.currentTimeMillis))
+      assert.isUndefined(DeviceRules.refusal(listed, yield* Clock.currentTimeMillis))
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 

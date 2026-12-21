@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { ProtocolError } from '@notrecode/transport/client'
-import { Effect, Option, Ref } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 import { Pairing } from '../src/web/pairing.ts'
 
 /**
@@ -11,7 +11,7 @@ import { Pairing } from '../src/web/pairing.ts'
  */
 
 const reaching = (reached: ReadonlyArray<string>, asked: Ref.Ref<ReadonlyArray<string>>, otherwise?: ProtocolError) => ({
-  invokeById: (operation: string, input: unknown) =>
+  invokeById: (operation: string, input: Schema.Json) =>
     Effect.gen(function* () {
       yield* Ref.update(asked, calls => [...calls, operation])
       // The members guard filters a guest's list after paging, so the page holds only what the phone reads.

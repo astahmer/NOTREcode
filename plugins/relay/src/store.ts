@@ -387,7 +387,7 @@ const deviceOf = (row: typeof DeviceRow.Type): Device => ({
  * The invitation guest a device speaks for (D122), `undefined` for the owner's own devices: the one place a host, a guard
  * and a list decide which of the two a row is.
  */
-export const deviceGuest = (device: Device): string | undefined => (device.guest === undefined || device.guest === null ? undefined : device.guest)
+const deviceGuest = (device: Device): string | undefined => (device.guest === undefined || device.guest === null ? undefined : device.guest)
 
 /**
  * When a device paired at `now` ends: its lifetime from then, but never past `expiresBy` (a guest phone's invitation,
@@ -403,7 +403,7 @@ const deviceExpiry = (options: { readonly now: number; readonly deviceTtlMs: num
 export type DeviceRefusal = 'revoked' | 'expired' | 'unconfirmed'
 
 /** The one place the order of those refusals lives; `undefined` means the device may reach the installation. */
-export const deviceRefusal = (device: Device, now: number): DeviceRefusal | undefined => {
+const deviceRefusal = (device: Device, now: number): DeviceRefusal | undefined => {
   if (device.revokedAt !== null) return 'revoked'
   if (device.expiresAt !== null && device.expiresAt <= now) return 'expired'
   return device.confirmedAt === null ? 'unconfirmed' : undefined
@@ -413,13 +413,13 @@ export const deviceRefusal = (device: Device, now: number): DeviceRefusal | unde
  * The device that holds an invitation's guest at `now` (D122): bound to it and neither revoked nor expired. A phone still
  * waiting for its match code holds it too, so the sharer decides that one (Deny frees it) before another phone binds.
  */
-export const holdsInvite = (device: Device, now: number): boolean => {
+const holdsInvite = (device: Device, now: number): boolean => {
   const refusal = deviceRefusal(device, now)
   return device.invite !== null && device.invite !== undefined && (refusal === undefined || refusal === 'unconfirmed')
 }
 
 /** Why a phone may not bind this invitation: another phone holds its guest already (D122, one holder per guest). */
-export const inviteHeld = (options: { readonly invite: string; readonly holder: Device }) =>
+const inviteHeld = (options: { readonly invite: string; readonly holder: Device }) =>
   new RelayFailure({
     message: `invitation ${options.invite} already has a phone: ${options.holder.name}`,
     hint:
@@ -427,6 +427,14 @@ export const inviteHeld = (options: { readonly invite: string; readonly holder: 
         ? 'One invitation binds one phone. Deny the phone waiting in Share first, then pair again.'
         : 'One invitation binds one phone. To move the person to another phone, revoke this invitation and invite them again.',
   })
+
+/** What a device row answers to (D122): whose guest it speaks for, why it is refused, whether it holds its invitation. */
+export class DeviceRules {
+  static readonly guest = deviceGuest
+  static readonly refusal = deviceRefusal
+  static readonly holdsInvite = holdsInvite
+  static readonly inviteHeld = inviteHeld
+}
 
 const storageFailure = (cause: { readonly message: string }) =>
   new RelayFailure({ message: `relay storage failed: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
@@ -1006,7 +1014,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
    */
   const byInvites = (invites: ReadonlyArray<string>) =>
     invites.length === 0
-      ? Effect.succeed([] as ReadonlyArray<Device>)
+      ? Effect.succeed<ReadonlyArray<Device>>([])
       : run(
           Effect.gen(function* () {
             const own = yield* sql`SELECT ${deviceColumns}, invite_ended_at FROM relay_devices WHERE ${sql.in('invite', invites)}`.pipe(
@@ -1058,20 +1066,20 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           sql`SELECT invite FROM relay_device_threads WHERE device_id = ${device} AND invite != ${except} AND ended_at IS NULL AND expires_at > ${now}`.pipe(
             Effect.map(rows => rows.length > 0),
           )
-        const revoked: Array<string> = []
-        const kept: Array<string> = []
         const own = (yield* sql`SELECT ${deviceColumns}, invite_ended_at FROM relay_devices WHERE invite = ${options.invite} AND revoked_at IS NULL`.pipe(
           Effect.flatMap(decodeInvitedDevices),
         )).filter(row => options.guest === undefined || row.guest === options.guest)
-        for (const row of own) {
-          if (yield* holdsAnother(row.id, options.invite)) {
-            yield* sql`UPDATE relay_devices SET invite_ended_at = COALESCE(invite_ended_at, ${now}) WHERE id = ${row.id}`
-            kept.push(row.id)
-          } else {
-            yield* sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${row.id}`
-            revoked.push(row.id)
-          }
-        }
+        const ownEnded = yield* Effect.forEach(own, row =>
+          Effect.gen(function* () {
+            const holds = yield* holdsAnother(row.id, options.invite)
+            if (holds) yield* sql`UPDATE relay_devices SET invite_ended_at = COALESCE(invite_ended_at, ${now}) WHERE id = ${row.id}`
+            else yield* sql`UPDATE relay_devices SET revoked_at = COALESCE(revoked_at, ${now}) WHERE id = ${row.id}`
+
+            return { id: row.id, holds }
+          }),
+        )
+        const revoked = ownEnded.filter(each => !each.holds).map(each => each.id)
+        const kept = ownEnded.filter(each => each.holds).map(each => each.id)
         const added =
           yield* sql`SELECT device_id, invite, thread, created_at, expires_at, ended_at FROM relay_device_threads WHERE invite = ${options.invite} AND ended_at IS NULL`.pipe(
             Effect.flatMap(decodeAddedRows),

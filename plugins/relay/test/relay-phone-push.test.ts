@@ -15,7 +15,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { webAuthPlugin } from '@notrecode/web-auth'
-import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Layer, Option, Path, Schedule, Scope, Stream } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -137,6 +137,7 @@ const installationWith = (relayApp: { readonly appUrl: string | null }) =>
         const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
         const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
         const auth = yield* random.randomBytes(16)
+
         stub.trust({ path, privateKey: device.privateKey, uaPublic, auth })
         return { ...subscriptionInput({ stubOrigin: stub.origin, path, uaPublic, auth }), label }
       })
@@ -158,14 +159,7 @@ const needsAction = (kernel: Effect.Success<typeof installation>['kernel'], devi
  * land a moment after `pairDevice` returns. Polled briefly, never slept on blindly.
  */
 const raised = (kernel: Effect.Success<typeof installation>['kernel'], device: string) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < 300; attempt++) {
-      const rows = yield* needsAction(kernel, device)
-      if (rows.length > 0) return rows
-      yield* Effect.sleep('10 millis')
-    }
-    return []
-  })
+  needsAction(kernel, device).pipe(Effect.repeat({ until: rows => rows.length > 0, schedule: Schedule.spaced('10 millis'), times: 299 }))
 
 describe('push to a phone paired through the relay (D123, D132)', () => {
   it.live(
@@ -332,6 +326,7 @@ describe('a guest phone’s push rows end with it (D132)', () => {
               const phone = yield* clientOf(credentials)
               yield* phone.invoke(pushSubscribe, yield* browserKeys(`/push/${path}`, `${path} · Safari`))
               assert.lengthOf(yield* guestRows(kernel, phone.participant.id), 1)
+
               return { guest: phone.participant.id, device: credentials.deviceId }
             })
           const person = (name: string) =>
@@ -356,14 +351,12 @@ describe('a guest phone’s push rows end with it (D132)', () => {
           const di = yield* subscribedPhone(diInvite, 'di')
           const sql = yield* SqlClient.SqlClient
           // It runs out a moment from now, as it would in time: the sweep forgets what ran out since its last look.
-          const soon = Date.now() + 300
+          const soon = (yield* Clock.currentTimeMillis) + 300
           yield* sql`UPDATE invites SET expires_at = ${soon} WHERE id = ${diInvite}`
           yield* sql`UPDATE relay_devices SET expires_at = ${soon} WHERE id = ${di.device}`
-          let left = yield* guestRows(kernel, di.guest)
-          for (let attempt = 0; attempt < 150 && left.length > 0; attempt++) {
-            yield* Effect.sleep('20 millis')
-            left = yield* guestRows(kernel, di.guest)
-          }
+          const left = yield* guestRows(kernel, di.guest).pipe(
+            Effect.repeat({ until: rows => rows.length === 0, schedule: Schedule.spaced('20 millis'), times: 150 }),
+          )
           assert.lengthOf(left, 0, 'an expired phone keeps no push row')
         }),
       ),
@@ -441,11 +434,12 @@ describe('a phone waiting on an invitation raises one inbox row (VISION §6 item
                   prefix: `guest:${invite.id}`,
                   id,
                   matchCode: 'amber-otter',
-                  expiresAt: Date.now() + 600_000,
+                  expiresAt: (yield* Clock.currentTimeMillis) + 600_000,
                   device: 'Safari on iPhone',
                 })
                 .pipe(withInvocation({ participant: { id: `guest:${invite.id}:1`, kind: 'human' }, scope: {}, correlationId: id }))
               const listed = yield* kernel.invoke(inboxList, { view: 'needs-action' }).pipe(asRoot)
+
               const body = listed.items.find(item => item.notification?.subject.id === id)?.body ?? ''
               assert.include(body, `waits to join ${thread}`)
               return body

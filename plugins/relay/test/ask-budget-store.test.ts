@@ -26,6 +26,7 @@ describe('a thread link’s request budget, in the store', () => {
           const parked = yield* store.createAsk({ thread: 'thread-1', role: 'viewer', did, name: did, code: `${did} words`, ttlMs: 60_000 })
           if (parked._tag !== 'Parked') throw new Error(`the request was not parked: ${parked._tag}`)
           yield* store.endAsk(parked.ask.id, 'gone')
+
           return parked.ask.id
         })
       const kept = Effect.map(Effect.flatMap(sql`SELECT id FROM relay_asks`, decodeIds), rows => rows.map(row => row.id))

@@ -4,7 +4,7 @@
  * four letters name one word, so a code read aloud or retyped stays unambiguous. 2048 = 2^11, so 22 random bits pick two
  * words without modulo bias.
  */
-export const matchWords: ReadonlyArray<string> = `
+const matchWords: ReadonlyArray<string> = `
 abandon ability able about above absent absorb abstract absurd abuse access accident
 account accuse achieve acid acoustic acquire across act action actor actress actual
 adapt add addict address adjust admit adult advance advice aerobic affair afford

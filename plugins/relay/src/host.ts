@@ -15,7 +15,7 @@ import { type PeerApp, serveHttpTunnel } from './peer.ts'
 import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendezvousOf } from './hub.ts'
 import { defaultLinkPacing, defaultPortalPacing, makeRelayPacer, type RelayPacer, type RelayPacing } from './pace.ts'
 import type { DeviceStore } from './store.ts'
-import { deviceGuest, deviceRefusal } from './store.ts'
+import { DeviceRules } from './store.ts'
 import { askRefusals, waitingRefusal } from './refusals.ts'
 
 /** Close codes the installation sends a device through the relay. */
@@ -87,7 +87,7 @@ export interface RelayHostOptions {
  * whoever opened the thread to requests, or answers why not; `ended` closes what `raise` told them once the request ends
  * without an approval (turned down, out of time, or the phone hung up). The plugin owns both; the host only waits.
  */
-export interface AskDoor {
+interface AskDoor {
   readonly raise: (ask: {
     readonly thread: string
     readonly role: 'viewer' | 'commenter'
@@ -410,7 +410,7 @@ const serveDevice = (
     if (accepted.mode !== 'resume') return yield* refused('a Resume request needs a resume-mode handshake')
     const device = yield* options.store.byDid(auth.device).pipe(Effect.mapError(error => refused(error.message)))
     if (device === undefined) return yield* refused('this device is not paired with the installation; pair it again with notre pair')
-    const refusal = deviceRefusal(device, yield* Clock.currentTimeMillis)
+    const refusal = DeviceRules.refusal(device, yield* Clock.currentTimeMillis)
     if (refusal === 'revoked') {
       yield* answer({ _tag: 'Refused', reason: 'this device was revoked; pair it again with notre pair' })
       return yield* new DeviceClosed({
@@ -445,7 +445,7 @@ const serveDevice = (
       Effect.flatMap(current =>
         Effect.map(Clock.currentTimeMillis, now => {
           if (current === undefined) return 'revoked' as const
-          const seen = deviceRefusal(current, now)
+          const seen = DeviceRules.refusal(current, now)
           // Only revocation and expiry end a live session: a device waiting for confirmation never opened one.
           return seen === 'unconfirmed' ? undefined : seen
         }),
@@ -488,7 +488,7 @@ const serveDevice = (
         )
       // The one authz decision every portal carrier makes, as the viewer: a closed, expired or forbidden portal stops here.
       // An invitation's guest opens a portal as that guest (D122), so the portal's own rule sees who it is for.
-      const viewer = deviceGuest(device) ?? device.did
+      const viewer = DeviceRules.guest(device) ?? device.did
       const admitted = yield* Effect.result(server.admit({ portal, participant: viewer, path: options.carrier.path }))
       if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`, admitted.failure.hint)
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
@@ -521,7 +521,7 @@ const serveDevice = (
     if (auth.channel === 'http') {
       const app = options.peerApp ?? Option.none()
       // The peer channel is another installation's federation door; a phone paired as an invitation's guest never opens it.
-      if (deviceGuest(device) !== undefined) {
+      if (DeviceRules.guest(device) !== undefined) {
         yield* answer({ _tag: 'Refused', reason: 'an invitation’s guest reaches this installation as a phone, not as a peer installation' })
         return yield* new DeviceClosed({
           code: HostCloseCodes.refused,
@@ -572,7 +572,7 @@ const serveDevice = (
     /** Refuses a device row that no longer admits calls: about this instant, never a moment before it. */
     const admits = (found: Device) =>
       Effect.gen(function* () {
-        const refusal = deviceRefusal(found, yield* Clock.currentTimeMillis)
+        const refusal = DeviceRules.refusal(found, yield* Clock.currentTimeMillis)
         if (refusal === 'revoked') return yield* Effect.fail(new Unauthenticated({ reason: 'this device was revoked; pair it again with notre pair' }))
         if (refusal === 'expired')
           return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with notre pair` }))
@@ -609,7 +609,7 @@ const serveDevice = (
 
           // D122: a phone paired from an invitation speaks for that invitation's guest, with the guest ceiling a browser on the
           // link carries, so the members rule confines it to the invited thread and a widened exposure never widens it.
-          const guest = deviceGuest(found)
+          const guest = DeviceRules.guest(found)
           if (guest !== undefined) {
             const ceiling = options.exposureOf(found)
             return { participant: { id: guest, kind: 'human' as const }, scope: {}, owner: false, recheck, granted: ceiling, ceiling }
@@ -622,7 +622,7 @@ const serveDevice = (
     const exposure = options.exposureOf(device)
     // The owner's own device reaches every operation this server serves, exactly like the runtime's owner credential;
     // every other device stays within its pairing's exposure.
-    const owned = device.owner && deviceGuest(device) === undefined
+    const owned = device.owner && DeviceRules.guest(device) === undefined
     // A relay channel is always remote, and the peer it speaks for is the paired device, not the socket's address.
     const connections = Option.getOrUndefined(yield* Effect.serviceOption(ServerConnections))
     const transport = serveSocket({

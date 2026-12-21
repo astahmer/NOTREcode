@@ -7,7 +7,7 @@ import { membersAdd, orgsCreate } from '@notrecode/members/contracts'
 import { participantsResolve } from '@notrecode/participants/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { webGuestSessions, webPublicOrigin } from '@notrecode/web-auth'
-import { Effect, Exit } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { invitesApprove, invitesAudit, invitesCode, invitesCreate, invitesDeny, invitesLink, invitesList, invitesPending, invitesReset } from '../src/index.ts'
 import {
@@ -42,6 +42,12 @@ import {
  * file, so a guest is an ordinary participant id (`guest:<inviteId>:<n>`) the member rule confines to the one thread the
  * invitation granted, and a revoke is proved by what the guest can no longer call.
  */
+
+/** The part of `threads.access`'s answer these tests read: the caller's rights and whether they may share. */
+const AccessRights = Schema.Struct({ rights: Schema.Array(Schema.String), mayShare: Schema.optionalKey(Schema.Boolean) })
+
+/** `threads.managers`'s answer: who may manage the thread. */
+const Managers = Schema.Struct({ managers: Schema.Array(Schema.String) })
 
 const audit = (kernel: KernelShape, who: typeof root, thread: string) => kernel.invoke(invitesAudit, { thread }).pipe(withInvocation(who))
 
@@ -259,10 +265,9 @@ describe('invites: who may', () => {
       const unopened = yield* createInvite(kernel, root, { thread: thread.id, name: 'Cy' })
 
       // The precondition the review names: the member role grants `manage` here (rename, archive), never sharing.
-      const macAccess = yield* kernel.invokeEncoded('threads.access', { thread: thread.id }).pipe(
-        withInvocation(mac),
-        Effect.map(answer => answer as { readonly rights: ReadonlyArray<string>; readonly mayShare?: boolean }),
-      )
+      const macAccess = yield* kernel
+        .invokeEncoded('threads.access', { thread: thread.id })
+        .pipe(withInvocation(mac), Effect.flatMap(Schema.decodeUnknownEffect(AccessRights)))
       assert.include(macAccess.rights, 'manage')
       assert.isFalse(macAccess.mayShare ?? false)
 
@@ -289,10 +294,9 @@ describe('invites: who may', () => {
       }
       const own = yield* kernel.invoke(invitesList, {}).pipe(withInvocation(mac))
       assert.lengthOf(own.invites, 0, 'without a thread a member lists only what they created')
-      const { managers } = yield* kernel.invokeEncoded('threads.managers', { thread: thread.id }).pipe(
-        withInvocation(root),
-        Effect.map(answer => answer as { readonly managers: ReadonlyArray<string> }),
-      )
+      const { managers } = yield* kernel
+        .invokeEncoded('threads.managers', { thread: thread.id })
+        .pipe(withInvocation(root), Effect.flatMap(Schema.decodeUnknownEffect(Managers)))
       assert.notInclude(managers, 'mac', 'a phone asking to join is never announced to someone who may not let it in')
       assert.include(managers, 'ada')
 

@@ -48,10 +48,6 @@ export type ShareLinkScope = typeof ShareLinkScope.Type
 /** Messages left off a page, by seq: the per-message Hide in the Publish tab. */
 const HiddenSeqs = Schema.Array(Seq).check(Schema.isMaxLength(500))
 
-// Declared with the plugin's config (`./config.ts`), which the runtime's built-in entry reads without evaluating these
-// contracts: a solo boot loads no share-links module past its declaration (M55).
-export { SharePublicPages } from './config.ts'
-
 /** The selection fields create, preview, summarize and download share. */
 const scopeFields = {
   thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
@@ -241,7 +237,7 @@ export const SharePolicy = Schema.Struct({
 export type SharePolicy = typeof SharePolicy.Type
 
 /** One message of the thread as a range picker lists it: its first words, already redacted. */
-export const ShareOutlineEntry = Schema.Struct({ seq: Seq, id: Schema.String, author: Schema.String, at: Millis, excerpt: Schema.String })
+const ShareOutlineEntry = Schema.Struct({ seq: Seq, id: Schema.String, author: Schema.String, at: Millis, excerpt: Schema.String })
 
 export const SharePreview = Schema.Struct({
   /** Exactly what the page would serve, after redaction and clipping. */

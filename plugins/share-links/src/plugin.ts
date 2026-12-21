@@ -625,6 +625,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
               `the link ${input.id} was revoked, and its page is gone`,
               'Create a new link from the thread’s Publish tab instead.',
             )
+
           for (const [grant, held] of grants) if (held.shareId === share.id) grants.delete(grant)
           return { share: rotated, token, path: `/share/${token}` }
         }).pipe(Effect.withSpan('share-link reset'))

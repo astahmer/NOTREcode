@@ -59,6 +59,7 @@ export const AccessEndedMessage = UiSchema.TaggedEnum({
   PressedThreads: {},
   Leaving: {},
 })
+type AccessEndedMessage = typeof AccessEndedMessage.Type
 
 /** Loads the page again: once the person let this device in, the first dial is welcomed and the app opens. */
 export class ReloadPage extends Command.Service<ReloadPage>()('access-ended/ReloadPage', {
@@ -94,6 +95,60 @@ const wording = (guest: boolean, waiting: boolean, lost: boolean): { readonly ti
     ? { title: 'Waiting to be let in', state: 'waiting' }
     : { title: guest ? 'Your access to this thread ended' : 'This device’s access ended', state: lost ? 'lost' : 'ended' }
 
+/** Why the device is out and what to do: wait and reload, the one thread it lost, or its whole way in ended. */
+const explanation = (
+  h: Html.H<AccessEndedMessage>,
+  page: { readonly guest: boolean; readonly waiting: boolean; readonly lost: boolean; readonly reaches: string | undefined },
+) => {
+  const { guest, waiting, lost, reaches } = page
+  if (waiting)
+    return [
+      h.p
+        .class(styles.body)
+        .children(
+          guest
+            ? 'This phone paired, and the person who shared the thread has not approved it yet. Read them the match code this phone showed; once they approve it, reload.'
+            : 'This device paired, and the installation has not confirmed it yet. Run the confirm command it printed with the match code this device showed, then reload.',
+        ),
+      Button(h, { props: { type: 'button' }, onPress: AccessEndedMessage.PressedReload() })
+        .attr('data-access-action', 'reload')
+        .class(classes(buttonClasses.secondary, styles.reload))
+        .children('Reload'),
+    ]
+  if (lost)
+    return [
+      h.p
+        .class(styles.body)
+        .children(
+          'The person who shared it removed this phone from this thread, or its invitation expired. ',
+          reaches === undefined
+            ? 'This phone opens no other thread here; ask the person who shared it for a new invitation.'
+            : 'The other threads this phone opens here stay open.',
+        ),
+      ...(reaches === undefined
+        ? []
+        : [
+            Button(h, { props: { type: 'button' }, onPress: AccessEndedMessage.PressedThreads() })
+              .attr('data-access-action', 'threads')
+              .class(classes(buttonClasses.secondary, styles.reload))
+              .children('Open your threads'),
+          ]),
+    ]
+  if (guest)
+    return h.p
+      .class(styles.body)
+      .children(
+        'The person who shared it revoked this phone, or the invitation expired. Ask the person who shared it for a new invitation, then pair this phone again from it.',
+      )
+  return h.p
+    .class(styles.body)
+    .children(
+      'This installation no longer lets this device in: it was revoked, or its pairing expired. To use it again, run ',
+      h.code.class(styles.command).children('notre pair'),
+      ' on the installation and open the new link here.',
+    )
+}
+
 export const AccessEndedNoDeps = AccessEndedDef.make({
   init: $ => $.set(null),
   update: {
@@ -112,52 +167,7 @@ export const AccessEndedNoDeps = AccessEndedDef.make({
       .class(classes(phoneTargets, styles.page))
       .children(
         h.h1.class(styles.title).children(title),
-        waiting
-          ? [
-              h.p
-                .class(styles.body)
-                .children(
-                  guest
-                    ? 'This phone paired, and the person who shared the thread has not approved it yet. Read them the match code this phone showed; once they approve it, reload.'
-                    : 'This device paired, and the installation has not confirmed it yet. Run the confirm command it printed with the match code this device showed, then reload.',
-                ),
-              Button(h, { props: { type: 'button' }, onPress: AccessEndedMessage.PressedReload() })
-                .attr('data-access-action', 'reload')
-                .class(classes(buttonClasses.secondary, styles.reload))
-                .children('Reload'),
-            ]
-          : lost
-            ? [
-                h.p
-                  .class(styles.body)
-                  .children(
-                    'The person who shared it removed this phone from this thread, or its invitation expired. ',
-                    h.props.reaches === undefined
-                      ? 'This phone opens no other thread here; ask the person who shared it for a new invitation.'
-                      : 'The other threads this phone opens here stay open.',
-                  ),
-                ...(h.props.reaches === undefined
-                  ? []
-                  : [
-                      Button(h, { props: { type: 'button' }, onPress: AccessEndedMessage.PressedThreads() })
-                        .attr('data-access-action', 'threads')
-                        .class(classes(buttonClasses.secondary, styles.reload))
-                        .children('Open your threads'),
-                    ]),
-              ]
-            : guest
-              ? h.p
-                  .class(styles.body)
-                  .children(
-                    'The person who shared it revoked this phone, or the invitation expired. Ask the person who shared it for a new invitation, then pair this phone again from it.',
-                  )
-              : h.p
-                  .class(styles.body)
-                  .children(
-                    'This installation no longer lets this device in: it was revoked, or its pairing expired. To use it again, run ',
-                    h.code.class(styles.command).children('notre pair'),
-                    ' on the installation and open the new link here.',
-                  ),
+        explanation(h, { guest, waiting, lost, reaches: h.props.reaches }),
         waiting
           ? []
           : h.p
