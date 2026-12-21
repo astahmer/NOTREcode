@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runtimeInfo } from '@notrecode/runtime'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { sharingStart, sharingStatus, sharingStop } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -85,7 +86,8 @@ describe('sharing: the first Share', () => {
               sets: status.sets ?? [],
             })
           }),
-        })
+          // On Linux, as it was before M62: a Mac adds the desktop notifier under `optional` (sharing-desktop.test.ts).
+        }).pipe(Effect.provideService(Host, { ...(yield* Effect.service(Host)), platform: 'linux' }))
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
