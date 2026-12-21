@@ -36,14 +36,21 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-betterui-populated-1280-dark.webp",
-          "phone": "apps/web/artifacts/scene-betterui-phone-390-dark.webp"
+          "desktop": "plugins/betterui/artifacts/scene-betterui-populated-1280-dark.webp",
+          "phone": "plugins/betterui/artifacts/scene-betterui-phone-390-dark.webp"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["betterui-populated", "betterui-phone", "betterui-error"],
-          "screenshots": ["apps/web/artifacts/scene-betterui-populated-1280-dark.webp", "apps/web/artifacts/scene-betterui-phone-390-dark.webp"],
+          "screenshots": [
+            "plugins/betterui/artifacts/scene-betterui-populated-1280-dark.webp",
+            "plugins/betterui/artifacts/scene-betterui-phone-390-dark.webp",
+            "plugins/betterui/artifacts/live-betterui-dash-light-desktop.webp",
+            "plugins/betterui/artifacts/live-betterui-dash-dark-phone.webp",
+            "plugins/betterui/artifacts/live-betterui-choice-light-desktop.webp",
+            "plugins/betterui/artifacts/live-betterui-choice-dark-phone.webp"
+          ],
           "recordings": []
         }
       }
@@ -78,17 +85,18 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-betterui-populated-answered-1280-dark.webp",
-          "phone": "apps/web/artifacts/scene-betterui-phone-answered-390-dark.webp"
+          "desktop": "plugins/betterui/artifacts/scene-betterui-populated-answered-1280-dark.webp",
+          "phone": "plugins/betterui/artifacts/scene-betterui-phone-answered-390-dark.webp"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["betterui-populated-answered", "betterui-phone-answered", "betterui-populated-wizard"],
           "screenshots": [
-            "apps/web/artifacts/scene-betterui-populated-answered-1280-dark.webp",
-            "apps/web/artifacts/scene-betterui-phone-answered-390-dark.webp",
-            "apps/web/artifacts/scene-betterui-populated-wizard-1280-dark.webp"
+            "plugins/betterui/artifacts/scene-betterui-populated-answered-1280-dark.webp",
+            "plugins/betterui/artifacts/scene-betterui-phone-answered-390-dark.webp",
+            "plugins/betterui/artifacts/scene-betterui-populated-wizard-1280-dark.webp",
+            "plugins/betterui/artifacts/live-betterui-choice-answered-desktop-dark.webp"
           ],
           "recordings": []
         }
@@ -124,14 +132,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-betterui-saved-1280-dark.webp",
-          "phone": "apps/web/artifacts/scene-betterui-saved-phone-390-dark.webp"
+          "desktop": "plugins/betterui/artifacts/scene-betterui-saved-1280-dark.webp",
+          "phone": "plugins/betterui/artifacts/scene-betterui-saved-phone-390-dark.webp"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["betterui-saved", "betterui-saved-phone"],
-          "screenshots": ["apps/web/artifacts/scene-betterui-saved-1280-dark.webp", "apps/web/artifacts/scene-betterui-saved-phone-390-dark.webp"],
+          "screenshots": ["plugins/betterui/artifacts/scene-betterui-saved-1280-dark.webp", "plugins/betterui/artifacts/scene-betterui-saved-phone-390-dark.webp"],
           "recordings": []
         }
       }
@@ -156,14 +164,14 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/betterui-check.txt"
+          "recording": "plugins/betterui/artifacts/betterui-check.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/betterui-check.txt"]
+          "recordings": ["plugins/betterui/artifacts/betterui-check.txt"]
         }
       }
     }
