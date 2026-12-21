@@ -8,7 +8,7 @@ import { Effect, Option, Queue, Result, Schema, Stream } from 'effect'
 // The drafts plugin, by path: federation routes its operations by id and takes no package dependency on it.
 import { type DraftEvent, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
 import { DraftDocuments } from '../../drafts/src/document.ts'
-import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall, peersWatch } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
@@ -22,6 +22,9 @@ import { as, invocationOf, overTheWire } from './harness.ts'
  */
 
 const shareOperations = ['messages.list', 'messages.watch', 'messages.send'] as const
+
+/** A credential shape the default redaction rules rewrite (`anthropic-key`). */
+const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123'
 
 const membersBuiltin = builtin({ id: 'members', description: 'Membership.', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [membersPlugin] })
 
@@ -127,7 +130,7 @@ describe('federation: two installations co-edit a shared thread composer (multip
   )
 
   it.live(
-    'a share without the send grant reads the draft but cannot open or edit it, and no draft of another thread is reachable',
+    "a share without the send grant can neither open, read nor follow the draft: the CRDT state would carry the host's raw text",
     () =>
       Effect.gen(function* () {
         const shared = yield* startShared(['messages.list', 'messages.watch'])
@@ -136,31 +139,56 @@ describe('federation: two installations co-edit a shared thread composer (multip
         )
         assert.include(refused.reason, 'messages.send', 'writing in the composer rides the send grant')
 
+        // Alice pastes a credential into her composer: the redactor rewrites `text` on the way out, never the base64 state.
         const hosted = yield* shared.a.kernel.invoke(draftsOpen, { thread: shared.thread.id, purpose: 'composer' }).pipe(as(shared.alice))
-        const read = yield* shared.b.kernel
-          .invoke(peersCall, {
-            resource: shared.resource,
-            operation: 'peers.thread.read',
-            input: { thread: shared.resource, operation: 'drafts.get', input: { draftId: hosted.draft.id } },
-          })
-          .pipe(as(shared.bob))
-        assert.include(JSON.stringify(read), hosted.draft.id, 'the read grant reads the draft of the shared thread')
+        const pasted = yield* typed(hosted, `deploy with ${secret}`)
+        yield* shared.a.kernel.invoke(draftsUpdate, { draftId: hosted.draft.id, update: pasted }).pipe(as(shared.alice))
 
-        // Another thread of A, never shared: its draft id named under the shared thread's grant is refused by the host.
-        const other = yield* shared.a.kernel.invoke(threadsCreate, { title: 'private' }).pipe(as(shared.alice))
-        const hidden = yield* shared.a.kernel.invoke(draftsOpen, { thread: other.id, purpose: 'composer' }).pipe(as(shared.alice))
-        const smuggled = expectDenied(
+        const read = expectDenied(
           yield* Effect.flip(
             shared.b.kernel
               .invoke(peersCall, {
                 resource: shared.resource,
                 operation: 'peers.thread.read',
-                input: { thread: shared.resource, operation: 'drafts.get', input: { draftId: hidden.draft.id } },
+                input: { thread: shared.resource, operation: 'drafts.get', input: { draftId: hosted.draft.id } },
               })
               .pipe(as(shared.bob)),
           ),
         )
-        assert.include(smuggled.reason, 'another thread')
+        assert.include(read.reason, 'messages.send', 'reading the draft is co-editing: it rides the send grant')
+
+        const followed = yield* shared.b.kernel
+          .stream(peersWatch, {
+            resource: shared.resource,
+            operation: 'peers.thread.watch',
+            input: { thread: shared.resource, operation: 'drafts.watch', input: { draftId: hosted.draft.id } },
+          })
+          .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.bob)), Stream.runCollect, Effect.flip)
+        assert.include(expectDenied(followed).reason, 'messages.send', 'following the draft rides the send grant too')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    'no draft of another thread is reachable under the shared grant',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared()
+        // Another thread of A, never shared: its draft id named under the shared thread's grant is refused by the host.
+        const other = yield* shared.a.kernel.invoke(threadsCreate, { title: 'private' }).pipe(as(shared.alice))
+        const hidden = yield* shared.a.kernel.invoke(draftsOpen, { thread: other.id, purpose: 'composer' }).pipe(as(shared.alice))
+        for (const [operation, input] of [
+          ['peers.thread.read', { thread: shared.resource, operation: 'drafts.get', input: { draftId: hidden.draft.id } }],
+          [
+            'peers.thread.act',
+            { thread: shared.resource, operation: 'drafts.cursor', input: { draftId: hidden.draft.id, session: 's', anchor: null, head: null } },
+          ],
+        ] as const) {
+          const smuggled = expectDenied(
+            yield* Effect.flip(shared.b.kernel.invoke(peersCall, { resource: shared.resource, operation, input }).pipe(as(shared.bob))),
+          )
+          assert.include(smuggled.reason, 'another thread', operation)
+        }
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )

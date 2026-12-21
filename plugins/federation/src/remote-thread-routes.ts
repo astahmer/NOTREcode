@@ -55,7 +55,11 @@ const threadFieldOperations = new Set([
   ...presenceThreadOperations,
 ])
 
-/** Draft operations a peer sends for writing in the composer (M49): they ride the send grant, like a message would. */
+/**
+ * Draft operations a peer sends for writing in the composer (M49): they ride the send grant, like a message would.
+ * Reading and following the draft (`drafts.get`, `drafts.watch`) travel over `peers.thread.read`/`.watch` but the host
+ * asks for the send grant too, in `prepared`: the draft's Yjs state is the typed text as is, past the redactor.
+ */
 const draftWrites = new Set(['drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim'])
 
 /**
@@ -262,6 +266,18 @@ export const remoteThreadRoutes = (options: {
       if (threadFieldOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, thread: parsed.thread } }
       const kernel = yield* Kernel
       if (draftKeyedOperations.has(call.operation)) {
+        // Reading or following the draft hands over its Yjs state, which the redactor cannot rewrite (base64 of the raw
+        // text): only a co-editor, already trusted to write in the thread, gets it, never a share that only reads.
+        const request = yield* Effect.serviceOption(FederatedRequest)
+        const held = Option.isSome(request) ? (request.value.capability?.capability.operations ?? []) : undefined
+        if (held !== undefined && !held.includes('messages.send')) {
+          return yield* new OperationDenied({
+            operationId: call.operation,
+            reason: "the composer draft is for co-editors: the share needs messages.send, since the draft's state carries its text unredacted",
+            by: 'federation',
+            hint: 'ask the owner for a share that includes messages.send to co-edit the composer',
+          })
+        }
         const draftId = fields.value.draftId
         if (typeof draftId !== 'string' || draftId.length === 0) {
           return yield* new InvalidRecord({
