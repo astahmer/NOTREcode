@@ -89,6 +89,12 @@ const guest = [
   'ui.operations',
   'ui.module',
   'docklayout.get',
+  // Push for the guest's own device (M53, D132): a phone paired from an invitation subscribes over the relay as a served
+  // page does. Each call reads or writes only the caller's own subscriptions; rows addressed to the guest are all it gets.
+  'push.publicKey',
+  'push.subscribe',
+  'push.list',
+  'push.unsubscribe',
 ] as const
 
 describe('@guest exposure', () => {

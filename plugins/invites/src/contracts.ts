@@ -167,7 +167,15 @@ export const invitesList = defineOperation({
   input: Schema.Struct({
     thread: Schema.optionalKey(ThreadRef).annotate({ description: 'The thread. Omitted: the live invitations of every thread you may see.' }),
   }),
-  output: Schema.Struct({ thread: Schema.NullOr(Schema.String), invites: Schema.Array(Invite) }),
+  output: Schema.Struct({
+    thread: Schema.NullOr(Schema.String),
+    invites: Schema.Array(Invite),
+    /**
+     * M53 (D133): whether a named person's row may offer Invite a phone, i.e. the relay is loaded with relay.url and
+     * relay.appUrl both set. Absent otherwise, where Share stays as it was.
+     */
+    phones: Schema.optionalKey(Schema.Boolean),
+  }),
   error: InviteFailure,
 })
 
@@ -313,7 +321,29 @@ export const invitesCode = defineOperation({
   error: InviteFailure,
 })
 
-/** Internal: web-auth tells the sharer a browser waits on one of their links. In-process only, never a tool. */
+/**
+ * M53 (D133): Share's Invite a phone. The pairing link a named person's phone opens to join as that invitation's guest,
+ * `devices.pair { invite, confirm: true }` under the hood, so the sharer reaches it from the sheet instead of a terminal.
+ * The relay decides the rest (one phone per invitation, the match code held in Share and the inbox).
+ */
+export const invitesPhoneLink = defineOperation({
+  id: 'invites.phoneLink',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'The one-time pairing link (and its QR) a named person’s phone opens to join their invitation through the relay, as `notre devices pair --invite <id> --confirm` makes: the phone then shows a match code the sharer compares and approves in Share or the inbox. Needs the relay with relay.url and relay.appUrl, a live invitation for one person nobody joined yet, and manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
+  output: Schema.Struct({
+    id: Schema.String,
+    /** `<relay.appUrl>#<link fields>`: the secret rides in the fragment, which never reaches a web server. */
+    link: Schema.String,
+    /** When the link stops pairing, epoch milliseconds (the relay's pairing lifetime, ten minutes by default). */
+    expiresAt: Schema.Int,
+  }),
+  error: InviteFailure,
+})
+
+/** Internal: web-auth (a browser) or the relay (a phone) tells the sharer someone waits on one of their links. In-process only, never a tool. */
 export const invitesJoinRequested = defineOperation({
   id: 'invites.joinRequested',
   kind: 'mutation',
@@ -325,8 +355,26 @@ export const invitesJoinRequested = defineOperation({
     expiresAt: Schema.Int,
     /** The browser on its device, already summarized by web-auth. */
     device: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(100)))),
+    /**
+     * M53: a phone paired through the relay waits, not a browser on the link. It waits as long as its invitation rather
+     * than a browser's ten minutes, so the body names the phone and leaves the ten minutes out.
+     */
+    relay: Schema.optionalKey(Schema.Boolean),
   }),
   output: Schema.Struct({ notified: Schema.Boolean }),
+  error: InviteFailure,
+})
+
+/**
+ * Internal (M53, D133): the relay decided a waiting phone itself (`devices.confirm`, or `devices.revoke` from Settings ›
+ * Devices or the CLI), so the sharer's Needs action row for it has nothing left to decide. In-process only, never a tool.
+ */
+export const invitesJoinClosed = defineOperation({
+  id: 'invites.joinClosed',
+  kind: 'mutation',
+  description: 'In-process: a phone waiting on an invitation was let in or turned away outside Share; close its inbox row.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({}),
   error: InviteFailure,
 })
 
@@ -379,7 +427,9 @@ export const operations = [
   invitesApprove,
   invitesDeny,
   invitesCode,
+  invitesPhoneLink,
   invitesJoinRequested,
+  invitesJoinClosed,
   invitesAdmit,
   invitesRelayGuest,
 ] as const

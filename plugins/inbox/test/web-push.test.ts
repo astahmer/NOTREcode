@@ -13,6 +13,7 @@ import { WebPush, webPushCryptoLayer } from '../src/web-push/crypto.ts'
 import { endpointAllowed } from '../src/web-push/endpoints.ts'
 import { pushSettingsSection } from '../src/ui-metadata.ts'
 import { WebPushPayload } from '../src/web-push/plugin.ts'
+import { human } from '@notrecode/kernel-test/invocation'
 import { alice, aliceRef, bob, database } from './harness.ts'
 import { makePushStub, subscriptionInput } from './push-stub.ts'
 
@@ -70,7 +71,7 @@ const setup = (options: { readonly secret?: boolean; readonly categories?: Reado
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>
 
-const subscribe = (fixture: Fixture, input: { readonly path: string; readonly label?: string }, as: typeof alice | typeof bob = alice) => {
+const subscribe = (fixture: Fixture, input: { readonly path: string; readonly label?: string }, as: typeof alice = alice) => {
   fixture.stub.trust({ path: input.path, privateKey: fixture.device.privateKey, uaPublic: fixture.uaPublic, auth: fixture.auth })
   const subscription = subscriptionInput({
     stubOrigin: fixture.stub.origin,
@@ -82,9 +83,9 @@ const subscribe = (fixture: Fixture, input: { readonly path: string; readonly la
   return fixture.kernel.invoke(pushSubscribe, request).pipe(withInvocation(as))
 }
 
-const list = (kernel: Fixture['kernel'], as: typeof alice | typeof bob = alice) => kernel.invoke(pushList, {}).pipe(withInvocation(as))
+const list = (kernel: Fixture['kernel'], as: typeof alice = alice) => kernel.invoke(pushList, {}).pipe(withInvocation(as))
 
-const testPush = (kernel: Fixture['kernel'], as: typeof alice | typeof bob = alice) => kernel.invoke(pushTest, {}).pipe(withInvocation(as))
+const testPush = (kernel: Fixture['kernel'], as: typeof alice = alice) => kernel.invoke(pushTest, {}).pipe(withInvocation(as))
 
 const lastReceived = (stub: Fixture['stub']) => stub.received[stub.received.length - 1]
 
@@ -92,7 +93,7 @@ const lastReceived = (stub: Fixture['stub']) => stub.received[stub.received.leng
  * Waits until the delivery tap finished writing its row, so the test never tears the database down under a detached
  * tap (the assertion it enables is also stronger: the push was recorded, not only accepted by the stub).
  */
-const awaitDelivery = (kernel: Fixture['kernel'], as: typeof alice | typeof bob = alice) =>
+const awaitDelivery = (kernel: Fixture['kernel'], as: typeof alice = alice) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < 1_000; attempt++) {
       const listed = yield* list(kernel, as)
@@ -187,6 +188,24 @@ describe('web push subscriptions and delivery against a local push service', () 
         assert.deepStrictEqual(yield* fixture.kernel.invoke(pushUnsubscribe, { id: moved.id }).pipe(withInvocation(alice)), { removed: false })
         assert.deepStrictEqual(yield* fixture.kernel.invoke(pushUnsubscribe, { id: moved.id }).pipe(withInvocation(bob)), { removed: true })
         assert.deepStrictEqual((yield* list(fixture.kernel, bob)).subscriptions, [])
+      }),
+    ),
+  )
+
+  it.live('a guest keeps a handful of devices: an anyone link’s stranger cannot pile up rows, while a person keeps every device', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup()
+        const guest = human('guest:inv_open:7')
+        const paths = Array.from({ length: 8 }, (_, index) => `/push/guest-${index}`)
+        const ids: Array<string> = []
+        for (const path of paths) ids.push((yield* subscribe(fixture, { path, label: path }, guest)).id)
+        const kept = (yield* list(fixture.kernel, guest)).subscriptions.map(subscription => subscription.id)
+        assert.lengthOf(kept, 5, 'an invitation guest holds at most five subscriptions')
+        assert.include(kept, ids[ids.length - 1], 'the one just subscribed always stays')
+
+        for (const path of paths) yield* subscribe(fixture, { path: `${path}-alice`, label: path }, alice)
+        assert.lengthOf((yield* list(fixture.kernel, alice)).subscriptions, 8, 'a person’s own devices are never trimmed')
       }),
     ),
   )

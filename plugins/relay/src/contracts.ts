@@ -175,6 +175,11 @@ export const devicesConfirm = defineOperation({
 
 export const RelayStatus = Schema.Struct({
   relay: Schema.NullOr(Schema.String),
+  /**
+   * Whether relay.appUrl, the web app a phone opens from a pairing link, is set (M53, D133). A phone pairs only when both
+   * it and `relay` are, so Share offers Invite a phone only then. Optional for an older server, which never said.
+   */
+  appUrlSet: Schema.optionalKey(Schema.Boolean),
   rendezvous: Schema.String,
   installation: Schema.String,
   /** The `relays://…/<did>` URL paired installations reach this one at: set it as `plugins.builtin.federation.config.publicUrl` behind NAT. */

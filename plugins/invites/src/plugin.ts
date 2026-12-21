@@ -24,9 +24,11 @@ import {
   invitesApprove,
   invitesAudit,
   invitesCode,
+  invitesPhoneLink,
   invitesCreate,
   invitesDeny,
   invitesJoinRequested,
+  invitesJoinClosed,
   invitesLink,
   invitesList,
   invitesPending,
@@ -203,6 +205,20 @@ const decodeWebFailure = Schema.decodeUnknownOption(WebFailure)
 const decodeWrappedWebFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: WebFailure }))
 const WithMessage = Schema.Struct({ message: Schema.String })
 const decodeMessage = Schema.decodeUnknownOption(WithMessage)
+/**
+ * What `relay.status` says that Share needs (D133): a relay URL and the app page a phone opens, both of which a pairing
+ * link is minted from. A relay too old to say whether the page is set reads as not set, so the button never leads to a
+ * refusal.
+ */
+const decodePairingReady = Schema.decodeUnknownOption(Schema.Struct({ relay: Schema.String, appUrlSet: Schema.Literal(true) }))
+/** The relay's own refusal of a pairing, plain or wrapped: its message and hint are already worded for the sharer. */
+const decodeRefusal = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ error: Schema.Struct({ message: Schema.String, hint: Schema.String }) }),
+    Schema.Struct({ message: Schema.String, hint: Schema.String }),
+  ]),
+)
+const decodePairingLink = Schema.decodeUnknownOption(Schema.Struct({ link: Schema.String, expiresAt: Schema.Number }))
 const isUnknownOperation = (error: unknown) =>
   Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
 
@@ -257,6 +273,7 @@ const encodeBase32 = (bytes: Uint8Array, length: number): string => {
 }
 
 const prefixOf = (id: string) => `guest:${id}`
+const decodeThreadTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
 const guestOf = (id: string) => `guest:${id}:1`
@@ -396,6 +413,15 @@ const exposures = exposeTools({
       },
     },
     {
+      _tag: 'Tool',
+      operation: invitesPhoneLink.id,
+      title: 'Pair a phone for an invitation',
+      render: {
+        _tag: 'Text',
+        lines: ['open {link} on their phone · until {expiresAt|time}', 'Then compare the code the phone shows and approve it in Share or the inbox.'],
+      },
+    },
+    {
       _tag: 'Internal',
       operation: invitesAdmit.id,
       reason: 'invite plumbing: web-auth admits the browser an owner approved to view or comment on one thread; in-process only, never a tool',
@@ -404,6 +430,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: invitesRelayGuest.id,
       reason: 'invite plumbing: the relay asks which guest a phone paired from a named invitation speaks for; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesJoinClosed.id,
+      reason: 'invite plumbing: the relay closes the sharer’s row for a phone it let in or turned away itself; in-process only, never a tool',
     },
     {
       _tag: 'Internal',
@@ -706,6 +737,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (Option.isNone(output)) return 0
           const decoded = decodeRelayDevices(output.value)
           if (Option.isNone(decoded)) return yield* storage('devices.revokeInvited returned an unexpected answer')
+          // A phone still waiting had an inbox row for the sharer (M53); the revoked invitation leaves nothing to decide.
+          const at = yield* now
+          yield* Effect.forEach(decoded.value.devices, device => closeJoin(device.id, at), { discard: true })
 
           return decoded.value.devices.length
         })
@@ -938,7 +972,50 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             { concurrency: 4 },
           )
 
-          return { thread: thread ?? null, invites }
+          return { thread: thread ?? null, invites, ...((yield* phonesHere) ? { phones: true } : {}) }
+        })
+
+      /**
+       * D133: whether Invite a phone can work here, read in-process so the sheet needs no admin call: the relay is loaded
+       * with relay.url and relay.appUrl both set. Anything else (not loaded, either one unset, an error) leaves Share as it
+       * was, rather than offering a button whose press could only be refused.
+       */
+      const phonesHere = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const output = yield* kernel.invokeEncoded('relay.status', {}).pipe(Effect.option)
+        return Option.isSome(output) && Option.isSome(decodePairingReady(output.value))
+      })
+
+      /**
+       * D133: Share's Invite a phone. The relay's `devices.pair { invite, confirm: true }` checks the invitation through
+       * `invites.relayGuest` (manage, one person, live, nobody joined) and one phone per invitation; checking manage here
+       * first keeps a stranger's answer the same as for any other invitation op.
+       */
+      const phoneLink = (input: typeof invitesPhoneLink.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('devices.pair', { invite: row.id, confirm: true }).pipe(
+            Effect.catch(error => {
+              if (isUnknownOperation(error))
+                return Effect.fail(
+                  invalid(
+                    'phones pair through the relay, which is not loaded here',
+                    'Enable it with `notre plugins enable relay` and set relay.url and relay.appUrl, or share the link or a code instead.',
+                  ),
+                )
+              const refusal = decodeRefusal(error)
+              if (Option.isNone(refusal)) return Effect.fail(storage(messageOf(error)))
+              const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
+              return Effect.fail(invalid(reason.message, reason.hint))
+            }),
+          )
+          const pairing = decodePairingLink(output)
+          if (Option.isNone(pairing)) return yield* storage('devices.pair returned an unexpected answer')
+
+          return { id: row.id, link: pairing.value.link, expiresAt: pairing.value.expiresAt }
         })
 
       const unshareFailure = (error: unknown, row: StoredInvite) => {
@@ -1195,6 +1272,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               Effect.fail(storage(`the relay device ${device.name} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)),
             ),
           )
+          // The relay raised the sharer's inbox row under the device id (M53): Share's decision closes it as the inbox's does.
+          yield* closeJoin(device.id, yield* now)
 
           return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
         })
@@ -1283,6 +1362,23 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
+       * The invitation's thread title as its sharer reads it (D133): the sharer knows a thread by its title, not its id. Read
+       * as the sharer, since the caller is the waiting guest or the relay, who may not read it yet. Null when the thread is
+       * gone, unreadable, or threads is off; the row then names the id.
+       */
+      const sharerTitleOf = (row: StoredInvite) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('threads.get', { thread: row.thread })).pipe(
+          Effect.map(output => Option.getOrNull(Option.map(decodeThreadTitle(output), found => found.title))),
+          withInvocation({
+            participant: { id: row.created_by, kind: 'human' },
+            scope: { thread: row.thread },
+            correlationId: `invite-title:${row.id}`.slice(0, 200),
+          }),
+          Effect.provideService(CallerGrant, undefined),
+          Effect.orElseSucceed(() => null),
+        )
+
+      /**
        * D66: a browser waits on a named link, so its sharer hears of it where a web-auth sign-in request reaches its owner:
        * a blocking notification with Approve and Deny, the two words in the title. Best effort: the row also shows in Share.
        */
@@ -1293,6 +1389,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const at = yield* now
           if (row === null || !live(row, at)) return { notified: false }
           const who = row.name ?? 'A guest'
+          const on = input.device === undefined || input.device === null ? '' : ` on ${input.device}`
+          const decideBy = `Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`.`
+          const title = yield* sharerTitleOf(row)
+          const thread = title === null ? `thread ${row.thread}` : `“${title}”`
+          const browserBody = `${who} opened your link${on} and waits to join ${thread}. Check they see ${input.matchCode}. ${decideBy} The request expires in ten minutes.`
+          // A phone paired through the relay waits until its invitation ends, so it gets no ten minutes (M53).
+          const phoneBody = `${who} paired a phone${on} from your invitation and waits to join ${thread}. Check the phone shows ${input.matchCode}. ${decideBy}`
           const receipt = yield* asProducer(
             NotificationKinds.publish({
               kind: inviteJoinRequestKind,
@@ -1302,7 +1405,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               dedupeKey: inviteJoinDedupeKey(input.id),
               subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
               title: `${who} is waiting · ${input.matchCode}`,
-              body: `${who} opened your link${input.device === undefined || input.device === null ? '' : ` on ${input.device}`} and waits to join thread ${row.thread}. Check they see ${input.matchCode}. Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`. The request expires in ten minutes.`,
+              body: input.relay === true ? phoneBody : browserBody,
               actions: inviteJoinActions,
               occurredAt: at,
               expiresAt: input.expiresAt,
@@ -1379,7 +1482,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesApprove).impl({ name: 'invites', strength: 'default', run: decide('approve') }),
         contribute(invitesDeny).impl({ name: 'invites', strength: 'default', run: decide('deny') }),
         contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
+        contribute(invitesPhoneLink).impl({ name: 'invites', strength: 'default', run: phoneLink }),
         contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
+        contribute(invitesJoinClosed).impl({
+          name: 'invites',
+          strength: 'default',
+          run: input =>
+            Effect.as(
+              Effect.flatMap(now, at => closeJoin(input.id, at)),
+              {},
+            ),
+        }),
         contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
         contribute(invitesRelayGuest).impl({ name: 'invites', strength: 'default', run: relayGuest }),
         whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),

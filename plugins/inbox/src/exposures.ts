@@ -142,6 +142,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'notifications.deliver', reason: 'internal to the inbox plugin: delivery channels observe it' },
 
+  {
+    _tag: 'Internal',
+    operation: 'push.forget',
+    reason: 'relay plumbing: a guest phone that is gone takes its push subscriptions with it; in-process only, never a tool',
+  },
+
   { _tag: 'Internal', operation: 'notifications.terminal', reason: 'tool and process output carries terminal notifications into it' },
 
   { _tag: 'Internal', operation: 'notify.act', reason: 'delivery seam: applies a notification action as the local event recipient' },

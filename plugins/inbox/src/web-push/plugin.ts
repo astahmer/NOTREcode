@@ -1,5 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
@@ -12,6 +14,7 @@ import { WebPush, webPushCryptoLayer } from './crypto.ts'
 import {
   PushEndpointNotAllowed,
   PushNotConfigured,
+  pushForget,
   pushList,
   pushOperations,
   pushPublicKey,
@@ -37,7 +40,31 @@ export interface WebPushOptions {
   readonly resolveSecret?: ((ref: string) => Effect.Effect<string, unknown>) | undefined
   /** The HTTP client; default fetch. A test injects its stub here. */
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
+  /**
+   * The installation owner's participant id (the configured `participant`, which the inbox files the owner's rows
+   * under). A phone the owner named their own (`devices.trust --owner`) is pushed that participant's rows too (D132).
+   * Absent: the relay's owner phones are pushed only what is addressed to their own key, as before.
+   */
+  readonly owner?: string | undefined
 }
+
+/**
+ * What web-push reads of `devices.list` to find the owner's own phones (D132): a phone keeps its subscriptions under the
+ * key it calls as, and only its standing today says whether it carries the owner's rows.
+ */
+const OwnerDevices = Schema.Struct({
+  devices: Schema.Array(
+    Schema.Struct({
+      did: Schema.String,
+      owner: Schema.Boolean,
+      confirmedAt: Schema.NullOr(Schema.Number),
+      revokedAt: Schema.NullOr(Schema.Number),
+      expiresAt: Schema.NullOr(Schema.Number),
+      guest: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+})
+const decodeOwnerDevices = Schema.decodeUnknownEffect(OwnerDevices)
 
 /**
  * The payload a push carries: enough for the service worker to show the notification and open the right thread, and
@@ -137,6 +164,13 @@ const goneHint =
   'The push service answers 404/410 for a subscription the browser revoked; the row is deleted, and the user re-enables push in Settings → Notifications.'
 
 /** Any other refusal keeps the row and counts it, so `push.list` shows a device that stopped receiving. */
+/**
+ * How many subscriptions an invitation's guest keeps (M53, D132). A guest of a link for anyone is a stranger the owner
+ * never met, so each subscribe would otherwise add a row to the owner's database without end; a person on a phone, a
+ * tablet and a laptop fits, and the oldest beyond it is dropped. A person's own devices are never trimmed.
+ */
+export const guestSubscriptionLimit = 5
+
 const refusedHint = 'Run push.test to see the failure count, then re-enable push on that device in Settings → Notifications if it is stale.'
 
 const viewOf = (subscription: PushSubscription, endpoint?: string): PushSubscriptionView => {
@@ -336,16 +370,23 @@ export const webPushPlugin = (options: WebPushOptions) =>
           ),
         )
 
-      /** Every subscription of one participant the router lets through, outbound, at most four at a time. */
+      /**
+       * Every subscription of one participant the router lets through, outbound, at most four at a time. `alsoUnder` names
+       * other participants whose subscriptions carry this one's rows (the owner's own phones, D132); the router still
+       * decides each of them as a device of `participant`, so the owner's rules and quiet hours hold on the phone too.
+       */
       const pushToParticipant = (input: {
         readonly participant: string
         readonly payload: PushPayload
         readonly urgency: 'high' | 'normal'
         readonly event?: DeliveredEvent | undefined
+        readonly alsoUnder?: ReadonlyArray<string> | undefined
       }) =>
         Effect.gen(function* () {
           const configured = yield* vapid
-          const stored = yield* store.list(input.participant)
+          const own = yield* store.list(input.participant)
+          const borrowed = yield* Effect.forEach(input.alsoUnder ?? [], store.list)
+          const stored = [...own, ...borrowed.flat()]
           const event = input.event
           // Each subscription is one device: its id is the device a per-device rule or quiet window names.
           const subscriptions =
@@ -362,6 +403,57 @@ export const webPushPlugin = (options: WebPushOptions) =>
           )
         })
 
+      /**
+       * Whether an invitation's guest may still read the thread a row belongs to, asked as that guest (M53, D132). A guest
+       * whose invitation was revoked keeps its subscription row, and a run it started may still ask it something; the thread
+       * it lost stays at the server. Anything but a readable thread is a no, so a guest is never pushed on a doubt. A person
+       * is not asked: their rows are pushed as before.
+       */
+      const guestReads = (participant: string, thread: string | null) =>
+        !isGuestSubject(participant) || thread === null
+          ? Effect.succeed(true)
+          : Effect.flatMap(Effect.service(Kernel), kernel =>
+              kernel.invokeEncoded('threads.get', { thread }).pipe(
+                withInvocation({ participant: { id: participant, kind: 'human' }, scope: {}, correlationId: `push:${thread}` }),
+                Effect.provideService(CallerGrant, undefined),
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            )
+
+      /**
+       * The keys of the owner's own relay phones, for a row addressed to the owner (D132). The relay authenticates such a
+       * phone as its own `did:key` with the owner's standing, so its subscription is filed under that key, and the owner's
+       * rows are filed under the owner. The standing is read at each push rather than copied at subscribe time: a phone
+       * whose standing was withdrawn, or that was revoked or expired, is not in the list, so a lost phone hears nothing
+       * more of the owner's. Nothing for any other participant, and nothing when the relay is not loaded.
+       */
+      const ownerPhones = (participant: string): Effect.Effect<ReadonlyArray<string>, never, Kernel> =>
+        options.owner === undefined || participant !== options.owner
+          ? Effect.succeed([])
+          : Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const listed = yield* kernel
+                .invokeEncoded('devices.list', {})
+                .pipe(
+                  withInvocation({ participant: { id: participant, kind: 'human' }, scope: {}, correlationId: 'push:owner-phones' }),
+                  Effect.provideService(CallerGrant, undefined),
+                  Effect.flatMap(decodeOwnerDevices),
+                )
+              const now = yield* Clock.currentTimeMillis
+              return listed.devices
+                .filter(
+                  device =>
+                    device.owner &&
+                    (device.guest ?? null) === null &&
+                    device.confirmedAt !== null &&
+                    device.revokedAt === null &&
+                    (device.expiresAt === null || device.expiresAt > now),
+                )
+                .map(device => device.did)
+                .filter(did => did !== participant)
+            }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
       return [
         contribute(notificationsDeliver).observe({
           name: 'push',
@@ -371,12 +463,20 @@ export const webPushPlugin = (options: WebPushOptions) =>
             // The route decides where a notification goes, exactly like the desktop tap: a row that names `push`
             // is pushed even when its category left it out of the in-app badge.
             if (!notify || item.participant.kind !== 'human' || !route.channels.includes('push')) return Effect.void
-            return pushToParticipant({
-              participant: item.participant.id,
-              payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
-              urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
-              event: event.input.event,
-            }).pipe(
+            return guestReads(item.participant.id, item.thread).pipe(
+              Effect.flatMap(reads =>
+                reads
+                  ? Effect.flatMap(ownerPhones(item.participant.id), alsoUnder =>
+                      pushToParticipant({
+                        participant: item.participant.id,
+                        payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
+                        urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
+                        event: event.input.event,
+                        alsoUnder,
+                      }),
+                    )
+                  : Effect.void,
+              ),
               Effect.asVoid,
               // A push is best effort: the row is already in the inbox, so a dead device never fails the send.
               Effect.catch(error =>
@@ -413,8 +513,24 @@ export const webPushPlugin = (options: WebPushOptions) =>
                 auth: input.keys.auth,
                 label: input.label ?? null,
               })
+              if (isGuestSubject(invocation.participant.id)) {
+                const others = (yield* store.list(invocation.participant.id)).filter(subscription => subscription.id !== stored.id)
+                yield* Effect.forEach(others.slice(guestSubscriptionLimit - 1), subscription => store.removeById(subscription.id), { discard: true })
+              }
 
               return viewOf(stored, input.endpoint)
+            }),
+        }),
+        contribute(pushForget).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (!isGuestSubject(input.participant)) return { removed: 0 }
+              const rows = yield* store.list(input.participant)
+              yield* Effect.forEach(rows, subscription => store.removeById(subscription.id), { discard: true })
+
+              return { removed: rows.length }
             }),
         }),
         contribute(pushList).impl({
