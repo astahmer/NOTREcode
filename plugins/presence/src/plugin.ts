@@ -824,8 +824,9 @@ const makePresence = (options: {
       const seen = all.flatMap((watcher): ReadonlyArray<Watcher> => {
         if (watcher.participant === caller.id) return invisible.has(caller.id) ? [{ ...watcher, invisible: true }] : [watcher]
         if (invisible.has(watcher.participant)) return []
-        // "Don't show when I'm idle": present for others, never faded nor aged; the person still reads its own age.
-        return hidingIdle.has(watcher.participant) ? [{ ...watcher, stale: false, ageMillis: 0, hidesIdle: true }] : [watcher]
+        // "Don't show when I'm idle": present for others, never faded nor aged (its last beat would give the age back);
+        // the person still reads its own age.
+        return hidingIdle.has(watcher.participant) ? [{ ...watcher, stale: false, seenAt: now, ageMillis: 0, hidesIdle: true }] : [watcher]
       })
 
       // Hiding where also hides whom one follows: following someone is where one is. A hidden presenter is never announced.
