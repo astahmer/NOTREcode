@@ -41,22 +41,30 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
     })
   })
 
+/** What the page keeps under `notrecode.session`, of which this test sends the token. */
+const KeptSession = Schema.fromJsonString(Schema.Struct({ token: Schema.optionalKey(Schema.String) }))
+
 /** An operation with the session this page holds, straight to the server: an answer or a refusal is the server's own. */
-const invokeWithPageSession = (page: Page, operation: string, body: object) =>
-  Effect.promise(() =>
-    page.evaluate(
-      async ({ operation, body }) => {
-        const kept = JSON.parse(globalThis.localStorage.getItem('notrecode.session') ?? '{}') as { token?: string }
-        const response = await fetch(`/invoke/${operation}`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${kept.token ?? ''}`, 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-        return { status: response.status, text: await response.text(), held: typeof kept.token === 'string' && kept.token !== '' }
-      },
-      { operation, body },
-    ),
-  )
+const invokeWithPageSession = (page: Page, operation: string, body: Schema.Json) =>
+  Effect.gen(function* () {
+    const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') ?? '{}'))
+    const token = (yield* Schema.decodeUnknownEffect(KeptSession)(kept)).token ?? ''
+    const answer = yield* Effect.promise(() =>
+      page.evaluate(
+        async ({ operation, body, token }) => {
+          const response = await fetch(`/invoke/${operation}`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          return { status: response.status, text: await response.text() }
+        },
+        { operation, body, token },
+      ),
+    )
+
+    return { ...answer, held: token !== '' }
+  })
 
 describe('web: a View invitation for someone outside the team (C8)', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -148,7 +156,7 @@ describe('web: a View invitation for someone outside the team (C8)', () => {
           )
           const own = yield* invokeWithPageSession(vi, 'artifacts.get', { id: reviewFile, include: 'text' })
           assert.strictEqual(own.status, 200, `the invited thread’s file opens: ${own.text}`)
-          const elsewhere: ReadonlyArray<readonly [string, object]> = [
+          const elsewhere: ReadonlyArray<readonly [string, Schema.Json]> = [
             ['threads.get', { thread: teamThread }],
             ['messages.list', { thread: teamThread }],
             ['comments.list', { thread: teamThread }],

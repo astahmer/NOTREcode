@@ -166,6 +166,9 @@ const Reach = Schema.Struct({
 })
 type Reach = typeof Reach.Type
 
+/** What Share learns from one profile read, by participant: names, pictures (`data:` URLs) and which ones are agents. */
+type ProfileReads = { names: Record<string, string>; pictures: Record<string, string>; agents: Record<string, ProfileAgent> }
+
 /** One of the caller's organizations, offered under Invite by name (D73): its name and how many members it has. */
 export const OrgChoice = Schema.Struct({ id: Schema.String, name: Schema.String, members: Schema.NullOr(Schema.Number) })
 export type OrgChoice = typeof OrgChoice.Type
@@ -405,7 +408,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                     })),
                   ),
                 ),
-                Effect.orElseSucceed((): { names: Record<string, string>; pictures: Record<string, string>; agents: Record<string, ProfileAgent> } => ({
+                Effect.orElseSucceed((): ProfileReads => ({
                   names: {},
                   pictures: {},
                   agents: {},
@@ -1762,8 +1765,8 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         access,
         invites: [...invites],
         names: { ...names },
-        pictures: { ...(pictures ?? {}) },
-        agents: { ...(agents ?? {}) },
+        pictures: { ...pictures },
+        agents: { ...agents },
         links: { ...links },
         now,
         reach,

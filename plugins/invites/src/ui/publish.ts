@@ -105,7 +105,7 @@ export const PublishMessage = UiSchema.TaggedEnum({
 export type PublishMessage = typeof PublishMessage.Type
 
 /** Whether the server lets this person publish, in words, with who can change it; `null` when they may. */
-export const refusalOf = (preview: SharePreview): string | null => {
+const refusalOf = (preview: SharePreview): string | null => {
   if (preview.policy.publish === 'off')
     return 'Public pages are turned off on this server (share-links publicPages: off). The installation owner can turn them on in Settings.'
   if (preview.policy.publish === 'admins-only')
