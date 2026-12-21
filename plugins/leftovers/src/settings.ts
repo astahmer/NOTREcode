@@ -5,10 +5,10 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 
 /** What `plugins.builtin.leftovers.config` holds. */
 export const LeftoversSettings = Schema.Struct({
-  /** The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs. */
+  /** The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs. */
   kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
     description:
-      'The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs.',
+      'The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs.',
   }),
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({

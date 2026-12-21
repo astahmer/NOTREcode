@@ -36,11 +36,8 @@ export const listInbox = (kernel: KernelShape, input: typeof inboxList.input.Typ
 
 export const countsInbox = (kernel: KernelShape, as: Invocation = alice) => kernel.invoke(inboxCounts, {}).pipe(withInvocation(as))
 
-export const notify = (
-  kernel: KernelShape,
-  input: { readonly participant: ParticipantRef; readonly title: string; readonly body: string; readonly url?: string; readonly thread?: string },
-  as: Invocation = alice,
-) => kernel.invoke(notificationsSend, input).pipe(withInvocation(as))
+export const notify = (kernel: KernelShape, input: typeof notificationsSend.input.Type, as: Invocation = alice) =>
+  kernel.invoke(notificationsSend, input).pipe(withInvocation(as))
 
 /** Opens a subscription that lives until the test scope closes; returns its first event and a way to take the next ones. */
 const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>

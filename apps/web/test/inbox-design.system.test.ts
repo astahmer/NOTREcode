@@ -18,7 +18,7 @@ import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/
 /**
  * The Notifications panel as a person meets it: one head per row that names what the row asks of them, the evidence in a
  * well of its own, and the decisions the row already carries — the primary one first, Deny keeping its own label. A
- * failed row says `Failed`, never `Needs you`, though it still needs them. Loading, a failed read and an empty inbox are
+ * failed row says `Failed`, never `Needs you`. Loading, a failed read and an empty inbox are
  * exclusive: a read that broke never claims there is nothing.
  *
  * The last test measures the phone (`apps/web/DESIGN.md`, "Phone" 2 and 4: 44 px targets, no horizontal page overflow,
@@ -123,7 +123,7 @@ describe('the Notifications panel', () => {
       panel
         .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
         .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
-        // `needsYou` is true for a failure too; the row still says which, so the word never collapses into "Needs you".
+        // A failure is a run to inspect, not a decision: its row says which, never "Needs you"..
         .expect(Locator.inside(failed, Locator.attr('data-part', 'state')))
         .toHaveText('Failed')
         .expect(Locator.inside(failed, Locator.attr('data-decision')))

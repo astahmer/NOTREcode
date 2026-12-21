@@ -19,7 +19,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { inboxSettled } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
+import { countOf, emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
@@ -159,7 +159,7 @@ export class RunAnswer extends Command.Service<RunAnswer>()('notification-inbox/
 
 /** Mark read, Archive and Mark all read: the bell's writes, answered once; the watch redraws the rest. */
 export class Write extends Command.Service<Write>()('notification-inbox/Write', {
-  args: { write: InboxWrite, ids: Schema.Array(Schema.String) },
+  args: { write: InboxWrite, ids: Schema.Array(Schema.String), view: Schema.optionalKey(InboxFilter) },
   success: InboxMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -298,8 +298,8 @@ const styles = {
 const partId = (item: InboxItem, part: string) => `inbox-${part}-${item.id.replace(/[^\w-]/gu, '-')}`
 
 /**
- * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run needs
- * them too, and calling it "Needs you" would lose the one thing they must know about it.
+ * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run is not a
+ * decision, and calling it "Needs you" would hide what it is.
  */
 const stateLabels = {
   needsApproval: 'Needs you',
@@ -417,11 +417,10 @@ const Definition = Html.component({
 const toggled = (list: ReadonlyArray<string>, id: string) => (list.includes(id) ? list.filter(each => each !== id) : [...list, id])
 
 /** Reads shown before the server answers, as the bell's: the rows and the tab counts flip at the press. */
-const readNow = (model: { items: ReadonlyArray<InboxItem>; counts: TabCounts }, ids: ReadonlyArray<string> | 'all') => {
-  const reads = (item: InboxItem) => item.status === 'unread' && (ids === 'all' || ids.includes(item.id))
+const readNow = (model: { items: ReadonlyArray<InboxItem>; counts: TabCounts }, ids: ReadonlyArray<string>) => {
+  const reads = (item: InboxItem) => item.status === 'unread' && ids.includes(item.id)
   const items = model.items.map(item => (reads(item) ? { ...item, status: 'read' as const } : item))
-  if (ids === 'all') return { items, counts: noCounts }
-  return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads).map(item => item.kind) }) }
+  return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads) }) }
 }
 
 export const NotificationInboxNoDeps = Definition.make({
@@ -493,10 +492,17 @@ export const NotificationInboxNoDeps = Definition.make({
       const archived = $.model.items.filter(item => ids.includes(item.id))
       return $.evolve({
         items: $.model.items.filter(item => !ids.includes(item.id)),
-        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: archived.filter(item => item.status === 'unread').map(item => item.kind) }),
+        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: archived.filter(item => item.status === 'unread') }),
       }).run(Write.make({ write: 'archive', ids }))
     },
-    PressedReadAll: $ => $.evolve(readNow($.model, 'all')).run(Write.make({ write: 'readAll', ids: [] })),
+    PressedReadAll: $ => {
+      const unread = $.model.items.filter(item => item.status === 'unread')
+      const items = $.model.items.map(item => (item.status === 'unread' ? { ...item, status: 'read' as const } : item))
+      return $.evolve({
+        items,
+        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: unread }),
+      }).run(Write.make({ write: 'readAll', ids: [], view: $.model.view }))
+    },
     Written: $ => $,
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
@@ -836,7 +842,7 @@ export const NotificationInboxNoDeps = Definition.make({
                 .class(panelClasses.list)
                 .children(model.answered.map(item => row({ item, members: [item], firstAt: item.createdAt }))),
             )
-    const anyUnread = model.counts.unread > 0 || model.items.some(item => item.status === 'unread')
+    const anyUnread = countOf(model.counts, model.view) > 0 || model.items.some(item => item.status === 'unread')
     return h.section
       .attr('id', 'notification-inbox')
       .attr('data-panel-page', '')

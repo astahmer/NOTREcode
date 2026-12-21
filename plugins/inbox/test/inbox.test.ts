@@ -8,7 +8,7 @@ import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/cont
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Effect, Option, Queue, Ref, Stream } from 'effect'
+import { Deferred, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
@@ -25,6 +25,7 @@ import {
   notificationsRoute,
   notificationsSend,
 } from '../src/contracts.ts'
+import { NotificationKinds, notifyPublish } from '@notrecode/runtime-contracts/notifications'
 import { inboxPlugin, makeInboxPlugin } from '../src/index.ts'
 import { PanelBadges } from '@notrecode/runtime-contracts/ui'
 import { notificationsPanel, unreadStatus } from '../src/ui-metadata.ts'
@@ -72,6 +73,60 @@ const deliveryCapture = Effect.gen(function* () {
 })
 
 const plugins = () => [threadsPlugin, runsPlugin(), inboxPlugin, fixtureKinds()]
+
+const goalKind = NotificationKinds.define({
+  id: 'goals.stopped',
+  title: 'A goal stopped',
+  version: 1,
+  producer: 'goals',
+  severity: 'failed',
+  payload: Schema.String,
+})
+const goalEvent = {
+  schemaVersion: 1,
+  eventId: 'goal-one',
+  producer: goalKind.producer,
+  kind: goalKind.id,
+  kindVersion: goalKind.version,
+  severity: goalKind.severity,
+  sourceRevision: 1,
+  occurredAt: 1,
+  audience: { _tag: 'Participant', participant: 'alice' },
+  subject: { kind: 'goal', id: 'goal-one' },
+  title: 'Goal paused: stalled',
+  body: 'Resume the goal.',
+  payload: 'stalled',
+  actions: [],
+  groupKey: 'goals',
+  dedupeKey: 'goal-one',
+} satisfies typeof notifyPublish.input.Type
+
+const mailKind = NotificationKinds.define({
+  id: 'mail.received',
+  title: 'Agent mail arrives',
+  version: 1,
+  producer: 'agent-mail',
+  severity: 'info',
+  payload: Schema.String,
+})
+const mailEvent = {
+  schemaVersion: 1,
+  eventId: 'mail-one',
+  producer: mailKind.producer,
+  kind: mailKind.id,
+  kindVersion: mailKind.version,
+  severity: mailKind.severity,
+  sourceRevision: 1,
+  occurredAt: 1,
+  audience: { _tag: 'Participant', participant: 'alice' },
+  subject: { kind: 'mail', id: 'mail-one' },
+  title: 'Message from bob',
+  body: 'Can you check this?',
+  payload: 'hello',
+  actions: [],
+  groupKey: 'mail',
+  dedupeKey: 'mail-one',
+} satisfies typeof notifyPublish.input.Type
 
 const snapshotOf = (event: InboxEvent) => {
   assert.strictEqual(event._tag, 'Snapshot')
@@ -138,7 +193,7 @@ describe('attention inbox', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('a failed run creates a needs-you row for the thread creator with the failure reason', () =>
+  it.live('a failed run lands in Agents, never Needs action, with the failure reason', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus(plugins())
       const thread = yield* createThread(kernel)
@@ -150,8 +205,72 @@ describe('attention inbox', () => {
       const failed = yield* takeUntil(inbox.next, upsertedByKind('failed')).pipe(Effect.map(openedOf))
       assert.strictEqual(failed.item.runId, run.runId)
       assert.strictEqual(failed.item.body, run.reason)
-      assert.strictEqual(failed.item.needsYou, true)
-      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 1)
+      assert.strictEqual(failed.item.needsYou, false)
+      assert.deepInclude(yield* countsInbox(kernel), { unread: 1, needsYou: 0, needsAction: 0, agents: 1 })
+      assert.deepStrictEqual((yield* listInbox(kernel, { view: 'needs-action' })).items, [])
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, { view: 'agents' })).items.map(item => item.runId),
+        [run.runId],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a paused goal waits in Agents, never Needs action', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ notificationKinds: [{ kind: goalKind, owner: aliceRef }] }),
+        fixtureKinds(),
+      ])
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      yield* kernel.invoke(notifyPublish, goalEvent).pipe(withInvocation(alice))
+      const paused = yield* takeUntil(inbox.next, event => event._tag === 'Upserted' && event.item.title === goalEvent.title).pipe(Effect.map(openedOf))
+      assert.deepInclude(paused.item, { kind: 'failed', needsYou: false, status: 'unread' })
+      assert.deepStrictEqual((yield* listInbox(kernel, { view: 'needs-action' })).items, [])
+      assert.deepStrictEqual(
+        (yield* listInbox(kernel, { view: 'agents' })).items.map(item => item.id),
+        [paused.item.id],
+      )
+      assert.deepInclude(yield* countsInbox(kernel), { unread: 1, needsYou: 0, needsAction: 0, agents: 1 })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('an agent notice waits in Agents; mail to the human and mentions stay in For you', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ notificationKinds: [{ kind: mailKind, owner: aliceRef }] }),
+        fixtureKinds(),
+      ])
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      yield* send(kernel, thread.id, '@alice can you look', bob)
+      yield* takeUntil(inbox.next, upsertedByKind('mentioned'))
+      const notice = yield* notify(kernel, {
+        participant: aliceRef,
+        title: 'Agent CLI asks',
+        body: 'Claude Code asked for attention',
+        source: { kind: 'agent', id: 'claude-code' },
+      })
+      yield* takeUntil(inbox.next, event => event._tag === 'Upserted' && event.item.id === notice.id)
+      yield* kernel.invoke(notifyPublish, mailEvent).pipe(withInvocation(alice))
+      const mail = yield* takeUntil(inbox.next, event => event._tag === 'Upserted' && event.item.notification?.kind === 'mail.received').pipe(
+        Effect.map(openedOf),
+      )
+
+      const titlesIn = (view: 'for-you' | 'needs-action' | 'agents') =>
+        Effect.map(listInbox(kernel, { view }), page => page.items.map(item => item.title).toSorted())
+      assert.deepStrictEqual(yield* titlesIn('for-you'), ['Mentioned in Fix login', 'Message from bob'])
+      assert.deepStrictEqual(yield* titlesIn('needs-action'), [])
+      assert.deepStrictEqual(yield* titlesIn('agents'), ['Agent CLI asks'])
+      assert.deepInclude(mail.item, { kind: 'notification', needsYou: false })
+      assert.deepInclude(yield* countsInbox(kernel), { unread: 3, needsYou: 0, forYou: 2, needsAction: 0, agents: 1 })
     }).pipe(Effect.provide(database)),
   )
 
@@ -178,9 +297,10 @@ describe('attention inbox', () => {
 
       const rows = (yield* listInbox(kernel, { status: 'all' })).items
       assert.deepStrictEqual(rows.map(row => row.runId).sort(), [finished.runId, failed.runId].sort())
+      assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all', view: 'needs-action' })).items, [])
       assert.deepStrictEqual(
-        (yield* listInbox(kernel, { status: 'all', view: 'needs-action' })).items.map(row => row.runId),
-        [failed.runId],
+        (yield* listInbox(kernel, { status: 'all', view: 'agents' })).items.map(row => row.runId).toSorted(),
+        [finished.runId, failed.runId].toSorted(),
       )
       assert.strictEqual((yield* countsInbox(kernel)).unread, 2)
     }).pipe(Effect.provide(database)),
@@ -265,13 +385,13 @@ describe('attention inbox', () => {
       yield* send(kernel, thread.id, 'hey @bob and @Claude: please look', alice)
 
       const bobMention = yield* takeUntil(bobInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
-      assert.deepInclude(bobMention.item, { thread: thread.id, participant: bobRef, needsYou: true, title: 'Mentioned in Fix login' })
+      assert.deepInclude(bobMention.item, { thread: thread.id, participant: bobRef, needsYou: false, title: 'Mentioned in Fix login' })
       // M37: the row names who wrote it, so it shows their picture.
       assert.deepStrictEqual(bobMention.item.from, aliceRef)
       assert.include(bobMention.item.body, 'hey @bob and @Claude')
 
       const claudeMention = yield* takeUntil(claudeInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
-      assert.deepInclude(claudeMention.item, { participant: { id: 'claude', kind: 'agent', installation: null }, needsYou: true })
+      assert.deepInclude(claudeMention.item, { participant: { id: 'claude', kind: 'agent', installation: null }, needsYou: false })
 
       // The author is never notified of their own mention; nobody else in the thread gets a row.
       assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' })).items, [])
@@ -298,16 +418,16 @@ describe('attention inbox', () => {
 
       const kindsIn = (view: 'for-you' | 'needs-action' | 'agents') =>
         Effect.map(listInbox(kernel, { view }), page => page.items.map(item => item.kind).toSorted())
-      assert.deepStrictEqual(yield* kindsIn('for-you'), ['mentioned', 'notification'])
-      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['failed', 'needsApproval'])
-      assert.deepStrictEqual(yield* kindsIn('agents'), ['finished'])
+      assert.deepStrictEqual(yield* kindsIn('for-you'), ['mentioned'])
+      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'])
+      assert.deepStrictEqual(yield* kindsIn('agents'), ['failed', 'finished', 'notification'])
       const counts = yield* countsInbox(kernel)
-      assert.deepInclude(counts, { unread: 5, forYou: 2, needsAction: 2, agents: 1 })
+      assert.deepInclude(counts, { unread: 5, needsYou: 1, forYou: 1, needsAction: 1, agents: 3 })
       assert.strictEqual(PanelBadges.countOf(counts, notificationsPanel.badge.field), 5, 'the panel badge counts every tab, as the bell does')
       assert.strictEqual(PanelBadges.countOf(counts, unreadStatus.query.field), 5, 'the status line’s ✉ counts what the bell counts')
       yield* kernel.invoke(inboxMarkAllRead, {}).pipe(withInvocation(alice))
       assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 0, agents: 0 })
-      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['failed', 'needsApproval'], 'a tab lists read rows too, as long as they are active')
+      assert.deepStrictEqual(yield* kindsIn('needs-action'), ['needsApproval'], 'a tab lists read rows too, as long as they are active')
     }).pipe(Effect.provide(database)),
   )
 
@@ -346,6 +466,32 @@ describe('attention inbox', () => {
       const foreign = yield* Effect.flip(kernel.invoke(inboxMarkRead, { ids: [second.id] }).pipe(withInvocation(bob)))
       assert.strictEqual(foreign._tag, 'InboxItemNotFound')
       assert.deepStrictEqual(foreign._tag === 'InboxItemNotFound' && foreign.ids, [second.id])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('markAllRead with a view marks only that tab read and leaves the others unread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const thread = yield* createThread(kernel)
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+      yield* send(kernel, thread.id, '@alice can you look', bob)
+      yield* takeUntil(inbox.next, upsertedByKind('mentioned'))
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+
+      const first = yield* kernel.invoke(inboxMarkAllRead, { view: 'for-you' }).pipe(withInvocation(alice))
+      assert.strictEqual(first.marked, 1)
+      assert.deepInclude(yield* countsInbox(kernel), { forYou: 0, needsAction: 1, unread: 1 })
+      const kept = yield* listInbox(kernel, { status: 'all' })
+      assert.deepStrictEqual(kept.items.map(item => [item.kind, item.status]).toSorted(), [
+        ['mentioned', 'read'],
+        ['needsApproval', 'unread'],
+      ])
+
+      const rest = yield* kernel.invoke(inboxMarkAllRead, { view: 'needs-action' }).pipe(withInvocation(alice))
+      assert.strictEqual(rest.marked, 1)
+      assert.strictEqual((yield* countsInbox(kernel)).unread, 0)
     }).pipe(Effect.provide(database)),
   )
 

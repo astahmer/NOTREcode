@@ -798,6 +798,7 @@ const kindLabels = new Map<string, string>(
     workspace: 'thread copy',
     'unlanded-thread': 'idle thread',
     'jj-workspace': 'jj workspace',
+    'git-lock': 'git lock',
     process: 'process',
     run: 'run',
     artifact: 'artifact',

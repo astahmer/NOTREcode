@@ -1,6 +1,6 @@
 import type { NotificationEvent, ResolveEvent } from '@notrecode/runtime-contracts/notifications'
 import type { Migration } from '@notrecode/storage'
-import { transaction } from '@notrecode/storage'
+import { rewriteInBatches, transaction } from '@notrecode/storage'
 import { Effect, Match, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@notrecode/threads/contracts'
@@ -10,14 +10,14 @@ import {
   InboxAnchor,
   type InboxItem,
   InboxItemNotFound,
-  inboxTabs,
   InboxStorageFailure,
   ItemStatus,
+  mailNoticeKind,
   needsYou,
   NotificationSource,
 } from './contracts.ts'
 import { CenterModel, Notice } from './center/model.ts'
-import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
+import { InboxSnooze, type InboxTab, type InboxView } from './center/storage-contract.ts'
 import { NotificationResolution } from '@notrecode/runtime-contracts/notifications'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -136,6 +136,24 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '008-inbox-from',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN from_participant TEXT`).pipe(Effect.asVoid),
   },
+  // Decisions are the only rows `needs_you` marks now (a mention, a reply and a failure no longer do); a ready notice
+  // with actions is a decide ask. After the anchor and writer columns: the runner applies missing ids in list order.
+  rewriteInBatches({
+    id: '007-inbox-tabs-decisions',
+    table: 'inbox_items',
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        sql`UPDATE inbox_items SET kind = 'needsApproval'
+          WHERE rowid > ${after} AND rowid <= ${upTo} AND producer IS NOT NULL AND kind = 'finished'
+            AND json_extract(notice, '$.severity') = 'ready' AND json_array_length(json_extract(notice, '$.actions')) > 0`.pipe(
+          Effect.andThen(
+            sql`UPDATE inbox_items SET needs_you = CASE WHEN kind = 'needsApproval' THEN 1 ELSE 0 END
+                WHERE rowid > ${after} AND rowid <= ${upTo}`,
+          ),
+          Effect.asVoid,
+        ),
+      ),
+  }),
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -327,19 +345,25 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
   const active = (now: number) => sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})
     AND (snooze IS NULL OR snoozed_until <= ${now})`
 
+  const tabWhere = (tab: InboxTab) => {
+    if (tab === 'for-you') return sql`(kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = ${mailNoticeKind}))`
+    if (tab === 'needs-action') return sql`kind = 'needsApproval'`
+    return sql`(kind IN ('failed', 'finished') OR (kind = 'notification' AND (notice_kind IS NULL OR notice_kind <> ${mailNoticeKind})))`
+  }
+
   const where = (filter: ListFilter) => {
     const view = filter.view ?? filter.status
     return sql.and([
       ownedBy(filter.participant),
       ...(view === 'unread' ? [sql`status = 'unread'`, active(filter.now)] : []),
       ...(view === 'needs-you' ? [sql`needs_you = 1`, active(filter.now)] : []),
-      ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [sql.in('kind', [...inboxTabs[view]]), active(filter.now)] : []),
+      ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [tabWhere(view), active(filter.now)] : []),
       ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
       // Closed as resolved with no action left: the producer rewrote the row into its outcome before closing it (M68).
       // Only a kind that declares decisions: a closed question or a recovered failure has no action either.
       ...(view === 'answered'
         ? [
-            sql.in('kind', [...inboxTabs['needs-action']]),
+            tabWhere('needs-action'),
             (filter.answerable ?? []).length === 0
               ? sql`0`
               : sql.or((filter.answerable ?? []).map(entry => sql`(producer = ${entry.producer} AND notice_kind = ${entry.kind})`)),
@@ -432,7 +456,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       const reopening = prior?.resolved_at != null || (prior?.expires_at != null && prior.expires_at <= now)
       const changed = reopening || prior?.detail !== fingerprint.detail
       const notice = yield* Schema.encodeEffect(NoticeJson)(CenterModel.noticeOf(event))
-      const kind = CenterModel.attentionFor(event.severity)
+      const kind = CenterModel.attentionFor(event.severity, event.actions)
       const id = prior?.id ?? WallClock.randomId()
       const archived = material || reopening ? null : (prior?.archived_at ?? null)
       const resetSnooze = material && prior?.snooze?._tag === 'UntilChange'
@@ -737,8 +761,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const rows = yield* Effect.flatMap(
             sql`UPDATE inbox_items SET archived_at = ${input.now}, updated_at = ${input.now}
           WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL
-            AND ((needs_you = 0 AND status = 'read' AND updated_at <= ${readBefore})
-              OR (needs_you = 0 AND status = 'unread' AND created_at <= ${unreadBefore})
+            AND ((needs_you = 0 AND kind <> 'failed' AND status = 'read' AND updated_at <= ${readBefore})
+              OR (needs_you = 0 AND kind <> 'failed' AND status = 'unread' AND created_at <= ${unreadBefore})
               OR (kind = 'failed' AND status = 'read' AND updated_at <= ${failedReadBefore}))
           RETURNING ${sql.literal(columns)}`,
             decodeItems,

@@ -63,7 +63,7 @@ describe('the Inbox from its scenes', () => {
     const rows = rowsOf('inbox-populated')
     assert.deepStrictEqual(
       rows.map(row => `${row.kind} ${row.needsYou}`),
-      ['needsApproval true', 'failed true', 'mentioned true', 'finished false', 'notification false'],
+      ['needsApproval true', 'failed false', 'mentioned false', 'finished false', 'notification false'],
     )
     assert.deepStrictEqual(
       rows.map(row => InboxActions.oneClick(row, 1_766_000_000_000).map(action => `${action.id} ${action.label} ${action.style}`)),

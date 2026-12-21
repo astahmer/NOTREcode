@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { InboxItem } from '../src/contracts.ts'
+import { type InboxItem, inInboxTab } from '../src/contracts.ts'
 
 /**
  * The Inbox island's scenes (`plugins/inbox/src/ui/notifications.ts`, plans/sandbox.md chunk A): no unread
@@ -95,7 +95,7 @@ const failedRun = item({
   title: 'The run failed: Open a scene by its URL',
   body: 'The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.',
   kind: 'failed',
-  needsYou: true,
+  needsYou: false,
   createdAt: now - 20 * minute,
   thread: 't1',
   threadTitle: 'Fix login',
@@ -107,7 +107,7 @@ const mention = item({
   title: 'Pat mentioned you in t1',
   body: 'Can you look at the fixture the capture runner picked?',
   kind: 'mentioned',
-  needsYou: true,
+  needsYou: false,
   createdAt: now - 40 * minute,
   thread: 't1',
   threadTitle: 'Fix login',
@@ -139,17 +139,17 @@ const list = (items: ReadonlyArray<InboxItem>) => ({ ok: true as const, output: 
 
 /** The tab counts the panel reads beside its rows, as the kernel counts the rows a scene lists (every one unread). */
 const counts = (items: ReadonlyArray<InboxItem>) => {
-  const tab = (kinds: ReadonlyArray<InboxItem['kind']>) => items.filter(each => kinds.includes(each.kind)).length
+  const tab = (view: 'for-you' | 'needs-action' | 'agents') => items.filter(each => inInboxTab(view, each)).length
   return {
     operation: 'inbox.counts',
     reply: {
       ok: true as const,
       output: {
         unread: items.length,
-        needsYou: items.filter(each => each.needsYou).length,
-        forYou: tab(['mentioned', 'notification']),
-        needsAction: tab(['needsApproval', 'failed']),
-        agents: tab(['finished']),
+        needsYou: tab('needs-action'),
+        forYou: tab('for-you'),
+        needsAction: tab('needs-action'),
+        agents: tab('agents'),
         byKind: [],
       },
     },

@@ -92,7 +92,9 @@ import { rolldown } from 'rolldown'
 // since #66/#77/#79 and #86 added generated operation table rows (plugins.followRevert, threads.adopt, skills.diff,
 // skills.history) and the skills pack's Repository contract type. No module entered the chunk: the client decodes those
 // generated contract entries, so no lazy split applies.
-const budgetGzipBytes = 83_100
+// 83 100 → 83 200 (2026-12-21): inbox.markAllRead's new optional view field adds 25 B gz on the gate (83 125 on
+// cachyos); contract field the client decodes, no new module in the chunk, ~75 B headroom as before.
+const budgetGzipBytes = 83_200
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

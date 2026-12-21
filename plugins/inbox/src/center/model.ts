@@ -25,14 +25,15 @@ export class CenterModel {
     groupKey: event.groupKey,
   })
 
-  static readonly attentionFor = (severity: NotificationSeverity): AttentionKind => {
+  static readonly attentionFor = (severity: NotificationSeverity, actions: ReadonlyArray<unknown> = []): AttentionKind => {
     switch (severity) {
       case 'blocking':
         return 'needsApproval'
       case 'failed':
         return 'failed'
       case 'ready':
-        return 'finished'
+        // A ready notice that declares actions (a review waiting for accept or reject) asks the owner to decide.
+        return actions.length > 0 ? 'needsApproval' : 'finished'
       case 'info':
         return 'notification'
     }

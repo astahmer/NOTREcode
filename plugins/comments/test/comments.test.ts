@@ -257,7 +257,7 @@ describe('comments', () => {
               if (event._tag === 'Upserted' && event.item.kind === 'mentioned') return event.item
             }
           })
-          assert.deepInclude(mentioned, { thread: thread.id, needsYou: true, title: 'lee mentioned you in a comment' })
+          assert.deepInclude(mentioned, { thread: thread.id, needsYou: false, title: 'lee mentioned you in a comment' })
           assert.strictEqual(mentioned.participant.id, 'bob')
           assert.include(mentioned.body, 'is a lock simpler?')
           const own = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(as('lee'))
@@ -306,7 +306,7 @@ describe('comments', () => {
             .invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'a lock blocks the loop', replyTo: opened.id })
             .pipe(as('sam'))
           const replied = yield* lees('replied')
-          assert.deepInclude(replied, { thread: thread.id, needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'message', id: message.id } })
+          assert.deepInclude(replied, { thread: thread.id, needsYou: false, title: 'sam replied to your comment', anchor: { kind: 'message', id: message.id } })
           assert.strictEqual(replied.participant.id, 'lee')
           assert.include(replied.body, 'a lock blocks the loop')
 

@@ -446,21 +446,20 @@ describe('the Notifications panel', () => {
     }),
   )
 
-  it.effect('rows sit under their day, a day heading reads its unread rows, and Mark all read reads every row', () =>
+  it.effect('rows sit under their day, a day heading reads its unread rows, and Mark all read reads only the open tab', () =>
     Effect.gen(function* () {
       const today = WallClock.currentTimeMillis()
+      const items = [
+        failure({ id: 'f-1', createdAt: today, updatedAt: today }),
+        failure({ id: 'f-2', title: 'Old', createdAt: today - 3 * 86_400_000, updatedAt: today - 3 * 86_400_000 }),
+        failure({ id: 'f-3', title: 'Older', createdAt: today - 5 * 86_400_000, updatedAt: today - 5 * 86_400_000, status: 'read' }),
+      ]
       const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(
-        Load,
-        InboxMessage.Loaded({
-          items: [
-            failure({ id: 'f-1', createdAt: today, updatedAt: today }),
-            failure({ id: 'f-2', title: 'Old', createdAt: today - 3 * 86_400_000, updatedAt: today - 3 * 86_400_000 }),
-            failure({ id: 'f-3', title: 'Older', createdAt: today - 5 * 86_400_000, updatedAt: today - 5 * 86_400_000, status: 'read' }),
-          ],
-          counts: { unread: 2, forYou: 0, needsAction: 2, agents: 0 },
-        }),
-      )
+      s.resolve(Load, InboxMessage.Loaded({ items }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.click(Locator.attr('data-inbox-view', 'agents'))
+      s.expectHas(Load.make({ view: 'agents' }))
+      s.resolve(Load, InboxMessage.Loaded({ items, counts: { unread: 2, forYou: 0, needsAction: 0, agents: 2 } }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-inbox-day', 'Today')).toExist()
       s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(2)
@@ -468,7 +467,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(1)
       s.expectExact(Write.make({ write: 'read', ids: ['f-1'] })).resolve(Write, InboxMessage.Written())
       s.click(Locator.attr('data-inbox-read-all'))
-      s.expectExact(Write.make({ write: 'readAll', ids: [] })).resolve(Write, InboxMessage.Written())
+      s.expectExact(Write.make({ write: 'readAll', ids: [], view: 'agents' })).resolve(Write, InboxMessage.Written())
       s.expect(Locator.attr('data-inbox-read-all')).toBeAbsent()
     }),
   )

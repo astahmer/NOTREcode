@@ -20,6 +20,7 @@ import { liveStoreGuardContributions } from './live-store-guard.ts'
 import { landingContributions } from './landing.ts'
 import { messageAnchorContributions } from './message-anchor.ts'
 import { makeJj } from './jj.ts'
+import { gitLockLeftovers } from './git-lock-leftovers.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
 import { entries as catalogRows } from './exposures.ts'
@@ -246,6 +247,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...jjWorkspaceLeftovers({ jj, fs, path }),
+        ...gitLockLeftovers({ jj, fs, path, spawner }),
         ...WorkspaceLeftovers.detail({ jj, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),

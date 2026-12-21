@@ -170,11 +170,11 @@ describe('the inbox bell', () => {
       const s = yield* mounted(true)
       const replies = [
         {
-          item: item({ id: 'r1', kind: 'replied', needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'message', id: 'm1' } }),
+          item: item({ id: 'r1', kind: 'replied', needsYou: false, title: 'sam replied to your comment', anchor: { kind: 'message', id: 'm1' } }),
           threadTitle: 'Review',
         },
         {
-          item: item({ id: 'r2', kind: 'replied', needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'toolCall', id: 'call-1' } }),
+          item: item({ id: 'r2', kind: 'replied', needsYou: false, title: 'sam replied to your comment', anchor: { kind: 'toolCall', id: 'call-1' } }),
           threadTitle: 'Review',
         },
       ]
@@ -203,13 +203,19 @@ describe('the inbox bell', () => {
       const sam = { id: 'sam', kind: 'human' as const, installation: 'did:key:zSam' }
       const lee = { id: 'lee', kind: 'human' as const, installation: null }
       const written = [
-        { item: item({ id: 'm1', kind: 'mentioned', needsYou: true, title: 'sam mentioned you', from: sam }), threadTitle: 'Review' },
-        { item: item({ id: 'r1', kind: 'replied', needsYou: true, title: 'lee replied to your comment', from: lee }), threadTitle: 'Review' },
+        { item: item({ id: 'm1', kind: 'mentioned', needsYou: false, title: 'sam mentioned you', from: sam }), threadTitle: 'Review' },
+        { item: item({ id: 'r1', kind: 'replied', needsYou: false, title: 'lee replied to your comment', from: lee }), threadTitle: 'Review' },
         {
-          item: item({ id: 'a1', kind: 'mentioned', needsYou: true, title: 'claude mentioned you', from: { id: 'claude', kind: 'agent', installation: null } }),
+          item: item({
+            id: 'a1',
+            kind: 'mentioned',
+            needsYou: false,
+            title: 'claude mentioned you',
+            from: { id: 'claude', kind: 'agent', installation: null },
+          }),
           threadTitle: 'Review',
         },
-        { item: item({ id: 'o1', kind: 'replied', needsYou: true, title: 'someone replied' }), threadTitle: 'Review' },
+        { item: item({ id: 'o1', kind: 'replied', needsYou: false, title: 'someone replied' }), threadTitle: 'Review' },
       ]
       const people = [
         { id: 'sam', installation: 'did:key:zSam' },

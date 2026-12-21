@@ -19,8 +19,8 @@ import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
- * its agents): For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed
- * runs); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
+ * its agents): For you (mentions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
+ * failed runs plus agent notices); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
  * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
  * (owner 2026-12-17), and "Open in a tab" opens the full
@@ -149,7 +149,7 @@ export class List extends Command.Service<List>()('inbox-bell/List', { args: { f
 
 /** The person's own writes: read some rows (one, or a day's), archive one, or read them all. Each answers Done; the watch redraws the rest. */
 export class Write extends Command.Service<Write>()('inbox-bell/Write', {
-  args: { write: InboxWrite, ids: Schema.Array(Schema.String) },
+  args: { write: InboxWrite, ids: Schema.Array(Schema.String), view: Schema.optionalKey(InboxFilter) },
   success: BellMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -379,7 +379,7 @@ const readNow = (model: Model, ids: ReadonlyArray<string> | 'all') => {
   const reads = (row: Row) => row.item.status === 'unread' && (ids === 'all' || ids.includes(row.item.id))
   const rows = model.rows?.map(row => (reads(row) ? { ...row, item: { ...row.item, status: 'read' as const } } : row)) ?? null
   if (ids === 'all') return { rows, ...noCounts }
-  return { rows, ...InboxRows.countsAfterReading({ counts: model, read: (model.rows ?? []).filter(reads).map(row => row.item.kind) }) }
+  return { rows, ...InboxRows.countsAfterReading({ counts: model, read: (model.rows ?? []).filter(reads).map(row => row.item) }) }
 }
 
 export const InboxBellNoDeps = Def.make({

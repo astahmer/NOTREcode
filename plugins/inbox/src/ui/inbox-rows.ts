@@ -5,7 +5,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { Array, Effect, Schema } from 'effect'
-import { type AttentionKind, inboxArchive, type InboxItem, inInboxTab, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
+import { type AttentionKind, inboxArchive, type InboxItem, inInboxTab, type InboxTabRow, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
 
 /**
  * What the bell's popover and the Notifications panel share (owner 2026-12-20: the panel reuses the popover's rows, tabs
@@ -31,7 +31,7 @@ export const emptyNotes = {
   agents: 'No finished turns.',
 } as const satisfies Record<InboxFilter, string>
 
-const countOf = (counts: TabCounts, filter: InboxFilter) =>
+export const countOf = (counts: TabCounts, filter: InboxFilter) =>
   filter === 'for-you' ? counts.forYou : filter === 'needs-action' ? counts.needsAction : counts.agents
 
 /** What each kind asks, as a mark and its tone: the ones that need the person in the status inks. */
@@ -125,9 +125,9 @@ export const InboxWrite = Schema.Literals(['read', 'archive', 'readAll'])
 
 /** The parts both lists draw and the writes they run. */
 export class InboxRows {
-  /** The counts once rows of these kinds are read, before the server answers (owner 2026-12-19): a refusal counts again. */
-  static readonly countsAfterReading = (input: { readonly counts: TabCounts; readonly read: ReadonlyArray<AttentionKind> }): TabCounts => {
-    const less = (count: number, tab: InboxFilter) => Math.max(0, count - input.read.filter(kind => inInboxTab(tab, kind)).length)
+  /** The counts once these rows are read, before the server answers (owner 2026-12-19): a refusal counts again. */
+  static readonly countsAfterReading = (input: { readonly counts: TabCounts; readonly read: ReadonlyArray<InboxTabRow> }): TabCounts => {
+    const less = (count: number, tab: InboxFilter) => Math.max(0, count - input.read.filter(row => inInboxTab(tab, row)).length)
     return {
       unread: Math.max(0, input.counts.unread - input.read.length),
       forYou: less(input.counts.forYou, 'for-you'),
@@ -244,10 +244,10 @@ export class InboxRows {
     return [...groups.entries()]
   }
 
-  /** The person's own writes: read some rows, archive some, or read them all. */
-  static readonly write = (input: { readonly write: typeof InboxWrite.Type; readonly ids: ReadonlyArray<string> }) =>
+  /** The person's own writes: read some rows, archive some, or read them all (one tab when `view` names it). */
+  static readonly write = (input: { readonly write: typeof InboxWrite.Type; readonly ids: ReadonlyArray<string>; readonly view?: InboxFilter | undefined }) =>
     Effect.flatMap(KernelClient, client => {
-      if (input.write === 'readAll') return Effect.asVoid(client.invoke(inboxMarkAllRead, {}))
+      if (input.write === 'readAll') return Effect.asVoid(client.invoke(inboxMarkAllRead, input.view === undefined ? {} : { view: input.view }))
       if (!Array.isReadonlyArrayNonEmpty(input.ids)) return Effect.void
       if (input.write === 'archive') return Effect.asVoid(client.invoke(inboxArchive, { ids: input.ids }))
       return Effect.asVoid(client.invoke(inboxMarkRead, { ids: input.ids }))

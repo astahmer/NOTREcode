@@ -27,7 +27,7 @@ Other plugins import `contracts` only; they never import the implementation. Del
 | `inbox.list`               | query        | The calling participant's rows, "needs you" first then newest; `status: "unread"` (default) or `"all"`; optional `thread`; `limit` 1–200   |
 | `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                   |
 | `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                         |
-| `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                           |
+| `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's or one `view`'s (the same views `inbox.list` takes)                                       |
 | `inbox.counts`             | query        | `{ unread, needsYou, forYou, needsAction, agents, byKind }`; badges count `unread`                                                         |
 | `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                     |
 | `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call              |
@@ -61,11 +61,16 @@ One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what
 | Derived from                                        | Kind            | Needs you | Recipients                                                              |
 | --------------------------------------------------- | --------------- | --------- | ----------------------------------------------------------------------- |
 | a run parks on an approval (`runs.start/approve/…`) | `needsApproval` | yes       | the human behind the caller and the thread's human creator              |
-| a run fails                                         | `failed`        | yes       | the human behind the caller and the thread's human creator              |
+| a run fails                                         | `failed`        | no        | the human behind the caller and the thread's human creator              |
 | a run completes in a thread a human created         | `finished`      | no        | the thread's human creator (external delivery skipped while they watch) |
-| `messages.send` with `@id` or `@name` in the text   | `mentioned`     | yes       | the mentioned participant (human or agent), never the author            |
-| a reply in a comment discussion (`comments.add`)    | `replied`       | yes       | the people already in the discussion who still read the thread          |
+| `messages.send` with `@id` or `@name` in the text   | `mentioned`     | no        | the mentioned participant (human or agent), never the author            |
+| a reply in a comment discussion (`comments.add`)    | `replied`       | no        | the people already in the discussion who still read the thread          |
 | `notifications.send`                                | `notification`  | no        | the participant the notification names                                  |
+
+The three tabs split decisions from agent traffic: For you holds mentions, replies in your comment discussions and mail
+addressed to you, Needs action holds only rows waiting on your decision (approvals, questions and decide asks), and
+Agents holds finished and failed runs plus agent and system notices. `needsYou` is true only for `needsApproval`, so
+`inbox.counts.needsYou` equals the Needs action count.
 
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
@@ -271,10 +276,11 @@ desktop browsers subscribe directly.
 
 Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
-| Id                 | What it does                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------- |
-| `001-inbox-items`  | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor        |
-| `002-inbox-source` | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows) |
+| Id                         | What it does                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `001-inbox-items`          | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor                    |
+| `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)             |
+| `007-inbox-tabs-decisions` | Ready notices that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
 
 `web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the
 `created_at` and `last_delivered_at` times and the failure count. Endpoints and keys stay in that table and never leave

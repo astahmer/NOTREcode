@@ -13,7 +13,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Queue, Schema } from 'effect'
 import { notificationsDeliver } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, bob, bobRef, createThread, database, listInbox, takeUntil } from './harness.ts'
+import { alice, aliceRef, bob, bobRef, countsInbox, createThread, database, listInbox, takeUntil } from './harness.ts'
 
 /**
  * Replies in a discussion (multiplayer M27): a writer hands the inbox the people already in the discussion with its text,
@@ -92,7 +92,7 @@ describe('reply rows', () => {
       assert.deepStrictEqual(seen, ['bob'], 'Carol can no longer read the thread, and Alice wrote the reply')
       assert.deepInclude(bobs.item, {
         kind: 'replied',
-        needsYou: true,
+        needsYou: false,
         title: 'alice replied in a discussion you are in',
         anchor: { kind: 'toolCall', id: 'call-1' },
       })
@@ -102,6 +102,12 @@ describe('reply rows', () => {
         [['replied', { kind: 'toolCall', id: 'call-1' }, aliceRef]],
         'the row keeps where it opens, and who replied, whose picture it shows (M37)',
       )
+      // A reply is addressed to Bob like a mention: For you, never a decision in Needs action.
+      const kindsIn = (view: 'for-you' | 'needs-action' | 'agents') => Effect.map(listInbox(kernel, { view }, bob), page => page.items.map(item => item.kind))
+      assert.deepStrictEqual(yield* kindsIn('for-you'), ['replied'])
+      assert.deepStrictEqual(yield* kindsIn('needs-action'), [])
+      assert.deepStrictEqual(yield* kindsIn('agents'), [])
+      assert.deepInclude(yield* countsInbox(kernel, bob), { unread: 1, needsYou: 0, forYou: 1, needsAction: 0, agents: 0 })
       assert.deepStrictEqual((yield* listInbox(kernel, {}, human('carol'))).items, [])
     }).pipe(Effect.provide(database)),
   )
