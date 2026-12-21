@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { agentQueueAdd, agentQueuePause, agentQueueTransfer } from '@notrecode/agent-loop/queue'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { membersAdd, membersPlugin, orgsCreate } from '@notrecode/members'
@@ -6,7 +7,7 @@ import { builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Result, Schema, Stream } from 'effect'
 // The drafts plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type DraftEvent, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
+import { type DraftEvent, draftsAppend, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
 import { DraftDocuments } from '../../drafts/src/document.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall, peersWatch } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -107,6 +108,46 @@ describe('federation: two installations co-edit a shared thread composer (multip
         assert.isTrue(echoed._tag === 'Updated' && echoed.text === 'hello from bob and alice', "alice's edit reaches bob's editor on B")
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations, two live draft watches and a handful of loopback peer calls.
+    20_000,
+  )
+
+  it.live(
+    'a message moved into the shared composer on B (drafts.append) lands in the draft A hosts',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared()
+        // Bob moves a message queued in one of B's own threads to the shared one, idle: it goes to its composer draft.
+        const local = yield* shared.b.kernel.invoke(threadsCreate, { title: 'on B' }).pipe(as(shared.bob))
+        yield* shared.b.kernel.invoke(agentQueuePause, { threadId: local.id }).pipe(as(shared.bob))
+        const queued = yield* shared.b.kernel.invoke(agentQueueAdd, { threadId: local.id, text: 'moved from the queue' }).pipe(as(shared.bob))
+        const moved = yield* shared.b.kernel
+          .invoke(agentQueueTransfer, { threadId: local.id, id: queued.queued.id, toThreadId: shared.resource })
+          .pipe(as(shared.bob))
+        assert.isTrue(moved.drafted, 'the idle shared thread takes it in its composer')
+        const opened = yield* shared.b.kernel.invoke(draftsOpen, { thread: shared.resource, purpose: 'composer' }).pipe(as(shared.bob))
+        const onHost = yield* shared.a.kernel.invoke(draftsGet, { draftId: opened.draft.id }).pipe(as(shared.alice))
+        assert.strictEqual(onHost.text, 'moved from the queue', "the moved text is in the host's draft, not in a copy on B")
+
+        // drafts.append itself answers under the resource id B knows the thread by.
+        const appended = yield* shared.b.kernel.invoke(draftsAppend, { draftId: opened.draft.id, text: 'and more' }).pipe(as(shared.bob))
+        assert.strictEqual(appended.draft.thread, shared.resource)
+
+        // A share that cannot write is refused the append on the host, like any other edit.
+        const readOnly = yield* startShared(['messages.list', 'messages.watch'])
+        const hosted = yield* readOnly.a.kernel.invoke(draftsOpen, { thread: readOnly.thread.id, purpose: 'composer' }).pipe(as(readOnly.alice))
+        const refused = expectDenied(
+          yield* Effect.flip(
+            readOnly.b.kernel
+              .invoke(peersCall, {
+                resource: readOnly.resource,
+                operation: 'peers.thread.act',
+                input: { thread: readOnly.resource, operation: 'drafts.append', input: { draftId: hosted.draft.id, text: 'smuggled' } },
+              })
+              .pipe(as(readOnly.bob)),
+          ),
+        )
+        assert.include(refused.reason, 'messages.send')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
 

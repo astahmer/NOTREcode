@@ -60,7 +60,7 @@ const threadFieldOperations = new Set([
  * Reading and following the draft (`drafts.get`, `drafts.watch`) travel over `peers.thread.read`/`.watch` but the host
  * asks for the send grant too, in `prepared`: the draft's Yjs state is the typed text as is, past the redactor.
  */
-const draftWrites = new Set(['drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim'])
+const draftWrites = new Set(['drafts.open', 'drafts.update', 'drafts.append', 'drafts.cursor', 'drafts.claim'])
 
 /**
  * The share a person needs for their tab's lease to live on the host (M49): writing in the thread, the composer being

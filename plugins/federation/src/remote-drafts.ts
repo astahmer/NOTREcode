@@ -19,9 +19,19 @@ import { ResourceIds } from './resources.ts'
  * the drafts plugin, and an installation without it routes nothing.
  */
 
-/** `drafts.open` names the thread; the others name a draft this installation learned is hosted elsewhere. */
+/**
+ * `drafts.open` names the thread; the others name a draft this installation learned is hosted elsewhere. `drafts.append`
+ * is how a message moved out of a queue (`agent.queue.transfer`) reaches an idle thread's composer, right after its open.
+ */
 export const draftThreadOperation = 'drafts.open'
-export const draftKeyedOperations: ReadonlySet<string> = new Set(['drafts.get', 'drafts.update', 'drafts.cursor', 'drafts.claim', 'drafts.watch'])
+export const draftKeyedOperations: ReadonlySet<string> = new Set([
+  'drafts.get',
+  'drafts.update',
+  'drafts.append',
+  'drafts.cursor',
+  'drafts.claim',
+  'drafts.watch',
+])
 
 /** Draft ids remembered as hosted elsewhere: one per shared thread a person here opened, far below this. */
 const rememberedDrafts = 1_000
@@ -30,7 +40,7 @@ const OpenInput = Schema.Struct({ thread: Schema.String })
 const decodeOpenInput = Schema.decodeUnknownOption(OpenInput)
 const DraftKeyed = Schema.Struct({ draftId: Schema.String })
 const decodeDraftKeyed = Schema.decodeUnknownOption(DraftKeyed)
-/** A host answer carrying a draft's summary (`drafts.open`, `.get`, `.update`, a watch `Snapshot`), read loosely. */
+/** A host answer carrying a draft's summary (`drafts.open`, `.get`, `.update`, `.append`, a watch `Snapshot`), read loosely. */
 const CarriesDraft = Schema.Struct({ draft: Schema.Struct({ id: Schema.String, thread: Schema.NullOr(Schema.String) }) })
 const decodeCarriesDraft = Schema.decodeUnknownOption(CarriesDraft)
 const JsonObject = Schema.Record(Schema.String, Schema.Json)

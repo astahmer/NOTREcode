@@ -49,8 +49,18 @@ export const peersThreadAct = defineOperation({
   id: 'peers.thread.act',
   kind: 'mutation',
   description:
-    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), opens, edits, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.cursor, drafts.claim), and keeps or ends the peer’s presence lease on it (presence.watch, presence.leave), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
-  input: forward(['agent.steer', 'agent.interrupt', 'drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim', 'presence.watch', 'presence.leave']),
+    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), opens, edits, adds a moved message to, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.append, drafts.cursor, drafts.claim), and keeps or ends the peer’s presence lease on it (presence.watch, presence.leave), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
+  input: forward([
+    'agent.steer',
+    'agent.interrupt',
+    'drafts.open',
+    'drafts.update',
+    'drafts.append',
+    'drafts.cursor',
+    'drafts.claim',
+    'presence.watch',
+    'presence.leave',
+  ]),
   output: Schema.Json,
   error: PeerError,
 })
