@@ -589,3 +589,44 @@ on purpose and a hub's peers always pull, so the backoff kept for the listener's
 few minutes after about half an hour, four times the 15 s presence window, giving waiting lines and failovers for
 nothing (`relay.test.ts`). Left for the owner: the relay token travels in clear on an `http://` relay URL to a hub on
 another machine (the setting accepts it; HTTPS in front of the hub, or a private network, keeps it private).
+
+
+## 15. Upstream review of PR #82 (2026-12-21)
+
+The maintainer reviewed head 5e5aa6fa (M57; later work was not pushed because the fork token lacks the `workflow`
+scope). Every finding was checked again on this branch and fixed with a failing-first test, and upstream main
+(e3542e3270) is merged.
+
+- Invitations are managed by whoever may share the thread (`threads.access` `mayShare`), not by any `manage` holder: an
+  org member who can rename or archive no longer reads match codes, approves guests or mints in-person codes. An
+  ambiguous match code admits nobody and names the candidates. The list and audit batch their reads, with two
+  additive indexes (`005-invites-index-pr82`, `008-web-guest-index-pr82`). One guest id has one holder (D122): a browser
+  and a relay phone cannot both hold it, through approval, link minting or `devices.confirm`.
+- Per-person config (`inbox.email.recipients`) is narrowed to the caller's own row in `plugins.info`, `packs.export`,
+  `packs.list`, `packs.preview` and `config.resolve`, as `config.get` already was; the rule lives in
+  `@notrecode/runtime-contracts/personal-fields`. `orgs.teams.record`, `orgs.teams.forget` and `threads.managers` are
+  classified Internal, and a guard test fails when a members or team operation is left unclassified.
+- A person is an id and an installation in email: addresses, the outbox and the read check are keyed by both, a peer's
+  person sets their own address under `inbox.email.federatedRecipients`, and a web push for a peer's person never
+  reaches the local namesake's phones. Mentions, replies, approvals and run rows go through the router, so quiet hours
+  and per-device rules apply to them. The SMTP loopback test is exact (127.0.0.0/8, `::1`, `localhost`). The server
+  desktop pops only its own person's rows.
+- Slack refuses a request whose workspace it cannot confirm, and every Slack call has a timeout. Land commands quote
+  every value and drop control characters. The CLI no longer loads the operations catalogue on every command.
+- Presence keeps one board per process and remembers each follower's read rights until a membership change or 60 s,
+  so a focus change costs followers no `threads.get` and a quiet tick costs nothing. `focus.panel` is one of the known
+  panels and `following` names only someone the caller may see.
+
+Left for the owner: an approval waits through quiet hours like a mention (no DECIDED decision lets it break through);
+a right that changes without a members notice (an archive, a guest grant running out) reaches presence followers
+within 60 s instead of 10 s; an agent run started by a member reads config as the owner when the member's credential
+does not reach its fiber (the same check `config.get` has used since M51); web push subscriptions stay keyed by the
+bare participant id; a remote SMTP relay without a username may still be plain text.
+
+The maintainer's landing gate (`node --run preflight`) was red on this branch's own code: about 540 oxlint findings,
+a workspace cycle (pairing reached the plugin manager for team invite links), knip findings over their caps, two
+barrels (`@notrecode/mcp/contracts`, presence's contracts) and a G4 crossing (chat-slack reached Discord's relay through
+a `contracts` barrel that re-exported its implementation). Each is fixed without a behaviour change: the team join flow
+lives in `@notrecode/runtime-contracts/team-join`, the mcp and presence contracts have one subpath per audience, and the
+relay Discord and Slack share is its own library. What stays red is upstream's (`features`, `agents`, and the type check
+on main), with the same findings on e3542e3270.
