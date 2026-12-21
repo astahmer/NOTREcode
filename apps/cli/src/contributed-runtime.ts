@@ -29,12 +29,13 @@ import { callerOf, withCaller } from './caller.ts'
 import { confirm } from './confirm.ts'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors } from './errors.ts'
+import { interruptLine } from './interrupt-line.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { projectPath } from './project.ts'
 import { serverTarget, thinServerTarget } from './remote.ts'
-import { served } from './served.ts'
+import { served, type ServedAddress } from './served.ts'
 import { invokeServer, type ServerTarget as ServeTarget } from './server-call.ts'
 import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
@@ -193,20 +194,29 @@ export const runWhileOff = (options: {
 /**
  * This home's running `notre serve` and its owner token, for a `prepare` deciding whether that server does the command's
  * work. Only the address the serve recorded and that answers `/health` counts: the configured `server.host:server.port`
- * may be another installation's.
+ * may be another installation's. Its record, not config.json, also says how it booted: the host it bound (`notre serve
+ * --host` overrides the configured one, and decides whether the owner's token holds there) and whether it is a `--safe`
+ * recovery boot.
  */
 const liveServe = Effect.fn('live serve')(function* () {
   const target = yield* thinServerTarget({}).pipe(Effect.orElseSucceed(() => Option.none()))
   const live = Option.filter(target, found => found.addressFrom === 'recorded')
   if (Option.isNone(live)) return Option.none<ServeConnection>()
-  // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
-  // minted owner credential names, on a bind where that credential holds (`ownerAuthorityOf`).
   const disk = yield* Effect.option(Effect.flatMap(projectPath, project => diskConfig({ project })))
+  const record = Option.isNone(disk)
+    ? Option.none<ServedAddress>()
+    : Option.filter(yield* served.recorded(disk.value.home).pipe(Effect.orElseSucceed(() => Option.none<ServedAddress>())), found =>
+        sameOrigin(found.url, live.value.url),
+      )
+  // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
+  // minted owner credential names, on the bind the serve itself holds, where that credential holds (`ownerAuthorityOf`).
   const owner = Option.exists(disk, found => {
-    const authority = ownerAuthorityOf(found.config)
+    const host = Option.match(record, { onNone: () => undefined, onSome: address => address.explicitHost }) ?? found.config.server.host
+    const authority = ownerAuthorityOf({ ...found.config, server: { ...found.config.server, host } })
     return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
   })
-  const connection: ServeConnection = { url: live.value.url, token: Redacted.make(live.value.token), owner }
+  const safe = Option.exists(record, address => address.safe)
+  const connection: ServeConnection = { url: live.value.url, token: Redacted.make(live.value.token), owner, safe }
   if (Option.isNone(disk)) return Option.some<ServeConnection>({ ...connection, differs: Effect.succeed("this folder's settings could not be read") })
 
   return Option.some<ServeConnection>({
@@ -214,6 +224,17 @@ const liveServe = Effect.fn('live serve')(function* () {
     differs: settingsDiffer(live.value, disk.value).pipe(Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>())),
   })
 })
+
+/** Whether two URLs name one server, ignoring a trailing slash the record may carry. */
+const sameOrigin = (a: string, b: string): boolean => a.replace(/\/$/u, '') === b.replace(/\/$/u, '')
+
+/** A JSON document written with its keys sorted, so two files that say the same thing compare equal whatever their order. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).toSorted(([left], [right]) => left.localeCompare(right)))
+      : inner,
+  )
 
 /** What `runtime.info` says about the folder a serve booted in: its `.notrecode/` and approval mode are what its turns run under. */
 const ServeFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
@@ -241,7 +262,10 @@ const turnSettings = Effect.fn('turn settings')(function* (config: NotrecodeConf
  * before every tool (`approvals.mode: ask` over an installation's `full-access`) had its tools run unasked once its turn
  * went there (M47 review): the two folders' configs are compared here, read from the same home and trust store.
  */
-const settingsDiffer = Effect.fn('serve settings differ')(function* (target: ServeTarget, here: { readonly home: string; readonly config: NotrecodeConfig }) {
+const settingsDiffer = Effect.fn('serve settings differ')(function* (
+  target: ServeTarget,
+  here: { readonly home: string; readonly config: NotrecodeConfig; readonly projectFile: unknown },
+) {
   const folder = yield* Effect.option(invokeServer(target, { id: 'runtime.info', output: ServeFolder }, {}))
   if (Option.isNone(folder)) return 'its runtime.info did not answer'
   const there = yield* Effect.option(diskConfig({ project: folder.value.project ?? here.home }))
@@ -252,6 +276,8 @@ const settingsDiffer = Effect.fn('serve settings differ')(function* (target: Ser
   if (mine.profile !== theirs.profile) return `the profile is ${mine.profile ?? 'none'} here and ${theirs.profile ?? 'none'} on the serve`
   if (mine.plugins !== theirs.plugins) return "this folder's plugin settings differ from the serve's"
   if (mine.files !== theirs.files) return "this folder's plugin files are not the serve's"
+  // Any other key a trusted `.notrecode/config.json` sets (agents, models, tools, budgets) is read where the turn runs.
+  if (canonical(here.projectFile) !== canonical(there.value.projectFile)) return "this folder's trusted .notrecode/config.json is not the serve's"
   return undefined
 })
 
@@ -291,6 +317,8 @@ export const runContribution = (options: {
             )
       // A hand-off counts only when the user named no server: `--remote`, `--remote-url` and `--server` already say where.
       const handOff = options.target._tag === 'Local' && options.serverBound !== true ? prepared?.handOff : undefined
+      // Ctrl-C on a handed command detaches from the turn instead of stopping it, and its first line says so.
+      if (handOff !== undefined) yield* interruptLine.handOff
       const run = (services: {
         readonly caller: typeof Caller.Service
         readonly server: ServerShape

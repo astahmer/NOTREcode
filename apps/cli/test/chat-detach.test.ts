@@ -28,7 +28,9 @@ describe('chat --detach', () => {
         assert.include(result.stderr, 'notre -p "<prompt>" --detach')
         assert.notInclude(result.stderr, '--attach')
         assert.include(result.stderr, 'error: ')
-        assert.include(result.stderr, '`notre chat` runs the turn in this process.')
+        // A turn `notre chat` starts goes to this home's serve when one runs (M47), so the hint no longer says it runs here.
+        assert.notInclude(result.stderr, 'runs the turn in this process')
+        assert.include(result.stderr, "`notre chat` has no --detach: a turn it starts goes to this home's `notre serve` when the owner runs one")
       }),
     cold,
   )

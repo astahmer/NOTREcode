@@ -12,6 +12,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import { BuildLease } from './build-lease.ts'
 import { runMain } from './cli.ts'
 import { errorCodes } from './errors.ts'
+import { interruptLine } from './interrupt-line.ts'
 import { stdioOutput } from './output.ts'
 
 /**
@@ -33,7 +34,8 @@ const variable = (name: string) =>
 /**
  * Ctrl-C interrupts the command: an in-flight turn is interrupted through `agent.interrupt` and waited for (its
  * finalizer), then the process exits 130. The listener is gone after the first signal, so a second Ctrl-C gets Node's
- * default and leaves at once. The REPL reads keys in raw mode, so its Ctrl-C is a key press it handles itself.
+ * default and leaves at once. The REPL reads keys in raw mode, so its Ctrl-C is a key press it handles itself. A command
+ * whose turn went to this home's `notre serve` only detaches from it, and its first line says `detaching…` instead.
  *
  * `quiet` is a command a service manager stops (`notre serve`): no Ctrl-C prompt, since nobody typed it and stdin is not a
  * terminal under systemd.
@@ -43,7 +45,7 @@ const interruptOnSignal = Effect.fn('interrupt on signal')(function* (command: F
   const interrupt = Effect.forkDetach(Fiber.interrupt(command))
   yield* Stream.merge(host.onSignal('SIGINT'), host.onSignal('SIGTERM')).pipe(
     Stream.take(1),
-    Stream.runForEach(() => (options.quiet ? interrupt : Console.error('interrupting… (Ctrl-C again to quit now)').pipe(Effect.andThen(interrupt)))),
+    Stream.runForEach(() => (options.quiet ? interrupt : Console.error(interruptLine.text()).pipe(Effect.andThen(interrupt)))),
   )
 })
 

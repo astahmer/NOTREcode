@@ -1,7 +1,8 @@
 import { agentsList } from '@notrecode/agent-loop/contracts'
+import { type Placement, placement } from '@notrecode/agent-loop/cli/placement'
 import { type Emitted, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
-import { Caller, type CallerShape, type CliFailure, cliKernel, CliSettings, defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
+import { Caller, type CallerShape, type CliFailure, CliKernel, CliSettings, defineCliCommand, failure, Output, projectPath } from '@notrecode/cli-plugin'
 import { expandMentions } from '@notrecode/cli-repl/mentions'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
@@ -32,6 +33,8 @@ interface HeadlessOptions {
   readonly jsonSchema: string | undefined
   /** stream-json: also emit reasoning deltas and the run journal's activity events. */
   readonly includePartialMessages: boolean
+  /** Where the turn runs: this home's `notre serve` when it takes it (so it outlives the command), or this process. */
+  readonly placement: Placement
 }
 
 const parseJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
@@ -215,11 +218,13 @@ const decodeSettled = Schema.decodeUnknownEffect(
 /**
  * A turn that delegated rests before its subagents finish; exiting then would strand them half-run in this process. This
  * follows every coordinator turn their reports wake (`delegation.settled`), supervising the triggers that fire those
- * reports meanwhile, and answers the last woken turn's run, or none when nothing woke the coordinator.
+ * reports meanwhile, and answers the last woken turn's run, or none when nothing woke the coordinator. A turn handed to
+ * this home's `notre serve` has no kernel here (`kernel` absent): the serve supervises its own triggers, and this process
+ * only follows the turns they wake.
  */
 const awaitDelegated = <R>(options: {
   readonly caller: CallerShape
-  readonly kernel: KernelShape
+  readonly kernel: KernelShape | undefined
   readonly threadId: string
   readonly firstRunId: string
   readonly follow: (runId: string) => Effect.Effect<void, never, R>
@@ -231,7 +236,9 @@ const awaitDelegated = <R>(options: {
       Stream.mapEffect(answer => decodeSettled(answer)),
       Stream.runForEach((step): Effect.Effect<void, never, R | Scope.Scope> =>
         step._tag === 'Delegated'
-          ? Effect.asVoid(Effect.forkScoped(superviseTriggers(options.kernel)))
+          ? options.kernel === undefined
+            ? Effect.void
+            : Effect.asVoid(Effect.forkScoped(superviseTriggers(options.kernel)))
           : Effect.andThen(
               options.follow(step.runId),
               Effect.sync(() => {
@@ -320,8 +327,10 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
   const prompt = yield* readPrompt(options.prompt)
   const schema = options.jsonSchema === undefined ? undefined : yield* loadSchema(options.jsonSchema)
   const caller = yield* Caller
-  const here = yield* cliKernel
-  const project = here.project
+  // A turn handed to this home's serve boots no kernel here; the thread still records this folder, as a local turn's does.
+  const here = yield* CliKernel
+  const project = here?.project ?? (yield* projectPath)
+  const served = placement.servedOf(options.placement, caller.remote)
   const out = yield* Output
   const settings = yield* CliSettings
   const startedAt = yield* Clock.currentTimeMillis
@@ -332,6 +341,11 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
   if (format !== options.outputFormat)
     yield* out.status('[--json: printing the result document · `--output-format json|stream-json` picks the mode explicitly]')
   if (options.resume === '') yield* out.status(`[--resume with no thread: continuing the most recent thread ${thread.id}]`)
+  // A scripted `-p` reads its own output: a turn placed where it always ran (no serve) says nothing, while a serve that
+  // took it, or one it was kept from, is news the reader needs before closing the terminal.
+  const placed =
+    options.placement._tag === 'Here' && options.placement.why === 'alone' ? undefined : placement.line(options.placement, caller.remote, thread.id)
+  if (placed !== undefined) yield* out.status(placed)
   if (options.permissionMode !== undefined)
     // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
     yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: thread.id, mode: options.permissionMode })
@@ -346,6 +360,10 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
 
   const transcript = turns.transcript()
   const phase = yield* turnRender.progress
+  let runId: string | undefined
+  /** Ctrl-C on a handed turn leaves it running on the serve and says how to follow it; a turn run here is interrupted. */
+  const detachable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    served === undefined ? effect : effect.pipe(Effect.onInterrupt(() => out.status(placement.detached(served.url, thread.id, runId))))
   const streamLine = (emitted: Emitted, seq: number, at: number) =>
     out.line(JSON.stringify({ type: emitted.event.type, seq, at, session_id: thread.id, threadId: thread.id, runId: emitted.runId, ...payloadOf(emitted) }))
   const emitter = yield* turns.sequencedEmitter((emitted: Emitted, seq: number) =>
@@ -415,9 +433,14 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
         model: options.model,
         decide: turnRender.oneShotDecide({ yes: options.yes, interactive: format === 'text' }),
         emit: emitter.emit,
+        onRun: id =>
+          Effect.sync(() => {
+            runId = id
+          }),
+        onInterrupt: served === undefined ? 'interrupt' : 'detach',
       }),
     )
-    .pipe(Effect.result)
+    .pipe(detachable, Effect.result)
 
   if (turn._tag === 'Failure') {
     // A failed turn can still have answered before it failed: the thread holds it.
@@ -432,13 +455,18 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
   // A turn that delegated rests before its subagents finish: wait for them and for the turns their reports wake.
   const woken =
     turn.success.run.state === 'completed'
-      ? yield* awaitDelegated({
-          caller,
-          kernel: here.kernel,
-          threadId: thread.id,
-          firstRunId: turn.success.run.runId,
-          follow: runId => Effect.ignore(turns.attach({ kernel: caller, threadId: thread.id, runId, after: undefined, emit: emitter.emit })),
-        })
+      ? yield* detachable(
+          awaitDelegated({
+            caller,
+            kernel: here?.kernel,
+            threadId: thread.id,
+            firstRunId: turn.success.run.runId,
+            follow: woken =>
+              Effect.sync(() => {
+                runId = woken
+              }).pipe(Effect.andThen(Effect.ignore(turns.attach({ kernel: caller, threadId: thread.id, runId: woken, after: undefined, emit: emitter.emit })))),
+          }),
+        )
       : Option.none<RunSummary>()
   const outcome = Option.match(woken, { onNone: () => turn.success, onSome: run => ({ ...turn.success, run }) })
   // The event transcript holds the streamed answer. A turn whose deltas never reached this process (an event fiber
@@ -487,9 +515,17 @@ export const headless = defineCliCommand({
     workspace: Schema.optionalKey(Schema.Boolean.annotate({ description: "Create the new thread's JJ workspace together with it." })),
     jsonSchema: Schema.optionalKey(Schema.String.annotate({ description: 'JSON Schema (inline or a file) the final answer must match: structured_output.' })),
     includePartialMessages: Schema.optionalKey(Schema.Boolean.annotate({ description: 'stream-json: also emit reasoning deltas and run activity events.' })),
+    local: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Run the turn in this process even when this home's `notre serve` runs; it then stops with this command.",
+      }),
+    ),
   }),
   flagAliases: { continue: ['c'], resume: ['r'] },
-  run: ({ args, flags }) =>
+  // The turn goes to this home's live `notre serve` under the rule `notre chat` follows, so it outlives this command;
+  // otherwise (or with `--local`) the profile boots here and the turn stops with the process, as it always did.
+  prepare: ({ flags }) => placement.decide({ local: flags.local === true }),
+  run: ({ args, flags, prepared }) =>
     runHeadless({
       prompt: args.prompt,
       outputFormat: flags.outputFormat ?? 'text',
@@ -502,5 +538,6 @@ export const headless = defineCliCommand({
       workspace: flags.workspace === true,
       jsonSchema: flags.jsonSchema,
       includePartialMessages: flags.includePartialMessages === true,
+      placement: prepared,
     }),
 })

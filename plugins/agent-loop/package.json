@@ -17,6 +17,7 @@
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
     "./cli/threads": "./src/cli/threads.ts",
+    "./cli/placement": "./src/cli/placement.ts",
     "./cli/turn": "./src/cli/turn.ts",
     "./cli/turn-render": "./src/cli/turn-render.ts",
     "./queue": "./src/queue-contracts.ts",
