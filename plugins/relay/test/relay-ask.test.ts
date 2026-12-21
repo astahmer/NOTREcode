@@ -9,6 +9,7 @@ import { invitesNotificationKinds } from '@notrecode/invites/notification'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
 import { makeMembersPlugin } from '@notrecode/members'
+import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { runsPlugin } from '@notrecode/runs'
@@ -184,6 +185,30 @@ describe('asking for a thread through the relay (M58)', () => {
             kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(withInvocation({ ...root, participant: { id: 'mallory', kind: 'human' } })),
           )
           assert.notStrictEqual(stranger, undefined)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a sharer who no longer manages the thread hears of no request, and the phone reads a closed link',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'sam', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(withInvocation(sam))
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+
+          // The owner takes the thread back: the link Sam opened must not keep raising requests nobody named can decide.
+          yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'sam' }).pipe(asRoot)
+          const phone = yield* ask({ link, role: 'viewer', name: 'Cleo' })
+          assert.strictEqual(yield* refusalOf(phone.fiber), askRefusals.closed)
+          assert.lengthOf((yield* kernel.invoke(inboxList, { view: 'needs-action' }).pipe(withInvocation(sam))).items, 0, 'Sam hears of nobody')
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(asRoot)).pending, 0, 'nothing waits')
         }),
       ),
     30_000,

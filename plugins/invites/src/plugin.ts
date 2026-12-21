@@ -1439,6 +1439,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
        */
       const relayAsked = (input: typeof invitesRelayAsked.input.Type) =>
         Effect.gen(function* () {
+          // The thread stays open after its opener lost manage on it (unshared, or sharing turned off): a request raised to
+          // them would leak the phone's name and words to someone who can no longer decide it, and wait for nobody. Refused
+          // here, the relay ends it and the phone reads the same closed link as a thread nobody opened.
+          yield* requireManage(input.thread).pipe(
+            withInvocation({
+              participant: { id: input.openedBy, kind: 'human' },
+              scope: { thread: input.thread },
+              correlationId: inviteJoinDedupeKey(input.id),
+            }),
+            Effect.provideService(CallerGrant, undefined),
+          )
           const at = yield* now
           const title = yield* titleAs(input.openedBy, input.thread, input.id)
           // A notification title holds 200 characters: a long thread title gives way, the two words never do.

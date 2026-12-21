@@ -442,8 +442,8 @@ export const invitesAskLink = defineOperation({
 })
 
 /**
- * Internal (M58): the relay parked a phone's request for a thread; raise it to whoever opened the thread to requests and
- * to the installation owner, with the two words and Approve and Deny. In-process only, never a tool.
+ * Internal (M58): the relay parked a phone's request for a thread; raise it to whoever opened the thread to requests (D143),
+ * with the two words and Approve and Deny, while they may still manage it. In-process only, never a tool.
  */
 export const invitesRelayAsked = defineOperation({
   id: 'invites.relayAsked',
