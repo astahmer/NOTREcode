@@ -313,7 +313,8 @@ export const orgsRolesRemove = defineOperation({
   id: 'orgs.roles.remove',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Removes a custom role no member holds. Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
+  description:
+    'Removes a custom role no member holds and no open invitation grants (the refusal names the invitation to revoke). Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
   input: Schema.Struct({ org, name: RoleName }),
   output: Schema.Struct({ org: OrgId, name: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,

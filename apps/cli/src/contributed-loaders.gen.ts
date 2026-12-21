@@ -6,6 +6,8 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['activity', () => import('@notrecode/activity/cli/activity').then(module => module.activityCommand)],
   ['threads steer', () => import('@notrecode/agent-loop/cli/threads').then(module => module.steerTurn)],
   ['threads interrupt', () => import('@notrecode/agent-loop/cli/threads').then(module => module.interruptTurn)],
+  ['runs retry', () => import('@notrecode/agent-loop/cli/run-again').then(module => module.runsRetryCommand)],
+  ['runs resume', () => import('@notrecode/agent-loop/cli/run-again').then(module => module.runsResumeCommand)],
   ['agent-runtimes shell-hook', () => import('@notrecode/agent-runtimes/cli/shell-hook').then(module => module.shellHookCommand)],
   ['accounts provision plan', () => import('@notrecode/ai-accounts/cli/provision').then(module => module.planCommand)],
   ['accounts provision approve', () => import('@notrecode/ai-accounts/cli/provision').then(module => module.approveCommand)],

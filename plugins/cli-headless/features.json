@@ -4,7 +4,7 @@
     {
       "id": "headless-turn",
       "title": "One headless turn as text, JSON or JSON lines",
-      "summary": "`notre -p` runs one turn: stream-json prints system, deltas, tool calls and a result with strictly increasing seq; json prints one result whose text is what text mode prints; -c and --resume continue a thread.",
+      "summary": "`notre -p` runs one turn: stream-json prints system, deltas, tool calls and a result with strictly increasing seq; json prints one result whose text is what text mode prints; -c and --resume continue a thread. When the owner runs this home's `notre serve` (not --safe, same trusted settings) the turn runs there and Ctrl-C detaches; --local keeps it here.",
       "surfaces": ["cli"],
       "operations": ["threads.create", "messages.send", "agent.run", "runs.watch"],
       "proof": [
@@ -17,6 +17,16 @@
           "kind": "unit",
           "file": "plugins/cli-headless/test/headless.test.ts",
           "test": "json prints one result whose text is exactly what text mode prints"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-headless/test/headless-hands-to-serve.test.ts",
+          "test": "prints a turn the serve runs, detaches on Ctrl-C leaving it running there, and `--local` keeps it here"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-headless/test/headless-hands-to-serve.test.ts",
+          "test": "a serve in --safe mode is not handed the turn, and the command says why"
         }
       ]
     },

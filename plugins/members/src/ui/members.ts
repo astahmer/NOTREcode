@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import {
+  builtinRoles,
   Invitation,
   Membership,
   membersAdd,
@@ -11,17 +12,21 @@ import {
   membersRemove,
   membersUninvite,
   membersUpdate,
+  OperationPattern,
   Org,
   orgsCreate,
   orgsGet,
   orgsList,
   orgsProjectsAdd,
   orgsProjectsRemove,
+  orgsRolesRemove,
+  orgsRolesSet,
   orgsRulesList,
   orgsRulesRemove,
   orgsRulesSet,
   ProjectRule,
   Role,
+  RoleName,
   RuleRole,
 } from '../contracts.ts'
 import { Effect, Option, Schema } from 'effect'
@@ -40,7 +45,9 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * UI island (`effect-ui/island.ts`) reading and writing `orgs.*` / `members.*` on the page's connection, with the app's
  * shared buttons; it replaces the sandboxed frame that rendered raw controls and never left "Loading…" under the served
  * page's CSP. An organization's projects, its roles with what each may call, and the invitations still open are drawn
- * here too (M47): a browser walk of Settings found them reachable only from the CLI.
+ * here too (M47): a browser walk of Settings found them reachable only from the CLI. An owner or admin defines, changes
+ * and deletes the organization's custom roles here as well (M52, VISION §6 item 8), under the rules `orgs.roles.set`
+ * applies, checked before anything is sent.
  */
 
 export const MembersMessage = UiSchema.TaggedEnum({
@@ -83,6 +90,14 @@ export const MembersMessage = UiSchema.TaggedEnum({
   Invited: { code: Schema.String },
   Changed: {},
   ClickedCheckAgain: {},
+  TypedRoleName: { value: Schema.String },
+  TypedRoleOperations: { value: Schema.String },
+  /** Loads a custom role into the form: saving the same name replaces what it may call. */
+  ClickedEditRole: { name: Schema.String },
+  ClickedSaveRole: {},
+  ClickedRemoveRole: { name: Schema.String },
+  RoleSaved: { name: Schema.String },
+  RoleRemoved: { name: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -337,6 +352,80 @@ export class RemoveRule extends Command.Service<RemoveRule>()('members-island/Re
   )
 }
 
+/** `orgs.roles.set`: defines a custom role, or replaces what one may call; the server refuses a non-admin. */
+export class SaveRole extends Command.Service<SaveRole>()('members-island/SaveRole', {
+  args: { org: Schema.String, name: Schema.String, operations: Schema.Array(Schema.String) },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, name, operations }: { readonly org: string; readonly name: string; readonly operations: ReadonlyArray<string> }) =>
+        client.invoke(orgsRolesSet, { org, name, operations: [...operations] }).pipe(
+          Effect.match({
+            onSuccess: role => MembersMessage.RoleSaved({ name: role.name }),
+            onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * `orgs.roles.remove`: the Delete button is the confirmation, offered only while no member holds the role and no open
+ * invitation grants it; one given or invited meanwhile makes the server refuse, and that refusal is shown as it came.
+ */
+export class RemoveRole extends Command.Service<RemoveRole>()('members-island/RemoveRole', {
+  args: { org: Schema.String, name: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, name }: { readonly org: string; readonly name: string }) =>
+        client.invoke(orgsRolesRemove, { org, name }).pipe(
+          Effect.match({
+            onSuccess: () => MembersMessage.RoleRemoved({ name }),
+            onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** What the role form holds: nothing typed yet, something `orgs.roles.set` would refuse (and why), or a role to send. */
+export type RoleDraft =
+  | { readonly _tag: 'Empty' }
+  | { readonly _tag: 'Invalid'; readonly problem: string }
+  | { readonly _tag: 'Ready'; readonly name: string; readonly operations: ReadonlyArray<string> }
+
+const isRoleName = Schema.is(RoleName)
+const isOperationPattern = Schema.is(OperationPattern)
+
+/**
+ * The role form checked against the rules `orgs.roles.set` applies (its input schema and its built-in refusal), so the
+ * reader learns what is wrong while typing instead of from a refusal after Save. Patterns are split on commas, spaces
+ * or new lines and deduplicated, the way someone pastes a list.
+ */
+export const roleDraft = (input: { readonly name: string; readonly operations: string; readonly roles: ReadonlyArray<Role> }): RoleDraft => {
+  const name = input.name.trim()
+  const operations = [...new Set(input.operations.split(/[\s,]+/u).filter(pattern => pattern !== ''))]
+  if (name === '' && input.operations.trim() === '') return { _tag: 'Empty' }
+  if (!isRoleName(name)) return { _tag: 'Invalid', problem: 'A role name is 1 to 40 lowercase letters, digits or dashes, starting with a letter.' }
+  const builtin = (builtinRoles as ReadonlyArray<string>).includes(name) || input.roles.some(role => role.builtin && role.name === name)
+  if (builtin) return { _tag: 'Invalid', problem: `${name} is a built-in role and cannot be changed: pick another name.` }
+  if (operations.length === 0) return { _tag: 'Invalid', problem: 'List at least one operation pattern, such as messages.list or runs.*' }
+  const wrong = operations.filter(pattern => !isOperationPattern(pattern))
+  if (wrong.length > 0)
+    return {
+      _tag: 'Invalid',
+      problem: `Not an operation pattern: ${wrong.join(', ')}. Write an operation id (messages.list), a prefix (runs.*) or * for every operation.`,
+    }
+  return { _tag: 'Ready', name, operations }
+}
+
 const ruleRoles: ReadonlyArray<{ readonly value: RuleRole; readonly label: string }> = [
   { value: 'viewer', label: 'Can view' },
   { value: 'commenter', label: 'Can comment' },
@@ -369,9 +458,23 @@ const styles = {
     borderTopColor: 'border',
     overflowWrap: 'anywhere',
   }),
+  /**
+   * A role's name and kind: whole words, since a phone's table would otherwise break "Built-in" mid-word to make room for
+   * the Edit and Delete column (`anywhere` lets the table shrink a column below its longest word, `break-word` does not).
+   */
+  word: css.class({
+    textAlign: 'left',
+    padding: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    overflowWrap: 'break-word',
+  }),
   form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
   /** A list a phone reads as wrapped words, not a table it would scroll sideways. */
+  /** Room for a few patterns on a line; it grows to the width a phone gives it. */
+  patterns: css.class({ flexGrow: 1, flexBasis: '16rem', minHeight: '44px', paddingBlock: 1, resize: 'vertical' }),
   chips: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   chip: css.class({
     display: 'inline-flex',
@@ -420,6 +523,9 @@ const MembersModel = Schema.Struct({
   ruleProject: Schema.String,
   ruleOrg: Schema.String,
   ruleRole: Schema.String,
+  /** The role form (M52): a custom role's name and its operation patterns as typed. */
+  roleName: Schema.String,
+  roleOperations: Schema.String,
 })
 
 type MembersModel = typeof MembersModel.Type
@@ -497,6 +603,105 @@ const projectsView = MembersDef.fragment((h, model: MembersModel) =>
     ),
 )
 
+/**
+ * Whether the caller manages this organization: only owners and admins may read its invitations, so a read that answered
+ * says so without another call. A team's roles follow its roster, never this section.
+ */
+const managesRoles = (model: MembersModel) => model.invitations !== undefined && !isTeam(model)
+
+/** How many members hold a role: a held role cannot be deleted, and the Delete button says who must change first. */
+const holders = (model: MembersModel, role: string) => model.members.filter(member => member.role === role).length
+
+/**
+ * Why Delete is off for a custom role, or `undefined` while it may go: a member holds it, or an open invitation promises
+ * it (`orgs.roles.remove` refuses both, M52 review). The open invitations are the ones the list below draws, so the tip
+ * points at a row the reader can revoke.
+ */
+const keepsRole = (model: MembersModel, role: string): string | undefined => {
+  const held = holders(model, role)
+  if (held > 0) return `${held} ${held === 1 ? 'member holds' : 'members hold'} ${role}: give them another role first.`
+  const promised = (model.invitations ?? []).filter(invitation => invitation.role === role && isOpen(invitation))
+  const [first] = promised
+  if (first === undefined) return undefined
+  return promised.length === 1
+    ? `An open invitation made by ${first.createdBy} grants ${role}: revoke it under Open invitations first.`
+    : `${promised.length} open invitations grant ${role}: revoke them under Open invitations first.`
+}
+
+/** Edit and Delete for a custom role, for an owner or admin; Delete waits until nobody holds it and no invitation promises it. */
+const roleActions = MembersDef.fragment((h, model: MembersModel, role: Role) => {
+  const kept = keepsRole(model, role.name)
+  const remove = Button(h, {
+    props: { type: 'button', disabled: model.busy || kept !== undefined },
+    onPress: MembersMessage.ClickedRemoveRole({ name: role.name }),
+  })
+    .attr('data-members-action', 'remove-role')
+    .attr('aria-label', `Delete role ${role.name}`)
+    .class(buttonClasses.dangerGhost)
+    .children('Delete')
+  return h.div.class(styles.form).children(
+    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedEditRole({ name: role.name }) })
+      .attr('data-members-action', 'edit-role')
+      .attr('aria-label', `Edit role ${role.name}`)
+      .class(buttonClasses.secondarySm)
+      .children('Edit'),
+    kept === undefined ? remove : remove.attr('data-tip', kept),
+  )
+})
+
+/**
+ * What Save does to a custom role that already exists under the typed name: it replaces what the role may call, for
+ * every member who holds it. `orgs.roles.set` defines or replaces alike, so a name typed for a new role that happens to
+ * be taken changed the rights of the people holding the old one without a word (M52 review); the form says so first.
+ */
+const replacesLine = (model: MembersModel, draft: RoleDraft): string | undefined => {
+  if (draft._tag !== 'Ready') return undefined
+  const existing = model.roles.find(role => !role.builtin && role.name === draft.name)
+  if (existing === undefined) return undefined
+  const held = holders(model, existing.name)
+  const who = held === 0 ? 'nobody holds it yet' : `${held} ${held === 1 ? 'member holds' : 'members hold'} it`
+  return `${existing.name} already exists (${operationsLabel(existing.operations)}; ${who}): Save replaces what it may call.`
+}
+
+/**
+ * The role form: a name and the operations it may call, checked as typed against what `orgs.roles.set` would refuse.
+ * Saving an existing custom role's name replaces its operations, which is how Edit changes one, and the form says so.
+ */
+const roleForm = MembersDef.fragment((h, model: MembersModel) => {
+  const draft = roleDraft({ name: model.roleName, operations: model.roleOperations, roles: model.roles })
+  const replaces = replacesLine(model, draft)
+  return h.div
+    .attr('data-members-role-form', '')
+    .class(styles.section)
+    .children(
+      h.p.class(settingsNote).children('A custom role: a name and the operations its members may call, one pattern per line or separated by commas.'),
+      h.div.class(styles.form).children(
+        h.input
+          .attr('type', 'text')
+          .attr('aria-label', 'Role name')
+          .attr('placeholder', 'Role name')
+          .attr('aria-describedby', 'members-role-problem members-role-replaces')
+          .value(model.roleName)
+          .on('input', ({ value }) => MembersMessage.TypedRoleName({ value }))
+          .class(styles.field),
+        h.textarea
+          .attr('aria-label', 'Allowed operations')
+          .attr('placeholder', 'messages.list, runs.*')
+          .attr('rows', '2')
+          .attr('aria-describedby', 'members-role-problem members-role-replaces')
+          .value(model.roleOperations)
+          .on('input', ({ value }) => MembersMessage.TypedRoleOperations({ value }))
+          .class(classes(styles.field, styles.patterns)),
+        Button(h, { props: { type: 'button', disabled: model.busy || draft._tag !== 'Ready' }, onPress: MembersMessage.ClickedSaveRole() })
+          .attr('data-members-action', 'save-role')
+          .class(buttonClasses.primarySm)
+          .children('Save role'),
+      ),
+      draft._tag === 'Invalid' ? h.p.attr('id', 'members-role-problem').class(inlineError).children(draft.problem) : [],
+      replaces === undefined ? [] : h.p.attr('id', 'members-role-replaces').class(settingsNote).children(replaces),
+    )
+})
+
 /** The roles a member can hold here: built in or this organization's own, and what each may call on shared threads. */
 const rolesView = MembersDef.fragment((h, model: MembersModel) =>
   h.div
@@ -506,7 +711,12 @@ const rolesView = MembersDef.fragment((h, model: MembersModel) =>
       h.h3.class(styles.heading).children('Roles'),
       h.table.class(styles.table).children(
         h.thead.children(
-          h.tr.children(h.th.class(styles.th).children('Role'), h.th.class(styles.th).children('Kind'), h.th.class(styles.th).children('May call')),
+          h.tr.children(
+            h.th.class(styles.th).children('Role'),
+            h.th.class(styles.th).children('Kind'),
+            h.th.class(styles.th).children('May call'),
+            managesRoles(model) ? h.th.children() : [],
+          ),
         ),
         h.tbody.children(
           ...model.roles.map(role =>
@@ -514,13 +724,15 @@ const rolesView = MembersDef.fragment((h, model: MembersModel) =>
               .key(role.name)
               .attr('data-members-role', role.name)
               .children(
-                h.td.class(styles.td).children(role.name),
-                h.td.class(styles.td).children(role.builtin ? 'Built-in' : 'Custom'),
+                h.td.class(styles.word).children(role.name),
+                h.td.class(styles.word).children(role.builtin ? 'Built-in' : 'Custom'),
                 h.td.class(styles.td).children(operationsLabel(role.operations)),
+                managesRoles(model) ? h.td.class(styles.td).children(role.builtin ? [] : roleActions(h, model, role)) : [],
               ),
           ),
         ),
       ),
+      managesRoles(model) ? roleForm(h, model) : [],
     ),
 )
 
@@ -822,6 +1034,8 @@ export const MembersNoDeps = MembersDef.make({
       ruleProject: '',
       ruleOrg: '',
       ruleRole: 'viewer',
+      roleName: '',
+      roleOperations: '',
     }).run(LoadMembers.make({ org: '' })),
   update: {
     Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations }) =>
@@ -850,7 +1064,9 @@ export const MembersNoDeps = MembersDef.make({
     ClickedRemoveRule: ($, { org, project }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveRule.make({ org, project })),
     RulesChanged: $ =>
       $.evolve({ busy: false, ruleProject: '', notice: 'Project rules saved: they apply to new threads only.', error: '' }).run(LoadRules.make()),
-    SelectedOrg: ($, { org }) => $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
+    // The role form is the previous organization's draft: kept, one Save defined it in this one (M52 review).
+    SelectedOrg: ($, { org }) =>
+      $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', roleName: '', roleOperations: '', error: '' }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
     TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
     TypedRole: ($, { value }) => $.evolve({ role: value }),
@@ -875,6 +1091,29 @@ export const MembersNoDeps = MembersDef.make({
       $.evolve({ busy: true, code, notice: 'Invitation created: share the code once.', error: '' }).run(LoadMembers.make({ org: $.model.org })),
     Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '', newProject: '' }).run(LoadMembers.make({ org: $.model.org })),
     ClickedCheckAgain: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: '' })),
+    TypedRoleName: ($, { value }) => $.evolve({ roleName: value }),
+    TypedRoleOperations: ($, { value }) => $.evolve({ roleOperations: value }),
+    ClickedEditRole: ($, { name }) =>
+      $.evolve({ roleName: name, roleOperations: ($.model.roles.find(role => role.name === name)?.operations ?? []).join(', '), notice: '', error: '' }),
+    ClickedSaveRole: $ => {
+      const draft = roleDraft({ name: $.model.roleName, operations: $.model.roleOperations, roles: $.model.roles })
+      return draft._tag === 'Ready'
+        ? $.evolve({ busy: true, notice: '', error: '' }).run(SaveRole.make({ org: $.model.org, name: draft.name, operations: draft.operations }))
+        : $.evolve({})
+    },
+    ClickedRemoveRole: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveRole.make({ org: $.model.org, name })),
+    // Read again so the table shows what the server stored; the form empties for the next role.
+    RoleSaved: ($, { name }) =>
+      $.evolve({ busy: true, roleName: '', roleOperations: '', notice: `Role ${name} saved: members who hold it may call what it lists.`, error: '' }).run(
+        LoadMembers.make({ org: $.model.org }),
+      ),
+    RoleRemoved: ($, { name }) =>
+      $.evolve({
+        busy: true,
+        notice: `Role ${name} deleted.`,
+        error: '',
+        ...($.model.roleName.trim() === name ? { roleName: '', roleOperations: '' } : {}),
+      }).run(LoadMembers.make({ org: $.model.org })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>
@@ -890,7 +1129,7 @@ export const MembersNoDeps = MembersDef.make({
       ),
 })
 
-/** The section with the twelve kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
+/** The section with the fourteen kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
 export const Members = MembersNoDeps.pipe(
   Component.provide([
     LoadMembers.layer,
@@ -905,6 +1144,8 @@ export const Members = MembersNoDeps.pipe(
     RevokeInvitation.layer,
     AddProject.layer,
     RemoveProject.layer,
+    SaveRole.layer,
+    RemoveRole.layer,
   ]),
 )
 

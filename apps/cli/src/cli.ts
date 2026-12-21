@@ -1101,7 +1101,10 @@ const fromParseError = Effect.fn('from parse error')(function* (error: CliError.
   // `--detach` is the root command's one-shot flag: anywhere else it is not a mistyped flag of that command, and the
   // nearest local flag (`notre chat --attach`) does something else entirely.
   if (first?._tag === 'UnrecognizedOption' && first.option === '--detach')
-    return yield* detachRefusal(`\`${path}\` runs the turn in this process.`, 'unknown_option')
+    return yield* detachRefusal(
+      `\`${path}\` has no --detach: a turn it starts goes to this home's \`notre serve\` when the owner runs one, and Ctrl-C there leaves it running.`,
+      'unknown_option',
+    )
 
   const formatted = error.errors.map(each =>
     formatter

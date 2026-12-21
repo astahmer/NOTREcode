@@ -17,6 +17,8 @@
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
     "./cli/threads": "./src/cli/threads.ts",
+    "./cli/placement": "./src/cli/placement.ts",
+    "./cli/run-again": "./src/cli/run-again.ts",
     "./cli/turn": "./src/cli/turn.ts",
     "./cli/turn-render": "./src/cli/turn-render.ts",
     "./queue": "./src/queue-contracts.ts",
@@ -96,6 +98,40 @@
         ],
         "json": "{runId, state}",
         "complete": "thread"
+      },
+      {
+        "path": [
+          "runs",
+          "retry"
+        ],
+        "summary": "Retry a failed run: this home's `notre serve` drives it when it runs (as it takes `notre chat` turns), --local drives it here.",
+        "module": "./cli/run-again",
+        "export": "runsRetryCommand",
+        "operations": [
+          "runs.retry"
+        ],
+        "json": "RunSummary of the run once it rests",
+        "complete": "run",
+        "replaces": [
+          "runs.retry"
+        ]
+      },
+      {
+        "path": [
+          "runs",
+          "resume"
+        ],
+        "summary": "Resume a run from its journal: this home's `notre serve` drives it when it runs (as it takes `notre chat` turns), --local drives it here.",
+        "module": "./cli/run-again",
+        "export": "runsResumeCommand",
+        "operations": [
+          "runs.resume"
+        ],
+        "json": "RunSummary of the run once it rests",
+        "complete": "run",
+        "replaces": [
+          "runs.resume"
+        ]
       }
     ],
     "cliGroups": [

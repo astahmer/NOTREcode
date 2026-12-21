@@ -10,9 +10,13 @@ import { Effect, Path, Schema } from 'effect'
  * organization there: the picker, the members, the open invitations, the projects and the roles with what each may call.
  * She adds a project, creates an invitation (its code shown once, then listed without it) and revokes the older one.
  * On a phone the same section neither scrolls sideways nor offers a control under 44 px.
+ * M52 (VISION §6 item 8): she also defines a custom role, is told what `orgs.roles.set` would refuse before Save, edits
+ * it, and deletes it; `reviewer`, which Alice holds, offers no Delete until nobody does. On the phone she defines one more.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/members/artifacts/settings-walk-{desktop-01-sections,desktop-02-edited,
- * phone-03-sections,phone-04-roles}.webp`.
+ * desktop-03-role-edited,phone-03-sections,phone-04-roles,phone-05-role-form}.webp`.
  */
+
+const Roles = Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String, operations: Schema.Array(Schema.String) })))
 
 const Invitations = Schema.fromJsonString(Schema.Array(Schema.Struct({ acceptedBy: Schema.NullOr(Schema.String), revokedAt: Schema.NullOr(Schema.Number) })))
 
@@ -62,7 +66,7 @@ const sideways = (page: Page) =>
 const smallTargets = (page: Page) =>
   Effect.promise(() =>
     page.locator('#members-panel').evaluate(panel =>
-      [...panel.querySelectorAll('button, select, input:not([type="hidden"]), [role="combobox"]')]
+      [...panel.querySelectorAll('button, select, textarea, input:not([type="hidden"]), [role="combobox"]')]
         .map(element => ({ element, box: element.getBoundingClientRect() }))
         .filter(({ box }) => box.width > 0 && box.height > 0 && (box.height < 44 || box.width < 44))
         .map(({ element, box }) => `${element.outerHTML.slice(0, 90)} ${Math.round(box.width)}x${Math.round(box.height)}`),
@@ -93,6 +97,8 @@ describe('web: Settings › Members walked at desktop and phone widths', () => {
           yield* call('owner', 'orgs.projects.add', { org: 'acme', project: 'api' })
           yield* call('owner', 'orgs.roles.set', { org: 'acme', name: 'reviewer', operations: ['reviews.*', 'threads.get'] })
           yield* call('owner', 'members.invite', { org: 'acme', role: 'reviewer' })
+          // Alice holds the custom role, so it cannot be deleted until she has another one.
+          yield* call('owner', 'members.update', { org: 'acme', participant: 'alice', role: 'reviewer' })
 
           // 1. Ada at 1280 px: every part of the organization is on the page.
           const ada = yield* signIn(desktop, 'ada')
@@ -124,6 +130,45 @@ describe('web: Settings › Members walked at desktop and phone widths', () => {
           assert.strictEqual(yield* Effect.promise(() => ada.locator('#members-error[role="alert"]').count()), 0, 'no step was refused')
           yield* shoot(ada, 'settings-walk-desktop-02-edited.png')
 
+          // 2b. A custom role (M52): what `orgs.roles.set` would refuse is said before Save, then she saves, edits, deletes.
+          const roleName = ada.getByLabel('Role name', { exact: true })
+          const operations = ada.getByLabel('Allowed operations', { exact: true })
+          const saveRole = ada.locator('[data-members-action="save-role"]')
+          yield* Effect.promise(() => roleName.fill('Triage'))
+          yield* Effect.promise(() => operations.fill('threads.get, runs.*'))
+          assert.match(yield* text(ada.locator('#members-role-problem')), /lowercase letters, digits or dashes/u, 'a bad name is named')
+          assert.isTrue(yield* Effect.promise(() => saveRole.isDisabled()), 'and cannot be saved')
+          yield* Effect.promise(() => roleName.fill('triager'))
+          yield* Effect.promise(() => saveRole.click())
+          yield* waitStep({ page: ada, step: 'the triager role', locator: ada.locator('[data-members-role="triager"]'), state: 'visible', timeout: 30_000 })
+          assert.match(yield* text(ada.locator('[data-members-role="triager"]')), /triager\s+Custom\s+threads\.get, runs\.\*/u)
+          yield* Effect.promise(() => ada.getByRole('button', { name: 'Edit role triager', exact: true }).click())
+          assert.strictEqual(yield* Effect.promise(() => operations.inputValue()), 'threads.get, runs.*', 'Edit loads what the role may call')
+          yield* Effect.promise(() => operations.fill('threads.get, runs.*\nmessages.list'))
+          yield* Effect.promise(() => saveRole.click())
+          yield* waitStep({
+            page: ada,
+            step: 'the edited triager role',
+            locator: ada.locator('[data-members-role="triager"]', { hasText: 'messages.list' }),
+            state: 'visible',
+            timeout: 30_000,
+          })
+          const heldDelete = ada.getByRole('button', { name: 'Delete role reviewer', exact: true })
+          assert.isTrue(yield* Effect.promise(() => heldDelete.isDisabled()), 'a role Alice holds cannot be deleted')
+          assert.strictEqual(yield* Effect.promise(() => heldDelete.getAttribute('data-tip')), '1 member holds reviewer: give them another role first.')
+          yield* Effect.promise(() => ada.locator('[data-members-role-form]').scrollIntoViewIfNeeded())
+          yield* shoot(ada, 'settings-walk-desktop-03-role-edited.png')
+          yield* Effect.promise(() => ada.getByRole('button', { name: 'Delete role triager', exact: true }).click())
+          yield* waitStep({
+            page: ada,
+            step: 'the triager role gone',
+            locator: ada.locator('[data-members-role="triager"]'),
+            state: 'detached',
+            timeout: 30_000,
+          })
+          assert.include(yield* text(ada.locator('#members-notice')), 'Role triager deleted.')
+          assert.strictEqual(yield* Effect.promise(() => ada.locator('#members-error[role="alert"]').count()), 0, 'no role step was refused')
+
           // 3. Ada at 390 px: the same sections, no sideways scroll, no control under a finger's 44 px.
           const adaPhone = yield* signIn(phone, 'ada')
           yield* openMembers(adaPhone)
@@ -135,10 +180,40 @@ describe('web: Settings › Members walked at desktop and phone widths', () => {
           yield* shoot(adaPhone, 'settings-walk-phone-03-sections.png')
           yield* Effect.promise(() => adaPhone.locator('[data-members-roles]').scrollIntoViewIfNeeded())
           yield* shoot(adaPhone, 'settings-walk-phone-04-roles.png')
+          // The role form on a phone: the refusal reads in full, and the fixed role saves.
+          yield* Effect.promise(() => adaPhone.getByLabel('Role name', { exact: true }).fill('oncall'))
+          yield* Effect.promise(() => adaPhone.getByLabel('Allowed operations', { exact: true }).fill('Runs.*, threads.get'))
+          assert.match(yield* text(adaPhone.locator('#members-role-problem')), /^Not an operation pattern: Runs\.\*\./u)
+          const phoneScroll = yield* sideways(adaPhone)
+          assert.strictEqual(phoneScroll.scroll, phoneScroll.client, 'the role form does not scroll sideways at 390 px')
+          assert.deepStrictEqual(yield* smallTargets(adaPhone), [], 'the role form keeps 44 px targets')
+          yield* Effect.promise(() => adaPhone.locator('#members-role-problem').scrollIntoViewIfNeeded())
+          yield* shoot(adaPhone, 'settings-walk-phone-05-role-form.png')
+          yield* Effect.promise(() => adaPhone.getByLabel('Allowed operations', { exact: true }).fill('runs.*, threads.get'))
+          yield* Effect.promise(() => adaPhone.locator('[data-members-action="save-role"]').click())
+          yield* waitStep({
+            page: adaPhone,
+            step: 'the oncall role',
+            locator: adaPhone.locator('[data-members-role="oncall"]'),
+            state: 'visible',
+            timeout: 30_000,
+          })
 
           // 4. The server agrees with the page.
           const listed = Schema.decodeUnknownSync(Invitations)(yield* call('ada', 'members.invitations', { org: 'acme' }))
           assert.strictEqual(listed.filter(each => each.acceptedBy === null && each.revokedAt === null).length, 1, 'one invitation is still open on the server')
+          const roles = Schema.decodeUnknownSync(Roles)(yield* call('ada', 'orgs.roles.list', { org: 'acme' }))
+          assert.deepStrictEqual(
+            roles
+              .filter(role => !['owner', 'admin', 'member', 'commenter', 'viewer'].includes(role.name))
+              .map(role => [role.name, role.operations])
+              .sort(([a], [b]) => String(a).localeCompare(String(b))),
+            [
+              ['oncall', ['runs.*', 'threads.get']],
+              ['reviewer', ['reviews.*', 'threads.get']],
+            ],
+            'the server holds what the page showed: triager deleted, oncall defined',
+          )
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A real `notre serve` and two Chromium contexts, on a loaded machine.

@@ -11,9 +11,11 @@ import {
   membersInvite,
   membersMe,
   membersRemove,
+  membersUninvite,
   membersUpdate,
   orgsCreate,
   orgsList,
+  orgsRolesRemove,
   orgsRolesSet,
   threadsAccess,
   threadsShare,
@@ -206,6 +208,49 @@ describe('members', () => {
       const unknown = yield* Effect.flip(kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'ghost' }).pipe(withInvocation(root)))
       assert.strictEqual(why(unknown), 'invalid')
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // M52 put Save role and Delete in Settings › Members, hidden from whoever is not an owner or admin; the server is what
+  // keeps the right, since a page can call either operation with the button hidden. A custom role that lists every
+  // operation (`*`) is still not admin: what it may call on shared threads is not who may change the organization.
+  it.effect('only an owner or admin defines or removes a custom role, whatever the caller’s own role lists', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'everything', operations: ['*'] }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'everything' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'unused', operations: ['messages.list'] }).pipe(withInvocation(root))
+      for (const [who, caller] of [
+        ['alice (member)', alice],
+        ['bob (viewer)', bob],
+        ['carol (custom role listing *)', carol],
+      ] as const) {
+        const set = yield* Effect.flip(kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['*'] }).pipe(withInvocation(caller)))
+        assert.strictEqual(why(set), 'forbidden', `${who} defined a role`)
+        const removed = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(caller)))
+        assert.strictEqual(why(removed), 'forbidden', `${who} removed a role`)
+      }
+      // The role nobody holds is still there, and an owner may remove it; one held by carol is refused even to the owner.
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(root))).removed)
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'everything' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(held), 'conflict')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // M52 review: an open invitation for a custom role is a promise of that role. Removing the role under it left a code
+  // that, once accepted, made a member whose role no longer existed. The server refuses and names the invitation, so the
+  // admin knows which one to revoke; a revoked (or accepted, or expired) invitation holds the role no longer.
+  it.effect('a custom role an open invitation grants is not removed, and the refusal names the invitation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['messages.list'] }).pipe(withInvocation(root))
+      const invited = yield* kernel.invoke(membersInvite, { org: 'acme', role: 'triager' }).pipe(withInvocation(root))
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(held), 'conflict')
+      assert.include(held.message, invited.invitation.id, 'the refusal names the invitation that holds the role')
+      assert.include(held._tag === 'MembersFailure' ? held.hint : '', `notre members uninvite ${invited.invitation.id}`)
+      yield* kernel.invoke(membersUninvite, { id: invited.invitation.id }).pipe(withInvocation(root))
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root))).removed)
+    }).pipe(Effect.provide(database)),
   )
 
   it.effect('an invitation code makes the caller a member once', () =>

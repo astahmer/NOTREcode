@@ -2,6 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import {
   AddProject,
   AddRule,
@@ -14,8 +15,11 @@ import {
   operationsLabel,
   orgLabel,
   RemoveProject,
+  RemoveRole,
   RemoveRule,
   RevokeInvitation,
+  roleDraft,
+  SaveRole,
 } from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
 import { membersSettingsSection } from '../src/ui-metadata.ts'
@@ -324,4 +328,270 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.expect(Locator.attr('data-members-invitation', 'inv_new')).toExist()
     }),
   )
+})
+
+/**
+ * VISION §6 item 8 (M52): the roles table listed an organization's custom roles, but defining one, changing what it may
+ * call or deleting it still took `notre orgs roles set`. An owner or admin now does all three here, under the rules the
+ * operation applies: a lowercase name that is not a built-in, at least one operation pattern, and a role deleted only
+ * once no member holds it. Anyone else, and a team's organization, sees the table without the editor.
+ */
+describe('Settings › Members creates, edits and deletes custom roles (M52)', () => {
+  const acme = { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }
+  const roles = [
+    { name: 'owner', builtin: true, operations: ['*'] },
+    { name: 'member', builtin: true, operations: ['*'] },
+    { name: 'reviewer', builtin: false, operations: ['reviews.*', 'threads.get'] },
+  ]
+  const holder = (role: string) => ({
+    org: 'acme',
+    participant: 'alice',
+    name: null,
+    source: 'local' as const,
+    role,
+    project: null,
+    reportsTo: null,
+    addedBy: 'root',
+    addedAt: 1,
+  })
+  const invitation = (id: string, extra: Partial<{ createdBy: string; revokedAt: number }> = {}) => ({
+    id,
+    org: 'acme',
+    role: 'reviewer',
+    project: null,
+    createdBy: extra.createdBy ?? 'root',
+    createdAt: 10,
+    expiresAt: 4_000_000_000_000,
+    acceptedBy: null,
+    acceptedAt: null,
+    revokedAt: extra.revokedAt ?? null,
+  })
+  /** `invitations` present: the caller read them, which only an owner or admin may. */
+  const loadedAs = (input: { admin: boolean; roles?: typeof roles; holds?: string; invitations?: ReadonlyArray<ReturnType<typeof invitation>> }) =>
+    MembersMessage.Loaded({
+      enforced: true,
+      orgs: [acme],
+      org: 'acme',
+      members: input.holds === undefined ? [] : [holder(input.holds)],
+      roles: [...(input.roles ?? roles)],
+      projects: [],
+      ...(input.admin ? { invitations: [...(input.invitations ?? [])] } : {}),
+    })
+  const roleName = Locator.attr('aria-label', 'Role name')
+  const roleOperations = Locator.attr('aria-label', 'Allowed operations')
+  const saveRole = Locator.attr('data-members-action', 'save-role')
+
+  it.effect('scene: an admin creates a custom role and it joins the table', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      s.expect(saveRole).toBeDisabled()
+      s.type(roleName, 'triager')
+      s.type(roleOperations, 'threads.get, runs.*\nmessages.list')
+      s.click(saveRole)
+      s.expectExact(SaveRole.make({ org: 'acme', name: 'triager', operations: ['threads.get', 'runs.*', 'messages.list'] }))
+      s.resolve(SaveRole, MembersMessage.RoleSaved({ name: 'triager' }))
+      s.expectExact(LoadMembers.make({ org: 'acme' }))
+      s.resolve(
+        LoadMembers,
+        loadedAs({ admin: true, roles: [...roles, { name: 'triager', builtin: false, operations: ['threads.get', 'runs.*', 'messages.list'] }] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-role', 'triager')).toHaveText(/triager.*Custom.*threads\.get, runs\.\*, messages\.list/)
+      s.expect(HtmlLocator.role('status')).toHaveText('Role triager saved: members who hold it may call what it lists.')
+      s.expect(roleName).toHaveValue('')
+    }),
+  )
+
+  it.effect('scene: the form says what `orgs.roles.set` would refuse before anything is sent', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const problem = Locator.attr('id', 'members-role-problem')
+
+      s.type(roleName, 'Triage Team')
+      s.type(roleOperations, 'threads.get')
+      s.expect(problem).toHaveText(/lowercase letters, digits or dashes/)
+      s.expect(saveRole).toBeDisabled()
+
+      s.type(roleName, 'owner')
+      s.expect(problem).toHaveText(/owner is a built-in role/)
+      s.expect(saveRole).toBeDisabled()
+
+      s.type(roleName, 'triager')
+      s.type(roleOperations, 'Threads.get, runs.*, *.list')
+      s.expect(problem).toHaveText(
+        'Not an operation pattern: Threads.get, *.list. Write an operation id (messages.list), a prefix (runs.*) or * for every operation.',
+      )
+      s.expect(saveRole).toBeDisabled()
+
+      s.type(roleOperations, ' , ')
+      s.expect(problem).toHaveText(/at least one operation pattern/)
+      s.expect(saveRole).toBeDisabled()
+
+      s.type(roleOperations, 'runs.*')
+      s.expect(problem).toBeAbsent()
+      s.expect(saveRole).toBeDisabled(false)
+    }),
+  )
+
+  it.effect('scene: Edit loads a custom role into the form, and Save replaces what it may call', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      // Built-in roles cannot be changed, so only the custom row offers Edit and Delete.
+      s.expect(Locator.attr('aria-label', 'Edit role owner')).toBeAbsent()
+      s.click(Locator.attr('aria-label', 'Edit role reviewer'))
+      s.expect(roleName).toHaveValue('reviewer')
+      s.expect(roleOperations).toHaveValue('reviews.*, threads.get')
+      s.type(roleOperations, 'reviews.*, threads.get, threads.list')
+      s.click(saveRole)
+      s.expectExact(SaveRole.make({ org: 'acme', name: 'reviewer', operations: ['reviews.*', 'threads.get', 'threads.list'] }))
+      // The server keeps the last word (an admin demoted meanwhile): its refusal shows, and the form keeps what was typed.
+      s.resolve(SaveRole, MembersMessage.Failed({ message: 'MembersFailure: only owners and admins of acme define roles' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('MembersFailure: only owners and admins of acme define roles')
+      s.expect(roleOperations).toHaveValue('reviews.*, threads.get, threads.list')
+    }),
+  )
+
+  // `orgs.roles.set` defines or replaces alike: a name typed for a new role that is already taken would silently change
+  // what its holders may call. The form says so before Save (M52 review).
+  it.effect('scene: a name that is already a custom role says Save replaces it, and for how many members', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true, holds: 'reviewer' }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const replaces = Locator.attr('id', 'members-role-replaces')
+
+      s.type(roleName, 'triager')
+      s.type(roleOperations, '*')
+      s.expect(replaces).toBeAbsent()
+      s.type(roleName, 'reviewer')
+      s.expect(replaces).toHaveText('reviewer already exists (reviews.*, threads.get; 1 member holds it): Save replaces what it may call.')
+      s.expect(saveRole).toBeDisabled(false)
+    }),
+  )
+
+  it.effect('scene: Delete removes a role nobody holds; a held one says who must change first', () =>
+    Effect.gen(function* () {
+      const held = yield* HtmlScene.make(MembersNoDeps, {})
+      held.resolve(LoadMembers, loadedAs({ admin: true, holds: 'reviewer' }))
+      held.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const deleteHeld = Locator.attr('aria-label', 'Delete role reviewer')
+      held.expect(deleteHeld).toBeDisabled()
+      held.expect(deleteHeld).toHaveAttribute('data-tip', '1 member holds reviewer: give them another role first.')
+
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.click(Locator.attr('aria-label', 'Delete role reviewer'))
+      s.expectExact(RemoveRole.make({ org: 'acme', name: 'reviewer' }))
+      // A member given the role meanwhile: the server's refusal is shown as it said it.
+      s.resolve(RemoveRole, MembersMessage.Failed({ message: 'MembersFailure: 1 member(s) of acme hold role reviewer' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('MembersFailure: 1 member(s) of acme hold role reviewer')
+      s.click(Locator.attr('aria-label', 'Delete role reviewer'))
+      s.resolve(RemoveRole, MembersMessage.RoleRemoved({ name: 'reviewer' }))
+      s.resolve(LoadMembers, loadedAs({ admin: true, roles: roles.filter(role => role.name !== 'reviewer') }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-role', 'reviewer')).toBeAbsent()
+      s.expect(HtmlLocator.role('status')).toHaveText('Role reviewer deleted.')
+    }),
+  )
+
+  // M52 review: an open invitation promises its role, and the server now refuses to delete a role one grants. The button
+  // says so first, naming who made the invitation, instead of offering a Delete the server would refuse.
+  it.effect('scene: a role an open invitation grants keeps Delete off, and the tip says which invitation to revoke', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(
+        LoadMembers,
+        loadedAs({ admin: true, invitations: [invitation('inv_open', { createdBy: 'josselin' }), invitation('inv_gone', { revokedAt: 12 })] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const remove = Locator.attr('aria-label', 'Delete role reviewer')
+      s.expect(remove).toBeDisabled()
+      s.expect(remove).toHaveAttribute('data-tip', 'An open invitation made by josselin grants reviewer: revoke it under Open invitations first.')
+
+      const two = yield* HtmlScene.make(MembersNoDeps, {})
+      two.resolve(LoadMembers, loadedAs({ admin: true, invitations: [invitation('inv_a'), invitation('inv_b')] }))
+      two.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      two.expect(remove).toHaveAttribute('data-tip', '2 open invitations grant reviewer: revoke them under Open invitations first.')
+
+      // Revoked, it holds the role no longer: Delete is back.
+      s.click(Locator.attr('data-members-action', 'revoke-invitation'))
+      s.expectExact(RevokeInvitation.make({ id: 'inv_open' }))
+      s.resolve(RevokeInvitation, MembersMessage.Changed())
+      s.resolve(LoadMembers, loadedAs({ admin: true, invitations: [invitation('inv_open', { revokedAt: 13 })] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(remove).toBeDisabled(false)
+      s.expect(remove).toHaveAttribute('data-tip', false)
+    }),
+  )
+
+  // M52 review: the role form is one organization's draft. Carried across a switch in the organization picker, a role
+  // typed for acme was one Save away from being defined in beta, and Edit's "replaces" line spoke of the wrong roster.
+  it.effect('scene: switching organization clears the role form, so a draft is never saved into the other one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      const beta = { id: 'beta', name: 'Beta', isDefault: false, createdBy: 'root', createdAt: 2 }
+      s.resolve(LoadMembers, MembersMessage.Loaded({ ...loadedAs({ admin: true }), orgs: [acme, beta] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.type(roleName, 'triager')
+      s.type(roleOperations, 'threads.get')
+      s.expect(saveRole).toBeDisabled(false)
+
+      s.childEmit(SelectField, 'org', SelectFieldEvents.Changed({ value: 'beta' }))
+      s.expectExact(LoadMembers.make({ org: 'beta' }))
+      s.resolve(LoadMembers, MembersMessage.Loaded({ ...loadedAs({ admin: true }), orgs: [acme, beta], org: 'beta' }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(roleName).toHaveValue('')
+      s.expect(roleOperations).toHaveValue('')
+      s.expect(saveRole).toBeDisabled()
+    }),
+  )
+
+  it.effect('scene: someone who is not an owner or admin, or a team, gets the table without the editor', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: false }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-role', 'reviewer')).toExist()
+      s.expect(roleName).toBeAbsent()
+      s.expect(Locator.attr('aria-label', 'Edit role reviewer')).toBeAbsent()
+      s.expect(Locator.attr('aria-label', 'Delete role reviewer')).toBeAbsent()
+
+      const team = yield* HtmlScene.make(MembersNoDeps, {})
+      team.resolve(
+        LoadMembers,
+        MembersMessage.Loaded({
+          enforced: false,
+          orgs: [{ ...acme, team: 'notre://did:key:zOwner/team/acme' }],
+          org: 'acme',
+          members: [],
+          roles: [...roles],
+          projects: [],
+          invitations: [],
+        }),
+      )
+      team.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      team.expect(roleName).toBeAbsent()
+    }),
+  )
+
+  it('a draft follows the rules orgs.roles.set applies', () => {
+    assert.deepStrictEqual(roleDraft({ name: ' triager ', operations: 'runs.*, runs.* threads.get', roles }), {
+      _tag: 'Ready',
+      name: 'triager',
+      operations: ['runs.*', 'threads.get'],
+    })
+    assert.strictEqual(roleDraft({ name: '', operations: '', roles })._tag, 'Empty')
+    assert.strictEqual(roleDraft({ name: 'x'.repeat(41), operations: 'runs.*', roles })._tag, 'Invalid')
+    assert.strictEqual(roleDraft({ name: 'member', operations: 'runs.*', roles })._tag, 'Invalid')
+    assert.strictEqual(roleDraft({ name: 'ok', operations: '*', roles })._tag, 'Ready')
+  })
 })

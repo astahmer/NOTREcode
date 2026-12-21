@@ -36,6 +36,11 @@ export interface ServeConnection {
    */
   readonly owner?: boolean
   /**
+   * `true`: the serve runs the recovery boot (`notre serve --safe`), core plugins only with no profile, project config or
+   * plugin files, so a turn this process would run with all of them has no business there.
+   */
+  readonly safe?: boolean
+  /**
    * Why a turn handed there would run under other settings than this process boots with, or `undefined` when it would
    * not: the serve reads its own folder's `.notrecode/` and approval mode, never the folder a thread names. Lazy, so
    * only a command about to hand work over pays for the `runtime.info` call and the second config read.

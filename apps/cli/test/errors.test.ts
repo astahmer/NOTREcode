@@ -52,19 +52,22 @@ describe('a rejected plugin generation', () => {
 describe('an input failure names the command, not the operation', () => {
   const render = (error: InvalidInput) => cliErrors.renderError(error)
 
+  // `runs.pause` has no hand-written command (`runs.retry` was the example until M52 gave it one, which the test below covers).
   it('uses the operation description instead of guessing a command', () => {
-    for (const operationId of ['runs.retry', 'threads.create']) {
+    for (const operationId of ['runs.pause', 'threads.create']) {
       const failure = render(new InvalidInput({ operationId, by: 'boundary', message: 'Expected string' }))
       assert.include(failure.hint, `notre ops describe ${operationId}`)
       assert.notInclude(failure.hint, 'notre chat')
       assert.notInclude(failure.hint, 'notre threads create')
-      assert.notInclude(failure.hint, 'notre runs retry')
+      assert.notInclude(failure.hint, 'notre runs pause')
     }
   })
 
   it('names the hand-written command that stands in for the operation', () => {
     const failure = render(new InvalidInput({ operationId: 'runtime.info', by: 'boundary', message: 'Expected string' }))
     assert.include(failure.hint, 'notre status --help')
+    // M52: `notre runs retry` places the run like `notre chat` places a turn, so it replaced the generated command.
+    assert.include(render(new InvalidInput({ operationId: 'runs.retry', by: 'boundary', message: 'Expected string' })).hint, 'notre runs retry --help')
   })
 
   it('keeps a hint the operation wrote itself', () => {

@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, ProjectRule, Right, ThreadGrant, Visibility } from './contracts.ts'
+import type { ApprovalPolicy, BuiltinRole, Invitation, Membership, Org, OrgProject, ProjectRule, Right, ThreadGrant, Visibility } from './contracts.ts'
 import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
@@ -212,6 +212,13 @@ const builtinPatterns = {
 } satisfies Readonly<Record<BuiltinRole, ReadonlyArray<string>>>
 
 const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(name => name === role)
+
+/**
+ * An invitation someone may still accept: not used, not revoked, not past its expiry. While one is open it promises its
+ * role, so `orgs.roles.remove` keeps that role (M52 review).
+ */
+const openInvitation = (invitation: Pick<Invitation, 'acceptedAt' | 'revokedAt' | 'expiresAt'>, at: number) =>
+  invitation.acceptedAt === null && invitation.revokedAt === null && invitation.expiresAt > at
 
 /** `*`, an exact id, or `prefix.*`. */
 const matches = (pattern: string, operation: string) =>
@@ -431,6 +438,7 @@ export const Policy = {
   patternsOf,
   isAdminRole,
   isBuiltinRole,
+  openInvitation,
   builtinPatterns,
   owners,
   matches,

@@ -11,7 +11,8 @@ const RunList = Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema
 /**
  * VISION §6 item 10, across real processes: `notre serve` and a one-shot `notre chat` are two OS processes on one home.
  * The chat hands its turn to the serve, Ctrl-C (a real SIGINT) ends the chat process with a line saying where to follow
- * the turn, and the turn still completes on the serve after the process that started it is gone.
+ * the turn, and the turn still completes on the serve after the process that started it is gone. The signal's first line
+ * says `detaching…`, since the turn is not being stopped (M52).
  */
 describe('a turn a one-shot `notre chat` started outlives it', () => {
   it.live(
@@ -93,6 +94,9 @@ describe('a turn a one-shot `notre chat` started outlives it', () => {
         const said = yield* stderr
         assert.notStrictEqual(Number(exited), 0, `an interrupted chat exits as interrupted: ${said}`)
         assert.match(said, /\[detached: run \S+ keeps running on notre serve at /u, said)
+        // M52: the signal's own first line says the command detaches, not that the turn is being interrupted.
+        assert.include(said, 'detaching… (Ctrl-C again to quit now)', said)
+        assert.notInclude(said, 'interrupting…', said)
         assert.include(said, `notre chat ${threadId} --follow`)
         assert.include(said, `${origin}/?thread=${threadId}`)
 
