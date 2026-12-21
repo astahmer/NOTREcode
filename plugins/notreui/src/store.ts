@@ -63,6 +63,7 @@ const VarsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)
 const AnsweredJson = Schema.fromJsonString(Schema.Array(Schema.String))
 
 const CardRow = Schema.Struct({ card: ScopeJson, locked: Schema.Number, answered: AnsweredJson, revision: Schema.Number })
+const UnansweredRow = Schema.Struct({ card_key: Schema.String, card: ScopeJson })
 const SharedRow = Schema.Struct({ shared: ScopeJson })
 const SavedRow = Schema.Struct({
   id: Schema.String,
@@ -75,6 +76,7 @@ const SavedRow = Schema.Struct({
 type SavedRow = typeof SavedRow.Type
 
 const decodeCards = Schema.decodeUnknownEffect(Schema.Array(CardRow))
+const decodeUnanswered = Schema.decodeUnknownEffect(Schema.Array(UnansweredRow))
 const decodeShared = Schema.decodeUnknownEffect(Schema.Array(SharedRow))
 const decodeSaved = Schema.decodeUnknownEffect(Schema.Array(SavedRow))
 const encodeScope = Schema.encodeSync(ScopeJson)
@@ -165,6 +167,14 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
 
   const getState = (input: { readonly threadId: string; readonly cardKey: string }): Effect.Effect<CardState, NotreUiStorageFailure> =>
     inTransaction(readState(input.threadId, input.cardKey))
+
+  /** The `$` scope of every card of the thread that holds state and has not answered, by card key. */
+  const unanswered = (threadId: string): Effect.Effect<ReadonlyMap<string, ScopeState>, NotreUiStorageFailure> =>
+    sql`SELECT card_key, card FROM notreui_cards WHERE thread_id = ${threadId} AND locked = 0 AND answered = ${encodeAnswered([])}`.pipe(
+      Effect.flatMap(decodeUnanswered),
+      Effect.map(rows => new Map(rows.map(row => [row.card_key, row.card]))),
+      Effect.mapError(storageFailure),
+    )
 
   const putState = (input: PutState): Effect.Effect<CardState, NotreUiStorageFailure | NotreUiConflict> =>
     inTransaction(
@@ -257,7 +267,7 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
       }),
     )
 
-  return { getState, putState, listSaved, save, remove }
+  return { getState, putState, unanswered, listSaved, save, remove }
 }
 
 export type NotreUiStore = ReturnType<typeof makeStore>

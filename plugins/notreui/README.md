@@ -67,6 +67,10 @@ scroll inside their own box at phone width.
   work, and an answered card keeps its strip. A card's reply carries a `notreui.reply` part, so it closes neither its
   card nor the others. Decided from the thread's messages, nothing stored: one `notreui.closed.watch` per thread view
   (every card on the page shares it) reads the history once, then follows `messages.watch`.
+- **Unsent**: what the person changed on a card and never sent is not lost when their own message closes it. That
+  message carries one line per such card, `[NOTREui card "Title", changed but not sent: n = 3]` (only values that
+  differ from the program's start; passwords are never stored, so never listed), plus a `notreui.unsent` part. A
+  `messages.send` prepare step does it, for human senders only, and skips card replies.
 - Presentation state (tab, page, search, open accordion, drafts) stays on the page, so tabs, accordions and pagination
   still work on a locked card.
 - Password fields are masked, never replied as text, never stored and never pinned.

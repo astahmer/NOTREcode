@@ -3,6 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { messagesSend } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -22,6 +23,7 @@ import { entries as exposures } from './exposures.ts'
 import { notreuiInstructions } from './instructions.ts'
 import { NotreUiOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
+import { attachUnsent } from './unsent.ts'
 import { uiEntries } from './ui-metadata.ts'
 
 /**
@@ -49,6 +51,8 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
         contribute(notreuiStateGet).impl({ name: 'sqlite', strength: 'default', run: input => store.getState(input) }),
         contribute(notreuiStatePut).impl({ name: 'sqlite', strength: 'default', run: input => store.putState(input) }),
         contribute(notreuiClosedWatch).impl({ name: 'messages', strength: 'default', run: watchClosed }),
+        // What the person set on a card and never sent rides along with their next own message (`unsent.ts`).
+        whenLoaded(contribute(messagesSend).prepare({ name: 'notreui-unsent', map: attachUnsent(store) })),
         contribute(notreuiSavedList).impl({ name: 'sqlite', strength: 'default', run: input => store.listSaved(input) }),
         contribute(notreuiSavedSave).impl({ name: 'sqlite', strength: 'default', run: input => store.save(input) }),
         contribute(notreuiSavedRemove).impl({ name: 'sqlite', strength: 'default', run: input => store.remove(input) }),
