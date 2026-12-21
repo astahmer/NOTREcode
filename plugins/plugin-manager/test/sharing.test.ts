@@ -341,6 +341,7 @@ describe('sharing: the team profile and back to solo', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
         const installation = path.join(dirs.home, 'config.json')
         yield* session({
           home: dirs.home,
@@ -390,7 +391,7 @@ describe('sharing: the team profile and back to solo', () => {
                 'sharing = false',
                 'plugins.builtin.federation.enabled removed (the join turned it on)',
                 'plugins.builtin.team.enabled removed (the join turned it on)',
-                'joined = (none)',
+                'removed: nothing joined is left',
               ],
             )
             assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
@@ -401,7 +402,9 @@ describe('sharing: the team profile and back to solo', () => {
           }),
         })
         assert.deepStrictEqual(yield* readConfig(installation), { plugins: { builtin: { comments: { enabled: true } } }, sharing: false })
-        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), {})
+        yield* m60Accepts(installation)
+        // M67 (VISION §6 item 31): an emptied record is no file at all, so a solo home keeps no trace of the join.
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'sharing-joined.json')), 'back to solo removes the emptied join record')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
@@ -443,13 +446,14 @@ describe('sharing: the team profile and back to solo', () => {
                 'sharing = false',
                 'plugins.builtin.federation.enabled removed (the join turned it on)',
                 'plugins.builtin.team.enabled removed (the join turned it on)',
-                'joined = (none)',
+                'removed: nothing joined is left',
               ],
             )
           }),
         })
         assert.deepStrictEqual(yield* readConfig(installation), { sharing: false, profile: { default: 'minimal' } })
         yield* m60Accepts(installation)
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'sharing-joined.json')), 'the moved record leaves with the way back')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
@@ -472,12 +476,38 @@ describe('sharing: the team profile and back to solo', () => {
     boots,
   )
 
+  // M67 (VISION §6 item 31): an M64 binary's back to solo left `{}`; the next boot removes it and touches nothing else.
+  it.live(
+    'the empty join record an earlier back to solo left is removed on boot, and config.json is not rewritten',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const installation = path.join(dirs.home, 'config.json')
+        const joinedFile = path.join(dirs.home, 'sharing-joined.json')
+        const text = '{\n  "sharing": false\n}\n'
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, text)
+        yield* fs.writeFileString(joinedFile, '{}\n')
+        yield* session({ home: dirs.home, use: Effect.void })
+        assert.isFalse(yield* fs.exists(joinedFile), 'the empty record is gone')
+        assert.strictEqual(yield* fs.readFileString(installation), text, 'not one byte of config.json rewritten')
+
+        yield* fs.writeFileString(joinedFile, '{"joined":["team"]}\n')
+        yield* session({ home: dirs.home, use: Effect.void })
+        assert.deepStrictEqual(yield* readConfig(joinedFile), { joined: ['team'] }, 'a record that holds a switch stays')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
   it.live(
     'a join switch the person later sets with plugins.enable becomes theirs, and the way back keeps it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
         const installation = path.join(dirs.home, 'config.json')
         yield* session({
           home: dirs.home,
@@ -488,14 +518,17 @@ describe('sharing: the team profile and back to solo', () => {
             const stopped = yield* kernel.invoke(sharingStop, {})
             assert.deepStrictEqual(
               stopped.files.map(each => each.change),
-              ['sharing = false', 'plugins.builtin.team.enabled removed (the join turned it on)', 'joined = (none)'],
+              ['sharing = false', 'plugins.builtin.team.enabled removed (the join turned it on)', 'removed: nothing joined is left'],
             )
             assert.include(yield* loaded, 'federation')
             assert.notInclude(yield* loaded, 'team')
           }),
         })
         assert.deepStrictEqual(yield* readConfig(installation), { sharing: false, plugins: { builtin: { federation: { enabled: true } } } })
-        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), {}, 'the person’s switch left the join’s record')
+        assert.isFalse(
+          yield* fs.exists(path.join(dirs.home, 'sharing-joined.json')),
+          'the person’s switch left the join’s record, then the way back emptied it',
+        )
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

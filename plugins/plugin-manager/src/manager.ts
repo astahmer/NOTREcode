@@ -71,6 +71,11 @@ export interface Edit {
   readonly file: string
   readonly change: string
   readonly update: (config: JsonObject) => JsonObject
+  /**
+   * The file is the plugin manager's own record, so an update that leaves it `{}` removes it instead of writing it (the
+   * join's record, multiplayer M67): a solo home keeps no empty file behind. A rejected generation writes it back.
+   */
+  readonly removeWhenEmpty?: true
 }
 
 export interface Known {
@@ -919,7 +924,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const written = Effect.gen(function* () {
         for (const edit of options.edits) {
           const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
-          yield* Store.writeJson(edit.file, edit.update(current))
+          const next = edit.update(current)
+          if (edit.removeWhenEmpty === true && Object.keys(next).length === 0) yield* Store.restore(edit.file, Option.none())
+          else yield* Store.writeJson(edit.file, next)
         }
         return yield* control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint)))
       })
@@ -1139,8 +1146,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return [
         {
           file: joinedFile,
-          change: `joined = ${joined.length === 0 ? '(none)' : joined.join(', ')}`,
+          change: joined.length === 0 ? 'removed: nothing joined is left' : `joined = ${joined.join(', ')}`,
           update: (record: JsonObject) => withJoinedRecord(record, joined),
+          removeWhenEmpty: true,
         },
         ...(legacy ? [{ file: control.files.installation, change: 'profile.joined moved out', update: withoutLegacyJoined }] : []),
       ] satisfies ReadonlyArray<Edit>
@@ -1149,14 +1157,20 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   /**
    * The first boot after M61 (M64, D154): a `profile.joined` an M61 binary wrote in config.json moves into the join's
    * record and leaves config.json, so a binary rolled back to M60, which decodes config.json strictly, still boots. A
-   * file without the key is not touched.
+   * file without the key is not touched. The empty record an M64 binary's back to solo left (`{}`) goes too (M67).
    */
   const moveLegacyJoined = Effect.gen(function* () {
     const installation = yield* readFile(control.files.installation)
     const profile = installation['profile']
-    if (!isJsonObject(profile) || !Object.hasOwn(profile, 'joined')) return false
-    const record = yield* readFile(joinedFile)
-    yield* Store.writeJson(joinedFile, withJoinedRecord(record, [...new Set([...stringsOf(record['joined']), ...legacyJoinedOf(installation)])]))
+    if (!isJsonObject(profile) || !Object.hasOwn(profile, 'joined')) {
+      const left = yield* Store.readJsonObject(joinedFile)
+      if (Option.isSome(left) && Object.keys(left.value).length === 0) yield* Store.restore(joinedFile, Option.none())
+      return false
+    }
+    const existing = yield* readFile(joinedFile)
+    const record = withJoinedRecord(existing, [...new Set([...stringsOf(existing['joined']), ...legacyJoinedOf(installation)])])
+    // An M61 `profile.joined: []` moves to no file at all (M67): the record exists only while a join holds a switch.
+    if (Object.keys(record).length > 0) yield* Store.writeJson(joinedFile, record)
     yield* Store.writeJson(control.files.installation, withoutLegacyJoined(installation))
     return true
   })
