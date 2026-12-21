@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Schema } from 'effect'
 import screen from '../src/tui/sharing.ts'
 
 /**
@@ -37,8 +38,8 @@ const held = {
   ],
 }
 
-const keysFor = (output: unknown) => {
-  const rows = screen.rows(output as never)
+const keysFor = (output: Schema.Json) => {
+  const rows = screen.rows(output)
   return rows.map(row => [
     row.key,
     screen.actions

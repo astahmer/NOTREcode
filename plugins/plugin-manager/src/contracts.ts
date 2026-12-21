@@ -461,7 +461,7 @@ export type SharingOptional = typeof SharingOptional.Type
  * The desktop notifier's line in `sharing.status`, or none: only on macOS, only while this build ships it and it is off.
  * Linux keeps its status as it was (notify-send is no less opt-in there, but the slice that asked for it named macOS).
  */
-export const desktopNotifierAdvice = (input: {
+const desktopNotifierAdvice = (input: {
   readonly platform: string
   readonly entry: { readonly id: string; readonly name: string } | undefined
   readonly enabled: boolean
@@ -525,7 +525,7 @@ export type SharingStatus = typeof SharingStatus.Type
  * sharing, `notre status` and `notre sharing status` say the same words. A shared home says why, since a person who never
  * pressed Share must be able to see what turned it on.
  */
-export const sharingSummary = (state: {
+const sharingSummary = (state: {
   readonly on: boolean
   readonly reason: SharingStatus['reason']
   readonly detail?: string | undefined
@@ -545,6 +545,12 @@ export const sharingSummary = (state: {
     default:
       return 'Shared: sharing is turned on for this installation'
   }
+}
+
+/** How `sharing.status` words its answer: the indicator's sentence and the opt-in plugins a machine would use. */
+export class SharingWords {
+  static readonly summary = sharingSummary
+  static readonly desktopNotifierAdvice = desktopNotifierAdvice
 }
 
 export const sharingStatus = defineOperation({
