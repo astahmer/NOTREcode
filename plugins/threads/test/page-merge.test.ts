@@ -26,6 +26,14 @@ const localStore = (threads: ReadonlyArray<ThreadRow>) => {
 }
 
 describe('mergeThreadPages', () => {
+  it('names a next page when a remote source cut its own page, though the merge fits in one', () => {
+    const remote = [row({ id: 'server:box/b', updatedAt: 20 }), row({ id: 'server:box/a', updatedAt: 10 })]
+    const full = ThreadPages.merge({ local: local([]), remote, limit: 2, cursor: undefined, includeArchived: false, remoteMore: true })
+    assert.strictEqual(full.next, '10:server:box/a')
+    const done = ThreadPages.merge({ local: local([]), remote, limit: 2, cursor: undefined, includeArchived: false })
+    assert.isNull(done.next)
+  })
+
   it('interleaves three local and two remote threads into the pages a single keyset cursor produces', () => {
     seq += 1
     const remoteId = `notre://did:key:z6Mkremote${seq}/thread/shared`

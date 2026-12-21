@@ -9,6 +9,7 @@ import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import type { LastKnown } from '../src/server-rows-store.ts'
 import { serverThreadContributions } from '../src/server-threads.ts'
 
@@ -79,6 +80,47 @@ describe("threads.list startedBy over the owner's paired servers (multiplayer M7
       assert.deepStrictEqual(yield* list({ startedBy: [{ id: 'mcp:claude-code' }] }), ['box: claude code'])
       assert.deepStrictEqual(yield* list({ startedBy: [] }), [])
       assert.strictEqual(saved.length, 1, 'only an unnarrowed first page stands for the server when it goes quiet')
+    }).pipe(Effect.provide(temporaryDatabase('here.db'))),
+  )
+
+  it.effect('pages on through a paired server whose page is full when this one started none of the threads asked for', () =>
+    Effect.gen(function* () {
+      const box = yield* makeKernelWithBus([threadsPlugin]).pipe(Effect.provide(yield* Layer.build(temporaryDatabase('box.db'))))
+      for (const title of ['box: one', 'box: two', 'box: three']) {
+        yield* TestClock.adjust('1 second')
+        yield* box.invoke(threadsCreate, { title }).pipe(withInvocation(claudeCode))
+      }
+
+      const { client } = pairedClient(box)
+      const fleet = definePlugin({
+        id: 'fixture-fleet',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          serverThreadContributions({
+            servers: [buildBox],
+            links: { client: () => Effect.succeed(client), status: () => Effect.succeed({ status: 'online', lastSeenAt: null }) },
+            store: { load: Effect.succeed(new Map()), save: () => Effect.void },
+            initial: new Map(),
+          }),
+        ),
+      })
+      const here = yield* makeKernelWithBus([threadsPlugin, fleet])
+      yield* TestClock.adjust('1 second')
+      yield* here.invoke(threadsCreate, { title: 'here: mine' }).pipe(withInvocation(owner))
+
+      const seen: Array<string> = []
+      let cursor: string | null = null
+      let pages = 0
+      do {
+        const page: typeof threadsList.output.Type = yield* here
+          .invoke(threadsList, { limit: 2, startedBy: [{ id: 'mcp:claude-code' }], ...(cursor === null ? {} : { cursor }) })
+          .pipe(withInvocation(owner))
+        seen.push(...page.threads.map(thread => thread.title))
+        cursor = page.next
+        pages += 1
+      } while (cursor !== null && pages < 5)
+
+      assert.deepStrictEqual(seen.sort(), ['box: one', 'box: three', 'box: two'], "the box's full page says more follow, so the list asks for them")
     }).pipe(Effect.provide(temporaryDatabase('here.db'))),
   )
 })

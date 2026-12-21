@@ -54,8 +54,10 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
   const lastFacts = new Map<string, ThreadFacts>()
 
   /** A quiet server's last full first page, narrowed as the list asked; a later page has nothing to stand in for. */
-  const lastKnownOf = (server: WebServer, input: typeof threadsList.input.Type) =>
-    input.cursor === undefined ? (lastKnown.get(server.name) ?? []).filter(thread => StartedBy.keeps(thread.createdBy, input.startedBy)) : []
+  const lastKnownOf = (server: WebServer, input: typeof threadsList.input.Type) => ({
+    rows: input.cursor === undefined ? (lastKnown.get(server.name) ?? []).filter(thread => StartedBy.keeps(thread.createdBy, input.startedBy)) : [],
+    more: false,
+  })
 
   const pageOf = (server: WebServer, input: typeof threadsList.input.Type) =>
     Effect.gen(function* () {
@@ -81,7 +83,9 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
         }
       }
 
-      return rows
+      // Its page was cut at `limit`: more rows follow there even when this server holds none to page on (M77: a creator
+      // who started threads on that machine only).
+      return { rows, more: page.next !== null }
     }).pipe(
       Effect.timeoutOption(budget),
       Effect.map(Option.getOrElse(() => lastKnownOf(server, input))),
@@ -217,7 +221,8 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
 
           return ThreadPages.merge({
             local: output,
-            remote: remote.flat(),
+            remote: remote.flatMap(page => page.rows),
+            remoteMore: remote.some(page => page.more),
             limit: input.limit ?? defaultPageSize,
             cursor: input.cursor,
             includeArchived: input.includeArchived === true,

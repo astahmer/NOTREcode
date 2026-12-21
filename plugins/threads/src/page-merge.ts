@@ -43,8 +43,8 @@ const newestFirst = (left: ThreadRow, right: ThreadRow): number => right.updated
 
 /**
  * One page of local threads plus the remote ones, as if one store held both: the remote rows after the cursor
- * (and non-archived unless asked), merged, sorted, cut at `limit`. `next` is set only when a row follows the page, and
- * it names the page's last row, local or remote.
+ * (and non-archived unless asked), merged, sorted, cut at `limit`. `next` is set only when a row follows the page (or a
+ * remote source says one may), and it names the page's last row, local or remote.
  */
 const mergeThreadPages = <T extends ThreadRow>(options: {
   readonly local: ThreadPage<T>
@@ -52,6 +52,8 @@ const mergeThreadPages = <T extends ThreadRow>(options: {
   readonly limit: number
   readonly cursor: string | undefined
   readonly includeArchived: boolean
+  /** A source of `remote` cut its own page short (a paired server's `next`): rows may follow even when the merge fits. */
+  readonly remoteMore?: boolean | undefined
 }): ThreadPage<T> => {
   const cursor = parseCursor(options.cursor)
   const remote = options.remote.filter(row => (options.includeArchived || row.archivedAt === null) && after(row, cursor))
@@ -60,7 +62,10 @@ const mergeThreadPages = <T extends ThreadRow>(options: {
   const last = page.at(-1)
   return {
     threads: page,
-    next: (options.local.next !== null || merged.length > options.limit) && last !== undefined ? `${last.updatedAt}:${last.id}` : null,
+    next:
+      (options.local.next !== null || options.remoteMore === true || merged.length > options.limit) && last !== undefined
+        ? `${last.updatedAt}:${last.id}`
+        : null,
     // Only the local store knows which of its rows are empty: a held remote thread arrives without a message count, so
     // it stays out of the drafts rather than being moved into them once its facts happen to land.
     empty: page.flatMap(row => (options.local.empty.includes(row.id) ? [row.id] : [])),
