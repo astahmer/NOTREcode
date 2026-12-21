@@ -809,6 +809,7 @@ describe('one phone reaching several threads (M71)', () => {
             [participant],
             'Share for the second thread lists the phone as joined',
           )
+          assert.strictEqual(onSecond?.grantee, participant, 'its grant names the phone’s own guest, which Share’s role acts on')
 
           // Asking again for a thread it reaches raises nothing.
           const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length

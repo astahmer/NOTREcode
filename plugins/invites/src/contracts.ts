@@ -67,6 +67,12 @@ export const Invite = Schema.Struct({
    * or an address.
    */
   joined: Schema.Array(JoinedGuest),
+  /**
+   * M71 (D168): the one participant its grant names when it let a guest already let in elsewhere (a phone that reaches
+   * another thread) into this thread; absent when its grant is its own guests' pattern `guest:<id>:*`. A role change or a
+   * removal acts on that participant's grant.
+   */
+  grantee: Schema.optionalKey(Schema.String),
 })
 export type Invite = typeof Invite.Type
 

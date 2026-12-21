@@ -872,6 +872,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             revokedAt: row.revoked_at,
             status: statusOf({ revokedAt: row.revoked_at, expiresAt: row.expires_at, joined: joined.length, at }),
             joined,
+            ...(row.guest === null ? {} : { grantee: row.guest }),
           } satisfies Invite
         })
 
