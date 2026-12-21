@@ -10,6 +10,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Duration, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Agents } from './agents.ts'
+import { type Board, type Boards, makeBoards, Reader, readerTrustMillis, type RowsAnswer } from './board.ts'
 import {
   type AgentFace,
   type AgentsChoice,
@@ -66,6 +67,14 @@ import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 const PresenceNotice = Schema.Struct({ thread: Schema.String })
 const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
 
+/**
+ * The members plugin's own change feed (`plugins/members/src/access.ts`), published after every membership or sharing
+ * write: a reader of the rows asks its read rights again when it arrives. Named here, with the very schema it is
+ * published with, because presence takes no dependency on members (an installation without it publishes nothing and the
+ * rights are simply re-asked after `readerTrustMillis`); `overview-cost.test.ts` fails if the two drift apart.
+ */
+const accessChanges = EventTopic.make({ name: 'members.changes', schema: Schema.Struct({ at: Schema.Number }) })
+
 const defaultSession = 'default'
 
 /** The fields of a `runs.list` row this plugin reads; the runs plugin owns the rest. */
@@ -117,8 +126,6 @@ const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Sch
 
 /** The field of a `threads.get` answer the overview reads: the title a row of "Here now" names. */
 const decodeTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
-/** Whether a thread may stand on the caller's rows, and its title when it may. */
-type RowsAnswer = { readonly allowed: boolean; readonly title: string | undefined }
 
 /**
  * The fields of a `runs.get` answer this plugin reads: the agent an agent turn runs as (`agent-loop`'s
@@ -335,7 +342,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     name: row.name,
     agent: null,
     runId: row.run_id,
-    focus: row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor },
+    focus: Here.focusOf(row.focus_panel, row.focus_anchor),
     source: 'lease',
     since: row.since,
     seenAt: row.seen_at,
@@ -375,8 +382,9 @@ const makePresence = (options: {
   readonly store: LeaseStore
   readonly bus: EventBusShape
   readonly lastSweep: Ref.Ref<number>
+  readonly boards: Boards
 }) => {
-  const { settings, store, bus } = options
+  const { settings, store, bus, boards } = options
   const announce = (thread: string) => bus.publish(presenceTopic, { thread })
 
   /** This machine's name, from the host facts: where this installation's runs live and where its heartbeats land. */
@@ -877,6 +885,44 @@ const makePresence = (options: {
       return true
     })
 
+  /**
+   * Whom a heartbeat says its tab follows, as everyone on the thread reads it back ("Bea is following you"). It is the
+   * caller's own string, so it is kept only when it names someone the caller can see right now (PR #82 review,
+   * should-fix 6): a person or run where the caller would find them (`whereIs`: not hiding, not Invisible, in a thread
+   * it may read), or an agent of this installation it may follow from this thread. Anything else is stored as no one,
+   * so a heartbeat cannot make anyone appear followed, nor tell the thread of someone it cannot see. Omitted keeps it.
+   */
+  const followable = (following: string | null | undefined, thread: string) =>
+    Effect.gen(function* () {
+      if (following === undefined || following === null) return following
+      const agent = agentIdentityOf(following)
+      if (agent === null) return (yield* whereIs(following)).thread === null ? null : following
+      if (!(yield* namesAgent(following, agent.handle, agent.did))) return null
+      const found = yield* whereIsAgent({ participant: following, handle: agent.handle, scope: thread, held: null, last: null })
+
+      return found.where.thread === null ? null : following
+    })
+
+  /**
+   * Whether this installation's directory names the agent a follow names, as the caller reads it: unlike
+   * `isLocalAgent`, which lets an unresolvable handle through so a follow keeps waiting, a follow the thread is told of
+   * needs an agent that is there. No participants plugin, or a caller that may not ask, names none.
+   */
+  const namesAgent = (following: string, handle: string, did: string | null) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('participants.resolve', { ids: [`${agentPrefix}${handle}`] }).pipe(
+        Effect.map(answer => {
+          const identity = Option.getOrUndefined(decodeAgentIdentity(answer))?.profiles[0]?.agent?.identity
+          return identity !== undefined && (did === null || identity === following)
+        }),
+        Effect.orElseSucceed(() => false),
+      ),
+    )
+
+  /** A heartbeat's focus, kept only when it names a panel this server knows (`Here.panels`); any other is none. */
+  const knownFocus = (focus: (typeof presenceWatch.input.Type)['focus']) =>
+    focus === undefined || focus === null || Here.panels.has(focus.panel) ? focus : null
+
   const watch = (input: typeof presenceWatch.input.Type) =>
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
@@ -898,8 +944,8 @@ const makePresence = (options: {
         via: input.via ?? (kind === 'agent' ? 'agent' : kind === 'peer' ? 'peer' : 'other'),
         name: input.name ?? null,
         runId: input.runId ?? null,
-        focus: input.focus,
-        following: input.following,
+        focus: knownFocus(input.focus),
+        following: yield* followable(input.following, thread),
         presenting,
         // The mark is another installation's person's Invisible (M75); an agent or a service never hides its lease.
         invisible: input.invisible === true && peopleKinds.has(kind),
@@ -909,8 +955,10 @@ const makePresence = (options: {
         now,
         expiresAt: now + settings.ttlMillis,
       })
-      // A join and a move are presence changes; a plain renewal is not.
-      if (joined.joined || joined.focusChanged) yield* announce(thread)
+      // A join and a move are presence changes; a plain renewal is not, unless the lease had gone quiet: the rows and the
+      // header showed it gone or stale meanwhile, and the shared board (`board.ts`) learns of a return only this way.
+      const revived = joined.seenBefore !== null && now - joined.seenBefore >= settings.staleAfterMillis
+      if (joined.joined || joined.focusChanged || revived) yield* announce(thread)
 
       const view = yield* read(thread, now, threadsLoaded)
 
@@ -1041,7 +1089,7 @@ const makePresence = (options: {
       const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers, shown: true })
       for (const move of moves) {
         if (!(yield* readable(move.thread))) continue
-        return { participant, thread: move.thread, focus: move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor } }
+        return { participant, thread: move.thread, focus: Here.focusOf(move.focus_panel, move.focus_anchor) }
       }
       if (runId === null) return nowhere
       // A run that heartbeats nothing is still in its thread, read as the caller so `runs.get` applies its own guard.
@@ -1151,7 +1199,7 @@ const makePresence = (options: {
         const moves = yield* store.moves({ participant: `run:${run.runId}`, runId: run.runId, now, limit: settings.maxWatchers })
         for (const move of moves) {
           if (!(yield* readable(move.thread))) continue
-          const focus = move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor }
+          const focus = Here.focusOf(move.focus_panel, move.focus_anchor)
           return { where: { participant: input.participant, thread: move.thread, focus }, run: run.runId }
         }
         return at(run.thread, run.runId)
@@ -1162,7 +1210,7 @@ const makePresence = (options: {
       const announced = yield* store.moves({ participant: `${agentPrefix}${input.handle}`, runId: null, now, limit: settings.maxWatchers })
       for (const move of announced) {
         if (!(yield* readable(move.thread))) continue
-        return at(move.thread, null, move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor })
+        return at(move.thread, null, Here.focusOf(move.focus_panel, move.focus_anchor))
       }
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
     })
@@ -1319,22 +1367,33 @@ const makePresence = (options: {
           ),
         )
 
+  /** What one reader's faces were named as: the watcher each participant on its rows resolves to. */
+  type Named = ReadonlyMap<string, Watcher>
+  /** The faces a naming depends on: the same set read again is named the same, so it is not asked again. */
+  const namingKey = (faces: ReadonlyArray<Watcher>) =>
+    faces
+      .map(face => JSON.stringify([face.participant, face.kind, face.runId, face.name, face.source]))
+      .sort()
+      .join('\n')
+
   /**
    * Who else is on each thread, for the thread list's rows (M11): the fresh leases of every thread the caller can read,
    * one face per participant, the most recently seen first. Hiding where one is hides one from every row (the thread is
    * the place); the caller is left out, as the header leaves it out. Agents that heartbeat are named by their agent (D47).
    * Whoever types in a thread's composer is on its row too, first among its faces and marked `typing`, lease or not;
    * `lapse` is how long until the first of those flags runs out, so a follower re-reads then.
+   *
+   * The leases come from the shared `board`; the read rights and names from the caller's own `reader`, asked as the caller
+   * only when it does not hold them yet (PR #82 review, should-fix 3). `live` says the answer also depends on what agent
+   * runs are doing, which changes without a presence notice; `refreshAt` is when the oldest right or name it used goes old.
    */
-  const overviewOf = (faceCap: number) =>
+  const overviewOf = (faceCap: number, reader: Reader<Named>, board: Board) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const caller = (yield* CurrentInvocation).participant.id
-      const [rows, typed, choice] = yield* Effect.all([
-        store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases }),
-        store.typists(now),
-        store.agentsOf(caller),
-      ])
+      const choice = yield* store.agentsOf(caller)
+      const rows = board.rows
+      const typed = board.typed.filter(row => row.until > now)
       // Hiding agents (M21) needs every agent's activity before the faces are picked: one waiting for approval stays.
       const early = choice === 'hidden' ? yield* activities(Agents.runsOf(rows, caller)) : null
       const byThread = new Map<string, Map<string, LeaseRow>>()
@@ -1356,9 +1415,9 @@ const makePresence = (options: {
         byThread.set(row.thread, people)
       }
       const candidates = [...byThread.entries()].slice(0, overviewThreads)
-      const allowed = yield* Effect.forEach(candidates, ([thread]) => onRows(thread), { concurrency: 8 })
+      const rights = yield* Effect.forEach(candidates, ([thread]) => reader.rightOf(thread, now, onRows(thread)), { concurrency: 8 })
       const shown = candidates.flatMap(([thread, people], index) => {
-        const read = allowed[index]
+        const read = rights[index]?.answer
         if (read?.allowed !== true) return []
         const typists = typistsOf.get(thread) ?? new Map<string, TypingRow>()
         const everyone = [...people.values()]
@@ -1366,11 +1425,19 @@ const makePresence = (options: {
         return [{ thread, title: read.title, watching: people.size, typists, rows: first.slice(0, faceCap) }]
       })
       const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
-      const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
+      const naming = yield* reader.namedFor(
+        namingKey(faces),
+        now,
+        Effect.map(
+          Effect.flatMap(withAgents(faces), agents => withNames(agents, [])),
+          answer => new Map(answer.watchers.map(watcher => [watcher.participant, watcher] as const)),
+        ),
+      )
+      const named = naming.named
       const states = early ?? (yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))]))
       const faceOfRow = (row: LeaseRow, typing: boolean): RowWatcher => {
         const watcher = named.get(row.participant)
-        const focus = row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor }
+        const focus = Here.focusOf(row.focus_panel, row.focus_anchor)
         const activity = row.kind === 'agent' && row.run_id !== null ? (states.get(row.run_id) ?? null) : null
         const face = {
           participant: row.participant,
@@ -1384,6 +1451,7 @@ const makePresence = (options: {
         return typing ? { ...face, typing } : face
       }
       const untils = shown.flatMap(entry => [...entry.typists.values()].map(row => row.until))
+      const asked = [naming.at, ...rights.map(right => right.at)]
 
       return {
         overview: {
@@ -1397,37 +1465,102 @@ const makePresence = (options: {
           agents: choice,
         } satisfies PresenceOverview,
         lapse: untils.length === 0 ? null : Math.max(0, Math.min(...untils) - now),
+        live: rows.some(row => row.kind === 'agent' && row.participant !== caller),
+        refreshAt: Math.min(...asked) + readerTrustMillis,
+        choice,
       }
     })
-  const overviewRead = overviewOf(rowFaces)
+  type OverviewRead = Effect.Success<ReturnType<typeof overviewOf>>
 
   /**
    * "Here now" for a terminal (M17): the overview's faces, every one of them rather than a row's three, as entries people
-   * first. A unary read of the same rules, so `notre presence here` and the sidebar section agree.
+   * first. A unary read of the same rules, so `notre presence here` and the sidebar section agree; its rights are asked
+   * afresh on every call, as the caller, and its leases are the shared board as of now.
    */
-  const here = () => Effect.map(overviewOf(overviewLeases), read => ({ here: Here.hereOf(read.overview) }))
+  const here = () =>
+    Effect.gen(function* () {
+      const board = yield* boards.at(yield* bus.head)
+      const read = yield* overviewOf(overviewLeases, new Reader<Named>(), board)
+
+      return { here: Here.hereOf(read.overview) }
+    })
 
   /**
-   * Re-read on every presence notice (a join, leave, move, visibility change or typing start and stop anywhere), and
-   * every heartbeat interval so a lease that went quiet leaves its row without anyone reading that thread; only a
-   * changed overview is sent. While someone types, one more read waits for the first flag to lapse, so the dot goes a
-   * few seconds after the last keystroke; the next notice or tick replaces that wait.
+   * One follower of the rows (M11). It re-reads on a presence notice about a thread it may read (any thread: a move
+   * elsewhere is still a move), when membership or sharing changed (its rights are asked again), and on the heartbeat
+   * tick only when the tick can change its answer: the shared board moved (a lease went stale, a flag lapsed, a notice it
+   * skipped), an agent's run state may have moved, a right or name it holds went old, or its agents choice changed. Only
+   * a changed overview is sent. While someone types, one more read waits for the first flag to lapse, so the dot goes a
+   * few seconds after the last keystroke; a trigger that changes nothing does not cancel that wait.
+   *
+   * Before PR #82's review every follower re-read every lease and asked `threads.get` of every thread on the board on
+   * every notice and tick; now a notice costs the board one read for everyone and each follower nothing it already knows.
    */
   const overview = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
-        const untilLapse = (
-          read: Effect.Success<typeof overviewRead>,
-        ): Stream.Stream<PresenceOverview, Effect.Error<typeof overviewRead>, Effect.Services<typeof overviewRead>> =>
-          Stream.concat(
-            Stream.succeed(read.overview),
-            read.lapse === null ? Stream.empty : Stream.unwrap(Effect.map(Effect.andThen(Effect.sleep(Duration.millis(read.lapse)), overviewRead), untilLapse)),
-          )
-        const reads = Stream.merge(notices, Stream.tick(Duration.millis(settings.heartbeatMillis)))
+        const access = yield* bus.subscribe(accessChanges)
+        const caller = (yield* CurrentInvocation).participant.id
+        const reader = new Reader<Named>()
+        /** The newest presence notice this follower was told of, read or skipped: a re-read covers at least it. */
+        let seen = yield* bus.head
+        let last: { readonly board: Board; readonly read: OverviewRead } | undefined
+        const read = (need: number) =>
+          Effect.gen(function* () {
+            const board = yield* boards.at(need)
+            const answer = yield* overviewOf(rowFaces, reader, board)
+            last = { board, read: answer }
 
-        return Stream.concat(Stream.succeed(undefined), reads).pipe(
-          Stream.switchMap(() => Stream.unwrap(Effect.map(overviewRead, untilLapse))),
+            return answer
+          })
+        const untilLapse = (
+          answer: OverviewRead,
+        ): Stream.Stream<PresenceOverview, Effect.Error<ReturnType<typeof read>>, Effect.Services<ReturnType<typeof read>>> =>
+          Stream.concat(
+            Stream.succeed(answer.overview),
+            answer.lapse === null
+              ? Stream.empty
+              : Stream.unwrap(
+                  Effect.map(
+                    Effect.andThen(
+                      Effect.sleep(Duration.millis(answer.lapse)),
+                      Effect.suspend(() => read(seen)),
+                    ),
+                    untilLapse,
+                  ),
+                ),
+          )
+        /** Whether the tick can change this follower's answer; when it cannot, it is dropped before it cancels anything. */
+        const tickMatters = Effect.gen(function* () {
+          if (last === undefined) return true
+          const now = yield* Clock.currentTimeMillis
+          if (last.read.live || now >= last.read.refreshAt) return true
+          if ((yield* boards.at(seen)) !== last.board) return true
+
+          return (yield* store.agentsOf(caller)) !== last.read.choice
+        })
+        const moves = notices.pipe(
+          Stream.map(delivery => {
+            if (delivery._tag !== 'Event') return Number.POSITIVE_INFINITY
+            seen = Math.max(seen, delivery.offset)
+            return reader.denies(delivery.value.thread) ? null : delivery.offset
+          }),
+          Stream.filter((need): need is number => need !== null),
+        )
+        const rights = access.pipe(
+          Stream.map(() => {
+            reader.forget()
+            return seen
+          }),
+        )
+        const ticks = Stream.tick(Duration.millis(settings.heartbeatMillis)).pipe(
+          Stream.filterEffect(() => tickMatters),
+          Stream.map(() => seen),
+        )
+
+        return Stream.concat(Stream.succeed(seen), Stream.mergeAll([moves, rights, ticks], { concurrency: 'unbounded' })).pipe(
+          Stream.switchMap(need => Stream.unwrap(Effect.map(read(need), untilLapse))),
           Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
         )
       }),
@@ -1450,7 +1583,8 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const store = yield* makeLeaseStore(sql)
       const bus = yield* EventBus
-      const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
+      const boards = yield* makeBoards({ store, bus, staleAfterMillis: settings.staleAfterMillis, ttlMillis: settings.ttlMillis, limit: overviewLeases })
+      const presence = makePresence({ settings, store, bus, boards, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
       const ui = settings.panel
         ? [

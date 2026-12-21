@@ -11,6 +11,17 @@ type Placed = Pick<RowWatcher, 'kind' | 'focus' | 'activity'>
 
 /** "Here now"'s helpers: where one is, who a press follows, the name a list shows, and the entries of an overview. */
 export class Here {
+  /**
+   * The panels a focus may name: the `Focus` contract's list (`contracts/heartbeat.ts`). A heartbeat's `panel` is the
+   * caller's own string, and everyone on the thread reads it back, so the server keeps only these (PR #82 review,
+   * should-fix 6): any other word is stored as no focus, and one already stored reads as none.
+   */
+  static readonly panels: ReadonlySet<string> = new Set(['thread', 'plans', 'files', 'replay', 'tool'])
+
+  /** A stored focus as others read it: none when no panel, or a panel this server does not know. */
+  static readonly focusOf = (panel: string | null, anchor: string | null): { readonly panel: string; readonly anchor: string | null } | null =>
+    panel === null || !Here.panels.has(panel) ? null : { panel, anchor }
+
   /** An agent's run, as presence words it (the header's words). */
   static readonly activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' } as const
 
@@ -27,7 +38,8 @@ export class Here {
     if (focus.panel === 'tool') return 'running a tool'
     if (focus.panel === 'replay') return 'replaying'
     if (focus.panel === 'thread') return focus.anchor === null || messagePlace === undefined ? 'reading' : messagePlace(focus.anchor)
-    return focus.panel
+    // A panel is named by its own word only when it is one of ours: an unknown one is a client's free text.
+    return Here.panels.has(focus.panel) ? focus.panel : 'on the thread'
   }
 
   /**
