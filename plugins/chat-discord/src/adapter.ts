@@ -3,11 +3,13 @@ import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, Subscripti
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocketAt, runGateway } from './gateway.ts'
-import { type ChatHub, type HubOptions, makeHub } from './hub.ts'
 import { DiscordAuthor } from './message.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
 import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
-import type { WatchedPlace } from './relay-wire.ts'
+import type { RelayPeer } from './relay-peer.ts'
+import type { HubOptions } from './relay-serve.ts'
+import { makeRoutedHub, type RoutedHub } from './routed-hub.ts'
+import type { RelayEvent, WatchedPlace } from './relay-wire.ts'
 import { makeDiscordRest, type SlashCommand } from './rest.ts'
 
 /** `chat-bridge.transport: relay`: Discord reaches this server through the Cloudflare object instead of a Gateway socket. */
@@ -45,8 +47,18 @@ export interface DiscordAdapterOptions {
    * relay at `/chat-bridge/relay`. Unset, the Gateway's events all go to this server's bridge, as before.
    */
   readonly hub?: HubOptions | undefined
+  /**
+   * The hub this installation shares with its Slack bridge (M70, D166 PROPOSED): one router and one loop for both
+   * platforms. Unset with `hub`, Discord gets a hub of its own, as before.
+   */
+  readonly routedHub?: RoutedHub | undefined
   /** Listen through the Cloudflare relay instead of the Gateway; posting still goes to Discord's REST API from here. */
   readonly relay?: RelayTransport | undefined
+  /**
+   * The pull loop this installation shares with its Slack bridge when one hub routes both (M70): `relay` names the
+   * hub, and this peer runs the one session for both platforms. Unset, Discord runs its own session, as before.
+   */
+  readonly relayPeer?: RelayPeer | undefined
   /** Defaults to Discord's REST root. */
   readonly baseUrl?: string | undefined
   /** Where avatars are fetched from (M57); defaults to Discord's CDN, a test hands in its fake. */
@@ -88,7 +100,7 @@ const slashCommands: ReadonlyArray<SlashCommand> = [
   options: [{ name: command.name, description: command.description, type: 3, required: true, autocomplete: true }],
 }))
 
-export type { HubOptions, HubSql } from './hub.ts'
+export type { HubOptions, HubSql } from './relay-serve.ts'
 
 export interface DiscordChatAdapter extends ChatAdapter {
   /** Every connection state from now on, starting with the current one. */
@@ -146,9 +158,16 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
             ),
     )
   /** What the relay listener sends besides acks: a fresh watch list, a touch after a post; the oldest goes when it overflows. */
-  const outgoing = yield* Queue.sliding<RelayOutgoing>(64)
+  const outgoing = options.relayPeer?.outgoing ?? (yield* Queue.sliding<RelayOutgoing>(64))
+  /** A hub re-lists its own places at once; a relay listener sends the item at its next turn. */
   const toRelay = (item: RelayOutgoing) =>
-    options.relay === undefined && options.hub === undefined ? Effect.void : Queue.offer(outgoing, item).pipe(Effect.andThen(hub?.kick ?? Effect.void))
+    hub !== undefined
+      ? item._tag === 'Rewatch'
+        ? hub.rewatch
+        : Effect.void
+      : options.relay === undefined
+        ? Effect.void
+        : Queue.offer(outgoing, item).pipe(Effect.asVoid)
   /** Threads this server opened since it started: watched before the bridge has stored their binding. */
   const opened = yield* Ref.make<ReadonlyArray<WatchedPlace>>([])
   /** Admit a server, registering the commands there when it is new and the bot is connected. */
@@ -163,14 +182,25 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
   /** A takeover wakes a server waiting in standby at once instead of at its next look. */
   const wake = yield* Queue.sliding<void>(1)
   /** The router for several servers, when this one holds the Gateway for them; a router it cannot open leaves the lock path. */
-  const hub: ChatHub | undefined =
-    options.hub === undefined
+  const hub: RoutedHub | undefined =
+    options.routedHub ??
+    (options.hub === undefined
       ? undefined
-      : yield* makeHub({ options: options.hub, rest, applicationId, admit, outgoing }).pipe(
+      : yield* makeRoutedHub({ options: options.hub, platforms: ['discord'] }).pipe(
           Effect.catchTag('HubStoreFailed', error =>
             Effect.as(Effect.logWarning(`the chat-bridge router did not start, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
           ),
-        )
+        ))
+  if (hub !== undefined)
+    yield* hub.register('discord', {
+      say: (place, line) =>
+        rest.send({ channelId: place, content: line }).pipe(
+          Effect.asVoid,
+          Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`the chat-bridge router could not post in ${place}: ${error.message}`)),
+        ),
+      movedUrl: message => `https://discord.com/channels/${message.guild}/${message.place}`,
+      admit,
+    })
 
   const pause = Effect.raceFirst(Effect.sleep(Duration.millis(lease.renewMs)), Queue.take(wake))
   const standby = (holder: LockHolder) =>
@@ -280,8 +310,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           yield* handlers.ready()
           yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
           // A hub lists its own places in the router before routing anything, as a relay server's `Watch` does.
-          if (hub !== undefined)
-            yield* Effect.flatMap(watchedPlaces(handlers, true), hub.watchSelf).pipe(Effect.catch(error => Effect.logWarning(error.message)))
+          if (hub !== undefined) yield* hub.watchSelf
         }),
       onInteraction: interaction => {
         // A command this bridge did not register (an older registration, another app's) is left unanswered.
@@ -310,7 +339,47 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
             )
         }
         if (interaction.kind !== 'press' && name === undefined) return Effect.void
-        return hub === undefined ? local(false) : hub.interaction(interaction, name, local)
+        // A suggestion is answered here at once: its choices are this server's own, and Discord waits for them.
+        if (hub === undefined || interaction.kind === 'suggest') return local(false)
+        const kind = interaction.kind === 'press' ? ('component' as const) : ('command' as const)
+        const event: RelayEvent =
+          name === undefined || kind === 'component'
+            ? {
+                _tag: 'Component',
+                seq: 0,
+                component: { id: interaction.id, customId: interaction.name, place: interaction.channelId, authorId: interaction.userId },
+              }
+            : {
+                _tag: 'Command',
+                seq: 0,
+                command: { id: interaction.id, kind: 'run', name, value: interaction.value, place: interaction.channelId, authorId: interaction.userId },
+              }
+        return hub.interaction({
+          platform: 'discord',
+          event,
+          local,
+          // Discord waits three seconds at most: a private placeholder now, the owner's answer replaces it when it pulls.
+          acknowledge: rest.defer({ id: interaction.id, token: interaction.token, kind }).pipe(
+            Effect.as(true),
+            Effect.catchTag('DiscordRequestFailed', error =>
+              Effect.as(Effect.logWarning(`an interaction for another server was not acknowledged: ${error.message}`), false),
+            ),
+          ),
+          reply: (text, update) =>
+            Effect.flatMap(Ref.get(applicationId), app =>
+              app === undefined
+                ? Effect.void
+                : rest
+                    .answerDeferred({ applicationId: app, token: interaction.token, kind, text, update })
+                    .pipe(
+                      Effect.catchTag('DiscordRequestFailed', error =>
+                        Effect.logWarning(`an interaction another server answered was not shown: ${error.message}`),
+                      ),
+                    ),
+            ),
+          // An interaction token answers for fifteen minutes.
+          lifetimeMs: 15 * 60_000,
+        })
       },
       onMessage: message => {
         const inbound = {
@@ -322,7 +391,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           ...(message.authorAvatar === undefined ? {} : { authorAvatar: message.authorAvatar }),
           text: message.content,
         }
-        return hub === undefined ? handlers.message(inbound) : hub.message(inbound, handlers.message)
+        return hub === undefined ? handlers.message(inbound) : hub.message('discord', inbound, handlers.message)
       },
     }).pipe(Effect.catchTag('DiscordGatewayRefused', refused))
   /**
@@ -353,6 +422,17 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           if (moved.length > 0 && handlers.movedAway !== undefined) yield* handlers.movedAway(moved)
           yield* handlers.ready()
           yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
+        })
+      // One session for both platforms when a hub routes them together (M70): this listener joins it.
+      if (options.relayPeer !== undefined)
+        return yield* options.relayPeer.run({
+          platform: 'discord',
+          handlers,
+          bot: Effect.map(bot, me => me.id).pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` }))),
+          places: watchedPlaces(handlers, true),
+          choices,
+          connected,
+          refused,
         })
       yield* Queue.clear(outgoing)
       return yield* RelayClient.run({
@@ -395,10 +475,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           : hub === undefined
             ? gatewayListener(handlers)
             : // The hub routes only while it holds the lock and the Gateway; it answers the others 503 otherwise.
-              Ref.set(hub.active, true).pipe(
-                Effect.andThen(Effect.raceFirst(gatewayListener(handlers), hub.run(handlers, watchedPlaces(handlers, true)))),
-                Effect.ensuring(Ref.set(hub.active, false)),
-              )
+              Effect.raceFirst(gatewayListener(handlers), hub.run('discord', { handlers, places: watchedPlaces(handlers, true) }))
       // A routed server needs no lock: the relay sends each event to one server, so two never answer one message.
       const held = options.relay?.routed === undefined ? guarded(listener) : listener
       return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(held.pipe(Effect.forkScoped, Effect.asVoid)))

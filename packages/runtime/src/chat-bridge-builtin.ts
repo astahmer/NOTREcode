@@ -4,7 +4,7 @@ import type { ChatAdapter, ChatDelivery } from '@notrecode/chat-bridge/contracts
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { SyncSqlite } from '@notrecode/storage/sync-sqlite'
-import { Effect, type Layer, Option, Path, Ref, Stream } from 'effect'
+import { Effect, type Layer, Option, Path, type Redacted, Ref, Semaphore, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loader.ts'
@@ -69,6 +69,7 @@ const hubOf = Effect.fn('chat-bridge hub resolve')(function* (
     )
     return undefined
   }
+
   return {
     sql: router,
     server: { id: `${instance.host}:${instance.home}`, priority: config.routingPriority ?? 0 },
@@ -158,6 +159,81 @@ const routerOf = (loaded: Loaded, home: string) =>
       )
   })
 
+type DiscordPlugin = NonNullable<Loaded['discord']>
+
+/**
+ * What Discord and Slack share when one installation routes both across servers (M70, D166 PROPOSED): the hub (one
+ * router, one loop, one relay route) on the server holding the Gateway and Slack's Request URL, or one pull loop on a
+ * server pulling both from that hub.
+ */
+type Shared =
+  | { readonly _tag: 'Hub'; readonly hub: Effect.Success<ReturnType<DiscordPlugin['makeRoutedHub']>> }
+  | {
+      readonly _tag: 'Peer'
+      readonly peer: Effect.Success<ReturnType<DiscordPlugin['makeRelayPeer']>>
+      readonly relay: { readonly url: string; readonly token: Redacted.Redacted<string>; readonly routed: { readonly id: string; readonly priority: number } }
+    }
+
+/** A NOTREcode hub's relay route, as opposed to the Cloudflare Worker's address, which relays Discord only. */
+const isHubRoute = (url: string) => {
+  try {
+    return new URL(url).pathname.replace(/\/+$/u, '').endsWith('/chat-bridge/relay')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Built once for both platforms, on the first adapter build that needs it; a relay token or address not set yet is
+ * asked again on the next build, as each adapter's own secrets are. Undefined leaves each platform as before M70:
+ * Discord routed on its own, Slack on this one server.
+ */
+const sharedOf = Effect.fn('chat-bridge shared routing')(function* (config: ChatBridgeConfig, loaded: Loaded) {
+  const discord = loaded.discord
+  const both = loaded.slack !== undefined && config.discordGuild !== undefined && config.discordChannel !== undefined && config.slackChannel !== undefined
+  if (discord === undefined || !both || config.routing !== 'routed') return Effect.succeed<Shared | undefined>(undefined)
+  const secrets = yield* Secrets
+  const instance = yield* instanceOf
+  const pulls = config.transport === 'relay'
+  const router = pulls ? undefined : yield* routerOf(loaded, instance.home)
+  const kept = yield* Ref.make<Option.Option<Shared | undefined>>(Option.none())
+  const once = yield* Semaphore.make(1)
+  const build = Effect.gen(function* () {
+    if (pulls) {
+      const relay = yield* relayOf(config, instance)
+      if (relay._tag !== 'Relay') return Option.none()
+      const routed = relay.transport.routed
+      // A Worker relays Discord only: Slack stays on this server, as before M70.
+      if (routed === undefined || !isHubRoute(relay.transport.url)) return Option.some(undefined)
+      const peer = yield* discord.makeRelayPeer({ url: relay.transport.url, token: relay.transport.token, routed, platforms: ['discord', 'slack'] })
+      return Option.some<Shared>({ _tag: 'Peer', peer, relay: { url: relay.transport.url, token: relay.transport.token, routed } })
+    }
+    const options = yield* hubOf(config, router, instance)
+    if (options === undefined) return Option.some(undefined)
+    return yield* discord.makeRoutedHub({ options, platforms: ['discord', 'slack'] }).pipe(
+      Effect.map(hub => Option.some<Shared>({ _tag: 'Hub', hub })),
+      Effect.catchTag('HubStoreFailed', error =>
+        Effect.as(
+          Effect.logWarning(`the chat-bridge router did not start, so this server listens alone: ${error.message}; ${error.hint}`),
+          Option.some(undefined),
+        ),
+      ),
+    )
+  }).pipe(Effect.provideService(Secrets, secrets))
+
+  return once.withPermits(1)(
+    Effect.flatMap(Ref.get(kept), cached =>
+      Option.match(cached, {
+        onSome: Effect.succeed,
+        onNone: () =>
+          Effect.flatMap(build, made =>
+            Option.match(made, { onNone: () => Effect.succeed(undefined), onSome: value => Effect.as(Ref.set(kept, Option.some(value)), value) }),
+          ),
+      }),
+    ),
+  )
+})
+
 /**
  * The Slack adapter (M57, D140 PROPOSED): one channel, one workspace, both secrets resolved on first use like
  * Discord's token, so a cold `notre serve` reads them from a secret store. The listener `notre serve` started while they
@@ -166,9 +242,14 @@ const routerOf = (loaded: Loaded, home: string) =>
  *
  * With `routing: routed` and Slack the only platform (M66, D158 PROPOSED), the server Slack's Request URL reaches routes
  * for the others (`transport: gateway`, the default), and the others pull from it (`transport: relay`). Beside Discord
- * Slack stays on this one server, as before.
+ * (M70) it shares Discord's routing when there is one to share (`shared`), and otherwise stays on this one server.
  */
-const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config: ChatBridgeConfig, loaded: Loaded, alone: boolean) {
+const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (
+  config: ChatBridgeConfig,
+  loaded: Loaded,
+  alone: boolean,
+  shared: Effect.Effect<Shared | undefined> = Effect.succeed(undefined),
+) {
   const channel = config.slackChannel
   const slack = loaded.slack
   if (channel === undefined || slack === undefined) return undefined
@@ -190,6 +271,7 @@ const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config:
     if (relay?._tag === 'Unconfigured') return loaded.bridge.unconfiguredAdapter(relay)
     const hub = instance === undefined ? undefined : yield* hubOf(config, router, instance).pipe(Effect.provideService(Secrets, secrets))
     const pull = relay?._tag === 'Relay' ? relay.transport : undefined
+    const beside = yield* shared
     return yield* slack
       .slackAdapter({
         token: token.value,
@@ -198,7 +280,9 @@ const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config:
         teamId: config.slackTeam,
         baseUrl: config.slackApi,
         hub,
-        relay: pull?.routed === undefined ? undefined : { url: pull.url, token: pull.token, routed: pull.routed },
+        relay: beside?._tag === 'Peer' ? beside.relay : pull?.routed === undefined ? undefined : { url: pull.url, token: pull.token, routed: pull.routed },
+        routedHub: beside?._tag === 'Hub' ? beside.hub : undefined,
+        relayPeer: beside?._tag === 'Peer' ? beside.peer : undefined,
       })
       .pipe(Effect.provide(loaded.fetchClient))
   })
@@ -209,7 +293,11 @@ const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config:
  * The Discord adapter: its Gateway, or the relay Worker. Undefined without a server and channel, for the caller to say
  * how to set them.
  */
-const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (config: ChatBridgeConfig, loaded: Loaded) {
+const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (
+  config: ChatBridgeConfig,
+  loaded: Loaded,
+  shared: Effect.Effect<Shared | undefined> = Effect.succeed(undefined),
+) {
   const guild = config.discordGuild
   const channel = config.discordChannel
   const discord = loaded.discord
@@ -217,8 +305,9 @@ const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (con
   const secrets = yield* Secrets
   // One server per installation home: host and home name it in the bot's single-listener lock.
   const instance = yield* instanceOf
-  // M60: the router lives in a file of its own in the home, opened for this generation.
-  const router = yield* routerOf(loaded, instance.home)
+  // M60: the router lives in a file of its own in the home, opened for this generation (M70: once, by `sharedOf`, when shared).
+  const router =
+    config.routing === 'routed' && (loaded.slack === undefined || config.slackChannel === undefined) ? yield* routerOf(loaded, instance.home) : undefined
   // Built on first use, not here: a token kept in a secret store is read through the kernel, which does not
   // answer while this generation is still being set up, so a cold `notre serve` found it "not set".
   const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
@@ -231,7 +320,9 @@ const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (con
       })
     const relay = yield* relayOf(config, instance).pipe(Effect.provideService(Secrets, secrets))
     if (relay._tag === 'Unconfigured') return loaded.bridge.unconfiguredAdapter(relay)
-    const hub = yield* hubOf(config, router, instance).pipe(Effect.provideService(Secrets, secrets))
+    const beside = yield* shared
+    // A hub shared with Slack (M70) is built once for both; Discord's own is built only when there is none to share.
+    const hub = beside === undefined ? yield* hubOf(config, router, instance).pipe(Effect.provideService(Secrets, secrets)) : undefined
     return yield* discord
       .discordAdapter({
         token: token.value,
@@ -244,6 +335,8 @@ const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (con
         relay: relay._tag === 'Relay' ? relay.transport : undefined,
         gatewayUrl: config.gatewayUrl,
         hub,
+        routedHub: beside?._tag === 'Hub' ? beside.hub : undefined,
+        relayPeer: beside?._tag === 'Peer' ? beside.peer : undefined,
       })
       .pipe(Effect.provide(loaded.fetchClient))
   })
@@ -261,8 +354,8 @@ const unsetOf = {
  * the default for binds. A platform whose place is not set still holds its name, so its mirrors stay its own and its
  * status says what to set, while the other one works.
  */
-const platformAdapter = (id: 'discord' | 'slack', config: ChatBridgeConfig, loaded: Loaded) =>
-  Effect.map(id === 'slack' ? slackAdapterOf(config, loaded, false) : discordAdapterOf(config, loaded), (adapter): ChatAdapter => {
+const platformAdapter = (id: 'discord' | 'slack', config: ChatBridgeConfig, loaded: Loaded, shared: Effect.Effect<Shared | undefined>) =>
+  Effect.map(id === 'slack' ? slackAdapterOf(config, loaded, false, shared) : discordAdapterOf(config, loaded, shared), (adapter): ChatAdapter => {
     if (adapter !== undefined) return adapter
     const unset = loaded.bridge.unconfiguredAdapter(unsetOf[id])
     return { ...unset, platform: id, connection: Effect.map(unset.connection, connection => ({ ...connection, platform: id })) }
@@ -289,7 +382,8 @@ const bridgeOn = (platforms: ReadonlyArray<'discord' | 'slack'>, config: ChatBri
         if (adapter === undefined) return yield* declared.setup
         return yield* chatBridgePlugin({ adapter, ...options }).setup
       }
-      const [adapter, ...alongside] = yield* Effect.forEach(platforms, id => platformAdapter(id, config, loaded))
+      const shared = yield* sharedOf(config, loaded)
+      const [adapter, ...alongside] = yield* Effect.forEach(platforms, id => platformAdapter(id, config, loaded, shared))
       if (adapter === undefined) return yield* declared.setup
       return yield* chatBridgePlugin({ adapter, alongside, ...options }).setup
     }),

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { chatBridgeEvents, chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
+import { chatBridgeEvents, chatBridgeRelay, chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
+import type { ChatBridgeConfig } from '@notrecode/chat-bridge/config'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, Layer, Redacted } from 'effect'
@@ -194,4 +195,60 @@ describe('the chat bridge built-in with a plain http relay', () => {
         assert.include(status.connection.hint ?? '', 'https://')
       }).pipe(Effect.provide(platform)),
     )
+})
+
+/**
+ * Multiplayer M70 (D166 PROPOSED): an installation bridging Discord and Slack with `routing: routed` builds one hub for
+ * both, whose relay route speaks for both platforms; a Discord-only one (the owner's live install) builds Discord's
+ * own, which answers as before. Nothing listens in a plain session, so each hub answers the not-listening 503 in the
+ * words of what it hears.
+ */
+describe('the chat bridge built-in routing Discord and Slack on one hub', () => {
+  const discordPlace = { discordGuild: '123456789012345678', discordChannel: '1578827168488628244', discordApi: 'http://127.0.0.1:9' }
+  const relayStatus = (config: Partial<ChatBridgeConfig>) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } }, 'chat-bridge': { enabled: true, config } } },
+      })
+      const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'off' }
+      return yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.flatMap(Kernel, kernel =>
+          Effect.andThen(
+            Effect.all([
+              kernel.invoke(secretsSet, { value: Redacted.make('bot-token-not-real'), alias: 'DISCORD_BOT_TOKEN' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('bot-token-not-real'), alias: 'SLACK_BOT_TOKEN' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('signing-not-real'), alias: 'SLACK_SIGNING_SECRET' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('relay-not-real'), alias: 'CHAT_BRIDGE_RELAY_TOKEN' }),
+            ]),
+            kernel.invoke(chatBridgeRelay, { method: 'GET', path: '/relay/status', query: {}, authorization: 'Bearer relay-not-real', body: '' }),
+          ),
+        ),
+      })
+    }).pipe(Effect.provide(platform))
+
+  it.live('builds one hub for both platforms', () =>
+    Effect.gen(function* () {
+      const answer = yield* relayStatus({
+        ...discordPlace,
+        platforms: ['discord', 'slack'],
+        slackChannel: 'C0NOTRE',
+        slackApi: 'http://127.0.0.1:9',
+        routing: 'routed',
+      })
+      assert.strictEqual(answer.status, 503)
+      assert.include(answer.body, 'not listening for Discord or Slack')
+    }),
+  )
+
+  it.live('keeps a Discord-only installation on Discord’s own hub, as before', () =>
+    Effect.gen(function* () {
+      const answer = yield* relayStatus({ ...discordPlace, routing: 'routed' })
+      assert.strictEqual(answer.status, 503)
+      assert.include(answer.body, 'does not hold the bot’s Discord Gateway')
+      assert.notInclude(answer.body, 'Slack')
+    }),
+  )
 })
