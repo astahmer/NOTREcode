@@ -31,7 +31,6 @@
     "packages/runtime → @notrecode/observability",
     "packages/runtime → @notrecode/pairing",
     "packages/runtime → @notrecode/relay",
-    "packages/runtime → @notrecode/reviews",
     "packages/runtime → @notrecode/runs",
     "packages/runtime → @notrecode/server-clients",
     "packages/runtime → @notrecode/share-links",
