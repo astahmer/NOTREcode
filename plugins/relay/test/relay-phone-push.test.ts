@@ -193,6 +193,39 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
   )
 
   it.live(
+    'a guest whose invitation was revoked is pushed nothing more of the thread it may no longer read',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, stub, invited, invite, pairPhone, browserKeys } = yield* installation
+          const credentials = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          yield* kernel.invokeEncoded('invites.approve', { code: waiting[0]?.id ?? '' }).pipe(asRoot)
+          const phone = yield* clientOf(credentials)
+          yield* phone.invoke(pushSubscribe, yield* browserKeys('/push/bea-phone', 'iPhone · Safari'))
+          const guest = { id: `guest:${invite.id}:1`, kind: 'human' as const, installation: null }
+
+          // While Bea may read the thread, a row of it reaches her phone.
+          yield* kernel
+            .invoke(notificationsSend, { participant: guest, title: 'Agent asks in Fix login', body: 'which branch?', thread: invited.id })
+            .pipe(asRoot)
+          assert.strictEqual((yield* stub.next).payload?.title, 'Agent asks in Fix login')
+
+          // Revoked: the subscription row is still there, but the thread's rows stop at the server.
+          yield* kernel.invokeEncoded('invites.revoke', { id: invite.id, confirm: true }).pipe(asRoot)
+          yield* kernel
+            .invoke(notificationsSend, { participant: guest, title: 'Agent asks again in Fix login', body: 'hello?', thread: invited.id })
+            .pipe(asRoot)
+          yield* kernel.invoke(notificationsSend, { participant: guest, title: 'Sent by the owner', body: 'direct' }).pipe(asRoot)
+          assert.strictEqual((yield* stub.next).payload?.title, 'Sent by the owner')
+          const late = yield* stub.next.pipe(Effect.timeoutOption('1 second'))
+          assert.isTrue(Option.isNone(late), `nothing of the thread reaches a revoked guest, got ${Option.getOrUndefined(late)?.payload?.title ?? ''}`)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
     'the owner’s own phone paired with the ui scope subscribes as itself and is pushed; a phone paired with @default alone is refused',
     () =>
       provided(

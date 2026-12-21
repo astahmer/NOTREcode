@@ -1,5 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -370,6 +371,24 @@ export const webPushPlugin = (options: WebPushOptions) =>
           )
         })
 
+      /**
+       * Whether an invitation's guest may still read the thread a row belongs to, asked as that guest (M53, D132). A guest
+       * whose invitation was revoked keeps its subscription row, and a run it started may still ask it something; the thread
+       * it lost stays at the server. Anything but a readable thread is a no, so a guest is never pushed on a doubt. A person
+       * is not asked: their rows are pushed as before.
+       */
+      const guestReads = (participant: string, thread: string | null) =>
+        !isGuestSubject(participant) || thread === null
+          ? Effect.succeed(true)
+          : Effect.flatMap(Effect.service(Kernel), kernel =>
+              kernel.invokeEncoded('threads.get', { thread }).pipe(
+                withInvocation({ participant: { id: participant, kind: 'human' }, scope: {}, correlationId: `push:${thread}` }),
+                Effect.provideService(CallerGrant, undefined),
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            )
+
       return [
         contribute(notificationsDeliver).observe({
           name: 'push',
@@ -379,12 +398,17 @@ export const webPushPlugin = (options: WebPushOptions) =>
             // The route decides where a notification goes, exactly like the desktop tap: a row that names `push`
             // is pushed even when its category left it out of the in-app badge.
             if (!notify || item.participant.kind !== 'human' || !route.channels.includes('push')) return Effect.void
-            return pushToParticipant({
-              participant: item.participant.id,
-              payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
-              urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
-              event: event.input.event,
-            }).pipe(
+            return guestReads(item.participant.id, item.thread).pipe(
+              Effect.flatMap(reads =>
+                reads
+                  ? pushToParticipant({
+                      participant: item.participant.id,
+                      payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
+                      urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
+                      event: event.input.event,
+                    })
+                  : Effect.void,
+              ),
               Effect.asVoid,
               // A push is best effort: the row is already in the inbox, so a dead device never fails the send.
               Effect.catch(error =>
