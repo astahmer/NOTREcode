@@ -41,6 +41,7 @@ import {
   profilesRemove,
   profilesUpdate,
   profilesUse,
+  ProfileRefused,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
 import { PersonalFields } from './personal.ts'
@@ -79,6 +80,37 @@ const grantsFrom = (handle: KernelHandleShape) =>
     const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
     return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
+
+/** A field of a failure's encoded body, when it is a string. */
+const textOf = (value: unknown, key: string): string | undefined =>
+  typeof value === 'object' && value !== null && key in value && typeof (value as Record<string, unknown>)[key] === 'string'
+    ? ((value as Record<string, unknown>)[key] as string)
+    : undefined
+
+/**
+ * Back to solo through the plugin manager's `sharing.stop` before `minimal` is written (multiplayer M64, D155): a home
+ * that shares stops sharing as Switch back to solo does, and a refusal (a page, a thread or a guest still shared) comes
+ * back with the plugin manager's own reason and hint. A solo home, or a build without the plugin manager, calls nothing.
+ */
+const backToSoloThrough = (handle: KernelHandleShape) =>
+  Effect.gen(function* () {
+    const kernel = yield* handle.current
+    const operations = yield* kernel.operations
+    if (!operations.some(each => each.id === 'sharing.stop')) return
+    if (textOf(yield* kernel.invokeEncoded('sharing.status', {}), 'mode') === 'solo') return
+    yield* kernel.invokeEncoded('sharing.stop', {})
+  }).pipe(
+    Effect.catch(error => {
+      const body = error._tag === 'OperationFailed' ? error.error : error
+      return Effect.fail(
+        new ProfileRefused({
+          name: 'minimal',
+          message: `minimal is the solo set, and going back to solo failed: ${textOf(body, 'message') ?? error._tag}`,
+          hint: textOf(body, 'hint') ?? 'Switch back to solo in Settings › Sharing (`notre sharing stop`) to see what still shares.',
+        }),
+      )
+    }),
+  )
 
 // One `config.changes` hub per store. The runtime's store outlives its generations while each live write builds the next
 // one (and this plugin with it): a hub of the generation's own would leave every open `config.changes` subscriber on the
@@ -191,6 +223,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             projectActive,
             env: name => env.get(name),
             packs: listFrom(handle, 'packs.list', 'profiles.create cannot read packs'),
+            backToSolo: backToSoloThrough(handle),
           })
           return { config, profiles }
         }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, environment), Effect.orDie),

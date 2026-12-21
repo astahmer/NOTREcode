@@ -9,6 +9,7 @@ import type { ResolvedProfile } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
+import { ProfileRefused } from '../src/profile-contracts.ts'
 import { makeProfileService } from '../src/profiles.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -31,6 +32,8 @@ interface Fixture {
   readonly env?: Readonly<Record<string, string>>
   readonly homeProfiles?: ReadonlyArray<UserProfileFile>
   readonly projectProfiles?: ReadonlyArray<UserProfileFile>
+  /** The way back to solo `profiles.use minimal` takes first (M64); the plugin wires `sharing.stop` here. */
+  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
 }
 
 /** A home and a project on disk with their config files and profiles, and the config and profile services over them. */
@@ -58,13 +61,25 @@ const setup = (fixture: Fixture = {}) =>
     }
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
 
-    const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
+    const profiles = makeProfileService({
+      ...options,
+      config,
+      packs: Effect.succeed(null),
+      ...(fixture.backToSolo === undefined ? {} : { backToSolo: fixture.backToSolo }),
+    })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
     const boot = (env: Readonly<Record<string, string>> = {}, options: { readonly safe?: boolean } = {}) =>
       ConfigLayers.load({ project, includeProject: fixture.trusted ?? true, store, ...(options.safe === true ? { safe: true } : {}) }).pipe(
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, ...fixture.env, ...env } })),
       )
     return { config, profiles, boot, home, project, store }
+  })
+
+/** The installation file as written. */
+const installationOf = (at: { readonly home: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return JSON.parse(yield* fs.readFileString(`${at.home}/config.json`)) as { readonly profile?: { readonly default?: string } }
   })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -497,6 +512,34 @@ describe('user profiles: operations', () => {
       const removed = yield* fixture.profiles.remove({ name: 'mine' })
       assert.deepStrictEqual(removed.cleared, ['profile.default'])
       assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'minimal')
+    }),
+  )
+
+  // M64 (D155): `minimal` is the solo set's name, so choosing it by name goes back to solo first, through the same
+  // `sharing.stop` as Switch back to solo, and only then writes it; a refusal (something still shared) writes nothing.
+  live('use minimal goes back to solo first, then writes the solo set by name; a refused way back writes nothing', () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = []
+      const solo = yield* setup({ installation: { sharing: true }, backToSolo: Effect.sync(() => void calls.push('sharing.stop')) })
+      const used = yield* solo.profiles.use({ name: 'minimal' })
+      assert.deepStrictEqual(calls, ['sharing.stop'])
+      assert.deepInclude(used, { name: 'minimal', previous: null, key: 'profile.default' })
+      assert.include(used.hint, 'solo')
+      assert.strictEqual((yield* installationOf(solo)).profile?.default, 'minimal')
+
+      // Another profile, or minimal for this project only, leaves sharing as it is.
+      yield* solo.profiles.use({ name: 'full' })
+      yield* solo.profiles.use({ name: 'minimal', thisProject: true })
+      assert.deepStrictEqual(calls, ['sharing.stop'])
+
+      const held = yield* setup({
+        installation: { sharing: true },
+        backToSolo: Effect.fail(new ProfileRefused({ name: 'minimal', message: 'this installation still shares: 1 public page', hint: 'Revoke it first.' })),
+      })
+      const refused = yield* Effect.flip(held.profiles.use({ name: 'minimal' }))
+      assert.strictEqual(refused._tag, 'ProfileRefused')
+      assert.include(refused.message, 'still shares')
+      assert.deepStrictEqual(yield* installationOf(held), { sharing: true })
     }),
   )
 

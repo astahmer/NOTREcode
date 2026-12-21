@@ -228,6 +228,37 @@ describe('sharing: the team profile and back to solo', () => {
     boots,
   )
 
+  // M64 (D155): `notre profiles use minimal` writes the solo set's name (the config plugin's test proves the way back it
+  // takes first); the next Share drops that name, so a shared home never claims the solo set. Nothing else is touched.
+  it.live(
+    'a minimal default the person wrote leaves with the next Share, so a shared home never claims the solo set',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, JSON.stringify({ sharing: false, profile: { default: 'minimal' } }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const solo = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([solo.mode, solo.profile], ['solo', 'minimal'])
+            const started = yield* kernel.invoke(sharingStart, {})
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['sharing = true', 'profile.default removed (minimal is the solo set)'],
+            )
+            assert.deepStrictEqual([started.status.mode, started.status.profile], ['shared', null])
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), { sharing: true })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
   it.live(
     'a home already shared by `sharing: true` becomes a team home with one more key',
     () =>

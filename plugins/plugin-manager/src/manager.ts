@@ -1341,6 +1341,17 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
                 update: (config: JsonObject) => withDefaultProfile(config, 'team'),
               },
             ]),
+        // `minimal` is the solo set's name, and `notre profiles use minimal` writes it as the way back to solo (M64, D155):
+        // a Share leaves it, so a home that shares never says it runs the solo set. It selects nothing, so nothing unloads.
+        ...(team || previous !== 'minimal'
+          ? []
+          : [
+              {
+                file: control.files.installation,
+                change: 'profile.default removed (minimal is the solo set)',
+                update: (config: JsonObject) => withDefaultProfile(config, undefined),
+              },
+            ]),
         ...joining.map((id): Edit => ({
           file: control.files.installation,
           change: `plugins.builtin.${id}.enabled = true (for the join)`,
