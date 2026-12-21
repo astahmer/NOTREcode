@@ -10,7 +10,7 @@ import { loadPlugin } from './plugin-loader.ts'
 import { Secrets } from './secrets.ts'
 
 /**
- * The chat bridge (`chatBridge.*`): mirror a notrecode thread into a Discord thread, both ways, with no turn started from chat.
+ * The chat bridge (`chatBridge.*`): mirror a notrecode thread into a Discord or Slack thread, both ways, with no turn started from chat.
  * Off by default: when on, it holds a resident Gateway connection under the installation's bot token, or with
  * `chat-bridge.transport: relay` dials out to the Cloudflare chat-bridge Worker instead. The tokens are the `secret:`
  * references in `chat-bridge.discordToken` and `chat-bridge.relayToken`, resolved here, server-side; neither package
@@ -126,7 +126,8 @@ const slackBridge = async (
 export const chatBridgeBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'chat-bridge',
-    description: 'Mirror a notrecode thread into a Discord thread: its messages go there, replies there come back, and only the owner starts the agent.',
+    description:
+      'Mirror a notrecode thread into a Discord or Slack thread: its messages go there, replies there come back, and only the owner starts the agent.',
     enabledByDefault: false,
     config: ChatBridgeConfig,
     manifest: {
