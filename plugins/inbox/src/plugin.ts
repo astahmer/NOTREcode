@@ -332,6 +332,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         },
         { discard: true },
       )
+      /** The kinds whose rows offer decisions: what the `answered` view may list once one is answered (M68). */
+      const answerable = [...kinds.values()].flatMap(entry =>
+        (entry.kind.definition.actions ?? []).length === 0 ? [] : [{ producer: entry.kind.producer, kind: entry.kind.id }],
+      )
       const withWrites = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(live.writes)(effect)
 
       /**
@@ -1017,6 +1021,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             severity: input.severity,
             subject: input.subject,
             now: yield* Clock.currentTimeMillis,
+            answerable,
           } satisfies ItemFilter
         })
 

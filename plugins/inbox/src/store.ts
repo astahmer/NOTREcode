@@ -268,6 +268,11 @@ export interface ItemFilter {
   readonly severity?: NotificationEvent['severity'] | undefined
   readonly subject?: string | undefined
   readonly now: number
+  /**
+   * The `answered` view's kinds: the registered kinds that declare decisions (M68). Only a row of such a kind left with
+   * none was answered; a question or a failure with nothing to press closes the same way and was never a request.
+   */
+  readonly answerable?: ReadonlyArray<{ readonly producer: string; readonly kind: string }> | undefined
 }
 
 export interface ListFilter extends ItemFilter {
@@ -331,9 +336,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [sql.in('kind', [...inboxTabs[view]]), active(filter.now)] : []),
       ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
       // Closed as resolved with no action left: the producer rewrote the row into its outcome before closing it (M68).
+      // Only a kind that declares decisions: a closed question or a recovered failure has no action either.
       ...(view === 'answered'
         ? [
             sql.in('kind', [...inboxTabs['needs-action']]),
+            (filter.answerable ?? []).length === 0
+              ? sql`0`
+              : sql.or((filter.answerable ?? []).map(entry => sql`(producer = ${entry.producer} AND notice_kind = ${entry.kind})`)),
             sql`archived_at IS NULL AND resolved_at IS NOT NULL AND resolution = 'resolved' AND notice IS NOT NULL
         AND json_array_length(notice, '$.actions') = 0`,
           ]
