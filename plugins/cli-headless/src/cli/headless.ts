@@ -344,7 +344,7 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
   // A scripted `-p` reads its own output: a turn placed where it always ran (no serve) says nothing, while a serve that
   // took it, or one it was kept from, is news the reader needs before closing the terminal.
   const placed =
-    options.placement._tag === 'Here' && options.placement.why === 'alone' ? undefined : placement.line(options.placement, caller.remote, thread.id)
+    options.placement._tag === 'Here' && options.placement.why === 'alone' ? undefined : placement.line(options.placement, caller.remote, { thread: thread.id })
   if (placed !== undefined) yield* out.status(placed)
   if (options.permissionMode !== undefined)
     // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.

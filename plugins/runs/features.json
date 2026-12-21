@@ -134,7 +134,7 @@
     {
       "id": "pause-cancel-retry-skip",
       "title": "Pause, cancel, retry, skip",
-      "summary": "runs.pause and runs.cancel take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode.",
+      "summary": "runs.pause and runs.cancel take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode. `notre runs retry` and `notre runs resume` hand the run to this home's `notre serve` under the rule `notre chat` follows, so the serve drives it; --local drives it in the command's process.",
       "surfaces": ["cli", "agent", "server"],
       "evidence": {
         "cli": {
@@ -169,6 +169,11 @@
           "kind": "system",
           "file": "plugins/runs/test/runs-follow.system.test.ts",
           "test": "stop refuses where nobody can be asked, and --yes cancels the run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/runs-again-hands-to-serve.test.ts",
+          "test": "the serve drives a retried or resumed run; --local keeps it here and says so"
         },
         {
           "kind": "cli",

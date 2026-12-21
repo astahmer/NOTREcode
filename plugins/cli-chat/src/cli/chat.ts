@@ -147,7 +147,7 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
     yield* out.status(`workspace ${workspace.path}`)
   }
 
-  const placed = placement.line(options.placement, caller.remote, threadId)
+  const placed = placement.line(options.placement, caller.remote, { thread: threadId })
   if (placed !== undefined) yield* out.status(placed)
 
   if (options.permissionMode !== undefined)
