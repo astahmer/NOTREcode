@@ -217,6 +217,22 @@ describe('the multi-server router', () => {
       assert.deepStrictEqual(Router.failover(back, { online: online('a', 'c'), now: now + 99 * hour, afterMs: hour }), [], 'a came back first')
     })
 
+    it('a server that came back over HTTP starts a fresh outage: the window counts from its next waiting message, not an old one', () => {
+      const sql = outage()
+      // a pulls again over HTTP (no new Hello, no new Watch): the outage the waiting line was posted for is over.
+      Router.seen(sql, { server: 'a', now: now + 10 * 60_000 })
+      // Hours later a misses one minute of pulls: that is not an hour-long wait.
+      assert.deepStrictEqual(Router.failover(sql, { online: online('c'), now: now + 3 * hour, afterMs: hour }), [], 'nothing waited an hour')
+      Router.route(sql, { place: 'thread-a', message: 'm2', online: online('c'), now: now + 3 * hour })
+      Router.enqueue(sql, { server: 'a', key: 'm2', body: 'thread-a:two' })
+      assert.isTrue(Router.waiting(sql, { place: 'thread-a', server: 'a', now: now + 3 * hour }), 'a new outage reads its own waiting line')
+      assert.deepStrictEqual(Router.failover(sql, { online: online('c'), now: now + 4 * hour - 1, afterMs: hour }), [])
+      assert.deepStrictEqual(
+        Router.failover(sql, { online: online('c'), now: now + 4 * hour, afterMs: hour }).map(move => move.to),
+        ['c'],
+      )
+    })
+
     it('the new owner keeps the conversation until it mirrors it, and the old one coming back does not take it again', () => {
       const sql = outage()
       Router.failover(sql, { online: online('c'), now: now + hour, afterMs: hour })

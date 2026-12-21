@@ -84,9 +84,15 @@ const join = (sql: RouterSql, input: { readonly server: string; readonly priorit
   sql.exec('DELETE FROM routed_waiting WHERE server = ?', input.server)
 }
 
-/** A server pulled or posted over HTTP: it counts as available for a while, as a socket does while it is open. */
-const seen = (sql: RouterSql, input: { readonly server: string; readonly now: number }) =>
+/**
+ * A server pulled or posted over HTTP: it counts as available for a while, as a socket does while it is open. Like a
+ * socket's `Hello`, it also ends the outage its waiting lines were posted for: an HTTP server sends no new `Hello` when it
+ * is back, and a waiting line left standing would make failover (M50) count a later one-minute gap from that old line.
+ */
+const seen = (sql: RouterSql, input: { readonly server: string; readonly now: number }) => {
   sql.exec('UPDATE routed_servers SET seen_at = ? WHERE server = ?', input.now, input.server)
+  sql.exec('DELETE FROM routed_waiting WHERE server = ?', input.server)
+}
 
 /** Routed servers that pulled since `since`: the HTTP side of "online". */
 const recent = (sql: RouterSql, since: number) =>
