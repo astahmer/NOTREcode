@@ -617,6 +617,21 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           }),
         )
 
+      /**
+       * A guest phone let in or turned away here rather than in Share (`devices.confirm`, or `devices.revoke` from Settings ›
+       * Devices or the CLI) closes the sharer's Needs action row for it (M53, D133), which would otherwise offer Approve and
+       * Deny on a phone already decided. Best effort, and nothing when invitations are not loaded.
+       */
+      const sharerDecided = (device: Device) =>
+        deviceGuest(device) === undefined
+          ? Effect.void
+          : Effect.flatMap(Effect.service(Kernel), kernel =>
+              kernel.invokeEncoded('invites.joinClosed', { id: device.id }).pipe(
+                Effect.asVoid,
+                Effect.catchCause(cause => Effect.logDebug('relay: the sharer’s row for a decided phone stays until it expires', { cause: String(cause) })),
+              ),
+            )
+
       return [
         whenLoaded(exposeTools({ name: 'relay-catalog', defaults: true, entries: catalogRows })),
         contribute(devicesPair).impl({ name: 'sqlite', strength: 'default', run: pair }),
@@ -666,6 +681,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // two screens saw one handshake: a code that differs means someone sat between them.
               if (device.sas !== null && codesMatch(device.sas, input.code)) {
                 yield* store.confirm(device.id)
+                yield* sharerDecided(device)
                 return (yield* store.byId(device.id)) ?? device
               }
               return yield* new RelayFailure({
@@ -693,6 +709,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 })
               yield* store.revoke(input.id)
               yield* PubSub.publish(revoked, input.id)
+              yield* sharerDecided(before)
               const after = yield* store.byId(input.id)
 
               return after ?? before

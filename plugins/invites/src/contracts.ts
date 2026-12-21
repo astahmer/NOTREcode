@@ -366,6 +366,19 @@ export const invitesJoinRequested = defineOperation({
 })
 
 /**
+ * Internal (M53, D133): the relay decided a waiting phone itself (`devices.confirm`, or `devices.revoke` from Settings ›
+ * Devices or the CLI), so the sharer's Needs action row for it has nothing left to decide. In-process only, never a tool.
+ */
+export const invitesJoinClosed = defineOperation({
+  id: 'invites.joinClosed',
+  kind: 'mutation',
+  description: 'In-process: a phone waiting on an invitation was let in or turned away outside Share; close its inbox row.',
+  input: Schema.Struct({ id: Schema.String.check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({}),
+  error: InviteFailure,
+})
+
+/**
  * In-process (multiplayer D92): the installation owner approved a sign-in page's request to view or comment on one
  * thread, so web-auth admits that browser as this invitation's one guest. The same grant and Share row as a named
  * person's invitation, with no link: the browser already waits, and Remove in Share ends its session.
@@ -416,6 +429,7 @@ export const operations = [
   invitesCode,
   invitesPhoneLink,
   invitesJoinRequested,
+  invitesJoinClosed,
   invitesAdmit,
   invitesRelayGuest,
 ] as const

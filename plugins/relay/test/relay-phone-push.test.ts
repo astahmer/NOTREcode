@@ -22,7 +22,7 @@ import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
 import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesList, devicesPair, relayServe } from '../src/contracts.ts'
+import { devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -306,6 +306,28 @@ describe('a phone waiting on an invitation raises one inbox row (VISION §6 item
           const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
           yield* kernel.invokeEncoded('invites.approve', { code: waiting[0]?.id ?? '' }).pipe(asRoot)
           assert.lengthOf(yield* needsAction(kernel, second.deviceId), 0, 'Share’s Approve resolves the inbox row as well')
+        }),
+      ),
+    30_000,
+  )
+})
+
+describe('a waiting phone decided outside invitations closes its row (D133)', () => {
+  it.live(
+    'revoking it in Settings › Devices or confirming it with `notre devices confirm` leaves nothing waiting in the inbox',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, pairPhone, invite } = yield* installation
+          const first = yield* pairPhone({ invite: invite.id, confirm: true }, 'Wrong phone')
+          assert.lengthOf(yield* raised(kernel, first.deviceId), 1)
+          yield* kernel.invoke(devicesRevoke, { id: first.deviceId, confirm: true }).pipe(asRoot)
+          assert.lengthOf(yield* needsAction(kernel, first.deviceId), 0, 'a revoked phone waits for nobody')
+
+          const second = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+          assert.lengthOf(yield* raised(kernel, second.deviceId), 1)
+          yield* kernel.invoke(devicesConfirm, { id: second.deviceId, code: second.sas }).pipe(asRoot)
+          assert.lengthOf(yield* needsAction(kernel, second.deviceId), 0, 'a confirmed phone is in, so its row is decided')
         }),
       ),
     30_000,

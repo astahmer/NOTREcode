@@ -28,6 +28,7 @@ import {
   invitesCreate,
   invitesDeny,
   invitesJoinRequested,
+  invitesJoinClosed,
   invitesLink,
   invitesList,
   invitesPending,
@@ -424,6 +425,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: invitesRelayGuest.id,
       reason: 'invite plumbing: the relay asks which guest a phone paired from a named invitation speaks for; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesJoinClosed.id,
+      reason: 'invite plumbing: the relay closes the sharer’s row for a phone it let in or turned away itself; in-process only, never a tool',
     },
     {
       _tag: 'Internal',
@@ -1453,6 +1459,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
         contribute(invitesPhoneLink).impl({ name: 'invites', strength: 'default', run: phoneLink }),
         contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
+        contribute(invitesJoinClosed).impl({
+          name: 'invites',
+          strength: 'default',
+          run: input =>
+            Effect.as(
+              Effect.flatMap(now, at => closeJoin(input.id, at)),
+              {},
+            ),
+        }),
         contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
         contribute(invitesRelayGuest).impl({ name: 'invites', strength: 'default', run: relayGuest }),
         whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),
