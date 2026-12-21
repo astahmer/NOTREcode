@@ -59,6 +59,10 @@ export const iconMasks = {
   clock: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E")`,
   }),
+  // lucide `calendar`: a dated thing (a booking, a meeting), where clock reads as a duration.
+  calendar: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M16 2v4'/%3E%3Cpath d='M8 2v4'/%3E%3Cpath d='M3 10h18'/%3E%3C/svg%3E")`,
+  }),
   close: css.class(maskBase, {
     width: '15px',
     height: '15px',
