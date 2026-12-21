@@ -46,6 +46,10 @@ describe('notreui unsent card state', () => {
 
       const first = yield* send('Actually, wait')
       assert.deepStrictEqual(texts(first.parts), ['Actually, wait', '[NOTREui card "Book seats", changed but not sent: n = 3]'])
+      assert.isTrue(
+        first.parts.some(part => part._tag === 'Text' && part.audience === 'agent'),
+        'the line is for the agent, not the bubble',
+      )
 
       const second = yield* send('Still thinking')
       assert.deepStrictEqual(texts(second.parts), ['Still thinking'], 'the card closed with the first message')

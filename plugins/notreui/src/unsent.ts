@@ -60,7 +60,7 @@ export const attachUnsent =
 
       const parts: Array<MessagePart> = [
         ...input.parts,
-        { _tag: 'Text', text: lines.map(entry => entry.line).join('\n') },
+        { _tag: 'Text', audience: 'agent', text: lines.map(entry => entry.line).join('\n') },
         { _tag: 'Extension', kind: unsentPartKind, data: { cards: lines.map(entry => entry.key) } },
       ]
       // Every field of the send, named: the other prepare steps (annotations, attachments) still see theirs.
