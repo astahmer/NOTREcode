@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plu
 import { Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { Device, devicesList, devicesRevoke, devicesTrust, relayStatus, RelayStatus } from '../contracts.ts'
+import { guestStanding } from '../standing.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -61,6 +62,7 @@ const deviceRow = (device: Device): ScreenRow => ({
     ...(device.revokedAt === null && device.confirmedAt === null ? [device.sas === null ? 'match code unavailable' : `match code ${device.sas}`] : []),
     device.id,
     ...(device.owner ? ['owner device: acts as you'] : []),
+    ...[guestStanding(device)].filter(word => word !== undefined),
     device.expose.join(',') || 'nothing exposed',
     `seen ${device.lastSeenAt === null ? 'never' : at(device.lastSeenAt)}`,
     ...(device.expiresAt === null ? [] : [`expires ${at(device.expiresAt)}`]),

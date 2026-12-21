@@ -140,11 +140,16 @@ const PairingAsk = Schema.Struct({
 const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
 
 /**
- * What `invites.relayGuest` answers (D122): the guest a phone paired from that invitation speaks for, its thread, and
- * when the invitation ends (the phone never outlives it).
+ * What `invites.relayGuest` answers (D122): the guest a phone paired from that invitation speaks for, its thread, when
+ * the invitation ends (the phone never outlives it), and its label for device lists.
  */
 const decodeRelayGuest = Schema.decodeUnknownOption(
-  Schema.Struct({ guest: Schema.String.check(Schema.isStartingWith('guest:')), thread: Schema.String, expiresAt: Schema.Number }),
+  Schema.Struct({
+    guest: Schema.String.check(Schema.isStartingWith('guest:')),
+    thread: Schema.String,
+    expiresAt: Schema.Number,
+    label: Schema.String,
+  }),
 )
 /**
  * How long a guest phone lasts (D122): the same 7 days as a browser guest's session (web-auth's `sessionDays` default),
@@ -347,7 +352,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
 
       const mint = (
         input: PairInput,
-        invited: { readonly invite: string; readonly guest: string; readonly thread: string; readonly expiresAt: number } | undefined,
+        invited: { readonly invite: string; readonly guest: string; readonly thread: string; readonly expiresAt: number; readonly label: string } | undefined,
       ) =>
         Effect.gen(function* () {
           if (options.url === undefined) return yield* notConfigured('url')
@@ -376,7 +381,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000,
               approve,
               confirm,
-              bind: invited === undefined ? undefined : { guest: invited.guest, invite: invited.invite, expiresBy: invited.expiresAt },
+              bind: invited === undefined ? undefined : { guest: invited.guest, invite: invited.invite, label: invited.label, expiresBy: invited.expiresAt },
             })
             .pipe(withCrypto)
 
@@ -449,7 +454,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           const now = yield* Clock.currentTimeMillis
           const holder = (yield* store.byInvites([input.invite])).find(device => holdsInvite(device, now))
           if (holder !== undefined) return yield* inviteHeld({ invite: input.invite, holder })
-          return { invite: input.invite, guest: decoded.value.guest, thread: decoded.value.thread, expiresAt: decoded.value.expiresAt }
+          return { invite: input.invite, ...decoded.value }
         })
 
       const pairPeer = (input: { readonly link: string; readonly name?: string | undefined }) =>

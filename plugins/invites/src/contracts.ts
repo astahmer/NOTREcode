@@ -361,9 +361,9 @@ export const invitesRelayGuest = defineOperation({
   id: 'invites.relayGuest',
   kind: 'query',
   description:
-    'In-process: the guest (`guest:<invite>:1`) and thread a phone paired through the relay from this invitation joins as, and when the invitation ends (the phone ends then at the latest). Needs manage on the thread, or the installation owner while no organization exists; refuses an invitation for anyone, one no longer live, or one a browser already joined.',
+    'In-process: the guest (`guest:<invite>:1`) and thread a phone paired through the relay from this invitation joins as, when the invitation ends (the phone ends then at the latest), and its label (the person’s name) for device lists. Needs manage on the thread, or the installation owner while no organization exists; refuses an invitation for anyone, one no longer live, or one a browser already joined.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) }),
-  output: Schema.Struct({ guest: Schema.String, thread: Schema.String, expiresAt: Schema.Number }),
+  output: Schema.Struct({ guest: Schema.String, thread: Schema.String, expiresAt: Schema.Number, label: Schema.String }),
   error: InviteFailure,
 })
 

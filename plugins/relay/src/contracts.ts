@@ -63,6 +63,8 @@ export const Device = Schema.Struct({
   guest: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The invitation id behind `guest`; `null`/absent for a device paired without one. */
   invite: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** That invitation's label (the invited person's name, else its id), which device lists show as "guest · <label>". */
+  guestLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type Device = typeof Device.Type
 

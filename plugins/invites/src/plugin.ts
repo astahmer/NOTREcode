@@ -1228,7 +1228,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `a browser is waiting on invitation ${row.id} with the code ${waiting[0]?.matchCode ?? ''}`,
               `Approve or deny it first (\`notre invites deny ${waiting[0]?.matchCode ?? '<code>'}\`), then pair the phone.`,
             )
-          return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at }
+          return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at, label: row.name ?? row.id }
         })
 
       /**

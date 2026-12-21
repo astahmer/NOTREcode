@@ -77,7 +77,7 @@ describe('a paired device lifetime', () => {
             deviceTtlMs: week,
             approve: false,
             confirm: true,
-            bind: { guest: `guest:${options.invite}:1`, invite: options.invite, expiresBy: options.expiresBy },
+            bind: { guest: `guest:${options.invite}:1`, invite: options.invite, label: 'Bea', expiresBy: options.expiresBy },
           })
           const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did, name: 'phone', sas: '0000-0000' })
           if (completed === undefined) throw new Error('the pairing did not complete')

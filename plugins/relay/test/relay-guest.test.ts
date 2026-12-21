@@ -155,6 +155,7 @@ describe('a relay device paired from an invitation (D122)', () => {
           assert.strictEqual(pairing.deviceExpiresAt, invite.expiresAt)
           const device = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
           assert.strictEqual(device?.expiresAt, invite.expiresAt, 'the device row carries the same end, so the host refuses it then')
+          assert.strictEqual(device?.guestLabel, 'Bea', 'device lists name the invitation the phone is a guest of')
 
           // One phone per invitation: this one goes before the next pairing can bind.
           yield* kernel.invoke(devicesRevoke, { id: credentials.deviceId, confirm: true }).pipe(asRoot)

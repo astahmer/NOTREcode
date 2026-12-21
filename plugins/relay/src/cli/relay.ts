@@ -16,6 +16,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, devicesTrust, relayStatus } from '../contracts.ts'
 import { PairOptions } from '../pair-options.ts'
+import { admitCommand, guestStanding } from '../standing.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A disabled plugin explains how to enable it instead of answering "unknown operation". */
@@ -62,9 +63,9 @@ const dayOf = (at: number) => {
 /**
  * One device as a person reads it: the state as a word, then the facts in one column — the id whole on its own line, the
  * ages through `TextKit.age` (an ISO stamp is what `--json` carries, not what a list row shows). A device nobody confirmed
- * is waiting on this person, so its block ends with the one command that admits it.
+ * is waiting on this person, so its block ends with the one command that admits it. Exported for its test only.
  */
-const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
+export const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
   const state =
     device.revokedAt !== null
       ? presentation.statusLabel('idle', { glyph: false, word: `revoked ${TextKit.age({ now, at: device.revokedAt, style: 'detail' })}` })
@@ -87,7 +88,7 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
           key: 'standing',
           value: device.owner
             ? `owner device, named ${device.ownerGrantedAt === null ? 'by you' : TextKit.age({ now, at: device.ownerGrantedAt, style: 'detail' })}`
-            : 'paired device',
+            : (guestStanding(device) ?? 'paired device'),
         },
         { key: 'last seen', value: TextKit.age({ now, at: device.lastSeenAt, style: 'detail' }) },
         { key: 'expires', value: expires },
@@ -96,7 +97,7 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
       { indent: '  ' },
     ),
   ]
-  if (device.confirmedAt === null && device.revokedAt === null) lines.push(`  next: \`notre devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``)
+  if (device.confirmedAt === null && device.revokedAt === null) lines.push(`  next: \`${admitCommand(device)}\``)
   return lines
 }
 
