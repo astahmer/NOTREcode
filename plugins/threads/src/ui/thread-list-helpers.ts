@@ -38,7 +38,7 @@ const sharedOwnerOf = (threadId: string): string | undefined => {
  * Who reads the list (`viewer`): the participant the page speaks for, and this installation's did. Both stay empty until
  * the connection answers; the did stays empty without federation.
  */
-export interface ListReader {
+interface ListReader {
   readonly participant: Option.Option<string>
   readonly installation: Option.Option<string>
 }
@@ -74,14 +74,14 @@ const creator = (thread: Pick<Thread, 'id' | 'createdBy'>, reader: ListReader): 
 }
 
 /** How the list heads and ranks one creator: Me first (`'0'`), then people, then agents and clients, each by name. */
-export interface CreatorName {
+interface CreatorName {
   readonly key: string
   readonly label: string
   readonly rank: string
 }
 
 /** Names the list knows for a creator key (the faces it read), and who reads the list. */
-export interface CreatorNames {
+interface CreatorNames {
   readonly reader: ListReader
   readonly names: Readonly<Record<string, string>>
 }

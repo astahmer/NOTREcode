@@ -35,7 +35,7 @@ export type StartedByRef = typeof StartedByRef.Type
  * Where a row's `createdBy` was written: a thread another installation hosts names its creators as its owner sees them,
  * so `installation: null` there is the owner's person, and this installation's own did is ours.
  */
-export interface StartedByFrame {
+interface StartedByFrame {
   /** The did of the installation that hosts the row. */
   readonly owner: string
   /** This installation's did. */
