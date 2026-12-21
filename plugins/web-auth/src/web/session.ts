@@ -49,13 +49,13 @@ class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { mes
 
 /** The link bound this browser and it waits for the sharer: the request is kept in this tab, and the page shows it. */
 // audit-justified error-hint: not a failure: the sign-in waits for the sharer to approve this browser; the page shows the match code, no command to suggest
-export class LoginWaiting extends Schema.TaggedError<LoginWaiting>()('LoginWaiting', {
+class LoginWaiting extends Schema.TaggedError<LoginWaiting>()('LoginWaiting', {
   matchCode: Schema.String,
   sharer: Schema.String,
 }) {}
 
 /** A signed-in browser, and for a guest the one thread its session reaches. */
-export interface SignedIn {
+interface SignedIn {
   readonly session: StoredSession
   readonly thread: string | undefined
 }

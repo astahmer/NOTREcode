@@ -188,5 +188,3 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
 
   return { insert, byHash, pending, decide, claim, revoke, prune }
 }
-
-export type GuestJoinStore = ReturnType<typeof makeGuestJoinStore>
