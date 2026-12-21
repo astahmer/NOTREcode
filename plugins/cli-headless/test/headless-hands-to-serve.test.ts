@@ -140,6 +140,36 @@ describe('notre -p hands its turn to this home’s notre serve', () => {
   )
 
   live(
+    'and the reverse: config.json on loopback, `serve --host 0.0.0.0` is not the owner’s server, so the turn stays here',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        // config.json leaves the host at its loopback default, where the owner's token would take every operation; the
+        // serve was told to bind every interface instead, where it holds no more than server.expose. Reading config.json
+        // would hand it the turn; the record it wrote says otherwise. A public bind needs a token before it starts, so the
+        // owner's credential is the one a loopback serve would have minted, already in place.
+        const env = yield* servedHome(dirs, path.join(dirs.root, 'gate'), {
+          server: { tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] },
+        })
+        yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `reverse-host-${crypto.randomUUID()}`, { mode: 0o600 })
+        const serve = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0', '--port', '0'], env })
+        yield* serve.nextLine
+        yield* Effect.addFinalizer(() => serve.stop)
+
+        const kept = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'local-me'], env })
+        assert.isTrue(kept.success, kept.output)
+        assert.include(kept.stdout, 'Answered in this process.')
+        assert.notInclude(kept.stderr, '[handed to notre serve', kept.stderr)
+        assert.include(kept.stderr, 'the turn runs in this process and stops with it', kept.stderr)
+        assert.include(kept.stderr, "not as the owner's own server", 'the line says why: the serve is not the owner’s')
+      }),
+    240_000,
+  )
+
+  live(
     'a serve in --safe mode is not handed the turn, and the command says why',
     () =>
       Effect.gen(function* () {
