@@ -387,6 +387,49 @@ describe('email delivery follow-ups (M51)', () => {
     ),
   )
 
+  it.live('a relay that refuses the login keeps every mail queued, stops the pass, says why, and sends once it takes it', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.auth = '535 5.7.8 authentication failed'
+        yield* fixture.publish(accessEvent('e1', 'First request'))
+        yield* fixture.publish(accessEvent('e2', 'Second request'))
+        yield* Effect.sleep('400 millis')
+        // Ten 40 ms passes, two mails each, would dial twenty times; one dial per pass, backing off, dials a handful.
+        assert.isAtMost(fixture.relay.attempts.sessions, 5, 'one refused login ends the pass, and the next waits longer')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.lengthOf(status.failed, 0, 'no mail is refused for good: the server settings are')
+        assert.include(status.relay?.reason ?? '', '535 5.7.8')
+        fixture.relay.refuse.auth = undefined
+        const first = yield* fixture.relay.next.pipe(Effect.timeout('3 seconds'))
+        const second = yield* fixture.relay.next.pipe(Effect.timeout('3 seconds'))
+        assert.sameMembers(
+          [first.data, second.data].map(data => /Subject: (.*)/.exec(data)?.[1]),
+          ['First request', 'Second request'],
+        )
+        const after = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.isNull(after.relay, 'a mail the relay took clears the problem')
+      }),
+    ),
+  )
+
+  it.live('a sender the relay refuses (5xx at MAIL FROM) is a settings problem, never a mail refused for good', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.mail = '550 5.7.1 sender not allowed'
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('300 millis')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.lengthOf(status.failed, 0)
+        assert.include(status.relay?.reason ?? '', '550 5.7.1')
+        fixture.relay.refuse.mail = undefined
+        const mail = yield* fixture.relay.next.pipe(Effect.timeout('3 seconds'))
+        assert.include(mail.data, 'Subject: A browser asks to sign in')
+      }),
+    ),
+  )
+
   it.live('a held mail is asked about again under the installation its first answer came from', () =>
     live(
       Effect.gen(function* () {

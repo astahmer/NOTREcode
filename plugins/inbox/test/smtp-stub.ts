@@ -23,9 +23,15 @@ export const makeSmtpStub: Effect.Effect<
     readonly next: Effect.Effect<ReceivedMail>
     readonly received: Array<ReceivedMail>
     /** The reply RCPT gets instead of `250` while set, e.g. `550 5.1.1 mailbox unavailable` (for good) or `451 ...` (for now). */
-    readonly refuse: { rcpt: string | undefined }
-    /** Every envelope opened (`MAIL FROM`), taken or refused: how a test sees whether a refused mail is tried again. */
-    readonly attempts: { count: number }
+    readonly refuse: {
+      rcpt: string | undefined
+      /** The reply AUTH gets instead of `235`, e.g. `535 5.7.8 authentication failed`: the relay refuses the server settings. */
+      auth?: string | undefined
+      /** The reply MAIL FROM gets instead of `250`, e.g. `550 5.7.1 sender not allowed`: the configured sender is refused. */
+      mail?: string | undefined
+    }
+    /** Every envelope opened (`MAIL FROM`), taken or refused, and every connection: how a test sees whether a refused mail is tried again. */
+    readonly attempts: { count: number; sessions: number }
   },
   unknown,
   Scope.Scope
@@ -33,8 +39,8 @@ export const makeSmtpStub: Effect.Effect<
   const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
   const arrivals = yield* Queue.unbounded<ReceivedMail>()
   const received: Array<ReceivedMail> = []
-  const refuse: { rcpt: string | undefined } = { rcpt: undefined }
-  const attempts = { count: 0 }
+  const refuse: { rcpt: string | undefined; auth?: string | undefined; mail?: string | undefined } = { rcpt: undefined }
+  const attempts = { count: 0, sessions: 0 }
 
   const session = (socket: Socket.Socket) =>
     Effect.scoped(
@@ -47,6 +53,7 @@ export const makeSmtpStub: Effect.Effect<
         let from = ''
         let to: Array<string> = []
         let user: string | undefined
+        attempts.sessions += 1
         yield* say('220 fake-relay ESMTP ready')
         while (true) {
           const chunks = yield* reader.pull
@@ -70,12 +77,16 @@ export const makeSmtpStub: Effect.Effect<
             buffered = buffered.slice(end + 2)
             const verb = line.slice(0, 4).toUpperCase()
             if (verb === 'EHLO') yield* say('250-fake-relay').pipe(Effect.andThen(say('250 AUTH PLAIN')))
+            else if (verb === 'AUTH' && refuse.auth !== undefined) yield* say(refuse.auth)
             else if (verb === 'AUTH') {
               const [, user_] = Base64.decodeString(line.split(' ')[2] ?? '')
                 .pipe(result => (result._tag === 'Success' ? result.success : ''))
                 .split('\u0000')
               user = user_
               yield* say('235 2.7.0 authenticated')
+            } else if (verb === 'MAIL' && refuse.mail !== undefined) {
+              attempts.count += 1
+              yield* say(refuse.mail)
             } else if (verb === 'MAIL') {
               from = line.replace(/^MAIL FROM:<([^>]*)>.*$/i, '$1')
               to = []

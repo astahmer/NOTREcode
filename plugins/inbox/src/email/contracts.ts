@@ -62,16 +62,30 @@ export const FailedMail = Schema.Struct({
   at: Schema.Int,
 })
 
+/**
+ * The relay refused the server settings themselves (the login, the sender, STARTTLS): every mail would get the same
+ * answer, so mail stays queued and the outbox tries again at `retryAt`, backing off, or as soon as the settings change.
+ */
+export const RelayProblem = Schema.Struct({
+  /** The relay's answer for the owner; a member, who cannot change the settings, reads that the owner has to. */
+  reason: Schema.String,
+  at: Schema.Int,
+  retryAt: Schema.Int,
+})
+export type RelayProblem = typeof RelayProblem.Type
+
 export const emailStatus = defineOperation({
   id: 'inbox.email.status',
   kind: 'query',
   description:
-    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), and the most recent mails the relay refused for good with what it answered. Read-only.',
+    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), the most recent mails the relay refused for good with what it answered, and whether the relay refuses the server settings (the login or the sender), which holds everyone’s mail until they change. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     address: Schema.NullOr(Schema.String),
     mode: Schema.Literals(['each', 'digest']),
     failed: Schema.Array(FailedMail),
+    /** Set while the relay refuses the server settings: nobody's mail goes until they change or the relay takes it. */
+    relay: Schema.NullOr(RelayProblem),
   }),
   error: EmailStorageFailure,
   exposure: ['default'],

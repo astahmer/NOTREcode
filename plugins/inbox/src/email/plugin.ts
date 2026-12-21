@@ -1,15 +1,15 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode/runtime-contracts/notifications'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Cause, Clock, Effect, Exit, Option, Result, type Redacted, Semaphore } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, Ref, Result, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
-import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity } from './smtp.ts'
+import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity, type SmtpVerdict } from './smtp.ts'
 import { EmailAddressMissing, EmailAddressRefused, emailOperations, emailSetAddress, emailStatus, EmailStorageFailure, emailTest } from './contracts.ts'
 
 /** The channel id the router decides and Settings › Notification rules draws a column for. */
@@ -91,8 +91,26 @@ const failedShown = 20
 const refusalOf = (failure: unknown): string =>
   (failure instanceof SmtpFailure ? failure.message : failure instanceof Error ? failure.message : String(failure)).slice(0, 300)
 
-/** A 5xx (or an address that is not one) is final: trying the same mail again can only get the same answer. */
-const permanent = (failure: unknown): boolean => failure instanceof SmtpFailure && Smtp.permanent(failure)
+/** What a send's failure means; anything but the relay's own answer (a defect, a password lookup) is worth another pass. */
+const verdictOf = (failure: unknown): SmtpVerdict => (failure instanceof SmtpFailure ? Smtp.verdict(failure) : 'later')
+
+/**
+ * The longest the outbox waits before asking a relay that refused the server settings again. It doubles from one tick,
+ * so a relay that is down for a moment is asked again soon and a wrong password is not knocked on every minute, and
+ * stops at an hour; saving new settings reloads the plugin and asks at once.
+ */
+const relayBackoffCap = 60 * 60_000
+
+/** What a member reads about a relay problem: the relay's answer is the owner's to read and act on. */
+const relayProblemForMembers = 'the mail server refuses this installation’s settings; the owner has to fix them in Settings › Notifications › Email'
+
+/** The relay problem as the outbox keeps it: the status answer, and how many tries in a row it refused. */
+interface RelayState {
+  readonly reason: string
+  readonly at: number
+  readonly retryAt: number
+  readonly failures: number
+}
 
 /**
  * Whether one person may read the thread an event is about, asked as that person, the same check the inbox makes before
@@ -128,6 +146,22 @@ export const emailPlugin = (options: EmailOptions) =>
       const handle = yield* KernelHandle
       const lock = yield* Semaphore.make(1)
       const tickMillis = options.tickMillis ?? 60_000
+      // Kept in memory: a restart or a settings change (which reloads this plugin) asks the relay again at once.
+      const relay = yield* Ref.make<RelayState | null>(null)
+
+      /** The relay refused the server settings: hold everyone's mail and wait twice as long as last time. */
+      const relayRefused = (reason: string, at: number) =>
+        Effect.flatMap(
+          Ref.updateAndGet(relay, previous => {
+            const failures = (previous?.failures ?? 0) + 1
+            return { reason, at, failures, retryAt: at + Math.min(tickMillis * 2 ** failures, relayBackoffCap) }
+          }),
+          state =>
+            Effect.logWarning('email: the relay refuses the server settings; mail stays queued until they change or the next try', {
+              reason,
+              retryAt: state?.retryAt,
+            }),
+        )
 
       const send = (to: string, content: Pick<SmtpMessage, 'subject' | 'text'>) =>
         Effect.gen(function* () {
@@ -157,28 +191,44 @@ export const emailPlugin = (options: EmailOptions) =>
         )
 
       /**
-       * One submission's outcome on its rows: `sent`; `failed` with the relay's answer when it refused for good (M51: a
-       * 5xx is retried forever otherwise, the same refusal every minute and nothing in Settings to say why); left queued
-       * for the next pass when the refusal is for now (a 4xx, a dropped connection). Taken as an `Exit`, so a send that
-       * dies (a connector bug, a password lookup that throws) is this one mail's problem, retried like a refusal for now,
-       * and the pass goes on to everyone else's mail.
+       * One submission's outcome on its rows, and whether the pass goes on. `sent`; `failed` with the relay's answer when
+       * it refused this mail for good (M51: a 5xx at RCPT or DATA is retried forever otherwise, the same refusal every
+       * minute and nothing in Settings to say why); left queued for the next pass when the refusal is for now (a 4xx, a
+       * dropped connection); left queued and the pass stopped when the relay refuses the server settings (a 5xx at AUTH
+       * or MAIL FROM): every other mail would get the same answer, and marking them failed would lose them to a typo in
+       * a password. Taken as an `Exit`, so a send that dies (a connector bug, a password lookup that throws) is this one
+       * mail's problem, retried like a refusal for now, and the pass goes on to everyone else's mail.
        */
       const settleSent = (input: {
         readonly participant: string
         readonly eventKeys: ReadonlyArray<string>
         readonly sent: Exit.Exit<void, unknown>
         readonly at: number
-      }) => {
-        if (Exit.isSuccess(input.sent)) return outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
-        const failure = Cause.findErrorOption(input.sent.cause)
-        const reason = refusalOf(Option.isSome(failure) ? failure.value : Cause.squash(input.sent.cause))
-        if (Option.isSome(failure) && permanent(failure.value))
-          return Effect.andThen(
-            outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at }),
-            Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', { participant: input.participant, reason }),
-          )
-        return Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason })
-      }
+      }): Effect.Effect<'go' | 'stop', unknown> =>
+        Effect.gen(function* () {
+          if (Exit.isSuccess(input.sent)) {
+            yield* Ref.set(relay, null)
+            yield* outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
+            return 'go'
+          }
+          const failure = Cause.findErrorOption(input.sent.cause)
+          const reason = refusalOf(Option.isSome(failure) ? failure.value : Cause.squash(input.sent.cause))
+          const verdict = Option.isSome(failure) ? verdictOf(failure.value) : 'later'
+          if (verdict === 'relay') {
+            yield* relayRefused(reason, input.at)
+            return 'stop'
+          }
+          if (verdict === 'mail') {
+            yield* outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at })
+            yield* Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', {
+              participant: input.participant,
+              reason,
+            })
+            return 'go'
+          }
+          yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason })
+          return 'go'
+        })
 
       /** One pass: release or drop what quiet hours held, then send what is due. Never two passes at once. */
       const flush = lock.withPermits(1)(
@@ -205,7 +255,11 @@ export const emailPlugin = (options: EmailOptions) =>
             else yield* outbox.settle({ participant: entry.participant, eventKeys: [entry.eventKey], state: 'dropped', at: now })
           }
           const byPerson = Map.groupBy(queued, entry => entry.participant)
+          // A relay that refused the server settings is not asked again before its backoff ends; the mail waits queued.
+          const problem = yield* Ref.get(relay)
+          let stopped = problem !== null && now < problem.retryAt
           for (const [participant, entries] of byPerson) {
+            if (stopped) break
             const to = options.recipients[participant]
             const keys = entries.map(entry => entry.eventKey)
             if (to === undefined) {
@@ -215,11 +269,15 @@ export const emailPlugin = (options: EmailOptions) =>
             if (options.mode === 'digest') {
               const oldest = Math.min(...entries.map(entry => entry.createdAt))
               if (oldest + options.digestMillis > now) continue
-              yield* settleSent({ participant, eventKeys: keys, sent: yield* Effect.exit(send(to, EmailText.digest(entries, options.link))), at: now })
+              const sent = yield* Effect.exit(send(to, EmailText.digest(entries, options.link)))
+              stopped = (yield* settleSent({ participant, eventKeys: keys, sent, at: now })) === 'stop'
               continue
             }
-            for (const entry of entries)
-              yield* settleSent({ participant, eventKeys: [entry.eventKey], sent: yield* Effect.exit(send(to, EmailText.one(entry, options.link))), at: now })
+            for (const entry of entries) {
+              if (stopped) break
+              const sent = yield* Effect.exit(send(to, EmailText.one(entry, options.link)))
+              stopped = (yield* settleSent({ participant, eventKeys: [entry.eventKey], sent, at: now })) === 'stop'
+            }
           }
           yield* outbox.prune(now)
         }),
@@ -334,9 +392,12 @@ export const emailPlugin = (options: EmailOptions) =>
             Effect.gen(function* () {
               const participant = (yield* CurrentInvocation).participant.id
               const failed = yield* outbox.failedFor(participant, failedShown).pipe(Effect.mapError(storageFailure))
+              const problem = yield* Ref.get(relay)
+              const owner = yield* callerRootedAtOwner
               return {
                 address: options.recipients[participant] ?? null,
                 mode: options.mode,
+                relay: problem === null ? null : { reason: owner ? problem.reason : relayProblemForMembers, at: problem.at, retryAt: problem.retryAt },
                 failed: failed.map(entry => ({
                   title: entry.title,
                   kind: entry.kind,

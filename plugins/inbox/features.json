@@ -333,6 +333,16 @@
           "kind": "unit",
           "file": "plugins/inbox/test/email.test.ts",
           "test": "a send that dies is one mail retried later, never the end of the pass for the others"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a relay that refuses the login keeps every mail queued, stops the pass, says why, and sends once it takes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a sender the relay refuses (5xx at MAIL FROM) is a settings problem, never a mail refused for good"
         }
       ]
     },
