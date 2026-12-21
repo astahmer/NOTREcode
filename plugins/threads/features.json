@@ -4,7 +4,7 @@
     {
       "id": "conversation",
       "title": "Every conversation is a thread",
-      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked, narrowed by startedBy to the threads given people or agents started), shown with its fork and import provenance, and watched as a snapshot then upserts and removals. On a shared installation the list's View menu filters by Started by (Me first, then the others, several at once) and sorts or groups by who started each thread.",
+      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked, narrowed by startedBy to the threads given people or agents started, `@me` read as the caller, the same rule threads.counts and threads.search take, over an index of the creator), shown with its fork and import provenance, and watched as a snapshot then upserts and removals. On a shared installation the list's View menu filters by Started by (Me first, then the others, several at once), its counts and search following the pick, and sorts or groups by who started each thread; a thread our own person started on a peer reads as Me once the page knows its installation's did.",
       "surfaces": ["web", "agent"],
       "operations": ["threads.create", "threads.get", "threads.list", "threads.rename", "threads.watch"],
       "settings": ["threads.autoArchive"],
@@ -56,8 +56,38 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "count only the threads the named creators started, a peer’s alice apart from the local one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "search only the threads the named creators started, before the limit, with full-text search"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "reads as the caller on list, search and counts: a peer’s alice is their own me"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "in the list page and in the counts, under either name the row goes by"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/threads/test/list-scope.test.ts",
-          "test": "asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked"
+          "test": "reads its own installation’s did as this installation: a creator key and a startedBy name our own person plainly"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list-helpers.test.ts",
+          "test": "reads them as Me: their label, their group, their place in the creator order and Started by"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/list-scope.test.ts",
+          "test": "asks threads.list for the refs it names, Me as @me for the server to read as its caller, and every creator when none is picked"
         },
         {
           "kind": "unit",
@@ -88,6 +118,16 @@
           "kind": "unit",
           "file": "plugins/threads/test/thread-list.effect.test.ts",
           "test": "scene: grouped by who started it, each creator heads their rows, Me first, and folds on its own"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: with a creator picked the counts and the search are theirs: threads.countsWatch and threads.search take Started by"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a thread the reader started on a peer reads as theirs once the page knows its own did: Me heads it, Started by offers no stranger"
         }
       ]
     },
@@ -190,7 +230,7 @@
     {
       "id": "search",
       "title": "Find that conversation from last week",
-      "summary": "threads.search runs full-text over thread titles and message text with a snippet and a match count, ranked the same whether FTS5 or the LIKE fallback answers; a rename reindexes the title and a message sent later becomes searchable, while non-text parts stay out of the index.",
+      "summary": "threads.search runs full-text over thread titles and message text with a snippet and a match count, ranked the same whether FTS5 or the LIKE fallback answers; a rename reindexes the title and a message sent later becomes searchable, while non-text parts stay out of the index. startedBy narrows the hits to the threads given creators started before the limit is cut (multiplayer M77).",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["threads.search"],
       "proof": [
@@ -203,6 +243,11 @@
           "kind": "unit",
           "file": "plugins/threads/test/search.test.ts",
           "test": "the LIKE fallback returns the same hits, snippets and counts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "search only the threads the named creators started, before the limit, with the LIKE fallback"
         },
         {
           "kind": "unit",

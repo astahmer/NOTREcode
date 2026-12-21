@@ -10,6 +10,8 @@ import {
   PromptRead,
   redactedResult,
   redactToolContent,
+  StartedBy,
+  StartedByCreator,
   type Thread,
   type ThreadsEvent,
   threadsGet,
@@ -256,6 +258,9 @@ const Fields = Schema.Record(Schema.String, Schema.Unknown)
 const decodeFields = Schema.decodeUnknownOption(Fields)
 const ProfilesAnswer = Schema.Struct({ profiles: Schema.Array(Fields) })
 const decodeProfilesAnswer = Schema.decodeUnknownOption(ProfilesAnswer)
+/** The creators a `threads.counts` call narrows to (multiplayer M77), read by id: the guard sits on the threads plugin's operation. */
+const CountsStartedBy = Schema.Struct({ startedBy: Schema.optionalKey(Schema.Array(StartedByCreator)) })
+const decodeCountsStartedBy = Schema.decodeUnknownOption(CountsStartedBy)
 
 /**
  * An agent asked by its identity (`agent:<handle>@<installation did>`, M33) is the agent its turns author as
@@ -800,6 +805,31 @@ export const makeAccess = (options: AccessOptions) => {
     })
 
   /**
+   * `threads.counts` by creator (multiplayer M77): the store counts every thread, not the ones the caller reads as
+   * `threads.list`'s rows are filtered, so a count of another creator's threads would tell how many they keep where the
+   * caller cannot look. Anyone membership confines counts their own threads alone (`@me`, or their own ref); an agent's
+   * `@me` is the agent, whose threads its person may not read. A refused count leaves the page's pick without numbers.
+   */
+  const creatorCounts = <I>(input: I) =>
+    Effect.gen(function* () {
+      const startedBy = Option.map(decodeCountsStartedBy(input), decoded => decoded.startedBy)
+      if (Option.contains(startedBy, undefined)) return Verdict.allow
+      const invocation = yield* CurrentInvocation
+      if (exempt(yield* current, invocation)) return Verdict.allow
+      const subject = Policy.subjectOf(invocation.participant)
+      const own = (entry: StartedByCreator) =>
+        entry === StartedBy.me
+          ? invocation.participant.id === subject.id && invocation.participant.installation === subject.installation
+          : entry.id === subject.id && (entry.installation ?? null) === (subject.installation ?? null)
+
+      return Option.exists(startedBy, entries => entries !== undefined && entries.every(own))
+        ? Verdict.allow
+        : Verdict.deny(`${subject.id} counts only the threads they started: a count of another creator's would include threads they cannot read`)
+    }).pipe(
+      Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk counting threads the caller cannot read. ${error.hint}`))),
+    )
+
+  /**
    * `participants.resolve`: a profile outside a guest's threads is answered neutral, in place, so a page of authors
    * keeps its order and length and a view never breaks on one unknown id: the name, picture, color and nickname the
    * person chose stay here. An answer the guard cannot read answers no profile.
@@ -1122,6 +1152,10 @@ export const makeAccess = (options: AccessOptions) => {
     contributeEach({
       select: operation => operation.id === 'participants.get',
       build: operation => ({ phase: 'admit', name: `admit-guest-${operation.id}`, guard: guestProfile }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'threads.counts',
+      build: operation => ({ phase: 'admit', name: `admit-creators-${operation.id}`, guard: creatorCounts }),
     }),
     contributeEach({
       select: operation => operation.id === 'participants.resolve',

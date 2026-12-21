@@ -1,4 +1,5 @@
-import { Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
+import { KernelClient } from './client.ts'
 
 const loopbackHostnames: ReadonlyArray<string> = ['127.0.0.1', 'localhost', '[::1]', '::1']
 
@@ -17,6 +18,12 @@ const unknownArtifactBase = (): string | null => null
  */
 export const viewer = {
   participant: Option.none<string>(),
+  /**
+   * This installation's did (`federation.installation.info`), once `entry.ts` read it: a thread our own person started on
+   * a peer names them by it, and the thread list reads them as the reader (multiplayer M77). Empty without federation,
+   * for a guest, and until the read answers.
+   */
+  installation: Option.none<string>(),
   /**
    * This page came from `notre serve` (`<meta name="notrecode-served">`), so it is a client of another machine's
    * installation: the first-run checklist is that installation's own shell work, not the browser's.
@@ -41,3 +48,19 @@ export const viewer = {
    */
   guest: (): boolean => Option.exists(viewer.participant, id => id.startsWith('guest:')),
 }
+
+/** What `federation.installation.info` answers, as far as the page needs it. */
+const InstallationInfo = Schema.Struct({ did: Schema.String })
+
+/**
+ * Reads this installation's did into `viewer.installation` (multiplayer M77), once the participant is known. A guest's
+ * ceiling holds no federation read, so a guest page asks nothing; an installation without federation refuses the read,
+ * and the did stays empty: the thread list then reads a shared row's creator in its owner's frame alone.
+ */
+export const learnInstallation: Effect.Effect<void, never, KernelClient> = Effect.gen(function* () {
+  if (viewer.guest()) return
+  const client = yield* KernelClient
+  const answer = yield* client.invokeById('federation.installation.info', {}, { readOnly: true }).pipe(Effect.option)
+  const info = Option.flatMap(answer, Schema.decodeUnknownOption(InstallationInfo))
+  if (Option.isSome(info)) viewer.installation = Option.some(info.value.did)
+})

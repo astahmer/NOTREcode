@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { ListScope, ListUrl, ListViews } from '../src/ui/list-url.ts'
+import { Option } from 'effect'
 
 describe('the thread list scope', () => {
   it('reads several Show states in the menu order, drops unknown words and repeats, and reads none as the default', () => {
@@ -33,6 +34,19 @@ describe('the thread list Started by (multiplayer M77)', () => {
     assert.strictEqual(ListScope.creatorKey({ id: 'mcp:claude-code', installation: null }), 'mcp:claude-code')
   })
 
+  it('reads its own installation’s did as this installation: a creator key and a startedBy name our own person plainly', () => {
+    const self = Option.some('did:key:z6MkSelf')
+    assert.strictEqual(ListScope.creatorKey({ id: 'josselin', installation: 'did:key:z6MkSelf' }, self), 'josselin')
+    assert.strictEqual(ListScope.creatorKey({ id: 'alice', installation: 'did:key:z6MkPeer' }, self), 'alice@did:key:z6MkPeer')
+    assert.deepStrictEqual(ListScope.creatorRef('josselin@did:key:z6MkSelf', self), { id: 'josselin', installation: null })
+    assert.deepStrictEqual(ListScope.creatorRef('josselin@did:key:z6MkSelf'), { id: 'josselin', installation: 'did:key:z6MkSelf' })
+    assert.deepStrictEqual(ListScope.startedBy('@me|josselin@did:key:z6MkSelf|alice@did:key:z6MkPeer', self), [
+      '@me',
+      { id: 'josselin', installation: null },
+      { id: 'alice', installation: 'did:key:z6MkPeer' },
+    ])
+  })
+
   it('picks several creators like projects, Me as a word of its own', () => {
     assert.strictEqual(ListScope.toggleCreator('', ListScope.me), '@me')
     assert.strictEqual(ListScope.toggleCreator('@me', 'mcp:claude-code'), '@me|mcp:claude-code')
@@ -40,16 +54,13 @@ describe('the thread list Started by (multiplayer M77)', () => {
     assert.deepStrictEqual(ListScope.creators('@me|alice@did:key:z6MkPeer|@me'), ['@me', 'alice@did:key:z6MkPeer'])
   })
 
-  it('asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked', () => {
-    assert.isUndefined(ListScope.startedBy('', 'josselin'))
-    assert.deepStrictEqual(ListScope.startedBy('@me|mcp:claude-code|alice@did:key:z6MkPeer', 'josselin'), [
-      { id: 'josselin', installation: null },
+  it('asks threads.list for the refs it names, Me as @me for the server to read as its caller, and every creator when none is picked', () => {
+    assert.isUndefined(ListScope.startedBy(''))
+    assert.deepStrictEqual(ListScope.startedBy('@me|mcp:claude-code|alice@did:key:z6MkPeer'), [
+      '@me',
       { id: 'mcp:claude-code', installation: null },
       { id: 'alice', installation: 'did:key:z6MkPeer' },
     ])
-    assert.deepStrictEqual(ListScope.startedBy('@me', 'josselin'), ListScope.startedBy('josselin', 'josselin'), 'Me and my own id read the same')
-    assert.deepStrictEqual(ListScope.startedBy('@me|josselin', 'josselin'), [{ id: 'josselin', installation: null }])
-    assert.deepStrictEqual(ListScope.startedBy('@me', undefined), [], 'a page that does not know its reader keeps no thread for Me')
   })
 
   it('keeps the picks in the address, and an address written before reads every creator', () => {

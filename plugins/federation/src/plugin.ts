@@ -16,6 +16,7 @@ import {
   messagesSend,
   messagesWatch,
   StartedBy,
+  type StartedByCreator,
   Thread,
   type ThreadExport,
   threadExportFormat,
@@ -557,13 +558,28 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
        * read over the same `messages.list` grant `threads.list` merges on, and matched here, because the owner's index is
        * its own. A thread whose owner cannot answer contributes nothing, so a peer that is down never fails a local search.
        */
+      /**
+       * The shared rows `startedBy` keeps (multiplayer M77): it names creators as this installation does, a shared row as
+       * its owner does, so the owner's own people are the owner's installation and ours read as this one.
+       */
+      const startedByShared = (threads: ReadonlyArray<Thread>, startedBy: ReadonlyArray<StartedByCreator> | undefined) =>
+        startedBy === undefined
+          ? threads
+          : threads.filter(thread => {
+              const owner = ResourceIds.ownerOf(thread.id)
+              return owner !== undefined && StartedBy.keeps(thread.createdBy, startedBy, { owner, self: self.did })
+            })
+
       const remoteSearchHits = (
         participant: Participant,
-        input: { readonly query: string; readonly includeArchived: boolean },
+        input: { readonly query: string; readonly includeArchived: boolean; readonly startedBy: ReadonlyArray<StartedByCreator> | undefined },
       ): Effect.Effect<ReadonlyArray<ThreadSearchHit>, never, Kernel> =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const threads = (yield* remoteThreadsFor(participant)).filter(thread => input.includeArchived || thread.archivedAt === null)
+          const threads = startedByShared(
+            (yield* remoteThreadsFor(participant)).filter(thread => input.includeArchived || thread.archivedAt === null),
+            input.startedBy,
+          )
           const hits = yield* Effect.forEach(
             threads,
             thread =>
@@ -1258,15 +1274,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
-              // `startedBy` names creators as this installation does; a shared row names them as its owner does (M77).
-              const shared = yield* remoteThreadsFor(invocation.participant)
-              const remote =
-                input.startedBy === undefined
-                  ? shared
-                  : shared.filter(thread => {
-                      const owner = ResourceIds.ownerOf(thread.id)
-                      return owner !== undefined && StartedBy.keeps(thread.createdBy, input.startedBy, { owner, self: self.did })
-                    })
+              const remote = startedByShared(yield* remoteThreadsFor(invocation.participant), input.startedBy)
 
               if (remote.length === 0) return output
               return ThreadPages.merge({
@@ -1288,7 +1296,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (options.remoteThreads?.enabled === false || input.project !== undefined) return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
-              const remote = yield* remoteSearchHits(invocation.participant, { query: input.query, includeArchived: input.includeArchived === true })
+              const remote = yield* remoteSearchHits(invocation.participant, {
+                query: input.query,
+                includeArchived: input.includeArchived === true,
+                startedBy: input.startedBy,
+              })
 
               if (remote.length === 0) return output
               const known = new Set(output.hits.map(hit => hit.thread.id))

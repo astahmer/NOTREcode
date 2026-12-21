@@ -1,6 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ReadError } from './contracts.ts'
+import { ReadError, StartedByInput } from './contracts.ts'
 
 /**
  * What a thread list row says about each thread, read for a whole page at once (DSH's thread list): the threads plugin
@@ -117,6 +117,7 @@ const CountsInput = Schema.Struct({
   open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
   }),
+  startedBy: Schema.optionalKey(StartedByInput),
 })
 
 export const threadsCounts = defineOperation({
@@ -124,7 +125,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,
@@ -187,8 +188,8 @@ export const threadsPlacementFacts = defineOperation({
   id: 'threads.placementFacts',
   kind: 'query',
   description:
-    "Internal to `threads.counts`: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits on the person for), or `project`'s, in one read per plugin. Not exposed. Read-only.",
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+    "Internal to `threads.counts`: every unarchived thread's placement facts (state, marks, settled, parent, empty, what it waits on the person for), or `project`'s and `startedBy`'s, in one read per plugin. Not exposed. Read-only.",
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String), startedBy: Schema.optionalKey(StartedByInput) }),
   output: Schema.Struct({ facts: Schema.Array(PlacementFacts) }),
   error: ReadError,
 })

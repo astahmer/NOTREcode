@@ -184,6 +184,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Started by (multiplayer M77): the two expressions `startedByClause` compares, so a list, its search and its counts
+    // narrowed to a few creators read their rows instead of every thread's JSON.
+    id: '016-threads-by-creator',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX threads_by_creator ON threads (json_extract(created_by, '$.id'), json_extract(created_by, '$.installation'))`),
+    ),
+  },
 ]
 
 /**
@@ -447,17 +455,21 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   /**
    * The rows one of `startedBy` started: the same id and installation (`null` or absent: this one), as `StartedBy.keeps`
-   * reads them. A creator written before `installation` existed has none, so it reads as this installation's.
+   * reads them. A creator written before `installation` existed has none, so it reads as this installation's. `table` is
+   * the threads row's name in the query; the `threads_by_creator` index covers both expressions.
    */
-  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>) =>
+  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>, table: 'threads' | 't' = 'threads') =>
     startedBy.length === 0
       ? sql`0 = 1`
       : sql.or(
           startedBy.map(
             ref =>
-              sql`(json_extract(threads.created_by, '$.id') = ${ref.id} AND json_extract(threads.created_by, '$.installation') IS ${ref.installation ?? null})`,
+              sql`(json_extract(${sql(table)}.created_by, '$.id') = ${ref.id} AND json_extract(${sql(table)}.created_by, '$.installation') IS ${ref.installation ?? null})`,
           ),
         )
+
+  /** The counts' and placements' creator filter over the `t` alias: every row when `startedBy` is absent. */
+  const startedByOfT = (startedBy: ReadonlyArray<StartedByRef> | undefined) => (startedBy === undefined ? sql`1 = 1` : startedByClause(startedBy, 't'))
 
   const indexEntry = (entry: SearchEntry) => {
     const insert = sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
@@ -551,26 +563,32 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      * The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. Done
      * counts the threads marked done and the settled ones (no write at or after `settledBefore`); pinned wins over both.
      */
-    counts: (input: { readonly participant: string; readonly project: string | null; readonly settledBefore: number }) =>
-      sql<{
+    counts: (input: {
+      readonly participant: string
+      readonly project: string | null
+      readonly settledBefore: number
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+    }) => {
+      const creators = startedByOfT(input.startedBy)
+      return sql<{
         readonly all: number
         readonly archived: number
         readonly pinned: number
         readonly done: number
         readonly unread: number
       }>`SELECT
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS "all",
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS archived,
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS "all",
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS archived,
           (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
-            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS pinned,
+            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}) AS pinned,
           (SELECT count(*) FROM threads t LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
             WHERE t.archived_at IS NULL AND COALESCE(k.pinned, 0) = 0
-              AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
+              AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND (t.updated_at <= ${input.settledBefore}
                 OR (k.done_seq IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})))) AS done,
           (SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
-            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
+            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})) AS unread`.pipe(
         Effect.map(rows => ({
           all: rows[0]?.all ?? 0,
@@ -580,13 +598,20 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           unread: rows[0]?.unread ?? 0,
         })),
         Effect.mapError(storageFailure),
-      ),
+      )
+    },
 
     /**
      * Every unarchived thread's placement facts for `participant` (or `project`'s), in one read: what `threads.facts`
      * reads per row for its marks, parent, settle and emptiness. Done holds until someone else posts after the mark.
      */
-    placementRows: (input: { readonly participant: string; readonly project: string | null; readonly settledBefore: number; readonly now: number }) =>
+    placementRows: (input: {
+      readonly participant: string
+      readonly project: string | null
+      readonly settledBefore: number
+      readonly now: number
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+    }) =>
       sql<{
         readonly id: string
         readonly parent: string | null
@@ -604,7 +629,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         FROM threads t
         LEFT JOIN thread_links l ON l.thread_id = t.id
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
-        WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))`.pipe(
+        WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
+          AND ${startedByOfT(input.startedBy)}`.pipe(
         Effect.map(rows =>
           rows.map(row => ({
             thread: row.id,
@@ -726,7 +752,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       }),
 
     /** Entries matching an FTS5 query, joined with their thread; grouping and snippets happen in `rankSearchHits`. */
-    searchFullText: (input: { readonly match: string; readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+    searchFullText: (input: {
+      readonly match: string
+      readonly project?: string | undefined
+      readonly includeArchived?: boolean | undefined
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+    }) =>
       sql`SELECT ${joinedThreadFields}, threads_search_fts.text AS entry_text
           FROM threads_search_fts
           JOIN threads ON threads.id = threads_search_fts.thread_id
@@ -739,7 +770,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
 
     /** The LIKE fallback: entries containing any term, one row per matched entry. */
-    searchLike: (input: { readonly terms: ReadonlyArray<string>; readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+    searchLike: (input: {
+      readonly terms: ReadonlyArray<string>
+      readonly project?: string | undefined
+      readonly includeArchived?: boolean | undefined
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+    }) =>
       sql`SELECT ${joinedThreadFields}, thread_search_entries.text AS entry_text
           FROM thread_search_entries
           JOIN threads ON threads.id = thread_search_entries.thread_id

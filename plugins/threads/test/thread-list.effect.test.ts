@@ -788,6 +788,55 @@ describe('the thread list Started by (multiplayer M77)', () => {
       assert.include(decodeURIComponent(globalThis.location.search), 'sort=creator')
     }).pipe(asReader),
   )
+
+  it.effect('scene: with a creator picked the counts and the search are theirs: threads.countsWatch and threads.search take Started by', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      const s = yield* loadedScene([thread('mine', 2), startedBy('theirs', 1, anthony)])
+      listOption(s, 'by:@me')
+      s.expectExact(LoadThreadsPage.make({ append: false, by: '@me' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('mine', 2)], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The counts watch reads the picked creators' threads only, so the View menu draws its counts again.
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '@me']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, working: 1, sections: { active: 1 } }) }),
+      )
+      s.expect(Locator.inside(inView('filter:working'), Locator.text('1'))).toExist()
+      // The search asks for the picked creators' threads, and the hits the server sent are drawn as they came: the
+      // server narrowed them (a row it names under @me may be the reader's on a peer, which the page cannot always tell).
+      s.type(Locator.attr('id', 'thread-search'), 'hello')
+      s.expectExact(SearchThreads.make({ query: 'hello', by: '@me' }))
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [{ thread: startedBy('theirs', 1, anthony), snippet: 'hello', matches: 1 }] }))
+      s.expect(Locator.inside(Locator.attr('aria-label', 'Search results'), Locator.text('theirs'))).toExist()
+      // Another pick searches again, for the creators now picked.
+      listOption(s, 'by:anthony')
+      s.expectExact(LoadThreadsPage.make({ append: false, by: '@me|anthony' }), SearchThreads.make({ query: 'hello', by: '@me|anthony' }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('mine', 2), startedBy('theirs', 1, anthony)], next: null, append: false, empty: [] }),
+        )
+        .resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    }).pipe(asReader),
+  )
+
+  it.effect('scene: a thread the reader started on a peer reads as theirs once the page knows its own did: Me heads it, Started by offers no stranger', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      viewer.installation = Option.some('did:key:z6MkSelf')
+      const ours = { ...startedBy('ours', 2, { id: 'web-dev', kind: 'human', installation: 'did:key:z6MkSelf' }), id: 'notre://z6MkPeer/thread/ours' }
+      const s = yield* loadedScene([startedBy('theirs', 3, anthony), ours, thread('mine', 1)])
+      s.expect(inView('by:web-dev@did:key:z6MkSelf')).toBeAbsent()
+      s.expect(inView('by:anthony')).toExist()
+      listOption(s, 'group:creator')
+      s.expect(Locator.attr('id', 'creator-web-dev')).toHaveText('Me')
+      s.expect(Locator.inside(Locator.attr('data-started-by', 'web-dev'), Locator.attr('data-thread', ours.id))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-started-by', 'web-dev'), Locator.attr('data-thread', 'mine'))).toExist()
+    }).pipe(Effect.ensuring(Effect.sync(() => void (viewer.installation = Option.none()))), asReader),
+  )
 })
 
 describe('the thread list saved views', () => {
@@ -1650,7 +1699,7 @@ describe('the thread list empty drafts', () => {
       const s = yield* loadedScene([thread('quiet', 6_000)])
       s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       const glyph = Locator.inside(Locator.attr('data-thread', 'quiet'), Locator.attr('data-part', 'row-glyph'))
@@ -1672,7 +1721,7 @@ describe('the thread list empty drafts', () => {
         ThreadListMessage.LoadedFacts({ facts: [fact('fresh', false), { ...fact(remote, false), host: 'lead' }] }),
       )
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-thread', 'fresh'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'idle')
@@ -1686,7 +1735,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('fresh', 9_000), thread('old', 1)])
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 1, done: 1 } }) }),
       )
       // Idle and Done both sit under Earlier, which counts nothing: neither row waits for its facts to be drawn there.
@@ -1808,7 +1857,7 @@ describe('the thread list empty drafts', () => {
       )
       // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
@@ -1832,7 +1881,7 @@ describe('the thread list empty drafts', () => {
         )
         // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
         s.subscription(
-          Subscription.keyOf('counts', ['', '']),
+          Subscription.keyOf('counts', ['', '', '']),
           ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
         )
         s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
@@ -1848,7 +1897,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({
           counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'grand', ancestors: ['lead', 'mid'] }] }),
         }),
@@ -1877,14 +1926,14 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'mid', ancestors: ['lead'] }] }) }),
       )
       assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'mid'))
       s.subscription(Subscription.keyOf('active-subagents', 'mid'), ThreadListMessage.ReadingActiveSubagents({ ids: 'mid' }))
       // A turn starts a grandchild while that read runs: its key holds, so nothing it sent is cancelled.
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({
           counts: counts({
             all: 4,
@@ -1912,7 +1961,7 @@ describe('the thread list empty drafts', () => {
       const s = yield* loadedScene([thread('lead', 2)])
       const activeSubagents = [{ thread: 'purged', ancestors: ['lead'] }]
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
       )
       assert.strictEqual(activeSubagentKey(s), Subscription.keyOf('active-subagents', 'purged'))
@@ -1920,7 +1969,7 @@ describe('the thread list empty drafts', () => {
       s.subscription(Subscription.keyOf('active-subagents', 'purged'), ThreadListMessage.LoadedActiveSubagents({ threads: [], gone: ['purged'] }))
       assert.isUndefined(activeSubagentKey(s), 'the list asks nothing for a thread the server no longer has')
       s.subscription(
-        Subscription.keyOf('counts', ['', '']),
+        Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
       )
       assert.isUndefined(activeSubagentKey(s), 'a later counts read naming it again asks nothing')
@@ -1931,7 +1980,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
       s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
-      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
+      s.subscription(Subscription.keyOf('counts', ['', '', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
@@ -2042,7 +2091,10 @@ describe('the thread list rows', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
-      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
+      )
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
       s.click(Locator.attr('data-row-actions', 'a'))
       s.expect(Locator.attr('data-row-menu-item', 'unpin')).toHaveText(/Unpin thread/u)
@@ -2081,7 +2133,10 @@ describe('the thread list rows', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
-      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
+      )
       pick(s, 'a', 'unpin')
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
       s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'unpin', message: 'Could not mark the thread: offline' }))
