@@ -61,6 +61,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/sdk": "workspace:*",
     "@notrecode/sessions": "workspace:*",
+    "@notrecode/share-links": "workspace:*",
     "@notrecode/side-chat": "workspace:*",
     "@notrecode/skills": "workspace:*",
     "@notrecode/spaces": "workspace:*",

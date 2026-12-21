@@ -31,6 +31,11 @@ interface ScreenLoad {
   readonly input: (context: ScreenContext) => Schema.Json
   /** The second read runs only when this holds of the first's output (`team.feed` needs a team to list). */
   readonly when?: ((primary: Schema.Json) => boolean) | undefined
+  /**
+   * A second read that only words the rows (the Public page expiry a Reset names, M64): when it fails (a build without
+   * the plugin, a caller it is not exposed to) the rows read the first answer alone instead of the screen failing.
+   */
+  readonly optional?: true | undefined
 }
 
 /** A screen's typed filter: the read `/` runs with the query, and the rows its own output becomes. */
@@ -69,6 +74,11 @@ interface ScreenAction {
   readonly input: (row: ScreenRow) => Schema.Json
   /** The key must be pressed twice, once to ask and once to run: for operations that change something. */
   readonly confirm: boolean
+  /**
+   * What the first press of a `confirm` key asks, read from the picked row, shown before "press r again": the page a Reset
+   * acts on and the expiry its new link gets (multiplayer M64), as the web's confirmation names them. Absent: only the key.
+   */
+  readonly ask?: ((row: ScreenRow) => string) | undefined
   /**
    * The key runs a decision a person takes, even when it needs no second press (resuming a goal): a driver that is not the
    * person at the terminal is refused it, exactly as a `confirm` key is. The confirmation and this flag are what

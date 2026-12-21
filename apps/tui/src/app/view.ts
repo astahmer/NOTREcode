@@ -1,3 +1,4 @@
+import type { ScreenRow } from './screens/spec.ts'
 import { Match } from 'effect'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
@@ -42,6 +43,19 @@ export interface Frame {
 }
 
 /** Records one region the frame just painted, under the items filling it: its built-in content unless contributions do. */
+/**
+ * The question an armed screen key words for its row (`ScreenAction.ask`), or `''` when it words none or the row no
+ * longer reads as it expects: the footer then asks with the key alone, as it always did.
+ */
+const askOf = (action: { readonly ask?: ((row: ScreenRow) => string) | undefined } | undefined, row: ScreenRow): string => {
+  if (action?.ask === undefined) return ''
+  try {
+    return action.ask(row)
+  } catch {
+    return ''
+  }
+}
+
 const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect, items: ReadonlyArray<string> = [coreItemOf(name)]): void => {
   regions.push({ name, items, rect })
 }
@@ -596,9 +610,22 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       // A failure's recovery path is a hint, and a hint is longer than the footer: it wraps over the rows above the keys
       // instead of being cut mid-command (a command a person cannot read is a dead end). The list leaves it that room.
       const errorRows = overlay.error === '' ? [] : Text.wrap(` ! ${overlay.error}`, inner.width)
+      // An armed key says what it is about to do when its screen words it (the page and the expiry a Reset gives), so the
+      // second press is a decision, not a guess. It wraps above the keys like a failure; a question the row cannot answer
+      // falls back to the key alone.
+      const armed = overlay.confirming
+      const armedRow = armed === null ? undefined : overlay.rows.find(row => row.key === armed.row)
+      const asked =
+        armed === null || armedRow === undefined
+          ? ''
+          : askOf(
+              spec?.actions.find(action => action.key === armed.action),
+              armedRow,
+            )
+      const askRows = asked === '' ? [] : Text.wrap(asked, inner.width)
       // A screen that filters spends its first inner row on the query line: the list gets what is left, or its last row
       // draws one row below the box and a reader who pressed down to the end sees nothing move.
-      const rowsTop = inner.height - (filter === undefined ? 0 : 1) - errorRows.length
+      const rowsTop = inner.height - (filter === undefined ? 0 : 1) - errorRows.length - askRows.length
       // An empty list says what fills it: the screen's own sentence names the key or command, where a kept query that
       // matched nothing keeps the list's own line instead of promising that nothing exists yet.
       const narrowed = overlay.query.text.trim() !== ''
@@ -607,6 +634,9 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const footer = rect.y + rect.height - 2
       errorRows.forEach((row, index) =>
         Canvas.put(screen, inner.x, footer - errorRows.length + index, row, { ...theme.overlay, ...theme.error, bg: theme.overlay.bg }),
+      )
+      askRows.forEach((row, index) =>
+        Canvas.put(screen, inner.x, footer - errorRows.length - askRows.length + index, row, { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg }),
       )
       // With no row to act on, the footer offers only the keys that run without one (a create form, a wider read); a key
       // that reads the picked row has nothing to read, so it is not promised. A row action that does not apply to the row
