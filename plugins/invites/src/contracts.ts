@@ -337,8 +337,8 @@ export const invitesPhoneLink = defineOperation({
     id: Schema.String,
     /** `<relay.appUrl>#<link fields>`: the secret rides in the fragment, which never reaches a web server. */
     link: Schema.String,
-    /** When the link stops pairing (the relay's pairing lifetime, ten minutes by default). */
-    expiresAt: Schema.Number,
+    /** When the link stops pairing, epoch milliseconds (the relay's pairing lifetime, ten minutes by default). */
+    expiresAt: Schema.Int,
   }),
   error: InviteFailure,
 })

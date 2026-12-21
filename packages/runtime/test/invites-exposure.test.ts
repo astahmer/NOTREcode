@@ -21,6 +21,8 @@ const manageFamily = [
   'invites.approve',
   'invites.deny',
   'invites.code',
+  // A named person's phone pairs through the relay from Share (multiplayer D133): the same manage action as a code.
+  'invites.phoneLink',
 ] as const
 const invitesIn = (operations: ReadonlyArray<string>) => operations.filter(operation => operation.startsWith('invites.'))
 
