@@ -163,10 +163,11 @@
     },
     "packages/runtime": {
       // `ui/*.js` are page modules the runtime registers by path (`{ _tag: 'Module', path }`) and serves through ui.module;
-      // `test/fixtures/*.ts` are processes tests spawn (the heap-capped trust boot).
+      // `test/fixtures/*.ts` are processes tests spawn (the heap-capped trust boot); `minimal-boot-closure.test.ts` spawns
+      // `test/boot-closure-probe.ts` by path.
       // `src/plugin-api-child.ts` is build input, not a module anything imports: `apps/cli/build.ts` bundles it into
       // dist/isolation/plugin-api.mjs for an isolated plugin child, so it lives under `ignore` below.
-      "entry": ["bench/*.ts", "ui/*.js", "test/fixtures/*.ts"],
+      "entry": ["bench/*.ts", "ui/*.js", "test/fixtures/*.ts", "test/boot-closure-probe.ts"],
     },
     "packages/plugin-host": {
       // `src/isolation/isolate-runner.ts` is a process entry: the host spawns it by path (`node --permission <runner>`).
@@ -231,13 +232,14 @@
     "apps/web": {
       // The service worker install.ts registers by URL, and index.html loads theme-boot.js by path; a browser probe in test/fixtures is imported by URL from a page.
       // `pnpm run sandbox` launches `sandbox/main.ts`, whose page (`sandbox/index.html`) loads `sandbox/viewer.ts`.
-      // `test/build-skew.system.test.ts` builds `test/fixtures/build-skew/index.html` with Vite, which loads its entry; `test/build-skew-offers.system.test.ts` does the same for `test/fixtures/build-skew-offers/`.
+      // `test/build-skew.system.test.ts` builds `test/fixtures/build-skew/index.html` with Vite, which loads its entry; `test/build-skew-offers.system.test.ts` does the same for `test/fixtures/build-skew-offers/`, and `test/build-skew-restart.system.test.ts` for `test/fixtures/build-skew-restart/`.
       "entry": [
         "public/sw.js",
         "public/theme-boot.js",
         "test/fixtures/*.ts",
         "test/fixtures/build-skew/entry.ts",
         "test/fixtures/build-skew-offers/entry.ts",
+        "test/fixtures/build-skew-restart/entry.ts",
         // `test/web-boot.ts` is loaded by path on the first `@notrecode/web-plugin/testing` import: the app registers the
         // browser harness's boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
         "test/web-boot.ts",
