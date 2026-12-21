@@ -16,26 +16,29 @@ import { ConfigFile } from './config-file.ts'
  * never flips it. The file is not config.json, so an older binary rolled back still decodes its installation file. In
  * order, the first that answers wins:
  *
- * 1. `sharing` in the installation file, which a person or a Share wrote;
- * 2. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
- * 3. the kept answer in `sharing-recognised.json`;
- * 4. once, a row in a people table: an organization, a grant, an invitation, a share link or a comment. A boot keeps it.
+ * 1. the team profile in effect (`profiles use team`, `sharing start --team`): it switches every people built-in on, so
+ *    the home shares whatever else it says, and the way back drops it (D186);
+ * 2. `sharing` in the installation file, which a person or a Share wrote;
+ * 3. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
+ * 4. the kept answer in `sharing-recognised.json`;
+ * 5. once, a row in a people table: an organization, a grant, an invitation, a share link or a comment. A boot keeps it.
  *
  * Otherwise the installation is solo.
  */
 
 /** Why the installation shares or not, for `sharing.status` and the boot trace. */
-export type SharingReason = 'setting' | 'tokens' | 'data' | 'solo'
+export type SharingReason = 'profile' | 'setting' | 'tokens' | 'data' | 'solo'
 
 export interface SharingState {
   readonly on: boolean
   readonly reason: SharingReason
-  /** The token holder or table that decided it. */
+  /** The profile, token holder or table that decided it. */
   readonly detail?: string
 }
 
-/** What `sharingFromConfig` reads: the setting, the configured participant and the server's tokens. */
+/** What `sharingFromConfig` reads: the profile in effect, the setting, the configured participant and the server's tokens. */
 export interface SharingConfig {
+  readonly profile?: { readonly name: string; readonly source: string }
   readonly sharing?: boolean
   readonly participant?: Participant
   readonly server?: { readonly tokens: ReadonlyArray<{ readonly participant: Participant }> }
@@ -58,22 +61,23 @@ const otherPeople = (config: SharingConfig) => {
   ]
 }
 
-/** Signals 1–2: what the configuration alone says, or `null` when only the kept answer or the database can tell. */
+/** Signals 1–3: what the configuration alone says, or `null` when only the kept answer or the database can tell. */
 export const sharingFromConfig = (options: { readonly config: SharingConfig }): SharingState | null => {
   const config = options.config
+  if (config.profile?.name === 'team' && config.profile.source !== 'missing') return { on: true, reason: 'profile', detail: 'team' }
   if (config.sharing !== undefined) return { on: config.sharing, reason: 'setting' }
   const other = otherPeople(config)[0]
   if (other !== undefined) return { on: true, reason: 'tokens', detail: other }
   return null
 }
 
-/** The home file keeping what the one recognition found (signal 3): its own file, so config.json stays as older builds read it. */
+/** The home file keeping what the one recognition found (signal 4): its own file, so config.json stays as older builds read it. */
 const recognisedFile = 'sharing-recognised.json'
 
 const Recognised = Schema.Struct({ on: Schema.Boolean, detail: Schema.optionalKey(Schema.String) })
 const RecognisedJson = Schema.fromJsonString(Recognised)
 
-/** Signal 3: the kept answer, or none when the file is missing or unreadable (the recognition then runs again). */
+/** Signal 4: the kept answer, or none when the file is missing or unreadable (the recognition then runs again). */
 const recognisedAnswer = Effect.fn('sharing recognised read')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -93,7 +97,7 @@ const keepRecognised = Effect.fn('sharing recognised write')(function* (home: st
   yield* ConfigFile.writeJson(path.join(home, recognisedFile), state.on && state.detail !== undefined ? { on: true, detail: state.detail } : { on: state.on })
 })
 
-/** Signal 4: the first people table holding a row. An unreadable database answers "shares": a guess never hides data. */
+/** Signal 5: the first people table holding a row. An unreadable database answers "shares": a guess never hides data. */
 const sharingFromData = Effect.fn('sharing data probe')(function* (options: {
   readonly sqlite: string
   readonly database: Layer.Layer<SqlClient.SqlClient, unknown>

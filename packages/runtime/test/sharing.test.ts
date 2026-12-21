@@ -446,7 +446,7 @@ describe('the sharing rule', () => {
     assert.isTrue(isBuiltinEnabled(entry('threads'), config({ sharing: false })), 'a solo built-in is untouched')
   })
 
-  it('reads the config signals in order: the setting, then another person’s token', () => {
+  it('reads the config signals in order: the team profile, the setting, then another person’s token', () => {
     const base = {
       participant: { id: 'ada', kind: 'human' as const },
       plugins: { builtin: {} },
@@ -464,5 +464,16 @@ describe('the sharing rule', () => {
       detail: 'bob',
     })
     assert.isNull(sharingFromConfig({ config: base }))
+    // The team profile switches every people built-in on, so it shares whatever the setting says (finding 2, D186).
+    for (const sharing of [undefined, false])
+      assert.deepStrictEqual(
+        sharingFromConfig({ config: { ...base, ...(sharing === undefined ? {} : { sharing }), profile: { name: 'team', source: 'builtin' } } }),
+        { on: true, reason: 'profile', detail: 'team' },
+      )
+    assert.deepStrictEqual(sharingFromConfig({ config: { ...base, sharing: false, profile: { name: 'team', source: 'missing' } } }), {
+      on: false,
+      reason: 'setting',
+    })
+    assert.isNull(sharingFromConfig({ config: { ...base, profile: { name: 'work', source: 'home' } } }), 'another profile is the plugins it switches')
   })
 })

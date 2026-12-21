@@ -690,6 +690,42 @@ describe('sharing: the team profile and back to solo', () => {
     boots,
   )
 
+  it.live(
+    'the team profile picked with `notre profiles use team` (no Share) reads Shared in team mode, and the way back drops it (finding 2)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        // What `profiles use team` writes, also after an earlier way back left `sharing: false`.
+        for (const before of [{ profile: { default: 'team' } }, { sharing: false, profile: { default: 'team' } }]) {
+          yield* fs.writeFileString(installation, JSON.stringify(before))
+          yield* session({
+            home: dirs.home,
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const status = yield* kernel.invoke(sharingStatus, {})
+              assert.deepStrictEqual([status.on, status.reason, status.detail, status.mode], [true, 'profile', 'team', 'team'], JSON.stringify(before))
+              assert.strictEqual(status.summary, 'Shared: the team profile is on for this installation')
+              assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments', 'presence', 'multiplayer'])
+              const stopped = yield* kernel.invoke(sharingStop, {})
+              assert.includeMembers(
+                stopped.files.map(each => each.change),
+                ['profile.default removed'],
+              )
+              assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
+              const now = yield* loaded
+              for (const id of ['members', 'invites', 'comments', 'presence', 'multiplayer']) assert.notInclude(now, id, `${id} unloads live`)
+            }),
+          })
+          assert.deepStrictEqual(yield* readConfig(installation), { sharing: false })
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
   // M55 review: D136 makes a switch the person wrote theirs wherever they wrote it, the project file included (Settings
   // marks it "stays on: you switched it on"), so the way back keeps it and says where, instead of refusing as M42 did.
   it.live(

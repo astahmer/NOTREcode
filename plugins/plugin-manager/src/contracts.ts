@@ -485,11 +485,11 @@ const desktopNotifierAdvice = (input: {
  */
 export const SharingStatus = Schema.Struct({
   on: Schema.Boolean,
-  reason: Schema.Literals(['setting', 'tokens', 'data', 'solo']).annotate({
+  reason: Schema.Literals(['profile', 'setting', 'tokens', 'data', 'solo']).annotate({
     description:
-      '`setting`: `sharing` in the installation file, which Share writes. `tokens`: a server token for another person. `data`: a row in a people table, recognised once on the first boot that asked and kept in `sharing-recognised.json`. `solo`: none of these. Enabling a people plugin is never a reason: it turns that plugin on alone.',
+      '`profile`: the team profile is in effect (`notre profiles use team` or `sharing.start --team`); it switches every people plugin on, and the way back drops it. `setting`: `sharing` in the installation file, which Share writes. `tokens`: a server token for another person. `data`: a row in a people table, recognised once on the first boot that asked and kept in `sharing-recognised.json`. `solo`: none of these. Enabling a people plugin is never a reason: it turns that plugin on alone.',
   }),
-  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The token holder or table that decided it.' })),
+  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The profile, token holder or table that decided it.' })),
   summary: Schema.String.annotate({
     description: 'One sentence a person reads: `Solo: only you use this installation`, or `Shared:` and why. Settings and `notre status` print it as is.',
   }),
