@@ -145,10 +145,12 @@ export class SlackInteractions {
   /**
    * A thread command (M66): Slack runs no app slash command inside a thread, so a mirrored thread's model, effort and
    * profile are set by a reply that starts with the bot's mention, read here from the message's plain text
-   * (`@U0BOT model x`, or `@notrebot model x` when Slack labelled the mention). Anything else is a message.
+   * (`@U0BOT model x`, or `@notrebot model x` when Slack labelled the mention). A model, effort or profile id is one
+   * word, so a sentence that starts with the same word (`@notre profile the slow endpoint`) is a message, not a
+   * command swallowed with a private refusal. Anything else is a message.
    */
   static readonly threadCommand = (text: string, bot: { readonly id: string; readonly name: string }) => {
-    const match = /^@(\S+)\s+(\S+)\s*([\s\S]*)$/u.exec(text.trim())
+    const match = /^@(\S+)\s+(\S+)(?:\s+(\S+))?$/u.exec(text.trim())
     if (match === null || (match[1] !== bot.id && match[1] !== bot.name)) return undefined
     const name = chatCommandNames.find(each => each === match[2]?.toLowerCase())
     return name === undefined ? undefined : { name, value: (match[3] ?? '').trim() }
