@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { runCliIn, startCli } from '@notrecode/cli-plugin/testing'
 import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * VISION §6 item 10 (M52): `notre -p` ran its turn in its own process even while this home's `notre serve` was running,
@@ -31,7 +32,16 @@ const Result = Schema.fromJsonString(Schema.Struct({ result: Schema.String, stat
  * A home whose tools run unasked (the turn reaches its shell command instead of parking on an approval), with one scripted
  * conversation per prompt: `outlive-me` blocks on a gate file this test creates only after the command detached.
  */
-const servedHome = (dirs: Scratch, gate: string, config: Record<string, unknown> = {}) =>
+/** The parts of config.json these tests set beside the approvals mode. */
+interface HomeConfig {
+  readonly server?: {
+    readonly host?: string
+    readonly tokens?: ReadonlyArray<{ readonly token: string; readonly participant: { readonly id: string; readonly kind: string } }>
+  }
+  readonly trust?: { readonly default: string }
+}
+
+const servedHome = (dirs: Scratch, gate: string, config: HomeConfig = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -154,7 +164,7 @@ describe('notre -p hands its turn to this home’s notre serve', () => {
           server: { tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] },
         })
         yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `reverse-host-${crypto.randomUUID()}`, { mode: 0o600 })
+        yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `reverse-host-${WallClock.randomId()}`, { mode: 0o600 })
         const serve = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--host', '0.0.0.0', '--port', '0'], env })
         yield* serve.nextLine
         yield* Effect.addFinalizer(() => serve.stop)
