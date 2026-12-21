@@ -37,7 +37,7 @@ The relay protocol (`@notrecode/chat-discord/relay-wire`) and the server side th
 chat-discord's.
 
 Without the Worker (M60, D146 proposed): a server with `chat-bridge.transport gateway` and `routing routed` holds the
-bot's Gateway and routes for the others with the same router (`plugins/chat-discord/src/hub.ts`). The others set
+bot's Gateway and routes for the others with the same router (`plugins/chat-discord/src/routed-hub.ts`, which also routes Slack when the installation bridges both, M70). The others set
 `transport relay`, `routing routed` and `relayUrl http://<that server>/chat-bridge/relay`, with the same
 `secret:CHAT_BRIDGE_RELAY_TOKEN`; they pull over HTTP, since that server serves no relay socket.
 

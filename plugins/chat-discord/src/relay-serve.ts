@@ -2,7 +2,7 @@ import type { ChatDeliveryAnswer, ChatHubRequest } from '@notrecode/chat-bridge/
 import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { Clock, Effect, Redacted, Ref, Schema } from 'effect'
 import type { RoutedIdentity } from './relay.ts'
-import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent } from './relay-wire.ts'
+import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent, placeOfEvent, type RelayEvent, type RelayPlatform } from './relay-wire.ts'
 import { Router, type RouterSql } from './router.ts'
 
 /**
@@ -69,12 +69,24 @@ export const serveRelay =
     readonly answer: (id: string, text: string, update: boolean) => Effect.Effect<void>
     /** Listen in one more Discord server another server watches in; a Slack hub has one workspace and nothing to do. */
     readonly admit: (guild: string) => Effect.Effect<void>
+    /**
+     * The platform of a place a peer watches or an event is held for, given what the peer or the event named (M70, D166
+     * PROPOSED): its router key, and whether a Discord server is admitted for it. A Discord-only hub answers Discord.
+     */
+    readonly platformOf?: (place: string, named: RelayPlatform | undefined) => RelayPlatform
+    /** Whether every event names its platform (a hub routing several), or only Slack's (Discord's stay as the Worker sends them). */
+    readonly tagAll?: boolean
   }) =>
   (request: ChatHubRequest): Effect.Effect<ChatDeliveryAnswer> =>
     Effect.gen(function* () {
       const { sql } = input.options
       const self = input.options.server.id
       const store = hubStore(sql)
+      const platformOf = input.platformOf ?? ((_place: string, named: RelayPlatform | undefined) => named ?? 'discord')
+      const tagged = (event: RelayEvent): RelayEvent => {
+        const platform = platformOf(placeOfEvent(event), event.platform)
+        return platform === 'slack' || input.tagAll === true ? { ...event, platform } : event
+      }
       const given = request.authorization?.startsWith('Bearer ') === true ? request.authorization.slice('Bearer '.length) : ''
       if (!sameToken(given, Redacted.value(input.options.token)))
         return json(401, { message: 'the relay token was refused; store the same value as secret:CHAT_BRIDGE_RELAY_TOKEN on both servers' })
@@ -87,11 +99,14 @@ export const serveRelay =
         const read = Number(request.query['after'] ?? '0')
         const pulled = yield* store(() => {
           Router.seen(sql, { server: peer, now: at })
-          return { events: Router.events(sql, { server: peer, after: Number.isFinite(read) ? read : 0 }), moved: Router.released(sql, peer) }
+          return {
+            events: Router.events(sql, { server: peer, after: Number.isFinite(read) ? read : 0 }),
+            moved: Router.released(sql, peer).map(Router.placeOfKey),
+          }
         })
         const events = pulled.events.flatMap(row => {
           const event = decodeRelayEvent(row.body)
-          return event._tag === 'None' ? [] : [encodeRelayEvent({ ...event.value, seq: row.seq })]
+          return event._tag === 'None' ? [] : [encodeRelayEvent({ ...tagged(event.value), seq: row.seq })]
         })
         const tail = pulled.moved.length === 0 ? '' : `,"moved":${JSON.stringify(pulled.moved)}`
         return { status: 200, body: `{"events":[${events.join(',')}]${tail}}`, contentType: 'application/json' } satisfies ChatDeliveryAnswer
@@ -102,7 +117,7 @@ export const serveRelay =
         return json(200, {
           servers: status.routed.filter(each => each.online && each.server !== self).length,
           pending: status.routed.reduce((sum, each) => sum + each.pending, 0),
-          places: status.places.map(each => ({ place: each.place, guild: each.guild })),
+          places: status.places.map(each => ({ place: Router.placeOfKey(each.place), guild: each.guild })),
           routed: status.routed,
         })
       }
@@ -123,16 +138,19 @@ export const serveRelay =
         if (relayed.server === undefined || relayed.server === self)
           return json(400, { message: 'name this server: set chat-bridge.routing to routed on it, the hub routes only named servers' })
         const peer = relayed.server
+        const places = relayed.places.map(each => ({ ...each, platform: platformOf(each.place, each.platform) }))
         yield* store(() => {
           Router.watch(sql, {
             server: peer,
             priority: relayed.priority ?? 0,
-            places: relayed.places.map(each => ({ place: each.place, guild: each.guild, kind: each.kind ?? 'mirror' })),
+            places: places.map(each => ({ place: Router.keyOf(each.platform, each.place), guild: each.guild, kind: each.kind ?? 'mirror' })),
             now: at,
           })
           Router.seen(sql, { server: peer, now: at })
         })
-        yield* Effect.forEach(new Set(relayed.places.map(each => each.guild)), input.admit, { discard: true })
+        // Only a Discord server is joined: a Slack workspace is the one the app is installed in.
+        const guilds = new Set(places.filter(each => each.platform === 'discord').map(each => each.guild))
+        yield* Effect.forEach(guilds, input.admit, { discard: true })
       }
       if (relayed._tag === 'Answer' || relayed._tag === 'Update') yield* input.answer(relayed.id, relayed.text, relayed._tag === 'Update')
       return json(200, { ok: true })

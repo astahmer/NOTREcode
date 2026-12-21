@@ -52,7 +52,11 @@ interface RelayListenerOptions {
   /** What each command's autocomplete offers, published at each session start. */
   readonly choices: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>>
   readonly outgoing: Queue.Dequeue<RelayOutgoing>
-  readonly handlers: Pick<ChatHandlers, 'message' | 'command' | 'press' | 'channelCommand'>
+  /**
+   * Who handles an event: one platform's bridge, or (M70, a peer pulling Discord and Slack in one loop) the bridge of
+   * the event's platform, none when that platform does not listen here (the event is acked and dropped).
+   */
+  readonly handlers: RelayHandlers | ((event: RelayEvent) => Effect.Effect<RelayHandlers | undefined>)
   /**
    * The session is accepted (socket welcomed, or the first HTTP pull answered) and watching; `moved` are the
    * conversations failover handed to another server while this one was away (M50), empty from an older relay.
@@ -68,6 +72,9 @@ interface RelayListenerOptions {
    */
   readonly server?: RoutedIdentity
 }
+
+/** What a relay listener hands its events to: the bridge's handlers for one platform. */
+export type RelayHandlers = Pick<ChatHandlers, 'message' | 'command' | 'press' | 'channelCommand'>
 
 /** Who a routed server is to the relay: a stable id and its priority for new posts, higher first. */
 export interface RoutedIdentity {
@@ -93,15 +100,17 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
   event: RelayEvent,
   send: (request: RelayRequest) => Effect.Effect<void, E>,
 ) {
+  const handlers = typeof options.handlers === 'function' ? yield* options.handlers(event) : options.handlers
+  if (handlers === undefined) return
   return yield* Match.valueTags(event, {
-    Message: event => options.handlers.message(event.message),
+    Message: event => handlers.message(event.message),
     Command: event =>
-      Effect.flatMap(options.handlers.command(event.command), answer =>
+      Effect.flatMap(handlers.command(event.command), answer =>
         answer._tag === 'Reply' ? send({ _tag: 'Answer', id: event.command.id, text: answer.text }) : Effect.void,
       ),
     Component: event =>
       Effect.flatMap(
-        options.handlers.press({
+        handlers.press({
           id: event.component.id,
           button: event.component.customId,
           place: event.component.place,
@@ -113,9 +122,7 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
     // A channel command a routed Slack server was picked for (M66): its line goes back to the server Slack is waiting on.
     Channel: event =>
       Effect.flatMap(
-        options.handlers.channelCommand === undefined
-          ? Effect.succeed('This NOTREcode server takes no channel commands.')
-          : options.handlers.channelCommand(event.channel),
+        handlers.channelCommand === undefined ? Effect.succeed('This NOTREcode server takes no channel commands.') : handlers.channelCommand(event.channel),
         text => send({ _tag: 'Answer', id: event.channel.id, text }),
       ),
   })

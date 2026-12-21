@@ -289,6 +289,34 @@ const events = (sql: RouterSql, input: { readonly server: string; readonly after
 const ack = (sql: RouterSql, input: { readonly server: string; readonly seq: number }) =>
   sql.exec('DELETE FROM routed_outbox WHERE server = ? AND seq <= ?', input.server, input.seq)
 
+/** One held event handled, out of order: a hub's own event for a platform it listens on, while another one's waits. */
+const done = (sql: RouterSql, input: { readonly server: string; readonly seq: number }) =>
+  sql.exec('DELETE FROM routed_outbox WHERE server = ? AND seq = ?', input.server, input.seq)
+
+/**
+ * Discord and Slack in one router (M70, D166 PROPOSED): a hub hearing both keys each place by platform and
+ * conversation, so a Discord thread and a Slack channel never share a claim. Discord's places stay bare, as the Worker
+ * and every router before M70 keep them; Slack's carry `slack:`. The Worker hears Discord only and never calls these.
+ */
+const slackKey = 'slack:'
+
+const keyOf = (platform: 'discord' | 'slack', place: string) => (platform === 'slack' ? `${slackKey}${place}` : place)
+
+/** The place a key names, as its platform spells it. */
+const placeOfKey = (key: string) => (key.startsWith(slackKey) ? key.slice(slackKey.length) : key)
+
+const platformOfKey = (key: string): 'discord' | 'slack' => (key.startsWith(slackKey) ? 'slack' : 'discord')
+
+/**
+ * A Slack router written before M70 (M66) keyed Slack places bare: they are qualified once, in place, so its claims,
+ * waiting lines and moves hold. A Slack channel id is capitals and digits from `C`, `G` or `D`; a Discord id is digits,
+ * so no Discord row is touched. Idempotent: a qualified key no longer matches.
+ */
+const rekeySlack = (sql: RouterSql) => {
+  for (const table of ['routed_watch', 'routed_owners', 'routed_waiting', 'routed_moved', 'routed_released'])
+    sql.exec(`UPDATE OR REPLACE ${table} SET place = ? || place WHERE place GLOB '[CGD][A-Z0-9]*'`, slackKey)
+}
+
 const pending = (sql: RouterSql, server: string) => count(sql, 'SELECT COUNT(*) AS count FROM routed_outbox WHERE server = ?', server)
 
 const lastSeq = (sql: RouterSql) => count(sql, 'SELECT COALESCE(MAX(seq), 0) AS count FROM routed_outbox')
@@ -319,6 +347,11 @@ export class Router {
   static readonly waiting = waiting
   static readonly events = events
   static readonly ack = ack
+  static readonly done = done
+  static readonly keyOf = keyOf
+  static readonly placeOfKey = placeOfKey
+  static readonly platformOfKey = platformOfKey
+  static readonly rekeySlack = rekeySlack
   static readonly pending = pending
   static readonly lastSeq = lastSeq
   static readonly polled = polled

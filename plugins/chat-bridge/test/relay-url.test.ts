@@ -34,3 +34,17 @@ describe('chat-bridge.relayUrl (M66)', () => {
       assert.isUndefined(problemOf(url), `${url} is kept`)
   })
 })
+
+/**
+ * Multiplayer M70 (D166 PROPOSED): Slack routes beside Discord on one installation, so the `routing` description users
+ * read in `notre config` and docs/reference/config.md must stop saying Slack routes only when it is the one platform.
+ */
+describe('chat-bridge.routing (M70)', () => {
+  const description = String(ChatBridgeConfig.fields.routing.ast.annotations?.['description'] ?? '')
+
+  it('says Slack routes beside Discord, not only alone', () => {
+    assert.include(description, 'routed')
+    assert.notInclude(description, 'only when it is the one platform')
+    assert.include(description, 'beside Discord')
+  })
+})

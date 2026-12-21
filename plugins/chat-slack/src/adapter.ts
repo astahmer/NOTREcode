@@ -8,11 +8,20 @@ import {
   type ChatInbound,
   type ChatPressAnswer,
 } from '@notrecode/chat-bridge/contracts'
-import { type HubOptions, RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity, type WatchedPlace } from '@notrecode/chat-discord/contracts'
+import {
+  type HubOptions,
+  makeRoutedHub,
+  RelayClient,
+  RelayDropped,
+  type RelayOutgoing,
+  type RelayPeer,
+  type RoutedHub,
+  type RoutedIdentity,
+  type WatchedPlace,
+} from '@notrecode/chat-discord/contracts'
 import { Cause, Clock, Deferred, Duration, Effect, Option, Queue, Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SlackEvents, type SlackMessageEvent } from './events.ts'
-import { makeSlackHub, type SlackHub } from './hub.ts'
 import { type SlackCommand, SlackInteractions, type SlackPress } from './interactions.ts'
 import { macLayer, type SlackSignatureVerdict, verifySlackSignature } from './signature.ts'
 import { makeSlackWebApi, respondToSlack, type SlackPerson, type SlackRequestFailed, slackApi } from './web-api.ts'
@@ -33,8 +42,16 @@ export interface SlackAdapterOptions {
    * event to the server that owns its conversation and serves the others the relay at `/chat-bridge/relay`.
    */
   readonly hub?: HubOptions | undefined
+  /**
+   * The hub this installation shares with its Discord bridge (M70, D166 PROPOSED): the server holding the Gateway is
+   * also the one Slack's Request URL reaches, and one router and one loop route both. Unset with `hub`, Slack gets a
+   * hub of its own, as before.
+   */
+  readonly routedHub?: RoutedHub | undefined
   /** `transport: relay` with `routing: routed`: this server has no Request URL and pulls its events from the hub's relay. */
   readonly relay?: SlackRelay | undefined
+  /** The pull loop this installation shares with its Discord bridge when one hub routes both (M70); unset, Slack runs its own. */
+  readonly relayPeer?: RelayPeer | undefined
 }
 
 export interface SlackRelay {
@@ -63,6 +80,9 @@ const maxAvatarBytes = 262_144
  * the HTTP answer; past it the command is acknowledged and the line follows at its `response_url`.
  */
 const commandWait = Duration.millis(2_500)
+
+/** Slack's `response_url` takes answers for thirty minutes; an answer later than that has nowhere to go. */
+const responseLifetimeMs = 30 * 60_000
 
 /** A peer pulls every two seconds, as a Discord hub's peers do (M60), and tries the hub's socket (refused, 426) again after five minutes. */
 const relayDefaults = { pullIntervalMs: 2_000, socketRetryMs: 5 * 60_000 }
@@ -176,7 +196,7 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
   /** Threads opened here since start: a routed server lists them as its own conversations at once. */
   const opened = yield* Ref.make<ReadonlyArray<string>>([])
   /** What a peer's relay listener sends besides acks: a fresh watch list after a thread opened here. */
-  const outgoing = yield* Queue.sliding<RelayOutgoing>(64)
+  const outgoing = options.relayPeer?.outgoing ?? (yield* Queue.sliding<RelayOutgoing>(64))
   const say = (place: string, line: string) => {
     const where = SlackEvents.splitPlace(place)
     return api
@@ -184,14 +204,18 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
       .pipe(Effect.catch(error => Effect.logWarning(`the chat-bridge router could not post in ${place}: ${error.message}`)))
   }
   /** The router for several servers, when Slack's Request URL reaches this one; a router it cannot open leaves it alone. */
-  const hub: SlackHub | undefined =
-    options.hub === undefined
+  const hub: RoutedHub | undefined =
+    options.routedHub ??
+    (options.hub === undefined
       ? undefined
-      : yield* makeSlackHub({ options: options.hub, say }).pipe(
+      : yield* makeRoutedHub({ options: options.hub, platforms: ['slack'] }).pipe(
           Effect.catchTag('HubStoreFailed', error =>
             Effect.as(Effect.logWarning(`the chat-bridge router did not start, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
           ),
-        )
+        ))
+  // A moved conversation's earlier history: Slack's link to the channel, as the hub knows no message link.
+  if (hub !== undefined)
+    yield* hub.register('slack', { say, movedUrl: message => `https://slack.com/app_redirect?channel=${message.place.split('/')[0] ?? ''}` })
 
   /** A person's name and picture, from the cache while fresh; a failed read names them by id and tries again next time. */
   const personOf = (user: string) =>
@@ -276,7 +300,7 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
       const ours = yield* team.pipe(Effect.orElseSucceed(() => delivery.team))
       if (delivery.team !== ours || !SlackEvents.isPersonPost(delivery.event)) return
       const inbound = yield* inboundOf({ team: delivery.team, channel: delivery.event.channel, message: delivery.event })
-      yield* hub === undefined ? handlers.message(inbound) : hub.message(inbound, handlers.message)
+      yield* hub === undefined ? handlers.message(inbound) : hub.message('slack', inbound, handlers.message)
     }).pipe(Effect.catchCause(cause => Effect.logWarning('a Slack message could not be handed to the bridge', cause)))
 
   /**
@@ -303,9 +327,11 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
           Effect.flatMap(handlers.press({ id: press.id, button: press.button, place, authorId: press.user, ...(moved ? { moved: true } : {}) }), respond)
         if (hub === undefined) return yield* local(false)
         return yield* hub.interaction({
+          platform: 'slack',
           event: { _tag: 'Component', seq: 0, component: { id: press.id, customId: press.button, place, authorId: press.user } },
           reply: (text, update) => respond({ _tag: update ? 'Update' : 'Reply', text }),
           local,
+          lifetimeMs: responseLifetimeMs,
         })
       }
       const command = item.command
@@ -332,7 +358,7 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
       const local = () => Effect.flatMap(channelCommand(asked), settle)
       // Routed as a new post in that channel would be, so the server that would take the conversation answers it.
       if (hub === undefined) return yield* local()
-      yield* hub.interaction({ event: { _tag: 'Channel', seq: 0, channel: asked }, reply: settle, local })
+      yield* hub.interaction({ platform: 'slack', event: { _tag: 'Channel', seq: 0, channel: asked }, reply: settle, local, lifetimeMs: responseLifetimeMs })
     }).pipe(
       Effect.catchCause(cause => Effect.logWarning(`a Slack ${item._tag === 'Press' ? 'button press' : 'command'} was not answered: ${Cause.pretty(cause)}`)),
     )
@@ -413,11 +439,21 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
    * A peer of a routed hub (M66): Slack's Request URL reaches the hub, so this server dials out and pulls the events the
    * hub routed to it over the relay protocol, and posts to Slack itself. Like a Discord peer it takes no lock.
    */
+  const refused = (error: { readonly message: string; readonly hint: string }) =>
+    Effect.andThen(
+      SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
+      Effect.logWarning(`the Slack bridge stopped: ${error.message}; ${error.hint}`),
+    )
   const peerListener = (handlers: ChatHandlers, relay: SlackRelay) =>
     Effect.gen(function* () {
+      const bot = whoami.pipe(
+        Effect.map(me => me.botId),
+        Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })),
+      )
+      // Named Slack's, so a hub hearing both platforms keys them apart from Discord's places.
+      const places = Effect.map(watchedPlaces(handlers), each => each.map(place => ({ ...place, platform: 'slack' as const })))
       const watch = Effect.gen(function* () {
-        const me = yield* whoami.pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })))
-        return { _tag: 'Watch' as const, bot: me.botId, places: yield* watchedPlaces(handlers), server: relay.routed.id, priority: relay.routed.priority }
+        return { _tag: 'Watch' as const, bot: yield* bot, places: yield* places, server: relay.routed.id, priority: relay.routed.priority }
       })
       const connected = (_via: 'socket' | 'pull', moved: ReadonlyArray<string>) =>
         Effect.gen(function* () {
@@ -425,6 +461,9 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
           if (moved.length > 0 && handlers.movedAway !== undefined) yield* handlers.movedAway(moved)
           yield* handlers.ready()
         })
+      // One session for both platforms when a hub routes them together (M70): this listener joins it.
+      if (options.relayPeer !== undefined)
+        return yield* options.relayPeer.run({ platform: 'slack', handlers, bot, places, choices: Effect.succeed([]), connected, refused })
       yield* Queue.clear(outgoing)
       return yield* RelayClient.run({
         url: relay.url,
@@ -441,15 +480,7 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
         socketRetryMs: relayDefaults.socketRetryMs,
         server: relay.routed,
       })
-    }).pipe(
-      Effect.provideService(HttpClient.HttpClient, http),
-      Effect.catchTag('RelayRefused', error =>
-        Effect.andThen(
-          SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
-          Effect.logWarning(`the Slack bridge stopped: ${error.message}; ${error.hint}`),
-        ),
-      ),
-    )
+    }).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.catchTag('RelayRefused', refused))
 
   return {
     platform: 'slack',
@@ -467,8 +498,8 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
         const place = `${channel}/${root}`
         if (hub !== undefined || options.relay !== undefined) {
           yield* Ref.update(opened, places => [...places, place])
-          yield* Queue.offer(outgoing, { _tag: 'Rewatch' })
-          if (hub !== undefined) yield* hub.kick
+          if (hub !== undefined) yield* hub.rewatch
+          else yield* Queue.offer(outgoing, { _tag: 'Rewatch' })
         }
 
         return { place, channel, guild, url }
@@ -517,16 +548,8 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
         Ref.set(listening, true),
         Effect.gen(function* () {
           yield* whoami.pipe(Effect.ignore)
-          if (hub !== undefined) {
-            const rewatch = Effect.gen(function* () {
-              if ((yield* Queue.clear(outgoing)).length === 0) return
-              yield* Effect.flatMap(watchedPlaces(handlers), hub.watchSelf).pipe(Effect.catch(error => Effect.logWarning(error.message)))
-            })
-            // Listed before anything is routed, as a peer's `Watch` is; then routing starts.
-            yield* Effect.flatMap(watchedPlaces(handlers), hub.watchSelf).pipe(Effect.catch(error => Effect.logWarning(error.message)))
-            yield* Ref.set(hub.active, true)
-            yield* hub.run(handlers, rewatch).pipe(Effect.ensuring(Ref.set(hub.active, false)), Effect.forkChild)
-          }
+          // The hub lists this server's places before anything is routed, as a peer's `Watch` is; then routing starts.
+          if (hub !== undefined) yield* Effect.forkChild(yield* hub.attach('slack', { handlers, places: watchedPlaces(handlers) }))
           // Presses and commands are answered beside the messages, each on its own: a slow turn's message never holds
           // back the click that approves another.
           yield* Queue.take(interactions).pipe(

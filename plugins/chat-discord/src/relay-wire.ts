@@ -60,12 +60,23 @@ export const RelayChannelCommand = Schema.Struct({
   authorName: Schema.String,
 })
 
+/** The chat platforms a relay carries. */
+export const RelayPlatform = Schema.Literals(['discord', 'slack'])
+export type RelayPlatform = typeof RelayPlatform.Type
+
+/**
+ * Which platform an event or a watched place is on (M70, D166 PROPOSED), for a hub routing Discord and Slack at once
+ * and a peer pulling both in one loop. Optional and extra: the Worker and a Discord-only hub never send it, so an event
+ * without it is Discord's, and either side built before it decodes the frame as before.
+ */
+const OnPlatform = { platform: Schema.optionalKey(RelayPlatform) }
+
 /** Object → server: one outbox entry. `seq` orders them; the server acks a `seq` once it handled everything up to it. */
 export const RelayEvent = Schema.Union([
-  Schema.TaggedStruct('Message', { seq: Schema.Int, message: RelayInbound }),
-  Schema.TaggedStruct('Command', { seq: Schema.Int, command: RelayCommand }),
-  Schema.TaggedStruct('Component', { seq: Schema.Int, component: RelayComponent }),
-  Schema.TaggedStruct('Channel', { seq: Schema.Int, channel: RelayChannelCommand }),
+  Schema.TaggedStruct('Message', { seq: Schema.Int, message: RelayInbound, ...OnPlatform }),
+  Schema.TaggedStruct('Command', { seq: Schema.Int, command: RelayCommand, ...OnPlatform }),
+  Schema.TaggedStruct('Component', { seq: Schema.Int, component: RelayComponent, ...OnPlatform }),
+  Schema.TaggedStruct('Channel', { seq: Schema.Int, channel: RelayChannelCommand, ...OnPlatform }),
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
@@ -92,6 +103,7 @@ const WatchedPlace = Schema.Struct({
    * whichever server is available. A lock-path server leaves it out.
    */
   kind: Schema.optionalKey(Schema.Literals(['mirror', 'channel'])),
+  ...OnPlatform,
 })
 
 /**
@@ -144,6 +156,12 @@ export const placeOfEvent = (event: RelayEvent) =>
     Component: each => each.component.place,
     Channel: each => each.channel.channel,
   })
+
+/**
+ * The platform of a place nothing names one for: an event or a watch list from a server built before M70. A Slack
+ * channel id is a capital `C`, `G` or `D` then capitals and digits (a thread adds `/<ts>`); a Discord id is digits.
+ */
+export const guessPlatform = (place: string): RelayPlatform => (/^[CGD][A-Z0-9]+(?:\/\d+\.\d+)?$/u.test(place) ? 'slack' : 'discord')
 
 /**
  * An event in a moved conversation says so (M50, D127): a person's message with the thread's link, so the new server
