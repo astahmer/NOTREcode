@@ -207,19 +207,34 @@ const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: Rela
 })
 
 /**
- * A resident relay listener: the socket, or the HTTP pull while the socket cannot get through; each dropped session
- * reconnects after a backoff capped at a minute. It ends only with `RelayRefused`, whose hint names the repair.
+ * A resident relay listener: the socket, or the HTTP pull while the socket cannot get through; a session that never got
+ * through reconnects after a backoff capped at a minute. It ends only with `RelayRefused`, whose hint names the repair.
+ *
+ * A session that did get through starts the backoff over: the HTTP pull ends on purpose every `socketRetryMs`, and a
+ * peer of a routed hub (M60) pulls for good, so a backoff kept across sessions would grow to a minute offline every
+ * few minutes, longer than the hub's presence window, and its conversations would wait or fail over for nothing.
  */
 const runRelay = (options: RelayListenerOptions) =>
-  socketSession(options).pipe(
-    Effect.catchTag('RelayUnreachable', error =>
-      Effect.logWarning(`the chat-bridge relay socket did not get through (${error.message}); pulling over HTTP`).pipe(Effect.andThen(pullSession(options))),
-    ),
-    Effect.retry({
-      while: error => error._tag === 'RelayDropped',
-      schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]),
-    }),
-  )
+  Effect.suspend(() => {
+    let through = false
+    const session = {
+      ...options,
+      connected: (via: 'socket' | 'pull', moved: ReadonlyArray<string>) =>
+        Effect.andThen(
+          Effect.sync(() => (through = true)),
+          options.connected(via, moved),
+        ),
+    }
+    return socketSession(session).pipe(
+      Effect.catchTag('RelayUnreachable', error =>
+        Effect.logWarning(`the chat-bridge relay socket did not get through (${error.message}); pulling over HTTP`).pipe(Effect.andThen(pullSession(session))),
+      ),
+      Effect.retry({
+        while: error => error._tag === 'RelayDropped' && !through,
+        schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]),
+      }),
+    )
+  }).pipe(Effect.retry({ while: error => error._tag === 'RelayDropped', schedule: Schedule.spaced(Duration.seconds(1)) }))
 
 /** The relay socket on this host's global WebSocket (Node 22+): `wss://<worker>/relay/socket`. */
 const relaySocket = (url: string) =>
