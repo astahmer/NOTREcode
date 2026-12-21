@@ -901,7 +901,8 @@ const makePresence = (options: {
         focus: input.focus,
         following: input.following,
         presenting,
-        invisible: input.invisible === true,
+        // The mark is another installation's person's Invisible (M75); an agent or a service never hides its lease.
+        invisible: input.invisible === true && peopleKinds.has(kind),
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
         host: yield* thisMachine,
         owner: personOf(participant),
@@ -970,6 +971,12 @@ const makePresence = (options: {
   const setStatus = (input: { readonly status?: PresenceStatus | undefined; readonly showIdle?: boolean | undefined }) =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
+      // Invisible is a person's choice (D176): an agent or a service working in a thread is always shown working there.
+      if (input.status === 'invisible' && !peopleKinds.has(kindOf(participant)))
+        return yield* new PresenceInputInvalid({
+          message: 'only a person can go Invisible',
+          hint: 'An agent or a service stays shown where it works; `hide-where` hides where it is, never that it works.',
+        })
       yield* store.setStatus({ participant: participant.id, status: input.status, showIdle: input.showIdle })
       const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(participant.id) : []
       yield* announceAll(participant.id, stopped)

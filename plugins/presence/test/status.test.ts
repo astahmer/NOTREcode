@@ -211,6 +211,21 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('an agent cannot go Invisible: what works in a thread is always shown working there (D176)', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const refused = yield* kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(withInvocation(coder), Effect.flip)
+      assert.strictEqual(refused._tag, 'PresenceInputInvalid')
+      assert.strictEqual((yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(coder))).status, 'visible')
+      // Its own lease cannot carry the mark either: that flag is for another installation's person.
+      yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'coder-run', invisible: true }).pipe(withInvocation(coder))
+      assert.deepStrictEqual(ids((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(sam))).watchers), ['agent:coder'])
+      // Hiding where stays open to it: the agent is still seen working, only not where.
+      assert.strictEqual((yield* kernel.invoke(presenceSetStatus, { status: 'hide-where' }).pipe(withInvocation(coder))).status, 'hide-where')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('"Don’t show when I’m idle": others read her present, never stale nor away; she still reads her own age', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)
