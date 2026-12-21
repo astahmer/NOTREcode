@@ -326,6 +326,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             : { id: writer.participant, kind: writer.kind, installation: writer.installation },
         )
       }
+
       return [...people.values()]
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<DraftCoauthor> => []))
 
@@ -698,6 +699,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           Effect.mapError(storageFailure),
         )
         const json = cleared.length === 0 ? null : claim.coauthors
+
         return json === null ? [] : Option.match(decodeCoauthorsJson(json), { onNone: () => [], onSome: found => found.people })
       }),
 

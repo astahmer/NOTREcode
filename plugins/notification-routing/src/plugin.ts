@@ -226,6 +226,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
         if (Option.isNone(yield* Effect.option(kernel.operation(pushListOperation)))) return []
         const listed = yield* kernel.invokeEncoded(pushListOperation, {}).pipe(Effect.option)
         if (Option.isNone(listed)) return []
+
         return Option.match(decodePushDevices(listed.value), { onNone: () => [], onSome: decoded => decoded.subscriptions })
       })
 
@@ -694,6 +695,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                 )
               const mail = delivered.includes('email') ? yield* mailTest(kind) : undefined
               const sentTo = mail === undefined || mail.state === 'failed' ? delivered.filter(channel => channel !== 'email') : delivered
+
               return { kind, title, channels: sentTo, held, ...(mail === undefined ? {} : { mail }) }
             }),
         }),

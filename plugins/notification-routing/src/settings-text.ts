@@ -26,7 +26,7 @@ const channelNames = new Map([
 ])
 
 /** Why the router held a channel back, in the words a person reads in the Send test notice. */
-const heldReasons: Record<typeof RouteReason.Type, string> = {
+const heldReasons = {
   'quiet-hours': 'quiet hours',
   mute: 'muted',
   default: 'off until you turn it on',
@@ -34,7 +34,7 @@ const heldReasons: Record<typeof RouteReason.Type, string> = {
   preference: 'your rule',
   breakthrough: 'breaks through',
   advice: 'advice',
-}
+} satisfies Record<typeof RouteReason.Type, string>
 
 /** The days as Slack's schedule names them: Every day, Weekdays, Weekends, or the days themselves. */
 const daysLabel = (days: ReadonlyArray<Weekday>): string => {

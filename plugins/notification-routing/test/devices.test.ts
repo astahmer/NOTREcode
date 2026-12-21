@@ -38,13 +38,16 @@ const pushListStub = defineOperation({
   }),
 })
 
-const devicesByParticipant: Record<string, ReadonlyArray<{ readonly id: string; readonly label: string }>> = {
-  alice: [
-    { id: 'sub-phone', label: 'iPhone · Safari · app' },
-    { id: 'sub-laptop', label: 'Linux · Chrome' },
+const devicesByParticipant = new Map([
+  [
+    'alice',
+    [
+      { id: 'sub-phone', label: 'iPhone · Safari · app' },
+      { id: 'sub-laptop', label: 'Linux · Chrome' },
+    ],
   ],
-  guest: [{ id: 'sub-guest', label: 'Android · Chrome' }],
-}
+  ['guest', [{ id: 'sub-guest', label: 'Android · Chrome' }]],
+])
 
 const pushStub = definePlugin({
   id: 'push-stub',
@@ -56,7 +59,7 @@ const pushStub = definePlugin({
       strength: 'default',
       run: () =>
         Effect.map(CurrentInvocation, invocation => ({
-          subscriptions: (devicesByParticipant[invocation.participant.id] ?? []).map(device => ({
+          subscriptions: (devicesByParticipant.get(invocation.participant.id) ?? []).map(device => ({
             id: device.id,
             origin: 'https://fcm.googleapis.com',
             label: device.label,

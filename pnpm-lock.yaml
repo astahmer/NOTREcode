@@ -6096,6 +6096,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/inspect:
     dependencies:

@@ -160,6 +160,7 @@ const decryptBody = (
     if (plaintext[plaintext.length - 1] !== 0x02) return yield* Effect.fail('the record has no 0x02 padding delimiter')
     const raw = text.decode(plaintext.slice(0, -1))
     const payload = yield* Schema.decodeUnknownEffect(PayloadJson)(raw).pipe(Effect.mapError(() => 'the decrypted record is not a push payload'))
+
     return { payload, raw }
   })
 

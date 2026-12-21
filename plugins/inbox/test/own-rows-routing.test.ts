@@ -62,12 +62,19 @@ const replies: MentionObserver = record =>
     }),
   )
 
+/** What the fake router reads and records: whether the account is quiet, the device a test makes quiet, every question asked. */
+interface RouterState {
+  accountQuiet: boolean
+  quietDevice: string | undefined
+  readonly asked: Array<RouteRequest>
+}
+
 /**
  * A router that answers like notification-routing does: in the account's quiet hours the desktop and push are held and
  * the in-app row delivers; asked for one device, the device named in `quietDevice` is held, as a phone's own rule would.
  * The recipient is the participant asked about, under the installation the question was asked from.
  */
-const fakeRouter = (state: { accountQuiet: boolean; quietDevice: string | undefined; readonly asked: Array<RouteRequest> }) =>
+const fakeRouter = (state: RouterState) =>
   definePlugin({
     id: 'fake-router',
     version: '0.0.0',
@@ -111,7 +118,7 @@ const setup = Effect.gen(function* () {
   const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
   const auth = yield* random.randomBytes(16)
   const stub = yield* makePushStub({ vapidPublicKey: publicKey })
-  const router = { accountQuiet: false, quietDevice: undefined as string | undefined, asked: [] as Array<RouteRequest> }
+  const router: RouterState = { accountQuiet: false, quietDevice: undefined, asked: [] }
   const delivered = yield* Queue.unbounded<typeof notificationsDeliver.input.Type>()
   // Inline, so each delivery is seen with the route the inbox handed it.
   const capture = definePlugin({
@@ -164,6 +171,7 @@ const awaitDelivered = (fixture: Fixture, id: string) =>
 const pushedPaths = (fixture: Fixture, devices: number) =>
   Effect.gen(function* () {
     assert.deepStrictEqual(yield* fixture.kernel.invoke(pushTest, {}).pipe(withInvocation(alice)), { delivered: devices, gone: 0, failed: 0 })
+
     return fixture.stub.received.filter(entry => entry.payload?.category !== 'test').map(entry => entry.path)
   })
 

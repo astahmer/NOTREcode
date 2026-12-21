@@ -70,7 +70,7 @@ export const emailTest = defineOperation({
 })
 
 /** One mail the relay refused for good: it is not retried, and stays listed until the outbox forgets settled rows. */
-export const FailedMail = Schema.Struct({
+const FailedMail = Schema.Struct({
   title: Schema.String,
   kind: Schema.String,
   reason: Schema.String,
@@ -81,13 +81,12 @@ export const FailedMail = Schema.Struct({
  * The relay refused the server settings themselves (the login, the sender, STARTTLS): every mail would get the same
  * answer, so mail stays queued and the outbox tries again at `retryAt`, backing off, or as soon as the settings change.
  */
-export const RelayProblem = Schema.Struct({
+const RelayProblem = Schema.Struct({
   /** The relay's answer for the owner; a member, who cannot change the settings, reads that the owner has to. */
   reason: Schema.String,
   at: Schema.Int,
   retryAt: Schema.Int,
 })
-export type RelayProblem = typeof RelayProblem.Type
 
 export const emailStatus = defineOperation({
   id: 'inbox.email.status',

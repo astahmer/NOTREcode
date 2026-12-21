@@ -605,10 +605,10 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
           build: () => ({
             phase: 'prepare',
             name: 'drafts-coauthors',
-            map: (input: { readonly parts: ReadonlyArray<unknown> }) =>
+            map: (send: { readonly parts: ReadonlyArray<unknown> }) =>
               Effect.gen(function* () {
-                const message = Option.getOrUndefined(decodeSend(input))
-                if (message === undefined) return input
+                const message = Option.getOrUndefined(decodeSend(send))
+                if (message === undefined) return send
                 const invocation = yield* CurrentInvocation
                 const at = yield* Clock.currentTimeMillis
                 const texts = message.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : []))
@@ -616,13 +616,14 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   .takeCoauthors({ thread: message.thread, by: invocation.participant.id, texts, at })
                   .pipe(Effect.orElseSucceed((): ReadonlyArray<DraftCoauthor> => []))
                 const forged = message.parts.some(part => part._tag === 'Extension' && part.kind === draftCoauthorsKind)
-                if (people.length === 0 && !forged) return input
-                const kept = input.parts.filter((_, index) => {
+                if (people.length === 0 && !forged) return send
+                const kept = send.parts.filter((_, index) => {
                   const part = message.parts[index]
                   return !(part?._tag === 'Extension' && part.kind === draftCoauthorsKind)
                 })
                 const recorded = people.length === 0 ? [] : [{ _tag: 'Extension', kind: draftCoauthorsKind, data: { people } }]
-                return { ...input, parts: [...kept, ...recorded] }
+
+                return { ...send, parts: [...kept, ...recorded] }
               }),
           }),
         }),

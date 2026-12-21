@@ -40,17 +40,20 @@ const forwardHint =
 const keyOf = (input: { readonly producer: string; readonly kind: string; readonly dedupeKey?: string | undefined; readonly eventId?: string | undefined }) =>
   JSON.stringify([input.producer, input.kind, input.dedupeKey ?? input.eventId ?? ''])
 
-/** Only the recipient's own events of an allowed kind; an action needing a typed confirmation is never offered as a button. */
-export const deliverable = (event: NotificationEvent, recipient: Participant, kinds: ReadonlySet<string>): boolean =>
-  kinds.has(event.kind) && (event.audience._tag === 'Owner' || (event.audience._tag === 'Participant' && event.audience.participant === recipient.id))
+/** What reaches the desktop person's screen: only what is addressed to them. */
+export class DesktopAudience {
+  /** Only the recipient's own events of an allowed kind; an action needing a typed confirmation is never offered as a button. */
+  static readonly deliverable = (event: NotificationEvent, recipient: Participant, kinds: ReadonlySet<string>): boolean =>
+    kinds.has(event.kind) && (event.audience._tag === 'Owner' || (event.audience._tag === 'Participant' && event.audience.participant === recipient.id))
 
-/**
- * Whether an inbox row is the desktop person's own: the same id, from this installation. Rows of every member (and of
- * a namesake from a peer installation) go through the delivery hook, and this server's desktop belongs to one person,
- * so without it another member's mention or approval popped up on the owner's screen (PR #82 review follow-up).
- */
-export const ownRow = (item: Pick<AttentionItem, 'participant'>, recipient: Participant): boolean =>
-  item.participant.kind === 'human' && item.participant.id === recipient.id && (item.participant.installation ?? null) === (recipient.installation ?? null)
+  /**
+   * Whether an inbox row is the desktop person's own: the same id, from this installation. Rows of every member (and of
+   * a namesake from a peer installation) go through the delivery hook, and this server's desktop belongs to one person,
+   * so without it another member's mention or approval popped up on the owner's screen (PR #82 review follow-up).
+   */
+  static readonly ownRow = (item: Pick<AttentionItem, 'participant'>, recipient: Participant): boolean =>
+    item.participant.kind === 'human' && item.participant.id === recipient.id && (item.participant.installation ?? null) === (recipient.installation ?? null)
+}
 
 /**
  * OS notifications for the person at this machine, with one-click actions where the platform reports the clicked
@@ -238,7 +241,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           tap: observed => {
             if (observed._tag !== 'Succeeded' || observed.output._tag !== 'Accepted') return Effect.void
             const event = observed.input
-            if (!deliverable(event, options.recipient, kinds)) return Effect.void
+            if (!DesktopAudience.deliverable(event, options.recipient, kinds)) return Effect.void
             // Waiting for a click can take minutes: the wait lives in this plugin's scope, never in the publisher's call.
             return Effect.gen(function* () {
               const kernel = yield* Kernel
@@ -265,7 +268,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           tap: observed => {
             if (observed._tag !== 'Succeeded') return Effect.void
             const { item, notify, route } = observed.input
-            if (!notify || !ownRow(item, options.recipient) || !route.channels.includes('desktop')) return Effect.void
+            if (!notify || !DesktopAudience.ownRow(item, options.recipient) || !route.channels.includes('desktop')) return Effect.void
             // Showing is best effort and never in the recording call's path: the row is already in the inbox.
             return showItem(item, route.sound).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

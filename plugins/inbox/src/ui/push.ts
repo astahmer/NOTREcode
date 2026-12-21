@@ -89,12 +89,12 @@ const reasonOf = (fallback: string, error: unknown) => (error instanceof PushDev
  * server answers `thisDevice` on the matching row, so the capability URL never comes back. (The view's `origin` is the
  * push service's, which every Chrome shares, so it cannot tell devices apart.)
  */
-const devicesOf = (device: PushDeviceShape, client: Client) =>
-  Effect.gen(function* () {
-    const endpoint = yield* device.current
-    const listed = yield* client.invoke(pushList, endpoint === undefined ? {} : { endpoint })
-    return listed.subscriptions.map(subscription => ({ id: subscription.id, label: subscription.label, thisDevice: subscription.thisDevice === true }))
-  })
+const devicesOf = Effect.fn('push devices list')(function* (device: PushDeviceShape, client: Client) {
+  const endpoint = yield* device.current
+  const listed = yield* client.invoke(pushList, endpoint === undefined ? {} : { endpoint })
+
+  return listed.subscriptions.map(subscription => ({ id: subscription.id, label: subscription.label, thisDevice: subscription.thisDevice === true }))
+})
 
 /** Reads this device: whether it can receive push, what the browser allowed, and whether it is subscribed. */
 const readPush = (device: PushDeviceShape, client: Client) =>
@@ -265,6 +265,25 @@ export interface PagePushGlobals {
   readonly serviceWorker: { readonly ready: Promise<PagePushRegistration> } | undefined
 }
 
+/** A user agent's platform, the first pattern that matches it: an iPhone's agent also says Mac OS X, Android's says Linux. */
+const platformNames = [
+  [/iPhone/, 'iPhone'],
+  [/iPad/, 'iPad'],
+  [/Android/, 'Android'],
+  [/Windows/, 'Windows'],
+  [/Macintosh|Mac OS X/, 'Mac'],
+  [/CrOS/, 'ChromeOS'],
+  [/Linux/, 'Linux'],
+] as const
+
+/** A user agent's browser, the first pattern that matches it: Edge's agent also says Chrome and Safari, Chrome's says Safari. */
+const browserNames = [
+  [/Edg\//, 'Edge'],
+  [/Firefox\/|FxiOS/, 'Firefox'],
+  [/Chrome\/|CriOS/, 'Chrome'],
+  [/Safari\//, 'Safari'],
+] as const
+
 /**
  * The page's push surface: its globals, read where the island mounts rather than when its module loads, and the device
  * built over them. One entry point, so this module exports a section rather than a bag of helpers.
@@ -280,30 +299,8 @@ export class PagePush {
    */
   static label(input: { readonly userAgent: string; readonly standalone: boolean }): string {
     const ua = input.userAgent
-    const platform = /iPhone/.test(ua)
-      ? 'iPhone'
-      : /iPad/.test(ua)
-        ? 'iPad'
-        : /Android/.test(ua)
-          ? 'Android'
-          : /Windows/.test(ua)
-            ? 'Windows'
-            : /Macintosh|Mac OS X/.test(ua)
-              ? 'Mac'
-              : /CrOS/.test(ua)
-                ? 'ChromeOS'
-                : /Linux/.test(ua)
-                  ? 'Linux'
-                  : undefined
-    const browser = /Edg\//.test(ua)
-      ? 'Edge'
-      : /Firefox\/|FxiOS/.test(ua)
-        ? 'Firefox'
-        : /Chrome\/|CriOS/.test(ua)
-          ? 'Chrome'
-          : /Safari\//.test(ua)
-            ? 'Safari'
-            : undefined
+    const platform = platformNames.find(([pattern]) => pattern.test(ua))?.[1]
+    const browser = browserNames.find(([pattern]) => pattern.test(ua))?.[1]
     const words = [platform, browser, input.standalone ? 'app' : undefined].filter(word => word !== undefined)
     return words.length === 0 ? 'Browser' : words.join(' · ')
   }

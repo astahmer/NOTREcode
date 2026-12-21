@@ -11,6 +11,16 @@ export interface ReceivedMail {
   readonly data: string
 }
 
+/** The replies the fake relay gives instead of accepting, while set; a test flips them to make the relay refuse. */
+interface RelayRefusal {
+  /** The reply RCPT gets instead of `250` while set, e.g. `550 5.1.1 mailbox unavailable` (for good) or `451 ...` (for now). */
+  rcpt: string | undefined
+  /** The reply AUTH gets instead of `235`, e.g. `535 5.7.8 authentication failed`: the relay refuses the server settings. */
+  auth?: string | undefined
+  /** The reply MAIL FROM gets instead of `250`, e.g. `550 5.7.1 sender not allowed`: the configured sender is refused. */
+  mail?: string | undefined
+}
+
 const decoder = new TextDecoder()
 
 /**
@@ -22,14 +32,7 @@ export const makeSmtpStub: Effect.Effect<
     readonly port: number
     readonly next: Effect.Effect<ReceivedMail>
     readonly received: Array<ReceivedMail>
-    /** The reply RCPT gets instead of `250` while set, e.g. `550 5.1.1 mailbox unavailable` (for good) or `451 ...` (for now). */
-    readonly refuse: {
-      rcpt: string | undefined
-      /** The reply AUTH gets instead of `235`, e.g. `535 5.7.8 authentication failed`: the relay refuses the server settings. */
-      auth?: string | undefined
-      /** The reply MAIL FROM gets instead of `250`, e.g. `550 5.7.1 sender not allowed`: the configured sender is refused. */
-      mail?: string | undefined
-    }
+    readonly refuse: RelayRefusal
     /** Every envelope opened (`MAIL FROM`), taken or refused, and every connection: how a test sees whether a refused mail is tried again. */
     readonly attempts: { count: number; sessions: number }
   },
@@ -39,7 +42,7 @@ export const makeSmtpStub: Effect.Effect<
   const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
   const arrivals = yield* Queue.unbounded<ReceivedMail>()
   const received: Array<ReceivedMail> = []
-  const refuse: { rcpt: string | undefined; auth?: string | undefined; mail?: string | undefined } = { rcpt: undefined }
+  const refuse: RelayRefusal = { rcpt: undefined }
   const attempts = { count: 0, sessions: 0 }
 
   const session = (socket: Socket.Socket) =>

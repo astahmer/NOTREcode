@@ -8,7 +8,7 @@ import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from 
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { Effect, Option, Result, Schema } from 'effect'
+import { Effect, Option, Record, Result, Schema } from 'effect'
 import { emailSetAddress, emailStatus, emailTest, EmailTestResult } from '../email/contracts.ts'
 
 /**
@@ -92,6 +92,23 @@ const addressProblem = 'A plain address, e.g. you@example.com.'
 
 const aliasOf = (reference: string | undefined) => (reference !== undefined && reference.startsWith('secret:') ? reference.slice('secret:'.length) : '')
 
+/** Where the Send test mail went, or what the relay said about it. */
+const testOutcome = (sent: EmailTestResult): string => {
+  const said = sent.reason ?? 'no reason given'
+  if (sent.state === 'sent') return `Test mail sent to ${sent.to}.`
+  if (sent.failure === 'later') return `The test mail to ${sent.to} was not sent for now: ${said}. Send it again in a moment.`
+  if (sent.failure === 'relay') return `The mail server refuses the server settings (the login or the sender): ${said}. Mail waits until they are fixed.`
+  return `The relay refused the test mail to ${sent.to} for good: ${said}. Check the address, then send again.`
+}
+
+/** Whether the person's Notification rules would mail what the Send test sent, after the outcome. */
+const testRule = (sent: EmailTestResult): string => {
+  if (sent.routed?.decision === 'deliver') return ' Your Notification rules send this to email.'
+  if (sent.routed?.reason === 'quiet-hours') return ' Your quiet hours hold email right now.'
+  if (sent.routed?.reason === 'mute') return ' You muted email for it in Notification rules.'
+  return ' Email stays off until you turn it on for a kind in Settings › Notification rules.'
+}
+
 /**
  * The form's two directions: the stored value as fields, and the fields back as the value `config.set` takes, checked
  * the way the config schema will check it so the person reads the problem beside the field rather than after a round
@@ -138,7 +155,7 @@ export class EmailSettingsForm {
     if (digest !== undefined && !(Number.isInteger(digest) && digest >= 1 && digest <= 1_440))
       issues.push({ field: 'digestMinutes', message: 'From 1 to 1440 minutes; leave it empty for an hour.' })
     if (issues.length > 0) return Result.fail(issues)
-    const others = Object.fromEntries(Object.entries(previous?.recipients ?? {}).filter(([participant]) => participant !== input.me))
+    const others = Record.remove(previous?.recipients ?? {}, input.me)
     const username = form.username.trim()
     return Result.succeed({
       smtp: {
@@ -172,26 +189,7 @@ export class EmailSettingsForm {
       : 'Sending: one mail per notification, as the owner set it.'
 
   /** The Send test answer as one sentence: where it went or what the relay said, and whether a rule would mail. */
-  static readonly testNotice = (sent: EmailTestResult): string => {
-    const said = sent.reason ?? 'no reason given'
-    const head =
-      sent.state === 'sent'
-        ? `Test mail sent to ${sent.to}.`
-        : sent.failure === 'later'
-          ? `The test mail to ${sent.to} was not sent for now: ${said}. Send it again in a moment.`
-          : sent.failure === 'relay'
-            ? `The mail server refuses the server settings (the login or the sender): ${said}. Mail waits until they are fixed.`
-            : `The relay refused the test mail to ${sent.to} for good: ${said}. Check the address, then send again.`
-    const rule =
-      sent.routed?.decision === 'deliver'
-        ? ' Your Notification rules send this to email.'
-        : sent.routed?.reason === 'quiet-hours'
-          ? ' Your quiet hours hold email right now.'
-          : sent.routed?.reason === 'mute'
-            ? ' You muted email for it in Notification rules.'
-            : ' Email stays off until you turn it on for a kind in Settings › Notification rules.'
-    return head + rule
-  }
+  static readonly testNotice = (sent: EmailTestResult): string => testOutcome(sent) + testRule(sent)
 }
 
 export const EmailSettingsMessage = UiSchema.TaggedEnum({
@@ -248,6 +246,7 @@ export class LoadEmail extends Command.Service<LoadEmail>()('email-settings/Load
             { concurrency: 'unbounded' },
           )
           const stored = setting.settings[0]?.value ?? null
+
           return EmailSettingsMessage.Loaded({
             snapshot: {
               stored,
@@ -390,14 +389,14 @@ const styles = {
 
 const issueOf = (model: EmailSettingsModel, field: FormField) => model.issues.find(issue => issue.field === field)?.message
 
-const fieldPlaceholders: Record<FormField, string> = {
+const fieldPlaceholders = {
   host: 'smtp.example.com',
   port: 'usual for the security',
   username: 'no login',
   from: 'notrecode <bot@example.com>',
   digestMinutes: '60',
   address: 'you@example.com',
-}
+} satisfies Record.ReadonlyRecord<FormField, string>
 
 const securityOptions = [
   { value: 'starttls', label: 'STARTTLS (port 587)' },
@@ -429,10 +428,23 @@ const textField = Definition.fragment(
         .class(styles.input)
         .value(options.value)
         .on('input', ({ value }) => EmailSettingsMessage.Edited({ field: options.field, value })),
-      issue === undefined ? null : h.p.attr('data-email-issue', options.field).class(styles.issue).children(issue),
+      issue !== undefined && h.p.attr('data-email-issue', options.field).class(styles.issue).children(issue),
     )
   },
 )
+
+/** The status line over the form: still reading, or whether mail goes out, in the words of the person reading it. */
+const statusText = (model: EmailSettingsModel, configured: boolean): string => {
+  if (!model.loaded) return 'Reading the email settings…'
+  if (!model.owner) {
+    return configured
+      ? 'The owner runs the mail relay. Add your address to get by mail what you turn email on for in Notification rules.'
+      : 'Email is not set up here yet: the owner names a mail relay in Settings › Notifications › Email.'
+  }
+  return configured
+    ? 'Notifications you turn email on for in Notification rules are mailed through this relay.'
+    : 'Email is off: name a relay and save to mail notifications you turn email on for.'
+}
 
 /** When a failed mail was refused, as the person's own clock reads it. */
 const whenOf = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -530,89 +542,72 @@ export const EmailSettingsNoDeps = Definition.make({
       .attr('data-email-view', model.owner ? 'owner' : 'member')
       .class(classes(settingsPanel, phoneTargets, styles.panel))
       .children(
-        h.p
-          .attr('id', 'email-status')
-          .attr('role', 'status')
-          .class(settingsNote)
-          .children(
-            !model.loaded
-              ? 'Reading the email settings…'
-              : !model.owner
-                ? configured
-                  ? 'The owner runs the mail relay. Add your address to get by mail what you turn email on for in Notification rules.'
-                  : 'Email is not set up here yet: the owner names a mail relay in Settings › Notifications › Email.'
-                : configured
-                  ? 'Notifications you turn email on for in Notification rules are mailed through this relay.'
-                  : 'Email is off: name a relay and save to mail notifications you turn email on for.',
+        h.p.attr('id', 'email-status').attr('role', 'status').class(settingsNote).children(statusText(model, configured)),
+        model.relay !== null &&
+          h.p
+            .attr('id', 'email-relay')
+            .attr('role', 'alert')
+            .class(inlineError)
+            .children(
+              // A member's status carries the server's generic words for them, not the relay's answer (the login and
+              // the sender are the owner's): the page says it in its own words once rather than quoting them twice.
+              model.owner
+                ? `The mail server refuses the server settings: ${model.relay.reason}. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`
+                : `The mail server refuses the server settings, and only the owner can fix them. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`,
+            ),
+        editable &&
+          h.form
+            .attr('id', 'email-form')
+            .attr('aria-label', model.owner ? 'Email relay' : 'Your email address')
+            .on('submit', EmailSettingsMessage.ClickedSave())
+            .children(h.div.class(model.owner ? styles.grid : styles.own).children(...fields)),
+        editable &&
+          h.div.class(styles.actions).children(
+            h.button
+              .attr('type', 'submit')
+              .attr('form', 'email-form')
+              .attr('id', 'email-save')
+              .attr('disabled', model.busy || !model.loaded ? '' : undefined)
+              .class(buttonClasses.primarySm)
+              .children('Save'),
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'email-test')
+              .attr('disabled', model.busy || model.failed === null ? '' : undefined)
+              .attr(
+                'data-tip',
+                model.failed === null
+                  ? model.owner
+                    ? 'Save the relay first: the test mails through the saved one.'
+                    : 'Save your address first: the test mails it.'
+                  : 'Mail yourself one test through this relay.',
+              )
+              .class(buttonClasses.secondarySm)
+              .on('click', EmailSettingsMessage.ClickedTest())
+              .children(model.busy ? 'Working…' : 'Send test'),
           ),
-        model.relay === null
-          ? null
-          : h.p
-              .attr('id', 'email-relay')
-              .attr('role', 'alert')
-              .class(inlineError)
+        model.error !== null && h.p.attr('id', 'email-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice !== null && h.p.attr('id', 'email-notice').class(settingsNote).children(model.notice),
+        model.failed !== null &&
+          model.failed.length > 0 &&
+          h.section.attr('aria-labelledby', 'email-failed-title').children(
+            h.h3.attr('id', 'email-failed-title').class(styles.heading).children('Mail the relay refused'),
+            h.p.class(settingsNote).children('These were not delivered and are not retried: the relay said no for good.'),
+            h.ul
+              .attr('id', 'email-failed')
+              .class(styles.failed)
               .children(
-                // A member's status carries the server's generic words for them, not the relay's answer (the login and
-                // the sender are the owner's): the page says it in its own words once rather than quoting them twice.
-                model.owner
-                  ? `The mail server refuses the server settings: ${model.relay.reason}. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`
-                  : `The mail server refuses the server settings, and only the owner can fix them. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`,
-              ),
-        !editable
-          ? null
-          : h.form
-              .attr('id', 'email-form')
-              .attr('aria-label', model.owner ? 'Email relay' : 'Your email address')
-              .on('submit', EmailSettingsMessage.ClickedSave())
-              .children(h.div.class(model.owner ? styles.grid : styles.own).children(...fields)),
-        !editable
-          ? null
-          : h.div.class(styles.actions).children(
-              h.button
-                .attr('type', 'submit')
-                .attr('form', 'email-form')
-                .attr('id', 'email-save')
-                .attr('disabled', model.busy || !model.loaded ? '' : undefined)
-                .class(buttonClasses.primarySm)
-                .children('Save'),
-              h.button
-                .attr('type', 'button')
-                .attr('id', 'email-test')
-                .attr('disabled', model.busy || model.failed === null ? '' : undefined)
-                .attr(
-                  'data-tip',
-                  model.failed === null
-                    ? model.owner
-                      ? 'Save the relay first: the test mails through the saved one.'
-                      : 'Save your address first: the test mails it.'
-                    : 'Mail yourself one test through this relay.',
-                )
-                .class(buttonClasses.secondarySm)
-                .on('click', EmailSettingsMessage.ClickedTest())
-                .children(model.busy ? 'Working…' : 'Send test'),
-            ),
-        model.error === null ? null : h.p.attr('id', 'email-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === null ? null : h.p.attr('id', 'email-notice').class(settingsNote).children(model.notice),
-        model.failed === null || model.failed.length === 0
-          ? null
-          : h.section.attr('aria-labelledby', 'email-failed-title').children(
-              h.h3.attr('id', 'email-failed-title').class(styles.heading).children('Mail the relay refused'),
-              h.p.class(settingsNote).children('These were not delivered and are not retried: the relay said no for good.'),
-              h.ul
-                .attr('id', 'email-failed')
-                .class(styles.failed)
-                .children(
-                  ...model.failed.map((mail, index) =>
-                    h.li
-                      .attr('data-email-failed', String(index))
-                      .class(styles.failedRow)
-                      .children(
-                        h.span.children(`${mail.title} · ${whenOf(mail.at)}`),
-                        h.span.attr('data-email-reason', String(index)).class(styles.reason).children(mail.reason),
-                      ),
-                  ),
+                ...model.failed.map((mail, index) =>
+                  h.li
+                    .attr('data-email-failed', String(index))
+                    .class(styles.failedRow)
+                    .children(
+                      h.span.children(`${mail.title} · ${whenOf(mail.at)}`),
+                      h.span.attr('data-email-reason', String(index)).class(styles.reason).children(mail.reason),
+                    ),
                 ),
-            ),
+              ),
+          ),
       )
   },
 })

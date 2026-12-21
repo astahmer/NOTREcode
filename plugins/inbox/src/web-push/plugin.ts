@@ -169,7 +169,7 @@ const goneHint =
  * never met, so each subscribe would otherwise add a row to the owner's database without end; a person on a phone, a
  * tablet and a laptop fits, and the oldest beyond it is dropped. A person's own devices are never trimmed.
  */
-export const guestSubscriptionLimit = 5
+const guestSubscriptionLimit = 5
 
 const refusedHint = 'Run push.test to see the failure count, then re-enable push on that device in Settings → Notifications if it is stale.'
 
@@ -460,6 +460,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
                   Effect.flatMap(decodeOwnerDevices),
                 )
               const now = yield* Clock.currentTimeMillis
+
               return listed.devices
                 .filter(
                   device =>
