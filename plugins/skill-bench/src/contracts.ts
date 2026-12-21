@@ -86,12 +86,18 @@ export const skillbenchDraft = defineOperation({
   id: 'skillbench.draft',
   kind: 'mutation',
   description:
-    'Drafts eval tasks for one skill with one model call: tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Spends one model call: runs only when the user asked.',
+    'Drafts eval tasks for one skill with one model call (an API model, or a subscription account): tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Spends one model call: runs only when the user asked.',
   input: Schema.Struct({
     source: SkillSource,
     model: Schema.NonEmptyString.annotate({ description: 'The model that drafts (`notre models list`).' }),
     budgetMicros: Micros.annotate({ description: 'The draft call’s hard budget, in micro-dollars: refused when its estimate is above.' }),
     price: Schema.optionalKey(Price),
+    account: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          'A `claude` or `codex` account of `evals.accounts`: the draft runs as one turn of that CLI on the subscription, `model` being its model. No price needed, and the budget holds nothing.',
+      }),
+    ),
     tasks: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({ description: 'Tasks to draft. Default 3.' })),
     triggers: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({

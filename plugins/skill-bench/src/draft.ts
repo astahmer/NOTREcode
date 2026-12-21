@@ -1,13 +1,14 @@
-import { EvalTask } from '@notrecode/evals/contracts'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { evalsAsk, EvalTask } from '@notrecode/evals/contracts'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsInvoke, modelsList } from '@notrecode/models/contracts'
 import { Effect, type FileSystem, Option, type Path, Schema, Stream } from 'effect'
 import { SkillBenchFailure, SkillBenchRefused, type skillbenchDraft, type SkillSource } from './contracts.ts'
 
 /**
  * Drafting eval tasks from a skill: one model call reads SKILL.md and proposes work the skill should help with (each
- * graded by a judge rubric) and requests it should and should not be loaded for. The tasks are written as files for a
- * person to read and edit before anything paid runs; a draft never overwrites a file.
+ * graded by a judge rubric) and requests it should and should not be loaded for. The call runs on a priced API model, or
+ * as one turn of a claude or codex subscription account (`evals.ask`, the judge's own route). The tasks are written as
+ * files for a person to read and edit before anything paid runs; a draft never overwrites a file.
  */
 const system = [
   'You write evaluation tasks for an AI agent skill (a SKILL.md the agent loads when its description matches the request).',
@@ -58,6 +59,46 @@ const idOf = (skill: string, raw: string) => {
   return `${head}-${tail}`.replace(/-$/, '')
 }
 
+/** The draft call on a priced API model, refused when its guess passes the budget. */
+const draftOnApi = Effect.fn('skillbench draft on api')(function* (kernel: KernelShape, input: typeof skillbenchDraft.input.Type, content: string) {
+  const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
+  const price = input.price ?? listed.find(model => model.id === input.model)?.price ?? null
+  if (price === null)
+    return yield* new SkillBenchRefused({
+      message: `${input.model} has no known price, so the draft call’s budget cannot be held`,
+      hint: 'Give a `price`, pick a priced model (`notre models list`), or draft on a subscription `account`.',
+    })
+  const guess = Math.ceil(((content.length / 4 + 600) * price.inputPerMillion + maxOutputTokens * price.outputPerMillion) / 1_000_000)
+  if (guess > input.budgetMicros)
+    return yield* new SkillBenchRefused({
+      message: `the draft call is estimated at ${guess} µ$, over its budget of ${input.budgetMicros} µ$`,
+      hint: `Raise budgetMicros to ${guess}, or draft fewer tasks.`,
+    })
+
+  const parts = yield* kernel
+    .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
+    .pipe(
+      Stream.runCollect,
+      Effect.mapError(error => new SkillBenchFailure({ message: `the model ${input.model} failed: ${error.message}`, hint: 'Retry, or pick another model.' })),
+    )
+  const finish = parts.find(part => part._tag === 'Finish')
+
+  return { text: parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), costMicros: finish?.costMicros ?? 0 }
+})
+
+/** The draft call as one turn of a subscription account's CLI: it spends quota, so there is no price to hold. */
+const draftOnAccount = (kernel: KernelShape, model: string, account: string, content: string) =>
+  kernel.invoke(evalsAsk, { judge: { model, account }, system, content }).pipe(
+    Effect.map(answered => ({ text: answered.text, costMicros: answered.costMicros })),
+    Effect.mapError(
+      error =>
+        new SkillBenchFailure({
+          message: `the draft on ${account} failed: ${error.message}`,
+          hint: 'Check the account is a claude or codex account of evals.accounts (`notre evals routes`), then retry.',
+        }),
+    ),
+  )
+
 export const makeDraft = (services: {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
@@ -88,30 +129,9 @@ export const makeDraft = (services: {
       .join('\n\n')
       .slice(0, 60_000)
     const content = `Skill name: ${skill.name}\nWrite ${taskCount} tasks and ${triggerCount} triggers of each kind (load true, load false).\n\n${skillText}`
-    const listed = yield* kernel.invoke(modelsList, {}).pipe(Effect.orElseSucceed(() => []))
-    const price = input.price ?? listed.find(model => model.id === input.model)?.price ?? null
-    if (price === null)
-      return yield* new SkillBenchRefused({
-        message: `${input.model} has no known price, so the draft call’s budget cannot be held`,
-        hint: 'Give a `price`, or pick a priced model (`notre models list`).',
-      })
-    const guess = Math.ceil(((content.length / 4 + 600) * price.inputPerMillion + maxOutputTokens * price.outputPerMillion) / 1_000_000)
-    if (guess > input.budgetMicros)
-      return yield* new SkillBenchRefused({
-        message: `the draft call is estimated at ${guess} µ$, over its budget of ${input.budgetMicros} µ$`,
-        hint: `Raise budgetMicros to ${guess}, or draft fewer tasks.`,
-      })
-
-    const parts = yield* kernel
-      .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
-      .pipe(
-        Stream.runCollect,
-        Effect.mapError(
-          error => new SkillBenchFailure({ message: `the model ${input.model} failed: ${error.message}`, hint: 'Retry, or pick another model.' }),
-        ),
-      )
-    const finish = parts.find(part => part._tag === 'Finish')
-    const answer = parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
+    const answered =
+      input.account === undefined ? yield* draftOnApi(kernel, input, content) : yield* draftOnAccount(kernel, input.model, input.account, content)
+    const answer = answered.text
     const drafted = readDraft(answer)
     if (Option.isNone(drafted))
       return yield* new SkillBenchFailure({
@@ -174,6 +194,6 @@ export const makeDraft = (services: {
       skill: skill.name,
       written: outcomes.flatMap(each => (each._tag === 'written' ? [{ id: each.id, file: each.file, kind: each.kind }] : [])),
       skipped: outcomes.flatMap(each => (each._tag === 'skipped' ? [{ id: each.id, reason: each.reason }] : [])),
-      costMicros: finish?.costMicros ?? 0,
+      costMicros: answered.costMicros,
     }
   })
