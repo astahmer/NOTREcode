@@ -87,6 +87,7 @@ export const localAuthors = Effect.fn('local authors')(function* (
         const known = yield* deps.store.hostRecord(thread).pipe(Effect.orElseSucceed(() => undefined))
         hosts.set(thread, known?.record.installation ?? ResourceIds.ownerOf(thread))
       }
+
       return hosts.get(thread)
     })
   const identified = (message: Message) =>
@@ -94,6 +95,7 @@ export const localAuthors = Effect.fn('local authors')(function* (
       const id = message.author.id
       if (message.author.kind !== 'agent' || !id.startsWith('agent:') || id.includes('@')) return message
       const host = yield* hostOf(message.thread)
+
       return host === undefined ? message : { ...message, author: { ...message.author, id: `${id}@${host}` } }
     })
   const names = new Map<string, string | undefined>()

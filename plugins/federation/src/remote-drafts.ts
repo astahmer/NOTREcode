@@ -48,11 +48,22 @@ const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
 
+/** What a draft call names, read once from its input: the thread a `drafts.open` names, the draft id the others name. */
+interface DraftTarget {
+  readonly thread: string | undefined
+  readonly draftId: string | undefined
+}
+
+const readTarget = (input: unknown): DraftTarget => ({
+  thread: Option.getOrUndefined(decodeOpenInput(input))?.thread,
+  draftId: Option.getOrUndefined(decodeDraftKeyed(input))?.draftId,
+})
+
 /**
  * A host answer in this installation's terms: the draft's thread is the shared resource id the caller knows the thread
  * by, never the host's own id, which names nothing here. Everything else is the host's answer as it sent it.
  */
-export const inResourceTerms = (json: Json, resource: string): Json => {
+const inResourceTerms = (json: Json, resource: string): Json => {
   const carries = Option.getOrUndefined(decodeCarriesDraft(json))
   const fields = Option.getOrUndefined(decodeJsonObject(json))
   const draft = fields === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(fields['draft']))
@@ -104,12 +115,13 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
         Effect.as(false),
         Effect.catch(error => Effect.succeed(error._tag === 'OperationFailed' && Option.isSome(decodeDraftNotFound(error.error)))),
       )
+
       if (foreign) remember(draft.id, resource)
       return foreign
     })
 
   /** A host answer that names a draft it may not: the open fails, and the page keeps a composer of its own. */
-  const refusedAnswer = (operation: AnyOperation, input: unknown, resource: string) => {
+  const refusedAnswer = (operation: AnyOperation, target: DraftTarget, resource: string) => {
     const decode = operation.error === undefined ? undefined : Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))
     const typed = decode?.({
       _tag: 'DraftStorageFailure',
@@ -119,19 +131,20 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
     return typed === undefined || Option.isNone(typed)
       ? failureOf(
           operation,
-          input,
+          target,
         )(new InvalidRecord({ reason: `the host answered ${operation.id} with a draft it may not name`, hint: 'ask the owner of the host' }))
       : typed.value
   }
 
   /** The resource a call routes to, or undefined to run it here. */
-  const resourceOf = (operation: string, input: unknown): Effect.Effect<string | undefined> =>
+  const resourceOf = (operation: string, target: DraftTarget): Effect.Effect<string | undefined> =>
     Effect.gen(function* () {
       if (operation === draftThreadOperation) {
-        const thread = Option.getOrUndefined(decodeOpenInput(input))?.thread
+        const thread = target.thread
         return thread !== undefined && (yield* options.routeOf(thread)) === 'remote' ? thread : undefined
       }
-      const draftId = Option.getOrUndefined(decodeDraftKeyed(input))?.draftId
+
+      const draftId = target.draftId
       const resource = draftId === undefined ? undefined : hosted.get(draftId)
       return resource !== undefined && (yield* options.routeOf(resource)) === 'remote' ? resource : undefined
     })
@@ -141,13 +154,14 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
    * without a peer call. That is what a guard's own lookup needs (members on this installation reads "no draft here" and
    * lets the host decide, where the person's grant and the host's guards apply).
    */
-  const absentForService = (operation: AnyOperation, input: unknown) =>
+  const absentForService = (operation: AnyOperation, target: DraftTarget) =>
     Effect.gen(function* () {
       const invocation = yield* Effect.serviceOption(CurrentInvocation)
+
       if (Option.isNone(invocation) || invocation.value.participant.kind !== 'service') return undefined
       return failureOf(
         operation,
-        input,
+        target,
       )(
         new UnknownResource({
           resource: 'draft',
@@ -162,11 +176,11 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
    * caller holds no grant or key for the thread (a guard's lookup reads that as a draft it cannot see here, so the host
    * decides); a storage failure naming the host otherwise. A refusal stays the caller's own kernel error.
    */
-  const failureOf = (operation: AnyOperation, input: unknown) => {
-    const draftId = Option.getOrUndefined(decodeDraftKeyed(input))?.draftId
+  const failureOf = (operation: AnyOperation, target: DraftTarget) => {
+    const draftId = target.draftId
     const decode = operation.error === undefined ? undefined : Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))
-    const typed = (value: unknown): unknown => (decode === undefined ? undefined : Option.getOrUndefined(decode(value)))
-    return (error: PeerError | OperationDenied): unknown => {
+    const typed = (value: Json) => (decode === undefined ? undefined : Option.getOrUndefined(decode(value)))
+    return (error: PeerError | OperationDenied) => {
       if (error._tag === 'OperationDenied') return error
       const sent = error._tag === 'PeerCallFailed' ? typed(error.error) : undefined
       if (sent !== undefined) return sent
@@ -190,14 +204,14 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
     }
   }
 
-  const decodeOutput = (operation: AnyOperation, input: unknown) => {
+  const decodeOutput = (operation: AnyOperation, target: DraftTarget) => {
     const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))
     return (json: Json) =>
       decode(json).pipe(
         Effect.mapError(error =>
           failureOf(
             operation,
-            input,
+            target,
           )(
             new InvalidRecord({
               reason: `the host answered ${operation.id} with a value this installation cannot read: ${error.message}`,
@@ -208,17 +222,14 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
       )
   }
 
-  const encodeInput = (operation: AnyOperation, input: unknown): Json => Schema.encodeSync(Schema.toCodecJson(operation.input))(input) as Json
+  /** The call's input as it travels, encoded only once the call is known to leave for the host. */
+  const encoderOf = (operation: AnyOperation) => Schema.encodeSync(Schema.toCodecJson(operation.input))
 
   return [
     contributeEach({
       select: operation => operation.id === draftThreadOperation || draftKeyedOperations.has(operation.id),
       build: operation => {
-        const call = (resource: string, input: unknown): ForwardedThreadCall => ({
-          thread: resource,
-          operation: operation.id,
-          input: encodeInput(operation, input),
-        })
+        const call = (resource: string, input: Json): ForwardedThreadCall => ({ thread: resource, operation: operation.id, input })
         if (operation.kind === 'subscription')
           return {
             phase: 'around',
@@ -227,16 +238,19 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
             wrap: next => input =>
               Stream.unwrap(
                 Effect.gen(function* () {
-                  const resource = yield* resourceOf(operation.id, input)
-                  // The kernel hands a subscription's around a stream; `Next` covers both kinds.
-                  if (resource === undefined) return next(input) as Stream.Stream<unknown, unknown, Kernel>
-                  const absent = yield* absentForService(operation, input)
+                  // SAFETY: the kernel hands a subscription's around a stream; `Next` covers both kinds.
+                  const local = () => next(input) as Stream.Stream<unknown, unknown, Kernel>
+                  const target = readTarget(input)
+                  const resource = yield* resourceOf(operation.id, target)
+                  if (resource === undefined) return local()
+                  const absent = yield* absentForService(operation, target)
                   if (absent !== undefined) return Stream.fail(absent)
-                  const stream = yield* options.watchPeer(call(resource, input))
+                  const stream = yield* options.watchPeer(call(resource, encoderOf(operation)(input)))
+
                   return stream.pipe(
-                    Stream.mapError(failureOf(operation, input)),
+                    Stream.mapError(failureOf(operation, target)),
                     Stream.map(json => inResourceTerms(json, resource)),
-                    Stream.mapEffect(decodeOutput(operation, input)),
+                    Stream.mapEffect(decodeOutput(operation, target)),
                   )
                 }),
               ),
@@ -247,16 +261,19 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
           band: 'outermost',
           wrap: next => input =>
             Effect.gen(function* () {
-              const resource = yield* resourceOf(operation.id, input)
-              if (resource === undefined) return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
-              const absent = yield* absentForService(operation, input)
+              // SAFETY: every draft operation but a subscription is unary, so the kernel hands its around an effect.
+              const local = () => next(input) as Effect.Effect<unknown, unknown, Kernel>
+              const target = readTarget(input)
+              const resource = yield* resourceOf(operation.id, target)
+              if (resource === undefined) return yield* local()
+              const absent = yield* absentForService(operation, target)
               if (absent !== undefined) return yield* Effect.fail(absent)
-              const answer = yield* options.callPeer(call(resource, input)).pipe(Effect.mapError(failureOf(operation, input)))
+              const answer = yield* options.callPeer(call(resource, encoderOf(operation)(input))).pipe(Effect.mapError(failureOf(operation, target)))
               const json = inResourceTerms(answer, resource)
               // Only an open maps a draft id; the other answers are about a draft already mapped and teach nothing.
               if (operation.id === draftThreadOperation && !(yield* accepted(json, resource)))
-                return yield* Effect.fail(refusedAnswer(operation, input, resource))
-              return yield* decodeOutput(operation, input)(json)
+                return yield* Effect.fail(refusedAnswer(operation, target, resource))
+              return yield* decodeOutput(operation, target)(json)
             }),
         }
       },

@@ -25,7 +25,7 @@ export const presenceWatchOperation = 'presence.watch'
  */
 export const presenceLeaseOperations: ReadonlySet<string> = new Set([presenceWatchOperation, 'presence.leave', 'presence.typing'])
 /** The caller's own presence choices, read here before a lease or a keystroke leaves for the host (M75). */
-export const presenceVisibilityOperation = 'presence.visibility'
+const presenceVisibilityOperation = 'presence.visibility'
 /** The view a co-editor's tab follows on the host (`peers.thread.watch`). */
 export const presenceFollowOperation = 'presence.changed'
 export const presenceThreadOperations: ReadonlySet<string> = new Set([...presenceLeaseOperations, presenceFollowOperation])
@@ -37,7 +37,7 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
 
 /** A host presence answer in this installation's terms: the thread is the resource id, never the host's own id. */
-export const presenceInResourceTerms = (json: Json, resource: string): Json => {
+const presenceInResourceTerms = (json: Json, resource: string): Json => {
   const fields = Option.getOrUndefined(decodeJsonObject(json))
   if (fields === undefined || fields['thread'] !== ResourceIds.parse(resource)?.thread) return json
   return { ...fields, thread: resource }
@@ -53,11 +53,11 @@ export interface PresenceRouteOptions {
 
 /** The routes for one installation: an around per presence operation of a thread, ahead of the local plugin's impl. */
 export const remotePresenceContributions = (options: PresenceRouteOptions): ReadonlyArray<EachContribution> => {
-  /** The resource a call routes to, or undefined to keep it here. */
-  const resourceOf = (input: unknown): Effect.Effect<string | undefined, never, Kernel> =>
+  /** The resource a call naming `thread` routes to, or undefined to keep it here. */
+  const resourceOf = (thread: string | undefined): Effect.Effect<string | undefined, never, Kernel> =>
     Effect.gen(function* () {
-      const thread = Option.getOrUndefined(decodeThreadInput(input))?.thread
       if (thread === undefined || (yield* options.routeOf(thread)) !== 'remote') return undefined
+
       return (yield* options.coEditor(thread)) ? thread : undefined
     })
 
@@ -76,7 +76,7 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
   })
 
   /** What leaves for the host: an Invisible person's lease marked so, and its typing as never started. */
-  const forwardedInput = (operation: AnyOperation, input: unknown): Effect.Effect<unknown, never, Kernel> =>
+  const forwardedInput = <I>(operation: AnyOperation, input: I): Effect.Effect<I, never, Kernel> =>
     operation.id !== presenceWatchOperation && operation.id !== 'presence.typing'
       ? Effect.succeed(input)
       : Effect.map(invisibleHere, invisible => {
@@ -90,8 +90,8 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
    */
   const failureOf = (operation: AnyOperation) => {
     const decode = operation.error === undefined ? undefined : Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))
-    const typed = (value: unknown): unknown => (decode === undefined ? undefined : Option.getOrUndefined(decode(value)))
-    return (error: PeerError | OperationDenied): unknown => {
+    const typed = (value: Json) => (decode === undefined ? undefined : Option.getOrUndefined(decode(value)))
+    return (error: PeerError | OperationDenied) => {
       if (error._tag === 'OperationDenied') return error
       const sent = error._tag === 'PeerCallFailed' ? typed(error.error) : undefined
       return (
@@ -121,17 +121,14 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
       )
   }
 
-  const encodeInput = (operation: AnyOperation, input: unknown): Json => Schema.encodeSync(Schema.toCodecJson(operation.input))(input) as Json
+  /** The call's input as it travels, encoded only once the call is known to leave for the host. */
+  const encoderOf = (operation: AnyOperation) => Schema.encodeSync(Schema.toCodecJson(operation.input))
 
   return [
     contributeEach({
       select: operation => presenceThreadOperations.has(operation.id),
       build: operation => {
-        const call = (resource: string, input: unknown): ForwardedThreadCall => ({
-          thread: resource,
-          operation: operation.id,
-          input: encodeInput(operation, input),
-        })
+        const call = (resource: string, input: Json): ForwardedThreadCall => ({ thread: resource, operation: operation.id, input })
         if (operation.kind === 'subscription')
           return {
             phase: 'around',
@@ -140,10 +137,12 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
             wrap: next => input =>
               Stream.unwrap(
                 Effect.gen(function* () {
-                  const resource = yield* resourceOf(input)
-                  // The kernel hands a subscription's around a stream; `Next` covers both kinds.
-                  if (resource === undefined) return next(input) as Stream.Stream<unknown, unknown, Kernel>
-                  const stream = yield* options.watchPeer(call(resource, input))
+                  // SAFETY: the kernel hands a subscription's around a stream; `Next` covers both kinds.
+                  const local = () => next(input) as Stream.Stream<unknown, unknown, Kernel>
+                  const resource = yield* resourceOf(Option.getOrUndefined(decodeThreadInput(input))?.thread)
+                  if (resource === undefined) return local()
+                  const stream = yield* options.watchPeer(call(resource, encoderOf(operation)(input)))
+
                   return stream.pipe(
                     Stream.mapError(failureOf(operation)),
                     Stream.map(json => presenceInResourceTerms(json, resource)),
@@ -158,10 +157,12 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
           band: 'outermost',
           wrap: next => input =>
             Effect.gen(function* () {
-              const resource = yield* resourceOf(input)
-              if (resource === undefined) return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
+              // SAFETY: every presence operation but a subscription is unary, so the kernel hands its around an effect.
+              const local = () => next(input) as Effect.Effect<unknown, unknown, Kernel>
+              const resource = yield* resourceOf(Option.getOrUndefined(decodeThreadInput(input))?.thread)
+              if (resource === undefined) return yield* local()
               const forwarded = yield* forwardedInput(operation, input)
-              const answer = yield* options.callPeer(call(resource, forwarded)).pipe(Effect.mapError(failureOf(operation)))
+              const answer = yield* options.callPeer(call(resource, encoderOf(operation)(forwarded))).pipe(Effect.mapError(failureOf(operation)))
               return yield* decodeOutput(operation)(presenceInResourceTerms(answer, resource))
             }),
         }
