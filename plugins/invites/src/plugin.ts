@@ -244,7 +244,9 @@ type RelayAsk = (typeof RelayAsks.Type.asks)[number]
 const decodeAskThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }))
 const decodeAskDecided = Schema.decodeUnknownOption(Schema.Struct({ ask: Schema.NullOr(Schema.Struct({ id: Schema.String })) }))
 const decodeOpened = Schema.decodeUnknownOption(
-  Schema.Struct({ opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String }))) }),
+  Schema.Struct({
+    opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String, by: Schema.optionalKey(Schema.String) }))),
+  }),
 )
 const decodeManagers = Schema.decodeUnknownOption(Schema.Struct({ managers: Schema.Array(Schema.String) }))
 /** The event id one manager's copy of a phone's request rides under; the source key (dedupe) stays shared, so one resolve closes all. */
@@ -1053,12 +1055,29 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return { thread: thread ?? null, invites, phones: true, ...(askLink === undefined ? {} : { askLink }) }
         })
 
-      /** M63: the link phones ask on while this thread is open to requests, for Share's open state after a reload. */
+      /**
+       * M63: the link phones ask on while this thread is open to requests, for Share's open state after a reload. Only
+       * while whoever opened it still manages the thread: past that every phone reads the link closed (`relayAsked`), so
+       * Share reads it closed too, and its Open takes the link over.
+       */
       const openAskLink = (thread: string) =>
-        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('devices.asks', { threads: [thread] })).pipe(
-          Effect.map(output => Option.getOrUndefined(Option.flatMap(decodeOpened(output), found => Option.fromNullishOr(found.opened?.[0]?.link)))),
-          // A relay that cannot say leaves the row closed, which Open again answers with the same link.
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('devices.asks', { threads: [thread] })
+          const open = Option.getOrUndefined(Option.flatMap(decodeOpened(output), found => Option.fromNullishOr(found.opened?.[0])))
+          if (open === undefined) return undefined
+          if (open.by !== undefined) yield* openerManages(thread, open.by, `invite-ask-link:${thread}`)
+          return open.link
+        }).pipe(
+          // A relay that cannot say, or an opener who no longer manages, leaves the row closed; Open answers with the link.
           Effect.orElseSucceed(() => undefined),
+        )
+
+      /** Whether whoever opened a thread to phone requests still manages it, checked as they would be calling. */
+      const openerManages = (thread: string, openedBy: string, correlationId: string) =>
+        requireManage(thread).pipe(
+          withInvocation({ participant: { id: openedBy, kind: 'human' }, scope: { thread }, correlationId: correlationId.slice(0, 200) }),
+          Effect.provideService(CallerGrant, undefined),
         )
 
       /**
@@ -1518,14 +1537,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           // The thread stays open after its opener lost manage on it (unshared, or sharing turned off): a request raised to
           // them would leak the phone's name and words to someone who can no longer decide it, and wait for nobody. Refused
           // here, the relay ends it and the phone reads the same closed link as a thread nobody opened.
-          yield* requireManage(input.thread).pipe(
-            withInvocation({
-              participant: { id: input.openedBy, kind: 'human' },
-              scope: { thread: input.thread },
-              correlationId: inviteJoinDedupeKey(input.id),
-            }),
-            Effect.provideService(CallerGrant, undefined),
-          )
+          yield* openerManages(input.thread, input.openedBy, inviteJoinDedupeKey(input.id))
           const at = yield* now
           const thread = askThreadLabel(input.thread, yield* titleAs(input.openedBy, input.thread, input.id))
           const verb = askVerbOf(input.role)

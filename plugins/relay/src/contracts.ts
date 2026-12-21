@@ -340,10 +340,11 @@ export const devicesAsks = defineOperation({
   output: Schema.Struct({
     asks: Schema.Array(RelayAsk),
     /**
-     * M63: of the threads named, those open to requests and the link phones ask on, so Share shows the open state and
-     * its link again after a reload. Absent when no thread was named or the relay has no URL to link to.
+     * M63: of the threads named, those open to requests, the link phones ask on and who opened it, so Share shows the
+     * open state and its link again after a reload, and reads it closed once that person no longer manages the thread
+     * (the phones read it closed then). Absent when no thread was named or the relay has no URL to link to.
      */
-    opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String }))),
+    opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String, by: Schema.String }))),
   }),
   error: RelayFailure,
 })

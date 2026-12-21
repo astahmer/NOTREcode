@@ -818,8 +818,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const appUrl = options.appUrl
               const url = options.url
               if (input.threads === undefined || appUrl === undefined || url === undefined) return { asks }
-              const opened = yield* Effect.filter(input.threads, thread => Effect.map(store.askOpener(thread), opener => opener !== undefined))
-              return { asks, opened: opened.map(thread => ({ thread, link: askLinkOf(appUrl, url, thread) })) }
+              const opened = yield* Effect.forEach(input.threads, thread =>
+                Effect.map(store.askOpener(thread), by => (by === undefined ? [] : [{ thread, link: askLinkOf(appUrl, url, thread), by }])),
+              )
+              return { asks, opened: opened.flat() }
             }),
         }),
         contribute(devicesAskDecide).impl({

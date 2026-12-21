@@ -516,4 +516,33 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
       ),
     30_000,
   )
+
+  it.live(
+    'Share reads a thread closed once whoever opened it to requests no longer manages it, as the phones do, and opening it again works',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'sam', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(withInvocation(sam))
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, opened.link ?? '')
+
+          // Sam's link raises nothing once Sam stops managing the thread, so Share must not read it as open: the owner
+          // would wait on requests no phone can make.
+          yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'sam' }).pipe(asRoot)
+          assert.isUndefined((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, 'Share reads it closed')
+
+          // Open to phone requests from Share then takes it over, and the next phone is raised to the owner.
+          const reopened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, reopened.link ?? '')
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(reopened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          assert.strictEqual(waiting?.matchCode, phone.code)
+        }),
+      ),
+    30_000,
+  )
 })
