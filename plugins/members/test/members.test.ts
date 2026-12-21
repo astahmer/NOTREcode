@@ -14,6 +14,7 @@ import {
   membersUpdate,
   orgsCreate,
   orgsList,
+  orgsRolesRemove,
   orgsRolesSet,
   threadsAccess,
   threadsShare,
@@ -206,6 +207,32 @@ describe('members', () => {
       const unknown = yield* Effect.flip(kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'ghost' }).pipe(withInvocation(root)))
       assert.strictEqual(why(unknown), 'invalid')
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // M52 put Save role and Delete in Settings › Members, hidden from whoever is not an owner or admin; the server is what
+  // keeps the right, since a page can call either operation with the button hidden. A custom role that lists every
+  // operation (`*`) is still not admin: what it may call on shared threads is not who may change the organization.
+  it.effect('only an owner or admin defines or removes a custom role, whatever the caller’s own role lists', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'everything', operations: ['*'] }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'everything' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'unused', operations: ['messages.list'] }).pipe(withInvocation(root))
+      for (const [who, caller] of [
+        ['alice (member)', alice],
+        ['bob (viewer)', bob],
+        ['carol (custom role listing *)', carol],
+      ] as const) {
+        const set = yield* Effect.flip(kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['*'] }).pipe(withInvocation(caller)))
+        assert.strictEqual(why(set), 'forbidden', `${who} defined a role`)
+        const removed = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(caller)))
+        assert.strictEqual(why(removed), 'forbidden', `${who} removed a role`)
+      }
+      // The role nobody holds is still there, and an owner may remove it; one held by carol is refused even to the owner.
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(root))).removed)
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'everything' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(held), 'conflict')
+    }).pipe(Effect.provide(database)),
   )
 
   it.effect('an invitation code makes the caller a member once', () =>
