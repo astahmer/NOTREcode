@@ -96,15 +96,22 @@ const rememberShown = (draftId: string, shown: Shown) => {
 }
 
 /**
- * The Yjs client that brings `text` into a draft at `vector`: the same for every page that brings the same text into the
- * same state, so two tabs restoring one kept draft write identical items and the draft holds it once (D178). FNV-1a,
+ * The Yjs client that brings `text` into a draft at `base`: the same for every page that brings the same text into the
+ * same state, so two tabs restoring one kept draft write identical items and the draft holds it once (D178). The state
+ * is its Yjs snapshot, the deletions with the clocks: a deletion moves no clock, so two pages at one state vector can
+ * hold different texts, and one client writing two different edits would split the pages from the server. FNV-1a,
  * never 0.
  */
-const broughtInClient = (draftId: string, vector: Map<number, number>, text: string): number => {
-  const entries = [...vector].sort(([left], [right]) => left - right).map(([client, clock]) => `${String(client)}:${String(clock)}`)
-  const key = `${draftId}\n${entries.join(',')}\n${text}`
+const broughtInClient = (draftId: string, base: Uint8Array, text: string): number => {
   let hash = 0x811c9dc5
-  for (let index = 0; index < key.length; index += 1) hash = Math.imul(hash ^ key.charCodeAt(index), 0x01000193)
+  const mix = (code: number) => {
+    hash = Math.imul(hash ^ code, 0x01000193)
+  }
+  for (let index = 0; index < draftId.length; index += 1) mix(draftId.charCodeAt(index))
+  mix(0x10000)
+  for (const byte of base) mix(byte)
+  mix(0x10001)
+  for (let index = 0; index < text.length; index += 1) mix(text.charCodeAt(index))
   return hash >>> 0 || 1
 }
 
@@ -477,12 +484,12 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
    * build merges it as any other.
    */
   const bringIn = (base: Shown, local: string) => {
-    const vector = Y.decodeStateVector(Y.encodeStateVectorFromUpdate(base.state))
-    const client = broughtInClient(draftId, vector, local)
     const scratch = new Y.Doc()
-    // A client the draft already knows (one chance in four billion) would be extended by another writer: a fresh one.
-    if (!vector.has(client) && Y.getState(doc.store, client) === 0 && client !== doc.clientID) scratch.clientID = client
     Y.applyUpdate(scratch, base.state, remote)
+    const client = broughtInClient(draftId, Y.encodeSnapshot(Y.snapshot(scratch)), local)
+    // A client the draft already knows (one chance in four billion) would be extended by another writer: a fresh one.
+    // Set before the edit and after the base is in: only the edit is written under it.
+    if (Y.getState(scratch.store, client) === 0 && Y.getState(doc.store, client) === 0 && client !== doc.clientID) scratch.clientID = client
     const scratchText = scratch.getText(draftTextName)
     const diff = textDiff(scratchText.toString(), local)
     scratch.transact(() => {

@@ -6,7 +6,7 @@ import { CurrentInvocation, withInvocation, type Invocation } from '@notrecode/k
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Schedule, Stream } from 'effect'
-import { draftsGet, draftsOpen, draftsWatch } from '../src/contracts.ts'
+import { draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../src/contracts.ts'
 import { draftsPlugin } from '../src/plugin.ts'
 import type { SharedPresence } from '../src/ui/composer-cursors.ts'
 import { bindWhenShared } from '../src/ui/composer-presence.ts'
@@ -45,6 +45,13 @@ const browserOf = (options: { readonly kernel: KernelShape; readonly id: string;
     invokeById: (operation, input) => options.kernel.invokeEncoded(operation, input).pipe(withInvocation(invocation)),
   }
 }
+
+/** A browser whose edits wait for `sent` before they leave, as a slow network delivers them late. */
+const slowSender = (client: SharedComposerClient, sent: Deferred.Deferred<void>): SharedComposerClient => ({
+  ...client,
+  invoke: (operation, input) =>
+    operation.id === draftsUpdate.id ? Deferred.await(sent).pipe(Effect.andThen(client.invoke(operation, input))) : client.invoke(operation, input),
+})
 
 type Field = HTMLTextAreaElement & { readonly composing: boolean }
 
@@ -460,6 +467,45 @@ describe('the shared composer writes each text once', () => {
         yield* bound(alice)
         yield* roundTrips
         yield* settled(kernel, 'thread-back', '', [alice, bob])
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'two pages bringing the same text into drafts that differ only by a deletion stay in step with the server',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        // Bob's desktop types first; his phone comes later.
+        const desk = composerDom()
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: desk, thread: 'thread-deleted' })
+        yield* bound(desk)
+        typeInto(desk.field, 'abc')
+        yield* roundTrips
+        assert.strictEqual(yield* serverText(kernel, 'thread-deleted'), 'abc')
+
+        // Alice's page brings in what she typed alone; its edit is still on the way when Bob's desktop deletes a letter.
+        const alice = composerDom()
+        typeInto(alice.field, 'abcd')
+        const sent = yield* Deferred.make<void>()
+        yield* bind({ client: slowSender(browserOf({ kernel, id: 'alice' }), sent), dom: alice, thread: 'thread-deleted' })
+        yield* bound(alice)
+        desk.field.value = 'ab'
+        desk.field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }))
+        yield* roundTrips
+        assert.strictEqual(yield* serverText(kernel, 'thread-deleted'), 'ab')
+
+        // Bob's phone holds the same text and opens the draft now: a deletion moves no Yjs clock, so both pages bring
+        // their text into what looks like one state, yet each diffs it against a different text.
+        const bob = composerDom()
+        typeInto(bob.field, 'abcd')
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-deleted' })
+        yield* bound(bob)
+        yield* Deferred.succeed(sent, undefined)
+        yield* roundTrips
+        yield* roundTrips
+        const server = yield* serverText(kernel, 'thread-deleted')
+        assert.deepStrictEqual([alice.field.value, bob.field.value, desk.field.value], [server, server, server], 'every page shows the server’s draft')
       }).pipe(Effect.scoped, Effect.provide(database)),
     15_000,
   )
