@@ -43,6 +43,7 @@ const notre = (where: Installation, args: ReadonlyArray<string>) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         assert.strictEqual(Number(exitCode), 0, `notre ${args[0]} on ${where.name}: ${stderr}`)
         return stdout
       }),
@@ -120,6 +121,7 @@ describe('two notre serve processes: thread operations on a shared thread (multi
                 sharing: true,
               }),
             )
+
             const token = `${person}-${WallClock.randomId()}`
             return {
               name,

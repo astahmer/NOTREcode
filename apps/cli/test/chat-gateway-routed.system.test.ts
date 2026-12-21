@@ -72,6 +72,7 @@ const fakeDiscord = Effect.gen(function* () {
         const url = new URL(request.url, 'http://fixture')
         calls.push({ method: request.method, path: `${url.pathname}${url.search}` })
         const body = Option.getOrUndefined(yield* Effect.option(request.json))
+
         const content = typeof body === 'object' && body !== null && 'content' in body ? String(body.content) : ''
         const path = url.pathname
         if (path === '/users/@me') return HttpServerResponse.jsonUnsafe({ id: bot, username: 'notre' })
@@ -153,6 +154,9 @@ const fakeDiscord = Effect.gen(function* () {
   return { baseUrl, calls, human, posted }
 })
 
+/** A frame the bot's connection sends the Gateway: its opcode is all the fake reads. */
+const decodeFrame = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ op: Schema.Number })))
+
 /**
  * Discord's Gateway on a loopback WebSocket: hello, then READY for whoever identifies, then every dispatch the test sends
  * to each identified session. Counting sessions is how the test sees that only one server holds the bot's Gateway.
@@ -174,7 +178,7 @@ const fakeGateway = Effect.gen(function* () {
             yield* send(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } }))
             const handle = (text: string) =>
               Effect.gen(function* () {
-                const frame = JSON.parse(text) as { readonly op: number }
+                const frame = decodeFrame(text)
                 if (frame.op === 1) return yield* send(JSON.stringify({ op: 11 }))
                 if (frame.op !== 2) return
                 identified.count += 1
@@ -200,6 +204,7 @@ const fakeGateway = Effect.gen(function* () {
   )
   const address = server.address
   if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 address, got ${address._tag}`))
+
   /** One `MESSAGE_CREATE` to every session, as Discord sends a guild message to the bot's connection. */
   const dispatch = (message: StoredMessage) =>
     Effect.forEach(
@@ -212,6 +217,15 @@ const fakeGateway = Effect.gen(function* () {
     )
   return { url: `ws://127.0.0.1:${address.port}/?v=10&encoding=json`, dispatch, identified, sessions }
 })
+
+/** The chat-bridge settings that set the two servers apart: how each reaches the platform, and which one a new post prefers. */
+interface Routing {
+  readonly routingPriority: number
+  readonly transport: 'gateway' | 'relay'
+  readonly gatewayUrl?: string
+  readonly relayUrl?: string
+  readonly routedFailoverMs?: number
+}
 
 interface Server {
   readonly name: 'A' | 'B'
@@ -272,6 +286,7 @@ const holding = (server: Server, text: string) =>
     const listed = yield* notre(server, ['threads', 'list', '--json'])
     const ids = [...new Set([...listed.matchAll(/"id":\s*"([0-9a-f-]{36})"/gu)].map(match => match[1] ?? ''))]
     const pages = yield* Effect.forEach(ids, id => notre(server, ['threads', 'messages', id, '--json']))
+
     return pages.find(page => page.includes(text))
   })
 
@@ -301,6 +316,7 @@ const notre = (server: Server, args: ReadonlyArray<string>) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         assert.strictEqual(Number(exitCode), 0, `notre ${args.join(' ')} on ${server.name}: ${stderr}`)
         return stdout
       }),
@@ -319,7 +335,7 @@ describe('two notre serve processes on one Discord bot, one holding its Gateway 
         const gateway = yield* fakeGateway
         const relayToken = 'relay-token-m60'
 
-        const installation = (name: 'A' | 'B', settings: Record<string, unknown>, answer: string) =>
+        const installation = (name: 'A' | 'B', settings: Routing, answer: string) =>
           Effect.gen(function* () {
             const home = path.join(root, name, 'home')
             const project = path.join(root, name, 'project')
@@ -344,6 +360,7 @@ describe('two notre serve processes on one Discord bot, one holding its Gateway 
                 },
               }),
             )
+
             return {
               name,
               home,

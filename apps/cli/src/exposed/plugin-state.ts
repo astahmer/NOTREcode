@@ -45,7 +45,7 @@ export type PluginState = 'absent' | 'enabled' | 'disabled' | 'builtin-off' | 's
 export type OffState = 'disabled' | 'builtin-off' | 'solo-off'
 
 /** Whether a state is one the guard refuses a command for. */
-export const isOffState = (state: PluginState): state is OffState => state === 'disabled' || state === 'builtin-off' || state === 'solo-off'
+const isOffState = (state: PluginState): state is OffState => state === 'disabled' || state === 'builtin-off' || state === 'solo-off'
 
 /** One plugin's config entry: its switch, and, for a built-in, the config its `enabledWhen` reads. */
 const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
@@ -197,6 +197,7 @@ const builtinPluginState = Effect.fn('builtin plugin state')(function* (options:
     Effect.promise(() => import('./builtin-condition.ts')),
     module => module.loadsOnThisHome({ id: options.id, project: options.project }),
   )
+
   return loads ? ('absent' as const) : ('solo-off' as const)
 })
 
@@ -303,15 +304,15 @@ export const offOwnerOf = (
  * (`notre threads list`: threads' group, where members exposes `threads.share`) reads no config and asks nothing of the
  * home's sharing. Only these lines pay for the solo check a known command otherwise skips (multiplayer M36).
  */
-export const spellsAPeoplePlugin = (words: ReadonlyArray<string>): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const people = new Set((yield* builtinPlacements).filter(each => each.people).map(each => each.id))
-    if (people.size === 0) return false
-    const spelled = (yield* placements).filter(placement => spells(placement.words, words))
-    const longest = Math.max(0, ...spelled.map(placement => placement.words.length))
-    const matched = spelled.filter(placement => placement.words.length === longest)
-    return matched.length > 0 && matched.every(placement => people.has(placement.plugin))
-  })
+export const spellsAPeoplePlugin = Effect.fn('spells a people plugin')(function* (words: ReadonlyArray<string>): Effect.fn.Return<boolean> {
+  const people = new Set((yield* builtinPlacements).filter(each => each.people).map(each => each.id))
+  if (people.size === 0) return false
+  const spelled = (yield* placements).filter(placement => spells(placement.words, words))
+  const longest = Math.max(0, ...spelled.map(placement => placement.words.length))
+  const matched = spelled.filter(placement => placement.words.length === longest)
+
+  return matched.length > 0 && matched.every(placement => people.has(placement.plugin))
+})
 
 /**
  * Whether this installation's config names a plugin of its own: any `plugins.builtin.<id>` or `plugins.installed.<id>`
@@ -345,12 +346,12 @@ export const configNamesPlugins = Effect.gen(function* () {
   )
 }).pipe(Effect.orElseSucceed(() => false))
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: Schema.Json | undefined): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The `config.<field>` a built-in's entry holds in one document: its own `plugins.builtin`, or an embedded snapshot's. */
-const namesField = (document: unknown, id: string, field: string): boolean => {
+const namesField = (document: Schema.Json | undefined, id: string, field: string): boolean => {
   if (!isObject(document)) return false
-  const settings = (config: unknown) => {
+  const settings = (config: Schema.Json | undefined) => {
     if (!isObject(config) || !isObject(config['plugins']) || !isObject(config['plugins']['builtin'])) return false
     const entry = config['plugins']['builtin'][id]
     return isObject(entry) && isObject(entry['config']) && entry['config'][field] !== undefined && entry['config'][field] !== null
@@ -364,7 +365,7 @@ const namesField = (document: unknown, id: string, field: string): boolean => {
 }
 
 /** The profile names a document picks: a config file's `profile.default` and `profile.projects`. */
-const picksOf = (document: unknown): ReadonlyArray<unknown> =>
+const picksOf = (document: Schema.Json | undefined): ReadonlyArray<Schema.Json | undefined> =>
   isObject(document) && isObject(document['profile'])
     ? [document['profile']['default'], ...(isObject(document['profile']['projects']) ? Object.values(document['profile']['projects']) : [])]
     : []
@@ -373,7 +374,7 @@ const picksOf = (document: unknown): ReadonlyArray<unknown> =>
  * The profiles a profile document composes: its `extends`, and its `use` entries without a `[part]` suffix. A
  * `<origin>/<name>` entry names one of its own embedded snapshots, which `namesField` already reads.
  */
-const composedOf = (document: unknown): ReadonlyArray<unknown> =>
+const composedOf = (document: Schema.Json | undefined): ReadonlyArray<Schema.Json | undefined> =>
   isObject(document)
     ? [
         document['extends'],
@@ -393,20 +394,17 @@ const profileName = (name: unknown): name is string => typeof name === 'string' 
  * the chosen one only extends loads at boot as well, so the walk follows the composition rather than refuse it. Read,
  * never booted.
  */
-export const builtinConfigNames = (options: {
-  readonly id: string
-  readonly field: string
-}): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
+export const builtinConfigNames = Effect.fn('builtin config names')(
+  function* (options: { readonly id: string; readonly field: string }) {
     const where = yield* locate
     const path = yield* Path.Path
     const parse = (file: string) =>
       Effect.map(readJson(file), text =>
-        Option.isNone(text) ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text.value)),
+        Option.isNone(text) ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text.value)),
       )
     const installation = yield* parse(path.join(where.home, 'config.json'))
     const project = yield* parse(path.join(where.project, '.notrecode', 'config.json'))
-    const documents: Array<unknown> = [installation, project]
+    const documents: Array<Schema.Json | undefined> = [installation, project]
     const seen = new Set<string>()
     let next = [
       ...(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>()))).pipe(Option.toArray),
@@ -427,4 +425,6 @@ export const builtinConfigNames = (options: {
     if (next.some(name => !seen.has(name))) return true
 
     return documents.some(document => namesField(document, options.id, options.field))
-  }).pipe(Effect.orElseSucceed(() => true))
+  },
+  Effect.orElseSucceed(() => true),
+)

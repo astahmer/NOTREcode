@@ -248,7 +248,8 @@ describe('notre inbox email on an installation without email', () => {
         const path = yield* Path.Path
         const profiles = path.join(dirs.home, 'profiles')
         yield* (yield* FileSystem.FileSystem).makeDirectory(profiles, { recursive: true })
-        const profile = (name: string, rest: object) => JSON.stringify({ format: 'notrecode.profile', version: 1, name, ...rest })
+        const profile = (name: string, rest: { readonly config?: Schema.Json; readonly extends?: string }) =>
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name, ...rest })
         yield* dirs.writeFile(path.join(profiles, 'mail.json'), profile('mail', { config: { plugins: { builtin: { inbox: { config: { email: relay } } } } } }))
         yield* dirs.writeFile(path.join(profiles, 'daily.json'), profile('daily', { extends: 'mail' }))
         yield* dirs.writeFile(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'daily' } }))

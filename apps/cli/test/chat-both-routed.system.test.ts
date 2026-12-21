@@ -1,9 +1,10 @@
-import { createHmac } from 'node:crypto'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Stream } from 'effect'
+import { Mac, SecureRandom } from 'effect/crypto'
+import { Hex } from 'effect/encoding'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -75,6 +76,7 @@ const fakeDiscord = Effect.gen(function* () {
         const url = new URL(request.url, 'http://fixture')
         calls.push({ method: request.method, path: `${url.pathname}${url.search}` })
         const body = Option.getOrUndefined(yield* Effect.option(request.json))
+
         const content = typeof body === 'object' && body !== null && 'content' in body ? String(body.content) : ''
         const path = url.pathname
         if (path === '/users/@me') return HttpServerResponse.jsonUnsafe({ id: bot, username: 'notre' })
@@ -156,6 +158,9 @@ const fakeDiscord = Effect.gen(function* () {
   return { baseUrl, calls, human, posted }
 })
 
+/** A frame the bot's connection sends the Gateway: its opcode is all the fake reads. */
+const decodeFrame = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ op: Schema.Number })))
+
 /**
  * Discord's Gateway on a loopback WebSocket: hello, then READY for whoever identifies, then every dispatch the test sends
  * to each identified session. Counting sessions is how the test sees that only one server holds the bot's Gateway.
@@ -177,7 +182,7 @@ const fakeGateway = Effect.gen(function* () {
             yield* send(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } }))
             const handle = (text: string) =>
               Effect.gen(function* () {
-                const frame = JSON.parse(text) as { readonly op: number }
+                const frame = decodeFrame(text)
                 if (frame.op === 1) return yield* send(JSON.stringify({ op: 11 }))
                 if (frame.op !== 2) return
                 identified.count += 1
@@ -203,6 +208,7 @@ const fakeGateway = Effect.gen(function* () {
   )
   const address = server.address
   if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 address, got ${address._tag}`))
+
   /** One `MESSAGE_CREATE` to every session, as Discord sends a guild message to the bot's connection. */
   const dispatch = (message: StoredMessage) =>
     Effect.forEach(
@@ -225,6 +231,11 @@ interface SlackMessage {
   readonly text: string
 }
 
+const utf8 = new TextEncoder()
+
+/** A request body the fake reads fields from: a JSON object, or nothing for any other body. */
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
 /**
  * Slack's Web API on a loopback socket, the channel kept in memory: who the bot is, people, posting (in a thread or
  * not), private lines, links, a thread's replies and the channel's history, and answers at a `response_url`.
@@ -233,7 +244,7 @@ const fakeSlack = Effect.gen(function* () {
   const messages: Array<SlackMessage> = []
   const ephemerals: Array<{ readonly user: string; readonly thread_ts?: string; readonly text: string }> = []
   const responses: Array<{ readonly text: string }> = []
-  let clock = Math.floor(Date.now() / 1_000)
+  let clock = Math.floor((yield* Clock.currentTimeMillis) / 1_000)
   const nextTs = () => `${++clock}.000100`
   const context = yield* Layer.build(NodeHttpServer.layerTest)
   const url = yield* Effect.gen(function* () {
@@ -242,8 +253,11 @@ const fakeSlack = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const address = new URL(request.url, 'http://fixture')
         const read = request.method === 'POST' ? Option.getOrUndefined(yield* Effect.option(request.json)) : undefined
-        const body = (typeof read === 'object' && read !== null ? read : {}) as Record<string, unknown>
-        const field = (name: string) => (typeof body[name] === 'string' ? (body[name] as string) : undefined)
+        const body = Option.getOrElse(decodeJsonObject(read), (): Schema.JsonObject => ({}))
+        const field = (name: string) => {
+          const value = body[name]
+          return typeof value === 'string' ? value : undefined
+        }
         const params = Object.fromEntries(address.searchParams)
         const json = HttpServerResponse.jsonUnsafe
         if (address.pathname.startsWith('/respond/')) {
@@ -312,23 +326,33 @@ const fakeSlack = Effect.gen(function* () {
 })
 
 /** Slack's signature over one body, as the Request URL checks it: `v0=` and the HMAC of `v0:<timestamp>:<body>`. */
-const signed = (body: string, contentType: string) => {
-  const timestamp = String(Math.floor(Date.now() / 1_000))
-  const signature = `v0=${createHmac('sha256', signingSecret).update(`v0:${timestamp}:${body}`).digest('hex')}`
-  return { 'content-type': contentType, 'x-slack-request-timestamp': timestamp, 'x-slack-signature': signature }
-}
+const signed = (body: string, contentType: string) =>
+  Effect.gen(function* () {
+    const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1_000))
+    const mac = yield* Mac.Mac
+    const key = yield* Mac.key(Mac.hmacSha256, utf8.encode(signingSecret))
+    const tag = yield* mac.sign(key, utf8.encode(`v0:${timestamp}:${body}`))
+
+    return { 'content-type': contentType, 'x-slack-request-timestamp': timestamp, 'x-slack-signature': `v0=${Hex.encode(tag)}` }
+  }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))))
 
 /** Slack delivering to A's one Request URL: a message event (JSON) or a slash command (a form). */
 const toRequestUrl = (body: string, contentType: string) =>
-  Effect.tryPromise(async () => {
-    const started = Date.now()
-    const response = await fetch(`http://127.0.0.1:${hubPort}/chat-bridge/events/slack`, {
-      method: 'POST',
-      headers: signed(body, contentType),
-      body,
-      signal: AbortSignal.timeout(10_000),
+  Effect.gen(function* () {
+    const headers = yield* signed(body, contentType)
+    const started = yield* Clock.currentTimeMillis
+    const answer = yield* Effect.tryPromise(async () => {
+      const response = await fetch(`http://127.0.0.1:${hubPort}/chat-bridge/events/slack`, {
+        method: 'POST',
+        headers,
+        body,
+        signal: AbortSignal.timeout(10_000),
+      })
+      return { status: response.status, text: await response.text() }
     })
-    return { status: response.status, text: await response.text(), ms: Date.now() - started }
+    const ended = yield* Clock.currentTimeMillis
+
+    return { ...answer, ms: ended - started }
   })
 
 const deliver = (message: SlackMessage) =>
@@ -343,6 +367,14 @@ const deliver = (message: SlackMessage) =>
     }),
     'application/json',
   )
+
+/** The chat-bridge settings that set the two servers apart: how each reaches the platform, and which one a new post prefers. */
+interface Routing {
+  readonly routingPriority: number
+  readonly transport: 'gateway' | 'relay'
+  readonly gatewayUrl?: string
+  readonly relayUrl?: string
+}
 
 interface Server {
   readonly name: 'A' | 'B'
@@ -417,7 +449,7 @@ describe('two notre serve processes on one installation bridging Discord and Sla
         const slack = yield* fakeSlack
         const relayToken = 'relay-token-m70'
 
-        const installation = (name: 'A' | 'B', settings: Record<string, unknown>, answer: string) =>
+        const installation = (name: 'A' | 'B', settings: Routing, answer: string) =>
           Effect.gen(function* () {
             const home = path.join(root, name, 'home')
             const project = path.join(root, name, 'project')
@@ -451,6 +483,7 @@ describe('two notre serve processes on one installation bridging Discord and Sla
                 },
               }),
             )
+
             return {
               name,
               home,

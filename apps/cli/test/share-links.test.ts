@@ -168,6 +168,7 @@ describe('notre share-links: read-only public links', () => {
         /** The expiry of the one link `create` just made: the newest in the list. */
         const expiryOfLast = Effect.gen(function* () {
           const listed = yield* ok(['share-links', 'list', '--json'])
+
           // SAFETY: `share-links list --json` prints the operation's own encoded array; only these two fields are read.
           const links = JSON.parse(listed.stdout) as ReadonlyArray<{ createdAt: number; expiresAt: number | null }>
           return links.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.expiresAt

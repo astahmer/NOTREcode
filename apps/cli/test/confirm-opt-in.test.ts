@@ -42,7 +42,7 @@ const documentOf = (operation: AnyOperation): Schema.Json => {
 /** Every operation contract the CLI can reach: the generated rows, the runtime's own and the shared server's reload. */
 const contracts = Effect.map(
   Effect.forEach(contractRows, row => Effect.promise(row.operations)),
-  lists => [...lists.flat(), ...runtimeContracts, serverReload] as ReadonlyArray<AnyOperation>,
+  (lists): ReadonlyArray<AnyOperation> => [...lists.flat(), ...runtimeContracts, serverReload],
 )
 
 /** The command planned from the contract itself, or from the generated manifest for one the CLI only reaches through it. */

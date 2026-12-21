@@ -45,6 +45,7 @@ const notre = (where: Installation, args: ReadonlyArray<string>) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         assert.strictEqual(Number(exitCode), 0, `notre ${args[0]} on ${where.name}: ${stderr}`)
         return stdout
       }),
@@ -83,6 +84,7 @@ const typed = (document: { readonly state: string; readonly text: string }, afte
     const crdt = yield* DraftDocuments.load()
     const delta = crdt.textDelta({ state: document.state, current: document.text, after })
     if (Result.isFailure(delta)) return yield* Effect.die(delta.failure)
+
     return Option.getOrThrow(delta.success)
   })
 
@@ -103,7 +105,7 @@ const next = <A>(events: Queue.Queue<DraftEvent>, pick: (event: DraftEvent) => A
   Queue.take(events).pipe(
     Effect.map(pick),
     Effect.repeat({ until: (value): value is A => value !== undefined }),
-    Effect.map(value => value as A),
+    Effect.flatMap(value => (value === undefined ? Effect.die(new Error('the repeat stops only at a value `pick` read')) : Effect.succeed(value))),
     Effect.timeout('15 seconds'),
   )
 
@@ -132,6 +134,7 @@ describe('two notre serve processes co-edit one shared thread (multiplayer M54)'
                 sharing: true,
               }),
             )
+
             const token = `${person}-${WallClock.randomId()}`
             return {
               name,
