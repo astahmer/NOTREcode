@@ -333,19 +333,21 @@ const failure = (what: string) => (cause: unknown) =>
  */
 export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string) => {
   const every = platform === 'none'
-  const select = (where: 'thread' | 'place' | 'all', value = '') =>
-    (where === 'thread'
-      ? every
+  const query = (where: 'thread' | 'place' | 'all', value: string) => {
+    if (where === 'thread')
+      return every
         ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
         : sql`SELECT * FROM chat_bindings WHERE thread = ${value} AND platform = ${platform}`
-      : where === 'place'
-        ? every
-          ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
-          : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND platform = ${platform}`
-        : every
-          ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
-          : sql`SELECT * FROM chat_bindings WHERE platform = ${platform} ORDER BY created_at, rowid`
-    ).pipe(
+    if (where === 'place')
+      return every
+        ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
+        : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND platform = ${platform}`
+    return every
+      ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
+      : sql`SELECT * FROM chat_bindings WHERE platform = ${platform} ORDER BY created_at, rowid`
+  }
+  const select = (where: 'thread' | 'place' | 'all', value = '') =>
+    query(where, value).pipe(
       Effect.flatMap(decodeBindings),
       Effect.map(rows => rows.map(bindingOf)),
       Effect.mapError(failure('read the chat bindings')),
