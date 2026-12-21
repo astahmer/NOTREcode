@@ -180,7 +180,7 @@ const listedToolCatalog = Effect.fn('exposed tools ids')(function* (
     readonly scope?: 'exposed' | 'all' | undefined
   } = {},
 ) {
-  const { toolsIds } = yield* Effect.promise(() => import('@notrecode/mcp/contracts/tools'))
+  const { toolsIds } = yield* Effect.promise(async () => (await import('@notrecode/mcp/contracts')).load())
   const selection: ToolsSelection = {}
   if (input.operations !== undefined && Array.isReadonlyArrayNonEmpty(input.operations)) selection.operations = input.operations
   if (input.include !== undefined && Array.isReadonlyArrayNonEmpty(input.include)) selection.include = input.include

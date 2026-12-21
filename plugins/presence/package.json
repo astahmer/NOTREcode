@@ -8,7 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
-    "./contracts/heartbeat": "./src/contracts/heartbeat.ts",
+    "./contracts": "./src/contracts/heartbeat.ts",
     "./contracts/views": "./src/contracts/views.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./settings": "./src/settings.ts",

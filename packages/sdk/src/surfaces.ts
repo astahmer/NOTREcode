@@ -16,7 +16,7 @@ import {
   runsStart,
   runsWatch,
 } from '@notrecode/runs/contracts'
-import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts/heartbeat'
+import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts'
 import {
   messagesList,
   messagesSend,
