@@ -303,6 +303,10 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "notifications.setPreference",
   "notifications.setQuietHours",
   "notifications.unmute",
+  "notreui.check",
+  "notreui.saved.list",
+  "notreui.saved.remove",
+  "notreui.saved.save",
   "onboarding.explainRepo",
   "onboarding.place",
   "onboarding.skip",
@@ -838,6 +842,7 @@ export type DevicesItem = { readonly id: string; readonly label: string | null }
 export type DeviceEffectiveItem = { readonly device: string; readonly kind: string; readonly channel: string; readonly decision: "enabled" | "muted" | "unavailable"; readonly reason: "default" | "preference" | "mute" | "quiet-hours" | "breakthrough" | "advice" | "permission" }
 export type NotificationsMuteOutput = { readonly rules: ReadonlyArray<RulesItem2>; readonly quietWindows: ReadonlyArray<QuietWindowsItem>; readonly channels: ReadonlyArray<string>; readonly kinds: ReadonlyArray<KindsItem>; readonly effective: ReadonlyArray<EffectiveItem>; readonly urgencyAdvice: "off" | "decide"; readonly devices?: ReadonlyArray<DevicesItem>; readonly deviceEffective?: ReadonlyArray<DeviceEffectiveItem> }
 export type NotificationsRouteOutput = { readonly category: string; readonly channels: ReadonlyArray<"desktop" | "push" | "inApp">; readonly sound: string | null }
+export type CardsItem = { readonly id: string; readonly title: string; readonly source: string; readonly vars: { readonly [key: string]: Json }; readonly threadId: string | null; readonly createdAt: number }
 export type Observed = { readonly operation: string; readonly path: string | null; readonly value: unknown }
 export type LabelsItem = { readonly value: string; readonly label: string; readonly detail: string | null }
 export type PromptsItem = { readonly key: string; readonly label: string; readonly default: string | null; readonly choices: ReadonlyArray<string>; readonly multiple: boolean; readonly labels: ReadonlyArray<LabelsItem> }
@@ -1384,6 +1389,10 @@ export interface ExposedOperations {
   readonly "notifications.setPreference": { readonly kind: "mutation"; readonly input: { readonly kind: string; readonly channel: string; readonly decision: "enabled" | "muted" | "unavailable"; readonly subject?: { readonly kind: string; readonly id: string }; readonly device?: string }; readonly output: NotificationsMuteOutput }
   readonly "notifications.setQuietHours": { readonly kind: "mutation"; readonly input: { readonly quiet: Quiet | null; readonly device?: string }; readonly output: NotificationsMuteOutput }
   readonly "notifications.unmute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
+  readonly "notreui.check": { readonly kind: "query"; readonly input: { readonly source: string }; readonly output: { readonly ok: boolean; readonly cardId: string | null; readonly components: ReadonlyArray<string>; readonly unknown: ReadonlyArray<string>; readonly diagnostics: ReadonlyArray<{ readonly line: number; readonly message: string }> } }
+  readonly "notreui.saved.list": { readonly kind: "query"; readonly input: { readonly search?: string; readonly limit?: number }; readonly output: { readonly cards: ReadonlyArray<CardsItem> } }
+  readonly "notreui.saved.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: string } }
+  readonly "notreui.saved.save": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly source: string; readonly vars?: { readonly [key: string]: Json }; readonly threadId?: string }; readonly output: CardsItem }
   readonly "onboarding.explainRepo": { readonly kind: "mutation"; readonly input: { readonly route?: string; readonly project?: string; readonly wait?: boolean }; readonly output: { readonly id: string; readonly title: string; readonly runId: string } }
   readonly "onboarding.place": { readonly kind: "mutation"; readonly input: { readonly screen: string }; readonly output: { readonly screen: string; readonly savedAt: number | "Infinity" | "-Infinity" | "NaN" | null } }
   readonly "onboarding.skip": { readonly kind: "mutation"; readonly input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean }; readonly output: { readonly plugin: string; readonly id: string; readonly skipped: boolean } }

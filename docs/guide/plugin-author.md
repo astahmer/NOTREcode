@@ -341,7 +341,7 @@ button {
     block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action. A
     block-level HTML comment whose first word names it (`<!--name …-->`) is never drawn as text: a slot item of
     `markdown.comment:<name>` draws it where it stands with `{ threadId, name, text, open }` (`open` is `'true'`, and
-    `text` empty, until its `-->` arrives), and a comment nobody claims stays hidden. BetterUI's card is the example.
+    `text` empty, until its `-->` arrives), and a comment nobody claims stays hidden. NOTREui's card is the example.
 13. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
     subscription), the `label` templates its answer fills (`{count}`, the count `field` reads; `{path}`, a field of the
     answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status

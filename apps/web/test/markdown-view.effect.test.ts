@@ -731,7 +731,7 @@ describe('a fenced code block plugins extend', () => {
         pageSlots.provide({
           ordered: (slot, params) => {
             asked.push({ slot, params })
-            return claimed && slot === 'markdown.comment:betterui' ? [{ id: 'betterui.card' }] : []
+            return claimed && slot === 'markdown.comment:notreui' ? [{ id: 'notreui.card' }] : []
           },
           load: () => Promise.resolve(undefined),
           version: () => 1,
@@ -740,21 +740,21 @@ describe('a fenced code block plugins extend', () => {
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => pageSlots.provide({ ordered: () => [], load: () => Promise.resolve(undefined), version: () => 0, subscribe: () => () => undefined })),
       )
-      const source = 'Here.\n\n<!--betterui\ncard "Hi"\n-->\n\n<!--other x -->\n\nDone.'
+      const source = 'Here.\n\n<!--notreui\ncard "Hi"\n-->\n\n<!--other x -->\n\nDone.'
       provide(false)
       const hidden = yield* HtmlScene.make(CodeProse, { source })
       hidden.expect(Locator.attr('data-markdown-comment')).toBeAbsent()
       hidden.expect(Locator.tag('p')).toHaveCount(2)
-      hidden.expect(Locator.text('betterui', { exact: false })).toBeAbsent()
+      hidden.expect(Locator.text('notreui', { exact: false })).toBeAbsent()
       provide(true)
       const claimed = yield* HtmlScene.make(CodeProse, { source })
-      claimed.expect(Locator.attr('data-markdown-comment', 'betterui')).toHaveCount(1)
-      claimed.expect(Locator.attr('data-slot-item', 'betterui.card')).toHaveCount(1)
+      claimed.expect(Locator.attr('data-markdown-comment', 'notreui')).toHaveCount(1)
+      claimed.expect(Locator.attr('data-slot-item', 'notreui.card')).toHaveCount(1)
       claimed.expect(Locator.attr('data-markdown-comment', 'other')).toBeAbsent()
-      assert.deepInclude(asked, { slot: 'markdown.comment:betterui', params: { threadId: 't1', name: 'betterui', text: 'card "Hi"', open: 'false' } })
-      const streaming = yield* HtmlScene.make(CodeProse, { source: 'Here.\n\n<!--betterui\ncard "Hi' })
-      streaming.expect(Locator.attr('data-markdown-comment', 'betterui')).toHaveCount(1)
-      assert.deepInclude(asked, { slot: 'markdown.comment:betterui', params: { threadId: 't1', name: 'betterui', text: '', open: 'true' } })
+      assert.deepInclude(asked, { slot: 'markdown.comment:notreui', params: { threadId: 't1', name: 'notreui', text: 'card "Hi"', open: 'false' } })
+      const streaming = yield* HtmlScene.make(CodeProse, { source: 'Here.\n\n<!--notreui\ncard "Hi' })
+      streaming.expect(Locator.attr('data-markdown-comment', 'notreui')).toHaveCount(1)
+      assert.deepInclude(asked, { slot: 'markdown.comment:notreui', params: { threadId: 't1', name: 'notreui', text: '', open: 'true' } })
     }).pipe(Effect.scoped),
   )
 

@@ -804,12 +804,12 @@ const drawn = {
         })
       }),
   },
-  betterui: {
+  notreui: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
         // The Saved cards panel's scenes draw the panel; every other scene is one card.
-        if (scene.startsWith('betterui-saved')) {
-          const saved = yield* loading(() => import('@notrecode/betterui/ui/saved'))
+        if (scene.startsWith('notreui-saved')) {
+          const saved = yield* loading(() => import('@notrecode/notreui/ui/saved'))
           return yield* mountIsland({
             component: saved.default.component,
             events: saved.default.events,
@@ -819,10 +819,10 @@ const drawn = {
             onEvent: () => {},
           })
         }
-        // The comment each scene's card holds (`plugins/betterui/ui/scenes.ts`), as the Markdown renderer hands it.
+        // The comment each scene's card holds (`plugins/notreui/ui/scenes.ts`), as the Markdown renderer hands it.
         const [module, declared] = yield* Effect.all([
-          loading(() => import('@notrecode/betterui/ui/card')),
-          loading(() => import('@notrecode/betterui/scenes')),
+          loading(() => import('@notrecode/notreui/ui/card')),
+          loading(() => import('@notrecode/notreui/scenes')),
         ])
         yield* mountIsland({
           component: module.default.component,

@@ -958,9 +958,9 @@ importers:
       '@notrecode/best-of':
         specifier: workspace:*
         version: link:../../plugins/best-of
-      '@notrecode/betterui':
+      '@notrecode/notreui':
         specifier: workspace:*
-        version: link:../../plugins/betterui
+        version: link:../../plugins/notreui
       '@notrecode/branch-map':
         specifier: workspace:*
         version: link:../../plugins/branch-map
@@ -3511,7 +3511,7 @@ importers:
         specifier: workspace:*
         version: link:../../workspace
 
-  plugins/betterui:
+  plugins/notreui:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
@@ -3547,7 +3547,7 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
 
-  plugins/betterui/test:
+  plugins/notreui/test:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
@@ -3555,7 +3555,7 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/betterui':
+      '@notrecode/notreui':
         specifier: workspace:*
         version: link:..
       '@notrecode/events-bus':

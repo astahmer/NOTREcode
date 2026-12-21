@@ -60,9 +60,9 @@ describe('markdown blocks', () => {
   })
 
   it('parses a named HTML comment into its name and body, apart from the prose around it', () => {
-    assert.deepStrictEqual(parseBlocks('Here is the view.\n<!--BetterUI\ncard "Hi"\n  text "x"\n-->\nAfter.'), [
+    assert.deepStrictEqual(parseBlocks('Here is the view.\n<!--NOTREui\ncard "Hi"\n  text "x"\n-->\nAfter.'), [
       { _tag: 'Paragraph', text: 'Here is the view.' },
-      { _tag: 'Comment', name: 'betterui', text: 'card "Hi"\n  text "x"' },
+      { _tag: 'Comment', name: 'notreui', text: 'card "Hi"\n  text "x"' },
       { _tag: 'Paragraph', text: 'After.' },
     ])
     assert.deepStrictEqual(parseBlocks('<!--note keep this --> then text'), [
@@ -72,24 +72,24 @@ describe('markdown blocks', () => {
   })
 
   it('ends a named comment at its first -->, as HTML does', () => {
-    assert.deepStrictEqual(parseBlocks('<!--betterui\ntext "x --> y"\n-->'), [
-      { _tag: 'Comment', name: 'betterui', text: 'text "x' },
+    assert.deepStrictEqual(parseBlocks('<!--notreui\ntext "x --> y"\n-->'), [
+      { _tag: 'Comment', name: 'notreui', text: 'text "x' },
       { _tag: 'Paragraph', text: ' y"\n-->' },
     ])
   })
 
   it('marks a named comment still streaming open, its body so far as its text', () => {
-    assert.deepStrictEqual(parseBlocks('Intro\n\n<!--betterui\ncard "Hi"\n'), [
+    assert.deepStrictEqual(parseBlocks('Intro\n\n<!--notreui\ncard "Hi"\n'), [
       { _tag: 'Paragraph', text: 'Intro' },
-      { _tag: 'Comment', name: 'betterui', text: 'card "Hi"', open: true },
+      { _tag: 'Comment', name: 'notreui', text: 'card "Hi"', open: true },
     ])
-    assert.deepStrictEqual(parseBlocks('<!--betterui'), [{ _tag: 'Comment', name: 'betterui', text: '', open: true }])
+    assert.deepStrictEqual(parseBlocks('<!--notreui'), [{ _tag: 'Comment', name: 'notreui', text: '', open: true }])
   })
 
   it('keeps an unnamed or inline comment the text it was', () => {
     assert.deepStrictEqual(parseBlocks('<!-- note -->'), [{ _tag: 'Paragraph', text: '<!-- note -->' }])
     assert.deepStrictEqual(parseBlocks('<!---->'), [{ _tag: 'Paragraph', text: '<!---->' }])
-    assert.deepStrictEqual(parseBlocks('See <!--betterui x --> here'), [{ _tag: 'Paragraph', text: 'See <!--betterui x --> here' }])
-    assert.deepStrictEqual(parseBlocks('```html\n<!--betterui x -->\n```'), [{ _tag: 'Code', language: 'html', text: '<!--betterui x -->' }])
+    assert.deepStrictEqual(parseBlocks('See <!--notreui x --> here'), [{ _tag: 'Paragraph', text: 'See <!--notreui x --> here' }])
+    assert.deepStrictEqual(parseBlocks('```html\n<!--notreui x -->\n```'), [{ _tag: 'Code', language: 'html', text: '<!--notreui x -->' }])
   })
 })

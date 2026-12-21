@@ -35,7 +35,7 @@ export type Block =
   | { readonly _tag: 'Code'; readonly language: string; readonly text: string; readonly open?: true }
   | { readonly _tag: 'Quote'; readonly text: string }
   /**
-   * A block-level HTML comment whose first word names it (`<!--betterui ... -->`): never drawn as text, only by what a
+   * A block-level HTML comment whose first word names it (`<!--notreui ... -->`): never drawn as text, only by what a
    * plugin puts in `markdown.comment:<name>`. `open` marks one whose closing `-->` has not arrived yet (still streaming).
    */
   | { readonly _tag: 'Comment'; readonly name: string; readonly text: string; readonly open?: true }

@@ -34,7 +34,7 @@ const answer = [
 
 describe('nested markdown lists', () => {
   it('keeps a named HTML comment hidden, with no blank rows left where it stood', () => {
-    assert.deepStrictEqual(draw('Here it is.\n\n<!--betterui\ncard "Hi"\n-->\n\nDone.', 80), ['Here it is.', '', 'Done.'])
+    assert.deepStrictEqual(draw('Here it is.\n\n<!--notreui\ncard "Hi"\n-->\n\nDone.', 80), ['Here it is.', '', 'Done.'])
   })
 
   it('indents nested bullets under the item they belong to', () => {

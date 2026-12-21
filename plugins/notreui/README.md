@@ -1,0 +1,105 @@
+# NOTREui
+
+An agent answers with an interactive card instead of a wall of text. A hidden `<!--notreui … -->` comment in an answer
+holds a tiny declarative program; the page hides the comment and draws the program as a card where it stands (layout,
+text, metrics, charts, tables, forms, choices, wizards, kanban…) whose presses set local state or reply in the thread as
+the person.
+
+A port of [rune-betterui](https://github.com/anak1n-twelf/rune-betterui) v0.7.3 (MIT, © 2026 Anak1n, TWELF Tech and Design;
+licence in `NOTICE-betterui-upstream.LICENSE`). The language, the catalog and every component's behaviour are
+upstream's; the look is NOTREcode's: Effect UI, `@effect/ui-kit` controls and the tokens of `@notrecode/design`. One
+renderer, one look: upstream's 17 palettes and per-card themes are not ported.
+
+On by default. With the plugin off the comment stays hidden, as any named comment nobody draws does.
+
+## The comment
+
+```text
+<!--notreui
+root = Card("Weekly revenue", "Dec 14 – Dec 20", "chart", [stats, trend])
+stats = Metrics([Metric("Revenue", money(48210, "$"), "+12.4%", [31, 34, 38, 44, 48]), Metric("Orders", 1284, "+5.1%")])
+trend = AreaChart("By day", ["Mon", "Tue", "Wed"], [Series("This week", [52, 61, 58])])
+-->
+```
+
+The Markdown renderer hands the comment to the card through `markdown.comment:notreui` (upstream's transport, a
+block-level `<!--name … -->` comment any plugin can draw). The program ends at the first `-->`, so a program never holds one: in a
+string `--\>` reads as `-->`, and Copy program writes it that way.
+
+One statement per line, `name = expression`; `root` is the card. Names resolve lazily, so order does not matter. A
+line that does not parse, an unknown name or a cycle is left out and listed under the card (`2 lines left out`, each
+with its line number and why); the rest still draws. A program that draws nothing shows its code. While the comment still
+streams, a "Building view…" placeholder (a light sweep, still under reduced motion) holds the card's place; the program
+draws once `-->` arrives.
+
+Agents learn the language from the `notreui` skill (`skill/notreui/SKILL.md`, read on demand) and one short paragraph
+in every thread's instructions. `notreui.check` validates a program before it is sent: the components it draws, names
+outside the catalog, and every line left out.
+
+## Catalog
+
+102 component names (upstream's full set, aliases included), registered in `src/ui/registry.ts`:
+
+| Group                                                | Components                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layout (`ui/components/layout.ts`)                   | Card, Section, Row, Columns, Grid, Stack, Group, Surface, Divider, Spacer, Tabs, Accordion, Panel, Disclosure, Kanban / Board                                                                                                                                           |
+| Content (`content*.ts`)                              | Text, Title, Heading, Header, Caption, Markdown, Rich, Code, DiffCard, Quote, Notice, Alert, Callout, Badge, Status, Tags, KeyValue, Facts, Comparison, List, Item, Timeline, Event, Steps, Step, Avatar, Image, Gallery, Carousel, Video, Link, Sources                |
+| Data and charts (`data.ts`, `charts.ts`, `table.ts`) | Metric(s), Stat(s), Progress, Meter, Ring, Gauge, LineChart, AreaChart, BarChart, ColumnChart, StackedBarChart, DonutChart / Donut / PieChart, FunnelChart, ScatterChart, Heatmap, Sparkline, BarList, ShareBar, Series, Table, DataTable, ProductCard, Ticker, Weather |
+| Input and choice (`input.ts`, `forms.ts`)            | Choice, Option(s), OptionList, Suggestions, FollowUps, Chips, Button, Actions, Submit, Input, TextField, TextArea, Select, MultiSelect, Segmented, Radio, RadioGroup, Toggle, Switch, Checkbox, Checklist, Stepper, Slider, Form, Wizard                                |
+
+Charts are inline SVG with a `viewBox`, a `<title>` and a visually hidden table of their numbers; series take the
+`graph-1…6` tokens and positive / negative / warning the status tokens, so light and dark both read. Tables and boards
+scroll inside their own box at phone width.
+
+## State, replies and locking
+
+- `$name = value` declares card state, `@name = value` state shared by every card of the thread. A press or a field
+  writes through its binding; the card stores its state with `notreui.state.put` (revision-checked: a write another
+  page beat is refused with the current state, which the card adopts) and reads it back with `notreui.state.get`, so a
+  card keeps what was typed and picked across reloads and pages. A card is keyed by its `Card({id: "…"})` or, without
+  one, by the hash of its program.
+- Actions: `set`, `toggle`, `push`, `toggleIn`, `remove`, `reset()`, `copy`, `open(https URL)`, `seq`, and
+  `reply(text, mode)`. A reply posts the text as the person's next message (`messages.send`) and starts a turn
+  (`agent.run`). In `once` mode (the default) the card locks first: controls disable, the answer shows in a strip with
+  **Change**, which unlocks it; a refused post unlocks it again. `"multi"` never locks; `reset()` also unlocks.
+- **Closed** (Rune's `retired`): once the person writes their own message in the thread, a card nobody answered before
+  it turns read-only and shows a muted "Closed" where the answer strip would be; Expand, Pin and Copy program still
+  work, and an answered card keeps its strip. A card's reply carries a `notreui.reply` part, so it closes neither its
+  card nor the others. Decided from the thread's messages, nothing stored: one `notreui.closed.watch` per thread view
+  (every card on the page shares it) reads the history once, then follows `messages.watch`.
+- Presentation state (tab, page, search, open accordion, drafts) stays on the page, so tabs, accordions and pagination
+  still work on a locked card.
+- Password fields are masked, never replied as text, never stored and never pinned.
+
+## Saved cards
+
+Under every card: **Expand** (the same live card in a wide dialog), **Pin / Unpin** (`notreui.saved.save` /
+`notreui.saved.remove`: title, program, public `$` variables, thread) and **Copy program** (the program in its
+`<!--notreui … -->` comment). The **Saved cards** panel (`notreui-saved`) lists pinned and imported cards across
+threads, searches them on the server, opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in its
+comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing is refused.
+
+## Options
+
+`plugins.builtin.notreui.config`:
+
+- `instructions` (default `true`): the paragraph in every thread's instructions. Off, the cards still draw.
+- `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
+
+## Operations
+
+`notreui.check`, `notreui.state.get`, `notreui.state.put`, `notreui.saved.list`, `notreui.saved.save`,
+`notreui.saved.remove` (`src/contracts.ts`), stored in the plugin's own SQLite tables (`src/store.ts`).
+
+## Not ported
+
+- Palettes, per-card themes and the style stores: the design tokens replace them.
+- Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
+
+## Proof
+
+`test/lang.test.ts` (the language, and all 52 upstream sample programs evaluate clean), `test/layout-content.test.ts`,
+`test/data.test.ts`, `test/input.test.ts` (renderers through `previewOf`), `test/card.effect.test.ts` (the island on a
+real kernel: replies, locking, Change, pin, copy), `test/card-closed.effect.test.ts` (Closed, with the real threads
+plugin), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
+`test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).

@@ -37,7 +37,7 @@ import { slotItems } from './slot-items.ts'
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
  * code and tables, safe links, drawn as elements and never as `innerHTML`. A plugin draws a language's blocks its own way
  * (`markdown.code:<language>`: the diagrams plugin's Mermaid), and draws a named HTML comment (`<!--name …-->`), which
- * is never text, through `markdown.comment:<name>` (BetterUI's card).
+ * is never text, through `markdown.comment:<name>` (NOTREui's card).
  */
 
 /** The words a copy leaves behind: the button says it happened, and its live region says it to a screen reader. */
