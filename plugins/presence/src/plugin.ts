@@ -858,6 +858,7 @@ const makePresence = (options: {
         state: masked.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
         watching: new Set(listed.map(watcher => watcher.participant)).size,
         watchers: listed.slice(0, settings.maxWatchers),
+        you: self,
         heartbeatMillis: settings.heartbeatMillis,
         ttlMillis: settings.ttlMillis,
       } satisfies PresenceView

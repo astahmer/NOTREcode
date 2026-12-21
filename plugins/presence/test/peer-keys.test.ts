@@ -116,4 +116,16 @@ describe('presence keys a person by installation and participant (PR #82 review 
       assert.deepStrictEqual([of(peerKey)?.focus?.anchor, of(peerKey)?.following, of(peerKey)?.stale], ['m-2', null, false], 'the peer’s, fresh')
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('each answer names its reader as its watchers do, so a page of another installation finds its own entry', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'a-tab' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'b-tab' }).pipe(withInvocation(peerAlice))
+
+      assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(peerAlice))).you, peerKey, 'the peer’s page')
+      assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))).you, 'alice', 'this installation’s')
+    }).pipe(Effect.provide(database)),
+  )
 })

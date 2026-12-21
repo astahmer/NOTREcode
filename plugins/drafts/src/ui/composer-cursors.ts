@@ -39,6 +39,11 @@ export const shouldShare = (watchers: ReadonlyArray<CursorWatcher>, self: string
 /** The presence view the composer binds on: who watches the thread. */
 export interface SharedPresence {
   readonly watchers: ReadonlyArray<CursorWatcher>
+  /**
+   * This page's person as `watchers` names them, when presence says (PR #82 review 2, point 3): on a thread another
+   * installation hosts, that installation's key for them rather than the page's bare id.
+   */
+  readonly you?: string | undefined
 }
 
 /** One folded caret: the participant and tab it belongs to, and the anchors as the client sent them. */

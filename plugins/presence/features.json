@@ -55,6 +55,11 @@
           "test": "two alices on one thread keep their own lease: focus, whom they follow, when they were last seen"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/peer-keys.test.ts",
+          "test": "each answer names its reader as its watchers do, so a page of another installation finds its own entry"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/presence/artifacts/presence-session.txt"
         },

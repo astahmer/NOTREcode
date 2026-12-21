@@ -167,6 +167,11 @@ export const PresenceView = Schema.Struct({
   /** Distinct participants watching, stale ones included. */
   watching: Count,
   watchers: Schema.Array(Watcher),
+  /**
+   * The caller as `watchers` names it (`presenceIdOf`): on a thread another installation hosts, the page's person is that
+   * installation's key for them, never their bare id, so a page finds its own entry by this. Absent from an older server.
+   */
+  you: Schema.optionalKey(Schema.String),
   /** The interval a client should heartbeat at, and how long one heartbeat counts. */
   heartbeatMillis: Millis,
   ttlMillis: Millis,
