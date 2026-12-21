@@ -465,5 +465,5 @@ of 25; each passed on rerun, and no failure named the planted error). Recording 
 ```sh
 NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate packages/
 node verification/bench/test-select/carry.ts --map node_modules/.vitest/vitest/<hash>/dependencies.json \
-  --coverage node_modules/.vitest/coverage --durations node_modules/.vitest/vitest/<hash>/results.json --commits 40
+  --durations node_modules/.vitest/vitest/<hash>/results.json --commits 40
 ```

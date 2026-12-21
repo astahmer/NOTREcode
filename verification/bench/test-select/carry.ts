@@ -3,8 +3,8 @@
  * (`plugins/project-checks/src/function-carry.ts`), against one recording run of this checkout, and prints what each
  * would run.
  *
- *   node verification/bench/test-select/carry.ts --map <dependencies.json> --coverage <coverage folder>
- *     [--durations <results.json>] [--commits 40] [--out <json>] [--apply <index>]
+ *   node verification/bench/test-select/carry.ts --map <dependencies.json>
+ *     [--durations <results.json>] [--commits 40] [--from <revision, default trunk()>] [--out <json>] [--apply <index>]
  *
  * The recording is of this checkout (R). A commit C cannot be replayed forward on R (its edits are already in it), so
  * each change is C undone: `before` is R, `after` is R with C's diff reverse-applied, for the modified source files the
@@ -76,8 +76,8 @@ interface Row {
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const map = flag('map')
-  const coverageDir = flag('coverage')
-  if (map === undefined || coverageDir === undefined) return yield* Effect.die('--map and --coverage are required')
+  // The coverage is the one this checkout's recording left (`node_modules/.vitest/coverage`, or a merged coverage.json).
+  if (map === undefined) return yield* Effect.die('--map is required')
   const records = yield* TestSelectCore.foldRecords({ cwd: root, texts: [yield* fs.readFileString(map)] })
   const coverage = yield* TestSelectCore.coverageOf(root)
   if (Option.isNone(coverage) || Option.isNone(records)) return yield* Effect.die('no record or no coverage in this checkout')
@@ -97,7 +97,7 @@ const program = Effect.gen(function* () {
     'log',
     '--no-graph',
     '-r',
-    `ancestors(@-, ${String(count)}) ~ root()`,
+    `ancestors(${flag('from') ?? 'trunk()'}, ${String(count)}) ~ root()`,
     '-T',
     'commit_id.short(12) ++ " " ++ description.first_line() ++ "\\n"',
   ])
