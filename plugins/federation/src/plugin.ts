@@ -79,6 +79,7 @@ import {
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
 import { peersThreadAct, peersThreadApprove, peersThreadManage, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
 import { remoteThreadRoutes } from './remote-thread-routes.ts'
+import { ownSignerProfiles } from './own-signers.ts'
 import { sharingContributions } from './sharing.ts'
 import {
   agentsRemoteDescribe,
@@ -1436,6 +1437,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         ...threadRoutes.presence,
         ...threadRoutes.agents.map(whenLoaded),
         ...threadRoutes.agentsById,
+        // A person's own peer key, read back from a thread another installation hosts, names that person here (M54).
+        ownSignerProfiles(store),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'federation', entries: federationExposures })].map(whenLoaded),
       ]
