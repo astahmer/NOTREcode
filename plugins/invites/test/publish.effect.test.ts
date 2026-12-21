@@ -15,6 +15,7 @@ import {
   PreviewPublish,
   PublishMessage,
   PublishPage,
+  ResetPage,
   RevokePage,
   publishComponent,
 } from '../src/ui/publish.ts'
@@ -265,6 +266,35 @@ describe('Publish', () => {
       s.resolve(RevokePage, PublishMessage.Listed({ links: [], now }))
       s.expect(at('pages')).toBeAbsent()
       s.expect(at('notice')).toHaveText('Revoked: the page no longer opens.')
+    }),
+  )
+
+  it.effect('Reset asks, then shows the new link with the expiry picked, and the old one no longer opens', () =>
+    Effect.gen(function* () {
+      const s = yield* openTab('m2', fromSecond)
+      // The new link takes the tab's "Link expires after", the same pick Publish uses.
+      s.childEmit(SelectField, 'publish-expiry', SelectFieldEvents.Changed({ value: '30' }))
+      s.click(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('reset')))
+      s.expectHas(ResetPage.make({ thread: 't1', id: 'sl_1', expiry: '30' }))
+      const reset = page('sl_1', { expiresAt: now + 30 * 24 * 3_600_000 })
+      s.resolve(ResetPage, PublishMessage.Reissued({ url: 'https://code.example/share/new', copied: true, links: [reset], now }))
+      assert.strictEqual(
+        s.get(Locator.inside(at('published'), Locator.attr('aria-label', 'Public page link'))).props?.['value'],
+        'https://code.example/share/new',
+      )
+      s.expect(at('notice')).toHaveText('Reset and copied: the old link no longer opens.')
+      s.expect(Locator.attr('data-publish-page', 'sl_1')).toHaveText(/ends in 30 d/)
+    }),
+  )
+
+  it.effect('Reset cancelled leaves the page and its link as they were', () =>
+    Effect.gen(function* () {
+      const s = yield* openTab('m2', fromSecond)
+      s.click(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('reset')))
+      s.expectHas(ResetPage.make({ thread: 't1', id: 'sl_1', expiry: '7' }))
+      s.resolve(ResetPage, PublishMessage.Cancelled())
+      s.expect(at('published')).toBeAbsent()
+      s.expect(Locator.attr('data-publish-page', 'sl_1')).toHaveText(/ends in 6 d/)
     }),
   )
 

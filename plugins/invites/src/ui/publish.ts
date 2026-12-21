@@ -13,6 +13,7 @@ import {
   shareLinksDownload,
   shareLinksList,
   shareLinksPreview,
+  shareLinksReset,
   shareLinksRevoke,
   shareLinksSummarize,
 } from '@notrecode/share-links/contracts'
@@ -92,6 +93,11 @@ export const PublishMessage = UiSchema.TaggedEnum({
   Downloaded: {},
   ClickedRevoke: { id: Schema.String },
   Revoked: {},
+  ClickedReset: { id: Schema.String },
+  /** The person said yes to Reset: the new link is being made. */
+  ResetConfirmed: {},
+  /** Reset's new link, whether the clipboard took it, and the list read again; the old link already answers 404. */
+  Reissued: { url: Schema.String, copied: Schema.Boolean, links: Schema.Array(ShareLinkSchema), now: Schema.Number },
   Listed: { links: Schema.Array(ShareLinkSchema), now: Schema.Number },
   Cancelled: {},
   Failed: { message: Schema.String },
@@ -309,6 +315,54 @@ export class RevokePage extends Command.Service<RevokePage>()('invites/RevokePag
           no: PublishMessage.Cancelled(),
           busy: message => PublishMessage.Failed({ message }),
         }).pipe(Effect.flatMap(answer => (answer._tag === 'Revoked' ? revoke(thread, id) : Effect.succeed(answer))))
+    }),
+  )
+}
+
+/**
+ * Reset asks first, then gives the page a new link with the tab's expiry pick and kills the old one: for a link that went
+ * further than meant, without losing the page's views or making a second page.
+ */
+export class ResetPage extends Command.Service<ResetPage>()('invites/ResetPage', {
+  args: { thread: Schema.String, id: Schema.String, expiry: Expiry },
+  success: PublishMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const dialogs = yield* PageDialog
+
+      const reset = (thread: string, id: string, expiry: Expiry) =>
+        client
+          .invoke(shareLinksReset, {
+            id,
+            confirm: true,
+            ...(expiry === 'never' ? { neverExpires: true } : { expiresInHours: Number(expiry) * 24 }),
+          })
+          .pipe(
+            Effect.flatMap(made =>
+              Effect.gen(function* () {
+                const url = PageAddress.of(made.path)
+                const copied = yield* copyText(url)
+                const links = yield* client.invoke(shareLinksList, { thread }).pipe(Effect.orElseSucceed(() => [made.share]))
+                const now = yield* Clock.currentTimeMillis
+
+                return PublishMessage.Reissued({ url, copied, links, now })
+              }),
+            ),
+            Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }))),
+          )
+      return ({ thread, id, expiry }: { readonly thread: string; readonly id: string; readonly expiry: Expiry }) =>
+        askPerson<PublishMessage>(dialogs, {
+          plugin: 'invites',
+          title: 'Reset this public page’s link?',
+          body: `The current link stops working for everyone at once; the page gets a new link that ${expiry === 'never' ? 'never expires' : `expires after ${expiryLabels[expiry]}`}. Its views stay.`,
+          confirmLabel: 'Reset link',
+          tone: 'danger',
+          yes: PublishMessage.ResetConfirmed(),
+          no: PublishMessage.Cancelled(),
+          busy: message => PublishMessage.Failed({ message }),
+        }).pipe(Effect.flatMap(answer => (answer._tag === 'ResetConfirmed' ? reset(thread, id, expiry) : Effect.succeed(answer))))
     }),
   )
 }
@@ -552,7 +606,8 @@ const countsLine = (h: Html.H<PublishMessage>, preview: SharePreview) =>
 const outlineOptions = (preview: SharePreview) =>
   preview.outline.map(entry => ({ value: String(entry.seq), label: `#${entry.seq} ${entry.author}: ${entry.excerpt.slice(0, 48)}` }))
 
-const pagesList = (h: Html.H<PublishMessage>, model: Model) =>
+/** This thread's pages; Reset only where this person may publish, as the server would refuse it otherwise. */
+const pagesList = (h: Html.H<PublishMessage>, model: Model, canReset: boolean) =>
   model.links.length === 0
     ? null
     : h.section.class(styles.section).children(
@@ -577,6 +632,15 @@ const pagesList = (h: Html.H<PublishMessage>, model: Model) =>
                           `${plural(link.views, 'view')} · ${link.expiresAt === null ? 'never expires' : `ends in ${until(model.now, link.expiresAt)}`}${link.protected ? ' · passphrase' : ''}`,
                         ),
                     ),
+                  canReset &&
+                    h.button
+                      .attr('type', 'button')
+                      .class(classes(buttonClasses.ghostSm, styles.target))
+                      .attr('data-publish', 'reset')
+                      .attr('data-tip', 'A new link with the expiry picked above; the current one stops working')
+                      .disabled(model.busy)
+                      .on('click', PublishMessage.ClickedReset({ id: link.id }))
+                      .children('Reset'),
                   h.button
                     .attr('type', 'button')
                     .class(classes(buttonClasses.ghostSm, styles.target))
@@ -591,7 +655,7 @@ const pagesList = (h: Html.H<PublishMessage>, model: Model) =>
 
 const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePreview) => {
   const refused = refusalOf(preview)
-  if (refused !== null) return [h.p.class(styles.note).attr('data-publish', 'refused').attr('role', 'status').children(refused), pagesList(h, model)]
+  if (refused !== null) return [h.p.class(styles.note).attr('data-publish', 'refused').attr('role', 'status').children(refused), pagesList(h, model, false)]
   const scope = scopeOf(model)
   const expiries: ReadonlyArray<Expiry> = preview.policy.never ? ['1', '7', '30', 'never'] : ['1', '7', '30']
   return [
@@ -694,7 +758,7 @@ const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePrevie
         ),
     model.qrOpen && model.qr !== null && kitQr(h, { code: model.qr, label: 'QR code of the page' }).attr('data-publish', 'qr-code'),
     model.notice !== '' && h.p.class(styles.note).attr('data-publish', 'notice').attr('role', 'status').children(model.notice),
-    pagesList(h, model),
+    pagesList(h, model, true),
   ]
 }
 
@@ -805,6 +869,21 @@ export const publishComponent = Def.make({
     Downloaded: $ => $.evolve({ busy: false, notice: 'Downloaded. That file cannot be revoked.' }),
     ClickedRevoke: ($, { id }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(RevokePage.make({ thread: $.props.threadId, id }))),
     Revoked: $ => $,
+    ClickedReset: ($, { id }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ResetPage.make({ thread: $.props.threadId, id, expiry: $.model.expiry }))),
+    ResetConfirmed: $ => $,
+    Reissued: ($, { url, copied, links, now }) =>
+      $.evolve({
+        busy: false,
+        published: url,
+        copied,
+        qr: null,
+        qrOpen: false,
+        links: [...links],
+        now,
+        notice: copied
+          ? 'Reset and copied: the old link no longer opens.'
+          : 'Reset: the old link no longer opens. This browser refused the clipboard: copy the new link below.',
+      }),
     Listed: ($, { links, now }) => $.evolve({ links: [...links], now, busy: false, notice: 'Revoked: the page no longer opens.' }),
     Cancelled: $ => $,
     Failed: ($, { message }) => $.evolve({ busy: false, generating: false, error: message }),
@@ -836,6 +915,7 @@ export const PublishTab = publishComponent.pipe(
       MakePublishQr.layer,
       DownloadPage.layer,
       RevokePage.layer.pipe(Layer.provide(PageDialog.layer)),
+      ResetPage.layer.pipe(Layer.provide(PageDialog.layer)),
     ],
     { local: true },
   ),

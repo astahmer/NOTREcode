@@ -9,10 +9,12 @@ import { Effect } from 'effect'
 import type { ExposureInventory, ExposureRow, MultiplayerStatus } from '../src/contracts.ts'
 import SettingsIsland, {
   AskRevoke,
+  AskReset,
   AskRevokeAll,
   LoadMultiplayer,
   MultiplayerMessage,
   MultiplayerSettingsNoDeps,
+  RunReset,
   RunRevoke,
   RunRevokeAll,
   SetPublicPages,
@@ -165,6 +167,50 @@ describe('Settings › Multiplayer', () => {
       s.click(Locator.attr('data-exposure-revoke', 'rule/p_app'))
       s.expectHas(AskRevoke.make({ target: { kind: 'rule', id: 'p_app', thread: null, org: 'acme', label: 'project p_app (Organization acme)' } }))
       s.resolve(AskRevoke, MultiplayerMessage.Cancelled())
+    }),
+  )
+
+  // A public page whose link went further than meant gets a new link, with the Public page expiry above, and the old
+  // one stops opening; the new link shows once, as it is never readable again.
+  it.effect('a public page has a Reset: it asks with the default expiry, then shows the new link and reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      const page = row({ kind: 'public-page', id: 'sl_1', role: 'view' })
+      const withExpiry = {
+        options: options({ 'share-links.defaultExpiryDays': 30 }),
+        plugins: { shareLinks: true, invites: true, members: true, tunnel: false },
+      }
+      s.resolve(LoadMultiplayer, loaded({ over: withExpiry, inv: { rows: [page, invitation] } }))
+      s.expect(Locator.attr('data-exposure-reset', 'invitation/inv_1')).toBeAbsent()
+      const target = { kind: 'public-page' as const, id: 'sl_1', thread: 't1', org: null, label: 'public page on “Release notes”' }
+      s.click(Locator.attr('data-exposure-reset', 'public-page/sl_1'))
+      s.expectHas(AskReset.make({ target, expiry: '30 days' }))
+      s.resolve(AskReset, MultiplayerMessage.Cancelled())
+      s.expectNone()
+      s.click(Locator.attr('data-exposure-reset', 'public-page/sl_1'))
+      s.resolve(AskReset, MultiplayerMessage.ResetConfirmed({ target }))
+      s.expectHas(RunReset.make({ target, origin: 'https://box.tail1234.ts.net' }))
+      s.resolve(RunReset, MultiplayerMessage.Reissued({ label: target.label, url: 'https://box.tail1234.ts.net/share/new', copied: true }))
+      s.resolve(LoadMultiplayer, loaded({ over: withExpiry, inv: { rows: [page, invitation] } }))
+      s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Reset public page on “Release notes”: the old link no longer opens. The new one is copied.')
+      assert.strictEqual(s.get(Locator.attr('data-multiplayer-reissued')).props?.['value'], 'https://box.tail1234.ts.net/share/new')
+    }),
+  )
+
+  it.effect('Reset says 7 days when the Public page expiry is left at its default, and never when it is 0', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      const page = row({ kind: 'public-page', id: 'sl_1', role: 'view' })
+      const target = { kind: 'public-page' as const, id: 'sl_1', thread: 't1', org: null, label: 'public page on “Release notes”' }
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [page] } }))
+      s.click(Locator.attr('data-exposure-reset', 'public-page/sl_1'))
+      s.expectHas(AskReset.make({ target, expiry: '7 days' }))
+      s.resolve(AskReset, MultiplayerMessage.Cancelled())
+      const never = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      never.resolve(LoadMultiplayer, loaded({ over: { options: options({ 'share-links.defaultExpiryDays': 0 }) }, inv: { rows: [page] } }))
+      never.click(Locator.attr('data-exposure-reset', 'public-page/sl_1'))
+      never.expectHas(AskReset.make({ target, expiry: 'never' }))
+      never.resolve(AskReset, MultiplayerMessage.Cancelled())
     }),
   )
 
