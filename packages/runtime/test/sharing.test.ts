@@ -541,7 +541,7 @@ describe('the sharing rule', () => {
       detail: 'bob',
     })
     assert.isNull(sharingFromConfig({ config: base }))
-    // The team profile switches every people built-in on, so it shares whatever the setting says (finding 2, D189).
+    // The team profile switches every people built-in on, so it shares whatever the setting says (finding 2, D187).
     for (const sharing of [undefined, false])
       assert.deepStrictEqual(
         sharingFromConfig({ config: { ...base, ...(sharing === undefined ? {} : { sharing }), profile: { name: 'team', source: 'builtin' } } }),
