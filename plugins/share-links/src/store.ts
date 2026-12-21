@@ -207,6 +207,7 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
       const rows = yield* sql`UPDATE share_links SET token_hash = ${input.tokenHash}, expires_at = ${input.expiresAt}
         WHERE id = ${input.id} AND revoked_at IS NULL RETURNING ${columns}`
       const decoded = yield* decodeRows(rows)
+
       return decoded[0] === undefined ? null : yield* publicLink(decoded[0])
     }).pipe(Effect.mapError(storageFailure))
 

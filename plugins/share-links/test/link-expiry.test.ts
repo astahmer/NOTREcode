@@ -71,8 +71,9 @@ describe('a public page’s expiry from any caller (M67)', () => {
   scenario('no expiry asked is the default days, hours are hours, never is never, and both are refused', kernel =>
     Effect.gen(function* () {
       const thread = (yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(withInvocation(alice))).id
-      const create = (input: Record<string, unknown>) => kernel.invokeEncoded(shareLinksCreate.id, { thread, ...input }).pipe(withInvocation(alice))
-      const expiresAt = (output: unknown) => Schema.decodeUnknownSync(shareLinksCreate.output)(output).share.expiresAt
+      const create = (input: { readonly expiresInHours?: number; readonly neverExpires?: boolean }) =>
+        kernel.invokeEncoded(shareLinksCreate.id, { thread, ...input }).pipe(withInvocation(alice))
+      const expiresAt = (output: Schema.Json) => Schema.decodeUnknownSync(shareLinksCreate.output)(output).share.expiresAt
 
       assert.strictEqual(expiresAt(yield* create({})), start + 7 * day, 'the default the Share sheet picks too')
       assert.strictEqual(expiresAt(yield* create({ expiresInHours: 24 })), start + 24 * hour)
