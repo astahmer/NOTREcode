@@ -112,6 +112,22 @@ describe('timeline', () => {
     ])
   })
 
+  // Multiplayer M54: with three installations, a person of a third one writes under a did too, and their message could
+  // settle this page's bubble on words it never sent. The send's correlation id (`sending.key`) picks its own copy.
+  it("settles a send in another installation's thread on its own copy only, not on a third installation's did", () => {
+    const bob = { id: 'did:key:z6MkiL5PPcjh6S214Xq7n6aPtuwvT4hFbsvGyEZpkB8rWHyg', kind: 'human', installation: null } as const
+    const carol = { id: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH', kind: 'human', installation: null } as const
+    const host = { id: 'josselin', kind: 'human', installation: null } as const
+    const sending = { after: 1, text: 'Ask the scout', files: [], underPeerKey: true, key: 'send:tab:1' }
+    const pendingOf = (messages: ReadonlyArray<ThreadMessage>) =>
+      rows(input({ messages, sending })).flatMap(item => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+    const before = [message(1, host, [{ _tag: 'Text', text: 'Retries?' }])]
+    const carols = message(2, carol, [{ _tag: 'Text', text: 'Mine first' }])
+    assert.deepStrictEqual(pendingOf([...before, carols]), ['Retries?:false', 'Mine first:false', 'Ask the scout:true'])
+    const bobs = { ...message(3, bob, [{ _tag: 'Text', text: 'Ask the scout' }]), correlationId: 'send:tab:1' }
+    assert.deepStrictEqual(pendingOf([...before, carols, bobs]), ['Retries?:false', 'Mine first:false', 'Ask the scout:false'])
+  })
+
   it('ends each finished agent turn with a footer row, not the one still running', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'One' }]),

@@ -273,9 +273,12 @@ export const ThreadViewModel = Schema.Struct({
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
-   * its key; cleared when the send did not post.
+   * its key; cleared when the send did not post. `key`: the correlation id it was posted under in a thread another
+   * installation hosts, which picks its copy among other installations' (`TimelineInput.sending.key`); `''` elsewhere.
    */
-  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending) })),
+  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending), key: Schema.String })),
+  /** How many sends this page named for a thread another installation hosts (`peerSendKey`): each press gets its own. */
+  peerSends: Schema.Number,
   /**
    * The idempotency key of the message being sent: kept when a send failed before anything posted (its answer may have
    * been lost), so pressing Send again posts once; `''` once a message posted, so the next one gets its own.
@@ -1927,10 +1930,27 @@ const queuingFrom = (model: ThreadViewModel, text: string, files: ThreadViewMode
 const unqueued = (model: ThreadViewModel): ThreadViewModel => ({ ...model, queuing: model.queuing.filter(entry => entry.settled) })
 
 /** A send that starts a turn (not a steer into one): the message also shows in the timeline at once (`ownSend`). */
-const sendingFresh = (model: ThreadViewModel): ThreadViewModel => ({
+const sendingFresh = (model: ThreadViewModel, key = ''): ThreadViewModel => ({
   ...sendingFrom(model, model.pending),
-  ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending },
+  ownSend: { after: model.messages.at(-1)?.seq ?? 0, text: model.draft.trim(), files: model.pending, key },
 })
+
+/**
+ * Names this page's sends among those of every page of every installation: made once as the module loads, so `update`
+ * stays a function of its model and message.
+ */
+const pageSends = `send:${Intent.fresh().slice(0, 12)}`
+
+/**
+ * The correlation id a fresh send in a thread another installation hosts posts under (M54): its copy comes back under
+ * a did, as every other installation's people's do, and only this id tells it apart. A WebMCP send keeps the id it
+ * came with. A retry of a send that may have posted (`sendKey` kept) keeps the last name: its copy carries that one.
+ */
+const peerSendKey = (model: ThreadViewModel, correlationId: string): { readonly key: string; readonly peerSends: number } => {
+  if (!underPeerKey(model).underPeerKey) return { key: '', peerSends: model.peerSends }
+  const peerSends = model.sendKey === '' || model.peerSends === 0 ? model.peerSends + 1 : model.peerSends
+  return { key: correlationId === '' ? `${pageSends}:${peerSends}` : correlationId, peerSends }
+}
 
 /** A send that did not land: its words and pictures go back into the composer, before whatever was typed since. */
 const restoredFrom = (model: ThreadViewModel): ThreadViewModel => {
@@ -2112,10 +2132,11 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
     }
   const peer = peerAgentOf(text)
   const sent = peer === undefined ? sentAgent(model) : { id: peer, model: '' }
+  const named = peerSendKey(model, correlationId)
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
     // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
-    model: { ...sendingFresh(model), busy: true, runId: '', live: idleStep },
+    model: { ...sendingFresh(model, named.key), peerSends: named.peerSends, busy: true, runId: '', live: idleStep },
     commands: [
       SendMessage.make({
         threadId: model.threadId,
@@ -2126,7 +2147,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         route: peer === undefined ? model.route : null,
         keepRoute: false,
         files: model.pending,
-        correlationId,
+        correlationId: named.key === '' ? correlationId : named.key,
         idempotencyKey: model.sendKey,
         ...annotationsOf(model),
         ...(model.setup === null ? {} : { workspace: model.setup }),
@@ -2160,7 +2181,7 @@ const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage
   const sent = model.ownSend
   if (sent === null) return {}
   const echoes = (message: ThreadMessage) =>
-    message.seq > sent.after && message.author.kind === 'human' && echoesSend(message.author.id, model.me, underPeerKey(model))
+    message.seq > sent.after && message.author.kind === 'human' && echoesSend(message, model.me, { ...underPeerKey(model), key: sent.key })
   const echo = arrived.find(echoes)
   if (echo === undefined || model.messages.some(echoes)) return {}
   const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))
@@ -3391,6 +3412,7 @@ const emptyModel: ThreadViewModel = {
   sending: null,
   queuing: [],
   ownSend: null,
+  peerSends: 0,
   sendKey: '',
   recall: null,
   live: idleStep,
