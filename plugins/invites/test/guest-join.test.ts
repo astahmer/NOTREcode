@@ -4,7 +4,7 @@ import { threadsShare } from '@notrecode/members/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { webRedeem, webRequestStatus } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
-import { invitesApprove, invitesCode, invitesDeny, invitesPending } from '../src/index.ts'
+import { invitesApprove, invitesCode, invitesDeny, invitesList, invitesPending, invitesPhoneLink } from '../src/index.ts'
 import { alice, as, createInvite, createThread, database, failureText, invitesKernel, open, origin, reasonOf, root, send } from './harness.ts'
 
 /**
@@ -145,6 +145,22 @@ describe('invites: role caps hold on the server (D65, D69)', () => {
       assert.isTrue(Exit.isSuccess(yield* share('bea', ['read', 'queue', 'approve'])), 'not a guest: not this guard’s to decide')
       assert.isTrue(Exit.isSuccess(yield* share('guest:inv_elsewhere:*', ['read', 'queue'])), 'an invitation this plugin never minted is not its to judge')
       assert.isTrue(Exit.isFailure(yield* share('guest:inv_elsewhere:*', ['read', 'approve'])), 'but no guest pattern ever approves')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('Invite a phone needs the relay: without it Share offers none and the link says why; a non-manager is refused (D133)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Review')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, role: 'commenter', name: 'Ana' })
+      const listed = yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(withInvocation(root))
+      assert.notStrictEqual(listed.phones, true, 'no relay here, so no Invite a phone')
+
+      const refused = yield* Effect.exit(kernel.invoke(invitesPhoneLink, { id: created.invite.id }).pipe(withInvocation(alice)))
+      assert.strictEqual(reasonOf(failureText(refused)), 'forbidden', 'only who may manage the thread pairs a phone for it')
+      const unloaded = yield* Effect.flip(kernel.invoke(invitesPhoneLink, { id: created.invite.id }).pipe(withInvocation(root)))
+      assert.strictEqual(unloaded._tag === 'InviteFailure' ? unloaded.reason : unloaded._tag, 'invalid')
+      assert.include(unloaded.message, 'relay')
     }).pipe(Effect.provide(database)),
   )
 })

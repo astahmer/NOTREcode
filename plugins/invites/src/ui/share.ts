@@ -40,6 +40,7 @@ import {
   Invite,
   invitesApprove,
   invitesCode,
+  invitesPhoneLink,
   invitesCreate,
   invitesDeny,
   invitesLink,
@@ -202,6 +203,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     orgs: Schema.optionalKey(Schema.Array(OrgChoice)),
     /** The first Share on a solo home asked for this sheet (`ShareIntent`, multiplayer M34): it opens without a second press. */
     open: Schema.optionalKey(Schema.Boolean),
+    /** M53 (D133): the relay is loaded, so a pending person's row offers Invite a phone; absent without it. */
+    phones: Schema.optionalKey(Schema.Boolean),
   },
   /** The waiting browsers, read again every three seconds while the sheet is open. */
   WaitingLoaded: { waiting: Schema.Array(JoinRequest) },
@@ -210,6 +213,10 @@ export const ShareMessage = UiSchema.TaggedEnum({
   /** A pending person's Show code: a six-character code to type on /join, and the QR of that page (D68). */
   ClickedShowCode: { id: Schema.String },
   CodeShown: { id: Schema.String, code: Schema.String, joinUrl: Schema.String, expiresAt: Schema.Number },
+  /** A pending person's Invite a phone (D133): the relay pairing link their phone opens, as its QR, until Done. */
+  ClickedInvitePhone: { id: Schema.String, label: Schema.String },
+  PhoneLinkShown: { id: Schema.String, label: Schema.String, link: Schema.String, expiresAt: Schema.Number },
+  HiddenPhone: {},
   /** Make reachable from the internet, and its Stop. */
   ClickedReach: {},
   ClickedStopReach: {},
@@ -417,6 +424,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 reach: reached,
                 waiting: [...waitingNow],
                 orgs,
+                ...(page.phones === true ? { phones: true } : {}),
                 ...((yield* ShareIntent.take(thread)) ? { open: true } : {}),
               })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
@@ -510,6 +518,29 @@ export class ShowJoinCode extends Command.Service<ShowJoinCode>()('invites/ShowJ
         client.invoke(invitesCode, { id }).pipe(
           Effect.match({
             onSuccess: shown => ShareMessage.CodeShown({ id, code: shown.code, joinUrl: shown.joinUrl, expiresAt: shown.expiresAt }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * The relay pairing link for one pending person's phone (`invites.phoneLink`, D133): the phone that opens it joins as
+ * their guest once the sharer compares its code, so the sheet only shows it and never keeps it.
+ */
+export class ShowPhoneLink extends Command.Service<ShowPhoneLink>()('invites/ShowPhoneLink', {
+  args: { id: Schema.String, label: Schema.String },
+  success: ShareMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id, label }: { readonly id: string; readonly label: string }) =>
+        client.invoke(invitesPhoneLink, { id }).pipe(
+          Effect.match({
+            onSuccess: shown => ShareMessage.PhoneLinkShown({ id, label, link: shown.link, expiresAt: shown.expiresAt }),
             onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
@@ -767,6 +798,11 @@ const styles = {
   // The in-person code (D68): large enough to read across a table, the QR of /join beside it.
   code: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingBlock: 1 }),
   codeText: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xl', fontWeight: 'semibold', letterSpacing: 'open' }),
+  // Invite a phone (D133): who scans, then the link itself, which a phone may be sent instead and is long.
+  phoneTitle: css.class({ margin: 0, fontWeight: 'semibold' }),
+  phoneLink: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere', userSelect: 'all' }),
+  // A row's text action stands as tall as a finger on a phone.
+  rowAction: css.class({ phone: { minHeight: '44px' } }),
 }
 
 const Model = Schema.Struct({
@@ -797,7 +833,7 @@ const Model = Schema.Struct({
   copiedLink: Schema.Boolean,
   qr: Schema.NullOr(QrCode),
   qrOpen: Schema.Boolean,
-  qrFrom: Schema.Literals(['link', 'name', 'code']),
+  qrFrom: Schema.Literals(['link', 'name', 'code', 'phone']),
   /** The links the server keeps (D43), by invitation id, read when the sheet opens. */
   links: Schema.Record(Schema.String, Schema.String),
   /** The pending person whose link was just copied, so their row says Copied. */
@@ -818,6 +854,10 @@ const Model = Schema.Struct({
   waiting: Schema.Array(JoinRequest),
   /** The in-person code on show (D68): only in this open sheet, never stored. */
   code: Schema.NullOr(Schema.Struct({ id: Schema.String, code: Schema.String, joinUrl: Schema.String, expiresAt: Schema.Number })),
+  /** Whether the relay is loaded, so pending people offer Invite a phone (D133). */
+  phones: Schema.Boolean,
+  /** The phone pairing link on show (D133): only in this open sheet, never stored, like the in-person code. */
+  phone: Schema.NullOr(Schema.Struct({ id: Schema.String, label: Schema.String, link: Schema.String, expiresAt: Schema.Number })),
 })
 type Model = typeof Model.Type
 
@@ -957,10 +997,37 @@ const orgSuggestionList = (h: Html.H<ShareMessage>, model: Model) => {
         )
 }
 
-const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name' | 'code') =>
-  model.qrOpen && model.qr !== null && model.qrFrom === from
-    ? kitQr(h, { code: model.qr, label: from === 'code' ? 'QR code of the join page' : 'QR code of the link' }).attr('data-share', 'qr-code')
-    : null
+const qrLabels = { link: 'QR code of the link', name: 'QR code of the link', code: 'QR code of the join page', phone: 'QR code of the phone pairing link' }
+
+const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name' | 'code' | 'phone') =>
+  model.qrOpen && model.qr !== null && model.qrFrom === from ? kitQr(h, { code: model.qr, label: qrLabels[from] }).attr('data-share', 'qr-code') : null
+
+/**
+ * Invite a phone (D133): the QR their phone scans, the link to send instead, and what happens next. The phone waits with
+ * a code, raised in Share and the inbox, so the link alone lets nobody in.
+ */
+const phoneView = (h: Html.H<ShareMessage>, model: Model) =>
+  model.phone === null
+    ? null
+    : h.div
+        .class(styles.code)
+        .attr('data-share', 'phone-link')
+        .children(
+          h.p.class(styles.phoneTitle).children(`Scan with ${model.phone.label}’s phone`),
+          qrView(h, model, 'phone'),
+          h.p.class(styles.phoneLink).attr('data-share', 'phone-link-url').children(model.phone.link),
+          h.p
+            .class(styles.note)
+            .children(
+              `Works once · ends in ${Math.max(1, Math.round((model.phone.expiresAt - model.now) / 60_000))} min. Their phone then waits here: compare the code it shows, then Approve.`,
+            ),
+          h.button
+            .attr('type', 'button')
+            .class(classes(buttonClasses.ghostSm, styles.rowAction))
+            .attr('data-share', 'hide-phone')
+            .on('click', ShareMessage.HiddenPhone())
+            .children('Done'),
+        )
 
 /** The in-person code (D68): the six characters, where to type them, the QR of that page, and the warning. */
 const codeView = (h: Html.H<ShareMessage>, model: Model) =>
@@ -1350,6 +1417,17 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                     .disabled(model.busy)
                     .on('click', ShareMessage.ClickedShowCode({ id: invite.id }))
                     .children('Show code'),
+                // D133: their phone joins through the relay instead of a browser, from a QR shown here.
+                model.phones &&
+                  invite.status === 'pending' &&
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(buttonClasses.ghostSm, styles.rowAction))
+                    .attr('data-share', 'invite-phone')
+                    .attr('data-tip', `Pair ${label}’s phone through the relay`)
+                    .disabled(model.busy)
+                    .on('click', ShareMessage.ClickedInvitePhone({ id: invite.id, label }))
+                    .children('Invite a phone'),
                 roleSelect(h, {
                   id: invite.id,
                   label,
@@ -1394,6 +1472,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
         ),
       ),
       codeView(h, model),
+      phoneView(h, model),
       model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       model.notice !== '' && h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       qrView(h, model, 'link'),
@@ -1479,9 +1558,11 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       publishKey: 0,
       waiting: [],
       code: null,
+      phones: false,
+      phone: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open }) =>
+    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open, phones }) =>
       $.evolve({
         ...(open === true ? { open: true } : {}),
         threadId,
@@ -1496,14 +1577,20 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         busy: false,
         waiting: [...(waiting ?? [])],
         orgs: [...(orgs ?? $.model.orgs)],
+        phones: phones === true,
       }),
     WaitingLoaded: ($, { waiting }) => $.evolve({ waiting: [...waiting] }),
     ClickedDecide: ($, { code, label, decision }) =>
       $.model.busy ? $ : $.evolve({ busy: true, error: '', notice: '' }).run(DecideJoin.make({ code, label, decision })),
     ClickedShowCode: ($, { id }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ShowJoinCode.make({ id }))),
     CodeShown: ($, { id, code, joinUrl, expiresAt }) =>
-      $.evolve({ code: { id, code, joinUrl, expiresAt }, qrOpen: true, qrFrom: 'code', qr: null }).run(MakeShareQr.make({ link: joinUrl })),
+      $.evolve({ code: { id, code, joinUrl, expiresAt }, phone: null, qrOpen: true, qrFrom: 'code', qr: null }).run(MakeShareQr.make({ link: joinUrl })),
     HiddenCode: $ => $.evolve({ code: null, qrOpen: $.model.qrFrom === 'code' ? false : $.model.qrOpen }),
+    ClickedInvitePhone: ($, { id, label }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ShowPhoneLink.make({ id, label }))),
+    // One QR on show at a time: the phone's replaces an in-person code's.
+    PhoneLinkShown: ($, { id, label, link, expiresAt }) =>
+      $.evolve({ phone: { id, label, link, expiresAt }, code: null, qrOpen: true, qrFrom: 'phone', qr: null }).run(MakeShareQr.make({ link })),
+    HiddenPhone: $ => $.evolve({ phone: null, qrOpen: $.model.qrFrom === 'phone' ? false : $.model.qrOpen }),
     ClickedReach: $ =>
       $.model.reaching ? $ : $.evolve({ reaching: true, reachError: '', reachLink: null }).run(SetReach.make({ on: true, provider: $.model.reach.provider })),
     ClickedStopReach: $ =>
@@ -1537,8 +1624,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         tab: 'share',
         publishFrom: null,
         code: null,
+        phone: null,
       }).run(LoadShare.make()),
-    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null }),
+    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null, phone: null }),
     PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
     // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
     ShareAsked: $ => $.evolve({ open: true, tab: 'share', error: '', notice: '' }).run(LoadShare.make()),
@@ -1742,6 +1830,7 @@ export default {
         MakeShareQr.layer,
         DecideJoin.layer,
         ShowJoinCode.layer,
+        ShowPhoneLink.layer,
         RunShareChange.layer,
         SetReach.layer,
         AskShareChange.layer.pipe(Layer.provide(PageDialog.layer)),

@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeInboxPlugin, notificationsSend, pushList, pushPublicKey, pushSubscribe, webPushPlugin } from '@notrecode/inbox'
 import { inboxAct, inboxList } from '@notrecode/inbox/contracts'
-import { invitesCreate, invitesPending, makeInvitesPlugin } from '@notrecode/invites'
+import { invitesCreate, invitesList, invitesPending, invitesPhoneLink, makeInvitesPlugin } from '@notrecode/invites'
 import { invitesNotificationKinds } from '@notrecode/invites/notification'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
@@ -273,6 +273,40 @@ describe('a phone waiting on an invitation raises one inbox row (VISION §6 item
           const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
           yield* kernel.invokeEncoded('invites.approve', { code: waiting[0]?.id ?? '' }).pipe(asRoot)
           assert.lengthOf(yield* needsAction(kernel, second.deviceId), 0, 'Share’s Approve resolves the inbox row as well')
+        }),
+      ),
+    30_000,
+  )
+})
+
+describe('Share’s Invite a phone (VISION §6 item 20, D133)', () => {
+  it.live(
+    'the sharer gets the pairing link of a named person’s invitation, and the phone that opens it waits for the code; a link for anyone has none',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invite, invited } = yield* installation
+          const listed = yield* kernel.invoke(invitesList, { thread: invited.id }).pipe(asRoot)
+          assert.strictEqual(listed.phones, true, 'Share offers Invite a phone where the relay is loaded')
+
+          const shown = yield* kernel.invoke(invitesPhoneLink, { id: invite.id }).pipe(asRoot)
+          assert.strictEqual(shown.id, invite.id)
+          assert.isTrue(shown.link.startsWith('https://app.notrecode.test/#'), 'the link opens the relay app page')
+          const link = PairingLinks.parse(shown.link)
+          if (Option.isNone(link)) throw new Error(`unparseable pairing link ${shown.link}`)
+          const credentials = yield* pairDevice({ link: link.value, name: 'Bea phone' })
+          const rows = yield* raised(kernel, credentials.deviceId)
+          assert.lengthOf(rows, 1, 'the phone waits on the invitation for its code, like `devices.pair --invite --confirm`')
+
+          const again = yield* Effect.flip(kernel.invoke(invitesPhoneLink, { id: invite.id }).pipe(asRoot))
+          assert.include(again.message, 'phone', 'one phone per invitation: a second link is refused while one waits')
+
+          const anyone = yield* kernel
+            .invoke(invitesCreate, { thread: invited.id, role: 'commenter', target: 'anyone', origin: 'https://mates.tail1234.ts.net:7340' })
+            .pipe(asRoot)
+          const refused = yield* Effect.flip(kernel.invoke(invitesPhoneLink, { id: anyone.invite.id }).pipe(asRoot))
+          assert.strictEqual(refused._tag === 'InviteFailure' ? refused.reason : refused._tag, 'invalid')
+          assert.include(refused.message, 'one person')
         }),
       ),
     30_000,

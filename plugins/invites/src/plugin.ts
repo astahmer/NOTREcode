@@ -24,6 +24,7 @@ import {
   invitesApprove,
   invitesAudit,
   invitesCode,
+  invitesPhoneLink,
   invitesCreate,
   invitesDeny,
   invitesJoinRequested,
@@ -203,6 +204,16 @@ const decodeWebFailure = Schema.decodeUnknownOption(WebFailure)
 const decodeWrappedWebFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: WebFailure }))
 const WithMessage = Schema.Struct({ message: Schema.String })
 const decodeMessage = Schema.decodeUnknownOption(WithMessage)
+/** What `relay.status` says that Share needs: a relay URL, so a pairing link can be minted (D133). */
+const decodeRelayUrl = Schema.decodeUnknownOption(Schema.Struct({ relay: Schema.String }))
+/** The relay's own refusal of a pairing, plain or wrapped: its message and hint are already worded for the sharer. */
+const decodeRefusal = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ error: Schema.Struct({ message: Schema.String, hint: Schema.String }) }),
+    Schema.Struct({ message: Schema.String, hint: Schema.String }),
+  ]),
+)
+const decodePairingLink = Schema.decodeUnknownOption(Schema.Struct({ link: Schema.String, expiresAt: Schema.Number }))
 const isUnknownOperation = (error: unknown) =>
   Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
 
@@ -393,6 +404,15 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: ['code {code} · open {joinUrl} and type it · until {expiresAt|time}', 'Send the code by a different channel than the link.'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesPhoneLink.id,
+      title: 'Pair a phone for an invitation',
+      render: {
+        _tag: 'Text',
+        lines: ['open {link} on their phone · until {expiresAt|time}', 'Then compare the code the phone shows and approve it in Share or the inbox.'],
       },
     },
     {
@@ -941,7 +961,49 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             { concurrency: 4 },
           )
 
-          return { thread: thread ?? null, invites }
+          return { thread: thread ?? null, invites, ...((yield* phonesHere) ? { phones: true } : {}) }
+        })
+
+      /**
+       * D133: whether Invite a phone can work here, read in-process so the sheet needs no admin call: the relay is loaded
+       * and has a URL. Anything else (not loaded, an error) leaves Share as it was.
+       */
+      const phonesHere = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const output = yield* kernel.invokeEncoded('relay.status', {}).pipe(Effect.option)
+        return Option.isSome(output) && Option.isSome(decodeRelayUrl(output.value))
+      })
+
+      /**
+       * D133: Share's Invite a phone. The relay's `devices.pair { invite, confirm: true }` checks the invitation through
+       * `invites.relayGuest` (manage, one person, live, nobody joined) and one phone per invitation; checking manage here
+       * first keeps a stranger's answer the same as for any other invitation op.
+       */
+      const phoneLink = (input: typeof invitesPhoneLink.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('devices.pair', { invite: row.id, confirm: true }).pipe(
+            Effect.catch(error => {
+              if (isUnknownOperation(error))
+                return Effect.fail(
+                  invalid(
+                    'phones pair through the relay, which is not loaded here',
+                    'Enable it with `notre plugins enable relay` and set relay.url and relay.appUrl, or share the link or a code instead.',
+                  ),
+                )
+              const refusal = decodeRefusal(error)
+              if (Option.isNone(refusal)) return Effect.fail(storage(messageOf(error)))
+              const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
+              return Effect.fail(invalid(reason.message, reason.hint))
+            }),
+          )
+          const pairing = decodePairingLink(output)
+          if (Option.isNone(pairing)) return yield* storage('devices.pair returned an unexpected answer')
+
+          return { id: row.id, link: pairing.value.link, expiresAt: pairing.value.expiresAt }
         })
 
       const unshareFailure = (error: unknown, row: StoredInvite) => {
@@ -1389,6 +1451,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesApprove).impl({ name: 'invites', strength: 'default', run: decide('approve') }),
         contribute(invitesDeny).impl({ name: 'invites', strength: 'default', run: decide('deny') }),
         contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
+        contribute(invitesPhoneLink).impl({ name: 'invites', strength: 'default', run: phoneLink }),
         contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
         contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
         contribute(invitesRelayGuest).impl({ name: 'invites', strength: 'default', run: relayGuest }),

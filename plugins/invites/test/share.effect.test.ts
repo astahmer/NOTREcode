@@ -18,6 +18,7 @@ import {
   ShareMessage,
   shareComponent,
   ShowJoinCode,
+  ShowPhoneLink,
 } from '../src/ui/share.ts'
 import { shareButton } from '../src/ui-metadata.ts'
 
@@ -583,6 +584,43 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'code-warning')).toHaveText('Send the code by a different channel than the link.')
       s.click(Locator.attr('data-share', 'hide-code'))
       s.expect(Locator.attr('data-share', 'join-code')).toBeAbsent()
+    }),
+  )
+
+  it.effect('Invite a phone on a pending person shows the pairing QR and link its phone opens; without the relay there is no such button (M53)', () =>
+    Effect.gen(function* () {
+      const pendingMia = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })
+      const without = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pendingMia, ...shared.invites] }))
+      without.expect(Locator.attr('data-share', 'invite-phone')).toBeAbsent()
+
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pendingMia, ...shared.invites], phones: true }))
+      s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_lee'), Locator.attr('data-share', 'invite-phone'))).toBeAbsent()
+      const button = Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'invite-phone'))
+      s.expect(button).toHaveText('Invite a phone')
+      s.click(button)
+      s.expectHas(ShowPhoneLink.make({ id: 'inv_mia', label: 'Mia' }))
+      const link = 'https://app.notrecode.test/#pair=r.example~abc~did~p1~secret~t1'
+      s.resolve(ShowPhoneLink, ShareMessage.PhoneLinkShown({ id: 'inv_mia', label: 'Mia', link, expiresAt: now + 600_000 }))
+      s.expectHas(MakeShareQr.make({ link }))
+      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
+      s.expect(Locator.attr('data-share', 'phone-link')).toHaveText(/Scan with Mia’s phone/)
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the phone pairing link')
+      s.expect(Locator.attr('data-share', 'phone-link-url')).toHaveText(link)
+      s.expect(Locator.attr('data-share', 'phone-link')).toHaveText(/compare the code it shows/)
+      s.click(Locator.attr('data-share', 'hide-phone'))
+      s.expect(Locator.attr('data-share', 'phone-link')).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'qr-code')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a phone link the relay refuses says why in the sheet (M53)', () =>
+    Effect.gen(function* () {
+      const pendingMia = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pendingMia, ...shared.invites], phones: true }))
+      s.click(Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'invite-phone')))
+      s.resolve(ShowPhoneLink, ShareMessage.ChangeFailed({ message: 'Mia already has a phone paired. Try again.' }))
+      s.expect(Locator.attr('data-share', 'phone-link')).toBeAbsent()
+      s.expect(Locator.attr('role', 'alert')).toHaveText('Mia already has a phone paired. Try again.')
     }),
   )
 

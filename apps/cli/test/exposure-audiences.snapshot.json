@@ -387,6 +387,7 @@
     "invites.link",
     "invites.list",
     "invites.pending",
+    "invites.phoneLink",
     "invites.removeGuest",
     "invites.reset",
     "invites.revoke",

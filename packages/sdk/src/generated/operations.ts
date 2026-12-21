@@ -189,6 +189,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "invites.link",
   "invites.list",
   "invites.pending",
+  "invites.phoneLink",
   "invites.removeGuest",
   "invites.reset",
   "invites.revoke",
@@ -1126,8 +1127,9 @@ export interface ExposedOperations {
   readonly "invites.create": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly role?: "viewer" | "commenter" | "member"; readonly target: "person" | "anyone"; readonly name?: string; readonly ttlSeconds?: number; readonly maxUses?: number; readonly approve?: boolean; readonly origin?: string; readonly idempotencyKey?: string }; readonly output: InvitesCreateOutput }
   readonly "invites.deny": { readonly kind: "mutation"; readonly input: { readonly code: string }; readonly output: InvitesApproveOutput }
   readonly "invites.link": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly link: string | null } }
-  readonly "invites.list": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string | null; readonly invites: ReadonlyArray<Invite> } }
+  readonly "invites.list": { readonly kind: "query"; readonly input: { readonly thread?: string }; readonly output: { readonly thread: string | null; readonly invites: ReadonlyArray<Invite>; readonly phones?: boolean } }
   readonly "invites.pending": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly pending: ReadonlyArray<{ readonly id: string; readonly invite: string; readonly name: string | null; readonly matchCode: string; readonly device: string | null; readonly createdAt: number; readonly expiresAt: number }> } }
+  readonly "invites.phoneLink": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly link: string; readonly expiresAt: number | "Infinity" | "-Infinity" | "NaN" } }
   readonly "invites.removeGuest": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly guest: string; readonly confirm: true }; readonly output: Invite }
   readonly "invites.reset": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: InvitesCreateOutput }
   readonly "invites.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: Invite }
