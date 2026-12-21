@@ -35,11 +35,27 @@ export interface SmtpMessage {
   readonly text: string
 }
 
-/** The relay refused a step or the connection broke; `step` names the command so the log says where it stopped. */
+/**
+ * The relay refused a step or the connection broke; `step` names the command so the log says where it stopped. `code`
+ * is the relay's reply code when it answered one: a 5xx is its final word (RFC 5321 §4.2.1), a 4xx or a broken
+ * connection is worth another pass. `settings` marks a refusal this client makes itself because the configured server
+ * settings cannot work (a password over a plain connection, STARTTLS the server does not offer). `Smtp.verdict` reads
+ * all three.
+ */
 export class SmtpFailure extends Schema.TaggedError<SmtpFailure>()('SmtpFailure', {
   step: Schema.String,
   message: Schema.String,
+  code: Schema.optionalKey(Schema.Int),
+  settings: Schema.optionalKey(Schema.Boolean),
 }) {}
+
+/**
+ * Who a failure is for: `mail` when this one mail can never go (a 5xx at RCPT or DATA, an address that is not one), so
+ * it is marked failed; `relay` when the server settings are refused (a 5xx at the greeting, EHLO, STARTTLS, AUTH or
+ * MAIL FROM, or settings this client refuses), so every mail would get the same answer and waits for the owner to fix
+ * them; `later` for a 4xx, a timeout or a broken connection, tried again on the next pass.
+ */
+export type SmtpVerdict = 'mail' | 'relay' | 'later'
 
 const decoder = new TextDecoder()
 
@@ -58,6 +74,14 @@ const encodeSubject = (subject: string) =>
 const loopback = (host: string) => host === 'localhost' || host === '::1' || /^127\./.test(host)
 
 export class Smtp {
+  /** What a failure says about the mail and the relay: see `SmtpVerdict`. */
+  static readonly verdict = (failure: SmtpFailure): SmtpVerdict => {
+    if (failure.step === 'address') return 'mail'
+    if (failure.settings === true) return 'relay'
+    if (failure.code === undefined || failure.code < 500 || failure.code >= 600) return 'later'
+    return failure.step === 'rcpt-to' || failure.step === 'data' ? 'mail' : 'relay'
+  }
+
   /** The message as DATA carries it: headers, a blank line, the body with CRLF endings and every leading dot doubled. */
   static readonly render = (message: SmtpMessage & { readonly date: Date; readonly messageId: string }): string => {
     const body = message.text
@@ -107,6 +131,7 @@ export class Smtp {
           return yield* new SmtpFailure({
             step: 'auth',
             message: `refusing to send a password in the clear to ${server.host}; use security "starttls" or "tls"`,
+            settings: true,
           })
 
         const fail = (step: string) => (error: unknown) => new SmtpFailure({ step, message: error instanceof Error ? error.message : String(error) })
@@ -140,7 +165,11 @@ export class Smtp {
             if (line !== undefined) yield* writer.write(`${line}\r\n`).pipe(Effect.mapError(fail(step)))
             const answer = yield* reply(step)
             if (!accept.includes(answer.code))
-              return yield* new SmtpFailure({ step, message: `the relay answered ${answer.lines.at(-1)?.slice(0, 200) ?? String(answer.code)}` })
+              return yield* new SmtpFailure({
+                step,
+                code: answer.code,
+                message: `the relay answered ${answer.lines.at(-1)?.slice(0, 200) ?? String(answer.code)}`,
+              })
             return answer
           })
 
@@ -149,7 +178,11 @@ export class Smtp {
         let ehlo = yield* command('ehlo', helo, [250])
         if (server.security === 'starttls') {
           if (!ehlo.lines.some(line => /^250[- ]STARTTLS\b/i.test(line)))
-            return yield* new SmtpFailure({ step: 'starttls', message: `${server.host} does not offer STARTTLS; set security to "tls" for port 465` })
+            return yield* new SmtpFailure({
+              step: 'starttls',
+              message: `${server.host} does not offer STARTTLS; set security to "tls" for port 465`,
+              settings: true,
+            })
           yield* command('starttls', 'STARTTLS', [220])
           buffered = ''
           yield* reader.upgrade({ servername: server.host }).pipe(Effect.mapError(fail('starttls')))

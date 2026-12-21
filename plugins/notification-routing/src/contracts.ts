@@ -172,11 +172,18 @@ export class NotificationSettingDenied extends Schema.TaggedError<NotificationSe
   hint: Schema.String,
 }) {}
 
+/**
+ * Served to the web page (`@ui`), like the push operations beside them: Settings › Notification rules reads and writes
+ * through these, and every one answers for the caller only, so a page needs no `server.expose` entry to show the section.
+ */
+const settingsPage = ['ui'] as const
+
 /** Every way a setting read or write can be refused, so each tag keeps its own meaning and hint. */
 const NotificationSettingRefused = Schema.Union([NotificationSettingInvalid, NotificationSettingDenied, QuietHoursZoneUnknown, RoutingStorageFailure])
 
 export const notificationsPreferences = defineOperation({
   id: 'notifications.preferences',
+  exposure: settingsPage,
   kind: 'query',
   version: '1',
   description:
@@ -188,6 +195,7 @@ export const notificationsPreferences = defineOperation({
 
 export const notificationsSetPreference = defineOperation({
   id: 'notifications.setPreference',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -207,6 +215,7 @@ export const notificationsSetPreference = defineOperation({
 
 export const notificationsSetQuietHours = defineOperation({
   id: 'notifications.setQuietHours',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -218,6 +227,7 @@ export const notificationsSetQuietHours = defineOperation({
 
 export const notificationsMute = defineOperation({
   id: 'notifications.mute',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -229,6 +239,7 @@ export const notificationsMute = defineOperation({
 
 export const notificationsUnmute = defineOperation({
   id: 'notifications.unmute',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description: 'Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when the user unmutes a notification.',
@@ -241,8 +252,16 @@ export const notificationsUnmute = defineOperation({
 export const SentTest = Schema.Struct({
   kind: BoundedId,
   title: Schema.String,
-  /** The channels the notice went to, in this plugin's own words (`in-app`, `desktop`, `push`). */
+  /** The channels the notice went to, in this plugin's own words (`in-app`, `desktop`, `push`, `email`). */
   channels: Schema.Array(BoundedId),
+  /**
+   * The channels the router held back for this person now, and why (quiet hours, a mute, email left off): the test is
+   * answered by the router as a real notification of that kind would be, so it never claims a channel that would stay
+   * silent. Absent from an older router.
+   */
+  held: Schema.optionalKey(Schema.Array(Schema.Struct({ channel: BoundedId, reason: RouteReason }))),
+  /** The test mail's outcome when the router let email through: the address, and the relay's refusal if it refused. */
+  mail: Schema.optionalKey(Schema.Struct({ to: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })),
 })
 export type SentTest = typeof SentTest.Type
 
@@ -252,10 +271,11 @@ export type SentTest = typeof SentTest.Type
  */
 export const notificationsSendTest = defineOperation({
   id: 'notifications.sendTest',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
-    'Send one clearly labelled test notice through the real notification path to the channels this person has checked for one notification kind (or for every kind when none is named): it appears in the inbox marked as a test and fires the desktop notice where that row allows one. Runs only when the user asked.',
+    'Send one clearly labelled test notice through the real notification path, to the channels the router lets through for this person and one notification kind now (or every kind when none is named): it appears in the inbox marked as a test, fires the desktop notice and the push where they are on, mails it where email is on, and names each channel held back (quiet hours, a mute, email left off). Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.optionalKey(
       BoundedId.annotate({ description: 'The notification kind whose row to test, as Settings › Notification rules lists it; omitted tests every kind.' }),

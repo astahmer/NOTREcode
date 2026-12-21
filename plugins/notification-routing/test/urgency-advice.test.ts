@@ -139,6 +139,19 @@ const adviceOf = (outcome: RouteOutcome) => {
 const channelOf = (outcome: RouteOutcome, channel: string) => channelsOf(outcome).find(decision => decision.channel === channel)
 
 describe('notification routing urgency advice', () => {
+  it.effect('a test notice never asks the judge: a test spends no model credits, and quiet hours answer it alone', () =>
+    scenario({ urgencyAdvice: 'decide' }, ({ kernel, route, calls }) =>
+      Effect.gen(function* () {
+        yield* setQuietHours(kernel, weeklyWindow({ breakthroughByAdvice: true }))
+        yield* TestClock.setTime(insideQuietHours)
+        const test = yield* route(request({ subject: { kind: 'test', id: 't1' } }))
+        assert.strictEqual(yield* Ref.get(calls), 0, 'no judge for a test')
+        assert.isUndefined(adviceOf(test))
+        assert.deepStrictEqual(channelOf(test, 'desktop'), { channel: 'desktop', decision: 'suppress', reason: 'quiet-hours' })
+      }),
+    ),
+  )
+
   it.effect('is off by default: a quiet window never asks a judge and the push stays suppressed', () =>
     scenario({}, ({ kernel, route, calls }) =>
       Effect.gen(function* () {

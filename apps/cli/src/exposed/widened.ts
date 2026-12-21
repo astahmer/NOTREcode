@@ -16,6 +16,9 @@ export const knownWidened: ReadonlyArray<string> = [
   'agentPresets.set',
   'disk.rootAssign',
   'host.open',
+  // M51: a member's own mail address is one row of `inbox.email`, written through `config.set` by id (the inbox imports
+  // no config package); a narrowed boot loaded the email plugin alone and the address was never saved.
+  'inbox.email.setAddress',
   'notifications.sendTest',
   'toolkit.describe',
 ]

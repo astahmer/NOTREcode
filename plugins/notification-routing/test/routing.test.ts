@@ -7,6 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -21,6 +22,7 @@ import {
   notificationsSendTest,
 } from '../src/contracts.ts'
 import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
+import { sendTestRender } from '../src/plugin.ts'
 import { makePreferencesStore, PreferenceRules, type Principal, type RuleInput, type RuleRecord } from '../src/preferences-store.ts'
 
 /** A fresh SQLite file per test: preferences are rows, and no test may see another's. */
@@ -508,6 +510,44 @@ describe('notification preferences', () => {
       }),
     ),
   )
+
+  it.effect('lets a remote member turn email on for themselves, and nothing else on the account row (M51)', () =>
+    scenario({ channels: [...installationChannels, 'email'] }, ({ kernel, route }) =>
+      Effect.gen(function* () {
+        const member = human('josselin')
+        const grant = new Set([notificationsSetPreference.id, notificationsSetQuietHours.id, notificationsMute.id])
+        const asMember = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(member), Effect.provideService(CallerGrant, grant))
+        const on = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }))
+        assert.deepStrictEqual(
+          on.rules.map(rule => [rule.kind, rule.channel, rule.decision, rule.device]),
+          [['runs.failed', 'email', 'enabled', null]],
+          'the account row, scoped to the member who wrote it',
+        )
+        const mailed = yield* route({ request: request({ audience: { _tag: 'Participant', participant: 'josselin' }, channels: ['in-app', 'email'] }) })
+        assert.deepStrictEqual(
+          channelsOf(mailed)
+            .filter(each => each.decision === 'deliver')
+            .map(each => each.channel),
+          ['in-app', 'email'],
+        )
+        const others = yield* route({ request: request({ channels: ['in-app', 'email'] }) })
+        assert.deepStrictEqual(
+          channelsOf(others)
+            .filter(each => each.decision === 'deliver')
+            .map(each => each.channel),
+          ['in-app'],
+          "another person's row is untouched",
+        )
+
+        const desktop = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: '*', channel: 'desktop', decision: 'muted' })).pipe(Effect.flip)
+        assert.strictEqual(desktop._tag, 'NotificationSettingDenied', 'only the opt-in channel opens the account row')
+        const every = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: '*', channel: '*', decision: 'enabled' })).pipe(Effect.flip)
+        assert.strictEqual(every._tag, 'NotificationSettingDenied')
+        const quiet = yield* asMember(kernel.invoke(notificationsSetQuietHours, { quiet: null })).pipe(Effect.flip)
+        assert.strictEqual(quiet._tag, 'NotificationSettingDenied')
+      }),
+    ),
+  )
 })
 
 /** `notifications.send` as the inbox serves it, recorded: what the test notice asked the real delivery path for. */
@@ -537,6 +577,108 @@ describe('notification test notices', () => {
       assert.deepInclude(sent.at(-1)?.source, { kind: 'test' })
       yield* kernel.invoke(notificationsSendTest, {}).pipe(withInvocation(alice))
       assert.deepStrictEqual(sent.at(-1)?.route, { category: 'test', channels: ['inApp', 'desktop'], sound: null }, 'All follows every row')
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+})
+
+/** `inbox.email.test` as the email plugin serves it, recorded: the router's Send test reaches the relay through it. */
+const emailTestStub = defineOperation({
+  id: 'inbox.email.test',
+  kind: 'mutation',
+  input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ to: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) }),
+})
+
+describe('Send test asks the router (M51)', () => {
+  it.effect('a quiet window holds the test’s desktop notice as it would a real one, and says so', () => {
+    const sent: Array<typeof sendStub.input.Type> = []
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub],
+      setup: Effect.succeed([contribute(sendStub).impl({ name: 'stub', strength: 'default', run: input => Effect.sync(() => (sent.push(input), {})) })]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels }), stub])
+      // The test clock reads Thursday 1970-01-01 00:00 UTC: inside this window, which no severity breaks.
+      yield* kernel
+        .invoke(notificationsSetQuietHours, {
+          quiet: { zone: 'UTC', days: ['thursday'], start: '00:00', end: '23:00', breakthrough: false },
+        })
+        .pipe(withInvocation(alice))
+      const test = yield* kernel.invoke(notificationsSendTest, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(sent.at(-1)?.route, { category: 'test', channels: ['inApp'], sound: null }, 'quiet hours hold the desktop notice')
+      assert.deepStrictEqual(test.channels, ['in-app'])
+      assert.deepStrictEqual(test.held, [{ channel: 'desktop', reason: 'quiet-hours' }])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('a test from a paired browser is still answered by the router, for that person only', () => {
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub],
+      setup: Effect.succeed([contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) })]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels }), stub])
+      const test = yield* kernel
+        .invoke(notificationsSendTest, {})
+        .pipe(withInvocation(phone), Effect.provideService(CallerGrant, new Set([notificationsSendTest.id])))
+      assert.deepStrictEqual(test.channels, ['in-app', 'desktop'])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('email the router lets through is mailed by inbox.email.test; email left off is named, not mailed', () => {
+    const mailed: Array<typeof emailTestStub.input.Type> = []
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub, emailTestStub],
+      setup: Effect.succeed([
+        contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) }),
+        contribute(emailTestStub).impl({
+          name: 'stub',
+          strength: 'default',
+          run: input => Effect.sync(() => (mailed.push(input), { to: 'alice@example.test', state: 'sent', reason: null })),
+        }),
+      ]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: ['in-app', 'email'] }), stub])
+      const off = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(off.held, [{ channel: 'email', reason: 'default' }])
+      assert.lengthOf(mailed, 0, 'email is opt-in: the test does not mail a person who never turned it on')
+      yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+      const on = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(on.channels, ['in-app', 'email'])
+      assert.deepStrictEqual(mailed, [{ kind: 'runs.failed' }])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('a test mail that could not go (no address) is a failed line in the CLI answer, in the words of its hint', () => {
+    class EmailAddressMissing extends Schema.TaggedError<EmailAddressMissing>()('EmailAddressMissing', { participant: Schema.String, hint: Schema.String }) {}
+    const refusingStub = defineOperation({ ...emailTestStub, error: EmailAddressMissing })
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub, refusingStub],
+      setup: Effect.succeed([
+        contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) }),
+        contribute(refusingStub).impl({
+          name: 'stub',
+          strength: 'default',
+          run: () => Effect.fail(new EmailAddressMissing({ participant: 'alice', hint: 'Add your address under Settings › Notifications › Email.' })),
+        }),
+      ]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: ['in-app', 'email'] }), stub])
+      yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+      const sent = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.strictEqual(sent.mail?.state, 'failed')
+      const lines = (renderOutput({ spec: sendTestRender, output: sent, input: { kind: 'runs.failed' } })?.lines ?? []).map(line => line.text)
+      assert.include(lines, 'mail to you (no address): failed: Add your address under Settings › Notifications › Email.')
     }).pipe(Effect.scoped, Effect.provide(database))
   })
 })

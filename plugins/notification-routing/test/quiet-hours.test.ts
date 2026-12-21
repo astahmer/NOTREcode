@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option } from 'effect'
 import type { QuietHours } from '../src/contracts.ts'
 import { QuietHoursWindow } from '../src/quiet-hours.ts'
+import { SettingsText } from '../src/settings-text.ts'
 
 /** A local wall-clock moment in one zone, as epoch milliseconds: the tests never read the process clock. */
 const at = (year: number, month: number, day: number, hour: number, minute: number): number => Date.UTC(year, month - 1, day, hour, minute)
@@ -78,4 +79,40 @@ describe('quiet hours', () => {
       assert.strictEqual(QuietHoursWindow.active({ quiet: window, at: at(2026, 1, 4, 9, 0) }), false)
     }),
   )
+})
+
+describe('the Send test notice (M51)', () => {
+  it('names what went, what the router held back and why, and the mail the relay refused', () => {
+    assert.strictEqual(
+      SettingsText.sentNotice({
+        kind: 'runs.failed',
+        title: 'Test notification: A run failed',
+        channels: ['in-app'],
+        held: [
+          { channel: 'desktop', reason: 'quiet-hours' },
+          { channel: 'email', reason: 'default' },
+        ],
+      }),
+      'Test notification: A run failed went to In the inbox. Held back: Desktop (quiet hours), Email (off until you turn it on).',
+    )
+    assert.strictEqual(
+      SettingsText.sentNotice({
+        kind: 'runs.failed',
+        title: 'Test notification: A run failed',
+        channels: ['in-app'],
+        held: [],
+        mail: { to: 'ann@example.test', state: 'failed', reason: '550 mailbox unavailable' },
+      }),
+      'Test notification: A run failed went to In the inbox. The mail to ann@example.test failed: 550 mailbox unavailable.',
+    )
+    assert.strictEqual(
+      SettingsText.sentNotice({
+        kind: '*',
+        title: 'Test notification: every kind',
+        channels: ['in-app', 'email'],
+        mail: { to: 'ann@example.test', state: 'sent', reason: null },
+      }),
+      'Test notification: every kind went to In the inbox, Email (ann@example.test).',
+    )
+  })
 })

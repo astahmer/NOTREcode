@@ -74,6 +74,7 @@ export const pluginIslands = {
   '@notrecode/host-open/ui/links': () => import('@notrecode/host-open/ui/links'),
   '@notrecode/host-open/ui/picker': () => import('@notrecode/host-open/ui/picker'),
   '@notrecode/inbox/ui/bell': () => import('@notrecode/inbox/ui/bell'),
+  '@notrecode/inbox/ui/email': () => import('@notrecode/inbox/ui/email'),
   '@notrecode/inbox/ui/notifications': () => import('@notrecode/inbox/ui/notifications'),
   '@notrecode/inbox/ui/push': () => import('@notrecode/inbox/ui/push'),
   '@notrecode/inbox/ui/row-badge': () => import('@notrecode/inbox/ui/row-badge'),

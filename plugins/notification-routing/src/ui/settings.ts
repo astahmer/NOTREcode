@@ -136,16 +136,7 @@ export class SendTestNotification extends Command.Service<SendTestNotification>(
 
       return ({ kind }: { readonly kind: string }) =>
         client.invoke(notificationsSendTest, kind === '*' ? {} : { kind }).pipe(
-          Effect.map(sent =>
-            NotificationRulesMessage.TestSent({
-              notice:
-                sent.channels.length === 0
-                  ? `${sent.title} is in your inbox.`
-                  : `${sent.title} went to ${sent.channels
-                      .map(channel => (channel === 'in-app' ? 'In the inbox' : SettingsText.channelLabel(channel)))
-                      .join(', ')}.`,
-            }),
-          ),
+          Effect.map(sent => NotificationRulesMessage.TestSent({ notice: SettingsText.sentNotice(sent) })),
           Effect.catch(failedTo('The test notification was not sent')),
         )
     }),

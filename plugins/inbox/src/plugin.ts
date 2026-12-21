@@ -10,7 +10,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
-import { needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
+import { emailSettingsSection, needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
 import { migrate } from '@notrecode/storage'
 import {
   type NotificationEvent,
@@ -1299,7 +1299,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         }),
         threadFactsContribution,
         // The thread list's unread count, the rail foot's Notifications and the inbox's status items: gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus] }),
+        contributeUi({
+          plugin: 'inbox',
+          entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus, emailSettingsSection],
+        }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',

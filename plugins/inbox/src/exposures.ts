@@ -90,6 +90,42 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{delivered}\tdelivered\t{gone}\tgone\t{failed}\tfailed'] },
   },
 
+  // M51: the email form's Send test and its refused-mail list, as `notre inbox email test` and `notre inbox email status`.
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.test',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'test mail to {to}: {state}',
+        // The reason already names who said it (`the relay answered 553 …`, `could not reach …`): quoted bare.
+        '[[{reason}]]',
+        // No commas inside a `map` value: they separate its pairs.
+        '[[{failure|map:mail=refused for good: check the address,relay=the relay refuses the server settings (login or sender): mail waits until they are fixed,later=not sent for now: send it again in a moment}]]',
+        '[[your rules for email now: {routed.decision} ({routed.reason})]]',
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.status',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'address {address|default:none: add yours under Settings › Notifications › Email}\tmode {mode}',
+        { each: 'failed', empty: 'no mail refused', lines: ['{at|time}\t{title}\t{reason}'] },
+      ],
+    },
+  },
+
+  // A member's own address, the one part of inbox.email they write (`notre inbox email set-address`).
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.setAddress',
+    render: { _tag: 'Text', lines: ['your address: {address|default:none, you get no mail}'] },
+  },
+
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
 
   {

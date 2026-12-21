@@ -4,7 +4,7 @@ import { boardLauncher } from '@notrecode/backlog/ui-metadata'
 import { bestOfPanel } from '@notrecode/best-of/ui-metadata'
 import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { dropsPanel } from '@notrecode/drop/ui-metadata'
-import { notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
+import { emailSettingsSection, notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
 import { leftoversPanel, leftoversSettingsSection } from '@notrecode/leftovers/ui-metadata'
 import { poolsPanel } from '@notrecode/pools/ui-metadata'
 import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
@@ -35,6 +35,7 @@ const entries = [
   ['best-of', bestOfPanel],
   ['drop', dropsPanel],
   ['inbox', againstContract(pushSettingsSection)],
+  ['inbox', againstContract(emailSettingsSection)],
   ['leftovers', againstContract(leftoversPanel)],
   ['leftovers', againstContract(leftoversSettingsSection)],
   ['pools', poolsPanel],

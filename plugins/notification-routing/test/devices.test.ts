@@ -198,3 +198,38 @@ describe('email is opt-in (VISION §6.5)', () => {
     ),
   )
 })
+
+describe('explicit email beats an every-channel rule (M51, D128)', () => {
+  it.effect('an every-channel rule that turns a kind on never switches off the email the person turned on for it', () =>
+    scenario(['in-app', 'desktop', 'email'], kernel =>
+      Effect.gen(function* () {
+        // Email turned on for the whole access namespace, then "every channel on" for one kind of it: the kind rule is
+        // more specific, but it names no channel, and only a rule naming email decides an opt-in channel.
+        yield* kernel.invoke(notificationsSetPreference, { kind: 'web.*', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+        const view = yield* kernel
+          .invoke(notificationsSetPreference, { kind: 'web.access-request', channel: '*', decision: 'enabled' })
+          .pipe(withInvocation(alice))
+        const routed = yield* kernel.invoke(notifyRoute, request({ channels: ['email'] })).pipe(withInvocation(alice))
+        assert.deepStrictEqual(decisionOf(routed, 'email'), { channel: 'email', decision: 'deliver', reason: 'preference' })
+        assert.deepInclude(
+          view.effective.find(entry => entry.kind === 'web.access-request' && entry.channel === 'email'),
+          { decision: 'enabled', reason: 'preference' },
+        )
+      }),
+    ),
+  )
+
+  it.effect('an every-channel mute still silences email, and an every-channel rule alone never turns it on', () =>
+    scenario(['in-app', 'desktop', 'email'], kernel =>
+      Effect.gen(function* () {
+        yield* kernel.invoke(notificationsSetPreference, { kind: '*', channel: '*', decision: 'enabled' }).pipe(withInvocation(alice))
+        const alone = yield* kernel.invoke(notifyRoute, request({ channels: ['email'] })).pipe(withInvocation(alice))
+        assert.deepStrictEqual(decisionOf(alone, 'email'), { channel: 'email', decision: 'suppress', reason: 'default' })
+        yield* kernel.invoke(notificationsSetPreference, { kind: 'web.*', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(notificationsSetPreference, { kind: 'web.access-request', channel: '*', decision: 'muted' }).pipe(withInvocation(alice))
+        const muted = yield* kernel.invoke(notifyRoute, request({ channels: ['email'] })).pipe(withInvocation(alice))
+        assert.deepStrictEqual(decisionOf(muted, 'email'), { channel: 'email', decision: 'suppress', reason: 'mute' })
+      }),
+    ),
+  )
+})
