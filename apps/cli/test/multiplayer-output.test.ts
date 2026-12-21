@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as path from 'node:path'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema, type Scope } from 'effect'
+import { Effect, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -23,6 +22,7 @@ describe('notre multiplayer exposure piped and on a terminal', () => {
         const dirs = yield* scratch
         // A home that shares, with multiplayer and public pages switched on as the owner's own installation has them.
         const builtin = { multiplayer: { enabled: true }, 'share-links': { enabled: true } }
+        const path = yield* Path.Path
         yield* dirs.writeFile(path.join(dirs.home, 'config.json'), `${JSON.stringify({ sharing: true, plugins: { builtin } })}\n`)
         const notre = (args: ReadonlyArray<string>, terminal?: { readonly columns: number }) =>
           runCliIn({ home: dirs.home, project: dirs.project, args, terminal: terminal !== undefined, columns: terminal?.columns })
