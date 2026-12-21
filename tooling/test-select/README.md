@@ -152,16 +152,23 @@ top comment is the definition.
   `tooling/vitest/trace-coverage.ts`, which takes V8's precise coverage per test file, maps every function that ran back
   through Vite's source map, and writes `node_modules/.vitest/coverage/<file>.json`: whether the file passed, and per
   module it loaded the blob hash plus what it observed (skeleton, called functions, the bindings its code read). The run
-  must isolate: with a shared module graph a file can call a closure another file created.
+  must isolate: with a shared module graph a file can call a closure another file created. Main-check records it with
+  the read traces (`tooling/land-shard/shard-unit.ts`, `SHARD_COVERAGE=0` opts out) and merges the folder into
+  `coverage.json` beside `reads.json`, each module record stored once.
 - **Cut.** A module is a skeleton (top-level statements that run at load, and its import list), bindings (inert
-  top-level declarations: imports, functions, method-only classes, consts of literals and functions) and functions, each
-  hashed on its own text with nested functions and comments cut out.
+  top-level declarations: imports, functions, method-only classes, consts of literals and functions, and consts built by
+  `Schema.*` or a lazy `Effect.*` from pure arguments) and functions, each hashed on its own text with nested functions and
+  comments cut out. `Schema` and `Effect` count only as the named imports from `effect`, and `Effect.run*` is never
+  pure: the rule trusts that building a schema or an Effect value runs no code of the module's own. A binding also
+  records the local imports it reads at load, and a carry fails when head's bindings read one the recording did not (a
+  new import cycle could leave it undefined).
 - **Carry.** At head, every module the file observed must be the same blob, or keep its skeleton, every function it
-  called, and what every name it read resolves to. A failed recording, an unmapped module or a missing recording carries
-  nothing. The answer lists dropped files in `Selected.carried`, and `--why` prints them.
+  called, and what every name it read resolves to. A failed recording, an unmapped module, a missing recording or a
+  missing read trace carries nothing: coverage cannot see a file read through `fs` (a generated source a test compares
+  against), so only a file whose trace proves it read nothing changed may be dropped. The answer lists dropped files in `Selected.carried`, and `--why` prints them.
 
-`coverageOf` reads a merged `coverage.json` beside the record, or the `coverage/` folder. No CI job writes either yet,
-so the selector answers exactly as before until a recording exists. What it still selects: a new import (it loads a
+`coverageOf` reads a merged `coverage.json` beside the record, or the `coverage/` folder. Until main-check has written
+one, the selector answers exactly as before. What it still selects: a new import (it loads a
 module the recording never ran), a new or changed top-level call (`Schema.Struct(…)` runs at load), and an edit inside a
 function the run called.
 

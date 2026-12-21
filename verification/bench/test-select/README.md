@@ -462,8 +462,32 @@ and every carried set passed (three runs hit timeouts in `web-serve`, `web-sign-
 of 25; each passed on rerun, and no failure named the planted error). Recording costs 155-265 s against 32 s plain on
 `packages/`, mostly from `--isolate`; the folder is 36 MB.
 
+### With read traces, and `Schema`/`Effect` values as bindings (2026-12-22)
+
+A file whose recording read a path through `fs` can depend on text no coverage sees: replayed without traces, change 21
+(`chore(memory): regenerate the operation catalogues`) carried `packages/sdk/test/codegen.test.ts`, which compares the
+generated `operations.ts` and failed. The selector now carries only with a read trace, and the recording run loads both
+recorders. That exposed a second fault: the coverage recorder's own reads of every loaded module were charged to the test
+file (1488 traced reads for `codegen.test.ts`, 281 real), so nothing carried until `trace-reads.ts` stopped counting
+them. A top-level `Schema.*` or lazy `Effect.*` value built from pure arguments is now a binding, not skeleton.
+
+Same 40 commits ending at main, one recording of `packages/` (254 files, `NOTRECODE_TRACE_READS=1
+NOTRECODE_TRACE_COVERAGE=1 --isolate`, 102 s), 29 changes with a source edit to undo:
+
+| Cut                                 | Files       | Seconds (that run's durations) |
+| ----------------------------------- | ----------- | ------------------------------ |
+| Traces + `Schema`/`Effect` bindings | 1071 -> 894 | 7067 -> 5737                   |
+
+Where it decides: `fix(workspace): start a thread workspace` 44 → 11, `feat(inbox): mark read the open tab` 46 → 12,
+`fix(observability): rebuild the hourly trace table` 27 → 13, `fix(land-queue)` ×2 25 → 11, `feat(backlog,…)` 28 → 14,
+`fix(web-auth): lowering deviceDays` 52 → 34. Change 21 now keeps `codegen.test.ts`.
+
+Soundness: for each of the 10 changes that carried files, the undone diff was applied and only the carried files run:
+177 of 177 passing (33, 6, 34, 14, 14, 14, 14, 25, 5, 18). The recording's 4 red files (`requires-install`,
+`browser-safe-server`, `no-node-imports`, `screenshot-write`) are red on main too, and a failed file carries nothing.
+
 ```sh
-NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate packages/
+NOTRECODE_TRACE_READS=1 NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate packages/
 node verification/bench/test-select/carry.ts --map node_modules/.vitest/vitest/<hash>/dependencies.json \
   --durations node_modules/.vitest/vitest/<hash>/results.json --commits 40
 ```
