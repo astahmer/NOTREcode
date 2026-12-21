@@ -301,6 +301,25 @@ export const LoginInstructions = Schema.Struct({
   instructions: Schema.String,
   /** Set when `interactive` ran the CLI: the status checked right after it exited. */
   status: Schema.NullOr(AuthStatus),
+  /**
+   * Set by `device`: the sign-in this machine's official CLI runs with its documented device flow, for the person who asked
+   * from wherever they are. The page and the one-time code are answered to that caller only, while the login waits; the
+   * notice raised in their inbox names the receipt and never the code.
+   */
+  device: Schema.optionalKey(
+    Schema.Struct({
+      /** Which login this is, as the waiting notice names it (`dl_…`). */
+      receipt: Schema.String,
+      state: Schema.Literals(['starting', 'waiting', 'completed', 'refused', 'cancelled', 'expired']),
+      /** Present only while `waiting`: the provider's page to open and the code to enter there. */
+      verificationUri: Schema.optionalKey(Schema.String),
+      userCode: Schema.optionalKey(Schema.String),
+      /** Minutes the CLI said the code lives, when it said. */
+      expiresInMinutes: Schema.optionalKey(Schema.Number),
+      /** Whether the inbox accepted the waiting notice for the caller (false with no inbox, or once the login stopped). */
+      notified: Schema.Boolean,
+    }),
+  ),
 })
 export type LoginInstructions = typeof LoginInstructions.Type
 
@@ -309,8 +328,8 @@ export const accountsLogin = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
-  input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive'])) }),
+    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notice in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
+  input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive', 'device'])) }),
   output: LoginInstructions,
   error: AccountsError,
 })

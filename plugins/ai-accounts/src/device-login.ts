@@ -147,6 +147,11 @@ export interface DeviceLoginOptions {
   readonly provider: AccountKind
   /** The trusted official CLI this installation configured, by absolute path: never a name resolved from the shell. */
   readonly binary: string
+  /**
+   * The arguments the installation configured before the CLI's own (`cli.<kind>.args`, a wrapper's script): the plugin's
+   * settings, never a caller's, so the argv after them is still only the documented device flow.
+   */
+  readonly prefix?: ReadonlyArray<string>
   /** The enrolled target's profile home: the only place this login may write. */
   readonly profileDir: string
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -316,7 +321,7 @@ const exchange = (
       const environment = Record.map(deviceLoginEnvironment(provider, options.profileDir), value => value ?? undefined)
       const handle = yield* options.spawner
         .spawn(
-          ChildProcess.make(options.binary, [...args], {
+          ChildProcess.make(options.binary, [...(options.prefix ?? []), ...args], {
             // The target's profile home and nothing of the caller's: no argv, no extra variable, no inherited credential.
             env: environment,
             extendEnv: true,
