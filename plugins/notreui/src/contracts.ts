@@ -52,7 +52,7 @@ export const notreuiCheck = defineOperation({
   id: 'notreui.check',
   kind: 'query',
   description:
-    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, and warnings for colours the card ignores. Read-only; spends nothing.',
+    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, and warnings: the closest real name for a misspelt component, helper or name, and colours the card ignores. Read-only; spends nothing.',
   input: Schema.Struct({ source: Source }),
   output: CheckResult,
 })

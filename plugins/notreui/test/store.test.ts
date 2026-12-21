@@ -45,6 +45,17 @@ describe('notreui.check', () => {
       assert.deepStrictEqual(bad.unknown, ['Sparkle'])
       assert.isAbove(bad.diagnostics.length, 0)
 
+      const typos = yield* kernel.invoke(notreuiCheck, {
+        source: 'root = Card("T", [Sparkle("x"), StackBarChart(["a"], []), Text(mony(3)), Text(totl), Zzzqx("y")])\ntotal = 4',
+      })
+      assert.deepStrictEqual(typos.warnings, [
+        'Sparkle is not a component: did you mean Sparkline?',
+        'StackBarChart is not a component: did you mean StackedBarChart?',
+        'Zzzqx is not a component: see the notreui skill for the catalog.',
+        'mony is not a helper: did you mean money?',
+        'totl is not a name this program defines: did you mean total?',
+      ])
+
       const ignored = yield* kernel.invoke(notreuiCheck, {
         source:
           'root = Card("T", [Badge("Live", "#22c55e"), LineChart(["a"], [Series("1", [1]), Series("2", [1]), Series("3", [1]), Series("4", [1]), Series("5", [1]), Series("6", [1]), Series("7", [1])])], {theme: "ocean"})',

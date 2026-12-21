@@ -117,6 +117,9 @@ const HELPERS = {
 const byName: ReadonlyMap<string, Helper> = new Map(Object.entries(HELPERS))
 
 export class Helpers {
+  /** Every helper name, for a "did you mean" hint. */
+  static readonly names: ReadonlyArray<string> = [...byName.keys()]
+
   /** The helper a lowercase call names, if the catalog has one. */
   static of(name: string): Helper | undefined {
     return byName.get(name)

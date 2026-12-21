@@ -1,6 +1,6 @@
 import type { CheckResult } from './contracts.ts'
 import { Coerce } from './lang/coerce.ts'
-import { evaluateProgram } from './lang/evaluate.ts'
+import { evaluateProgram, Helpers } from './lang/evaluate.ts'
 import { parseProgram } from './lang/parse.ts'
 import { emptyScope, type Value } from './lang/types.ts'
 import { Chart } from './ui/components/charts.ts'
@@ -26,6 +26,57 @@ const hex = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu
 
 const warn = (into: Walk, message: string): void => {
   if (!into.warnings.includes(message)) into.warnings.push(message)
+}
+
+/** Edit distance, case-insensitive, with a swap of two neighbours costing one (`Sparkle` → `Sparkline` is 2). */
+const distance = (a: string, b: string): number => {
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  const rows = Array.from({ length: x.length + 1 }, (_, i) => Array.from({ length: y.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= x.length; i++)
+    for (let j = 1; j <= y.length; j++) {
+      const cost = x[i - 1] === y[j - 1] ? 0 : 1
+      let best = Math.min((rows[i - 1]?.[j] ?? 0) + 1, (rows[i]?.[j - 1] ?? 0) + 1, (rows[i - 1]?.[j - 1] ?? 0) + cost)
+      if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) best = Math.min(best, (rows[i - 2]?.[j - 2] ?? 0) + 1)
+      const row = rows[i]
+      if (row !== undefined) row[j] = best
+    }
+  return rows[x.length]?.[y.length] ?? Number.POSITIVE_INFINITY
+}
+
+/** The candidate closest to `name`, when it is close enough to be a typo (a third of the name's letters, at least 1). */
+const closest = (name: string, candidates: ReadonlyArray<string>): string | null => {
+  let best: string | null = null
+  let bestDistance = Math.max(1, Math.floor(name.length / 3)) + 1
+  for (const candidate of candidates) {
+    const d = distance(name, candidate)
+    if (d < bestDistance) {
+      best = candidate
+      bestDistance = d
+    }
+  }
+  return best
+}
+
+/**
+ * A hint per name the program misspelled, so an agent fixes it in one go: an unknown component, a lowercase call no
+ * helper answers, a plain name no statement defines.
+ */
+const typoHints = (unknown: ReadonlyArray<string>, diagnostics: ReadonlyArray<{ readonly message: string }>, defined: ReadonlyArray<string>): Array<string> => {
+  // A lowercase call is a helper the diagnostics name; it gets the helper hint below.
+  const hints = unknown.filter(name => /^[A-Z]/u.test(name)).map(name => {
+    const near = closest(name, Catalog.names())
+    return near === null ? `${name} is not a component: see the notreui skill for the catalog.` : `${name} is not a component: did you mean ${near}?`
+  })
+  for (const { message } of diagnostics) {
+    const helper = /^unknown helper (\S+):/u.exec(message)?.[1]
+    const plain = /^unknown name (\S+)$/u.exec(message)?.[1]
+    const near = helper !== undefined ? closest(helper, Helpers.names) : plain !== undefined ? closest(plain, defined) : null
+    if (near === null) continue
+    const hint = helper !== undefined ? `${helper} is not a helper: did you mean ${near}?` : `${plain} is not a name this program defines: did you mean ${near}?`
+    if (!hints.includes(hint)) hints.push(hint)
+  }
+  return hints
 }
 
 /** Every component name reachable from `value`, canonical names and unknown names apart, each once, in first-use order. */
@@ -87,7 +138,7 @@ export class ProgramCheck {
       components: found.components,
       unknown: found.unknown,
       diagnostics,
-      warnings: found.warnings,
+      warnings: [...typoHints(found.unknown, diagnostics, program.statements.map(s => s.name)), ...found.warnings],
     }
   }
 
