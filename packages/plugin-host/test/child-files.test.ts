@@ -50,6 +50,40 @@ describe('the files an isolated child runs', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  it.live('an older build’s child stays a day after this build first wrote its own, however old it is, and a fresh one is never removed', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const data = yield* fs.makeTempDirectoryScoped({ prefix: 'child-files-prune-' })
+      const directory = path.join(data, 'isolation-child')
+      const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+      const written = (id: string, at: Date) =>
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(path.join(directory, id), { recursive: true })
+          yield* fs.writeFileString(path.join(directory, id, '.complete'), `${id}\n`)
+          yield* fs.utimes(path.join(directory, id, '.complete'), at, at)
+          yield* fs.utimes(path.join(directory, id), at, at)
+        })
+      // The child a server of the previous build extracted a week ago, and still runs its isolated plugins from.
+      yield* written('build-old', daysAgo(7))
+      const embedded = Effect.map(gzipBase64(child), gzip => ({ id: 'build-a', gzip }))
+      const start = childFilesFor({ fs, path, directory, embedded, nearby: insideBinary })
+
+      yield* start
+      assert.sameMembers(
+        yield* fs.readDirectory(directory),
+        ['build-a', 'build-old'],
+        'the upgrade just happened: the previous build still starts its children',
+      )
+
+      // A day later this build is the one running; a build newer than it, written an hour ago, is someone's too.
+      yield* fs.utimes(path.join(directory, 'build-a', '.complete'), daysAgo(2), daysAgo(2))
+      yield* written('build-b', daysAgo(1 / 24))
+      yield* start
+      assert.sameMembers(yield* fs.readDirectory(directory), ['build-a', 'build-b'], 'the previous build’s child goes a day after the upgrade')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   it.live('the source in a checkout and the build beside a Node bundle win, and the embedded copy is never read for them', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

@@ -80,10 +80,17 @@ const extractEmbedded = Effect.fn('isolation child extract')(function* (options:
   return yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root))
 })
 
-/** Removes the children earlier builds extracted, once a day has passed since they were written; best effort. */
+/**
+ * Removes the children other builds extracted, best effort, once this build's own has been here a day: a server of the
+ * previous build, running since long before the upgrade, keeps starting its children from its copy until then, however
+ * old that copy is. A copy written within the day is never removed either, so a newer build (or one still extracting)
+ * that runs beside this one keeps its own.
+ */
 const pruneStale = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly directory: string; readonly keep: string }) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
+    const since = (yield* options.fs.stat(options.path.join(options.directory, options.keep, '.complete'))).mtime
+    if (since._tag === 'None' || now - since.value.getTime() <= Duration.toMillis(staleAfter)) return
     for (const entry of yield* options.fs.readDirectory(options.directory)) {
       if (entry === options.keep) continue
       const at = options.path.join(options.directory, entry)
