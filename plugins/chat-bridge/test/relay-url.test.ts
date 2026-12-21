@@ -1,18 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { ChatBridgeConfig } from '../src/config.ts'
+import { ChatBridgeConfig, plainHttpRelayProblem } from '../src/config.ts'
 
 /**
  * Multiplayer M66 (VISION §6 item 34): the relay token is a bearer token every pull carries, so a relay or hub address
- * over plain http to another machine would hand it to anyone on the path. The setting refuses it when the config loads,
- * naming https; loopback http stays allowed for tests and two servers on one machine.
+ * over plain http to another machine would hand it to anyone on the path. The bridge refuses it when it loads, naming
+ * https; loopback http stays allowed for tests and two servers on one machine. The schema keeps accepting it, so an
+ * installation that already had one still starts (packages/runtime/test/chat-bridge-builtin.test.ts).
  */
 const decode = Schema.decodeUnknownResult(ChatBridgeConfig)
 
-const problemOf = (relayUrl: string) => {
-  const result = decode({ relayUrl })
-  return result._tag === 'Failure' ? String(result.failure) : undefined
-}
+const problemOf = plainHttpRelayProblem
 
 describe('chat-bridge.relayUrl (M66)', () => {
   it('refuses plain http to another machine, naming https', () => {
@@ -21,6 +19,7 @@ describe('chat-bridge.relayUrl (M66)', () => {
       assert.isDefined(problem, `${url} is refused`)
       assert.include(problem, 'https://', 'the refusal names the repair')
       assert.include(problem, 'plain http')
+      assert.strictEqual(decode({ relayUrl: url })._tag, 'Success', 'the configuration still loads; the bridge refuses it')
     }
   })
 

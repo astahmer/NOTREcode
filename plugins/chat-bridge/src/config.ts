@@ -2,7 +2,9 @@ import { discordReplyProfile } from '@notrecode/agent-loop/settings'
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { plainHttpRelayProblem } from './relay-url.ts'
+
+/** Why a relay address may not carry the relay token, for the built-in that loads the bridge (M66). */
+export { plainHttpRelayProblem } from './relay-url.ts'
 
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
@@ -75,13 +77,11 @@ export const ChatBridgeConfig = Schema.Struct({
     }),
   ),
   relayUrl: Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' }),
-      // M66: the relay token rides every pull, so it never crosses a network in the clear.
-      Schema.makeFilter(url => plainHttpRelayProblem(url) ?? true),
-    ).annotate({
+    // M66: plain http to another machine is refused by the bridge when it loads (`plainHttpRelayProblem`), not here: a
+    // schema refusal fails the whole configuration, so an installation that already had one could not even start.
+    Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' })).annotate({
       description:
-        'The relay the relay transport dials: the Cloudflare chat-bridge Worker (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server that holds Discord’s Gateway or receives Slack’s events (https://<that server>/chat-bridge/relay). https only, but for http to this machine itself (127.0.0.1, localhost).',
+        'The relay the relay transport dials: the Cloudflare chat-bridge Worker (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server that holds Discord’s Gateway or receives Slack’s events (https://<that server>/chat-bridge/relay). https only, but for http to this machine itself (127.0.0.1, localhost): the bridge refuses plain http to another machine and says so in `notre chat-bridge status`.',
     }),
   ),
   relayToken: Schema.optionalKey(

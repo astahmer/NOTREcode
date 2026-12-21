@@ -1,5 +1,5 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
-import { ChatBridgeConfig, slackUnconfiguredHint, unconfiguredHint } from '@notrecode/chat-bridge/config'
+import { ChatBridgeConfig, plainHttpRelayProblem, slackUnconfiguredHint, unconfiguredHint } from '@notrecode/chat-bridge/config'
 import type { ChatAdapter, ChatDelivery } from '@notrecode/chat-bridge/contracts'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -27,6 +27,15 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
       _tag: 'Unconfigured',
       problem: 'chat-bridge.transport is relay but no relay address is set',
       hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), or for Slack name the routing server, then `notre config set chat-bridge.relayUrl https://<worker or server>/…` and restart `notre serve`.',
+    } as const
+  // M66 (D159 PROPOSED): the token rides every pull, so it is never sent over plain http to another machine. Refused
+  // here rather than in the schema, so the installation still starts and the status says what to change.
+  const plainHttp = plainHttpRelayProblem(config.relayUrl)
+  if (plainHttp !== undefined)
+    return {
+      _tag: 'Unconfigured',
+      problem: `chat-bridge.relayUrl ${plainHttp}`,
+      hint: 'Put https in front of that server, then `notre config set chat-bridge.relayUrl https://<that server>/chat-bridge/relay` and restart `notre serve`.',
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
