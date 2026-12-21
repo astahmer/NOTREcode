@@ -8,7 +8,9 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./function-carry": "./src/function-carry.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./test-select": "./src/test-select.ts",
     "./ui/results-card": "./src/ui/results-card.ts"
   },
   "dependencies": {

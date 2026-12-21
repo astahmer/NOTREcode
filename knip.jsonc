@@ -43,6 +43,8 @@
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
         // recording run), a branch knip's vitest plugin does not follow.
         "tooling/vitest/trace-reads.ts",
+        // Likewise `tooling/vitest/trace-coverage.ts`, loaded only when NOTRECODE_TRACE_COVERAGE=1.
+        "tooling/vitest/trace-coverage.ts",
         // `node tooling/land-queue/gates-main.ts record|stats|backfill` runs from the lander and landq.sh by path.
         "tooling/land-queue/gates-main.ts",
         // `node tooling/land-queue/verdict-notes.ts` is `land-git.sh`'s verdict helper (the verdict's untested and test

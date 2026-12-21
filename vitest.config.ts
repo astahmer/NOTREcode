@@ -35,7 +35,11 @@ const shared = {
   // the next test boot on it, so every test starts on the bare page (`tooling/vitest/reset-url.ts`).
   // `NOTRECODE_TRACE_READS=1` (main-check's recording run) also traces what each file reads, lists and probes
   // (`tooling/vitest/trace-reads.ts`), the inputs no import records; every other run loads nothing extra.
-  setupFiles: ['./tooling/vitest/reset-url.ts', ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : [])],
+  setupFiles: [
+    './tooling/vitest/reset-url.ts',
+    ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
+    ...(process.env['NOTRECODE_TRACE_COVERAGE'] === '1' ? ['./tooling/vitest/trace-coverage.ts'] : []),
+  ],
   pool: 'threads' as const,
   // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; the default sequencer
   // still runs the longer files first, from the durations the previous run cached.

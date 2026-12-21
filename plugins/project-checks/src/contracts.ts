@@ -290,6 +290,8 @@ const ChecksError = Schema.Union([
  * `inert`: the changed paths that select nothing, and why: `comment-only`, a source edit that only moved comments or
  * whitespace (`comment-only.ts`); `docs-only`, a note or evidence file no trace names a reader for, which would otherwise
  * fall back to its owning package.
+ * `carried`: the files only an import selected whose pass main's recording run still vouches for: every module they
+ * loaded is the same text at head, or keeps the skeleton and every function they executed (`function-carry.ts`).
  * `why`: per selected file, the rule and the changed path that put it there (`changed <path>`, `imports <path>`,
  * `unrecorded`, `tree-guard`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
  * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
@@ -323,6 +325,7 @@ export const Selection = Schema.Union([
     fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
     why: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
     inert: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.Literals(['comment-only', 'docs-only']) }))),
+    carried: Schema.optionalKey(Schema.Array(Schema.String)),
     deferred: Schema.optionalKey(
       Schema.Struct({
         files: Schema.Array(Schema.String),

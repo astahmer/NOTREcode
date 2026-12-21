@@ -306,6 +306,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:packages/kernel
+      '@notrecode/project-checks':
+        specifier: workspace:*
+        version: link:plugins/project-checks
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:packages/runtime-contracts

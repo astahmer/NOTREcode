@@ -69,6 +69,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/project-checks": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
