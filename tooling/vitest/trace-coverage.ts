@@ -38,6 +38,8 @@ declare global {
     | undefined
   var __notrecode_coverage_session__: inspector.Session | undefined
   var __notrecode_coverage_tables__: Map<string, EntityTable | null> | undefined
+  // Read by tooling/vitest/trace-reads.ts: while set, the reads this recorder makes are not charged to the test file.
+  var __notrecode_trace_reads_paused__: boolean | undefined
 }
 
 interface Range {
@@ -261,6 +263,17 @@ const passed = (task: RunnerTask): boolean =>
 // Vitest reads a hook's first parameter as a fixture pattern; the file's suite is the second.
 // oxlint-disable-next-line no-empty-pattern
 afterAll(({}, suite) => {
+  // The reads below are this recorder's, not the test's: tooling/vitest/trace-reads.ts must not charge them to the file.
+  globalThis.__notrecode_trace_reads_paused__ = true
+  try {
+    record(suite)
+  } finally {
+    globalThis.__notrecode_trace_reads_paused__ = undefined
+  }
+  // Mapping a file that loaded a thousand modules takes seconds the project's two-second hook timeout does not have.
+}, 600_000)
+
+const record = (suite: RunnerTask): void => {
   const file = worker?.filepath
   if (session === undefined || file === undefined) return
   const taken = post<{ result: ReadonlyArray<ScriptCoverage> }>(session, 'Profiler.takePreciseCoverage')
@@ -325,5 +338,4 @@ afterAll(({}, suite) => {
   fs.mkdirSync(directory, { recursive: true })
   const coverage: FileCoverage = { file: key, passed: passed(suite), modules }
   fs.writeFileSync(`${directory}/${key.replaceAll('/', '__')}.json`, `${JSON.stringify(coverage)}\n`)
-  // Mapping a file that loaded a thousand modules takes seconds the project's two-second hook timeout does not have.
-}, 600_000)
+}

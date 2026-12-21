@@ -27,6 +27,9 @@ declare global {
   var __vitest_worker__: { readonly filepath?: string | undefined } | undefined
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
+  // Set while another recorder (tooling/vitest/trace-coverage.ts) reads the modules a file loaded: those reads are the
+  // recorder's, not the test's.
+  var __notrecode_trace_reads_paused__: boolean | undefined
 }
 
 interface Trace {
@@ -70,6 +73,7 @@ const relative = (target: Target) => {
 const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>())
 
 const charge = (kind: Kind, target: Target) => {
+  if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
   if (file === undefined || path === undefined) return
