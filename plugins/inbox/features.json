@@ -376,6 +376,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "says what the relay answered once: the reason already names the relay"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/inbox/test/email-ui.effect.test.ts",
           "test": "writes the password as a secret reference, keeps the others, and checks a field before any write"
         },
@@ -412,7 +417,7 @@
         {
           "kind": "unit",
           "file": "plugins/inbox/test/email-ui-reads.effect.test.ts",
-          "test": "a member who is not the owner is drawn the member form, and reads the relay problem as members read it"
+          "test": "a member who is not the owner is drawn the member form, and reads the relay problem once, in words for a member"
         },
         {
           "kind": "screenshot",
@@ -427,6 +432,11 @@
         {
           "kind": "screenshot",
           "desktop": "plugins/inbox/artifacts/email-settings-desktop-03-rules-test.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/inbox/artifacts/email-settings-desktop-04-member.png",
+          "phone": "plugins/inbox/artifacts/email-settings-phone-04-member.png"
         }
       ]
     },
