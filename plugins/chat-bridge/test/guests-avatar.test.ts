@@ -4,15 +4,16 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schedule, Schema } from 'effect'
 import { ChatGuests } from '../src/guests.ts'
 import { chatBridgeBind, chatBridgeEvents, chatBridgeGuests, chatBridgeThread } from '../src/index.ts'
-import { type Recording, serving, session } from './harness.ts'
+import { messagesOf, type Recording, serving, session, textOf } from './harness.ts'
 
 /**
- * Multiplayer M57 (D140): a guest's platform picture lands on their profile, so the timeline and presence show their
- * face. Profiles hold bytes, never a URL: the bridge fetches the picture through the adapter, once per key, and stores
- * the key only once `participants.setFor` took it, so a failure is tried again on the next post, as the name is.
+ * Multiplayer M57 (D141): a guest's platform picture lands on their profile, so the timeline and presence show their
+ * face. Profiles hold bytes, never a URL: the bridge fetches the picture through the adapter, once per key, beside the
+ * post rather than ahead of it, and stores the key only once `participants.setFor` took it. A picture that failed is
+ * fetched again only after a backoff, not on every post.
  */
 const timeout = 25_000
 const stranger = '998877665544'
@@ -33,6 +34,9 @@ const say = (chat: Recording, input: { readonly id: string; readonly avatar?: st
     text: input.text,
     ...(input.avatar === undefined ? {} : { authorAvatar: input.avatar }),
   })
+
+const eventually = <A, E, R>(effect: Effect.Effect<A, E, R>, check: (value: A) => boolean) =>
+  effect.pipe(Effect.filterOrFail(check), Effect.retry({ times: 160, schedule: Schedule.spaced('50 millis') }), Effect.timeout('8 seconds'))
 
 const Profile = Schema.Struct({ avatar: Schema.NullOr(Schema.Struct({ hash: Schema.String, mediaType: Schema.String })) })
 const avatarOf = (kernel: KernelShape, participant: string) =>
@@ -88,7 +92,7 @@ describe('chat guests wear their platform picture (M57)', () => {
           yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
           yield* say(chat, { id: 'm1', avatar: 'hash-1', text: 'hello' })
           yield* chat.nextPost
-          assert.strictEqual((yield* avatarOf(kernel, guest))?.mediaType, 'image/png')
+          assert.strictEqual((yield* eventually(avatarOf(kernel, guest), avatar => avatar !== null))?.mediaType, 'image/png')
           yield* say(chat, { id: 'm2', avatar: 'hash-1', text: 'again' })
           yield* chat.nextPost
           assert.deepStrictEqual(chat.pictureFetches, ['hash-1'], 'the same picture is not fetched again')
@@ -96,17 +100,17 @@ describe('chat guests wear their platform picture (M57)', () => {
           chat.pictures.set('hash-2', jpeg)
           yield* say(chat, { id: 'm3', avatar: 'hash-2', text: 'new face' })
           yield* chat.nextPost
-          assert.strictEqual((yield* avatarOf(kernel, guest))?.mediaType, 'image/jpeg')
+          assert.strictEqual((yield* eventually(avatarOf(kernel, guest), avatar => avatar?.mediaType === 'image/jpeg'))?.mediaType, 'image/jpeg')
         }),
       ),
     timeout,
   )
 
   it.live(
-    'a picture participants refused is tried again on the guest’s next post; a guest without one keeps their initials',
+    'a picture participants refused is not fetched again on every post, only after a backoff; a guest without one keeps their initials',
     () => {
       const failing = { on: true }
-      return session({ sharing: true, plugins: [flakyProfiles(failing)] }, ({ kernel, chat }) =>
+      return session({ sharing: true, plugins: [flakyProfiles(failing)], pictureRetry: '600 millis' }, ({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* bound(kernel, chat)
           yield* serving(kernel)
@@ -117,15 +121,56 @@ describe('chat guests wear their platform picture (M57)', () => {
           assert.deepStrictEqual(chat.pictureFetches, [])
           yield* say(chat, { id: 'm1', avatar: 'hash-1', text: 'hello' })
           yield* chat.nextPost
-          assert.isNull(yield* avatarOf(kernel, guest), 'the first try failed')
-          failing.on = false
+          yield* eventually(
+            Effect.sync(() => chat.pictureFetches.length),
+            count => count === 1,
+          )
+          assert.isNull(yield* avatarOf(kernel, guest), 'the first try was refused')
           yield* say(chat, { id: 'm2', avatar: 'hash-1', text: 'again' })
           yield* chat.nextPost
-          assert.strictEqual((yield* avatarOf(kernel, guest))?.mediaType, 'image/png', 'the same picture, stored this time')
+          assert.deepStrictEqual(chat.pictureFetches, ['hash-1'], 'a refused picture is not fetched again on the very next post')
+          failing.on = false
+          // The guest keeps posting; once the backoff passed, one post fetches the same picture again and it is stored.
+          let next = 3
+          const pictured = yield* eventually(
+            Effect.gen(function* () {
+              yield* say(chat, { id: `m${next++}`, avatar: 'hash-1', text: 'later' })
+              yield* chat.nextPost
+
+              return yield* avatarOf(kernel, guest)
+            }),
+            avatar => avatar !== null,
+          )
+          assert.strictEqual(pictured?.mediaType, 'image/png', 'once the backoff passed, the same picture is tried and stored')
           assert.deepStrictEqual(chat.pictureFetches, ['hash-1', 'hash-1'])
         }),
       )
     },
+    timeout,
+  )
+
+  it.live(
+    'a slow image host holds back no post: the guest’s message lands and is answered while their picture is still loading',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          chat.pictures.set('hash-1', png)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* chat.holdPictures
+          yield* say(chat, { id: 'm1', avatar: 'hash-1', text: 'hello while my face loads' })
+          const landed = yield* eventually(messagesOf(kernel, thread), messages => messages.some(message => textOf(message).includes('my face loads'))).pipe(
+            Effect.timeout('4 seconds'),
+            Effect.option,
+          )
+          assert.isTrue(landed._tag === 'Some', 'the post landed though the picture fetch had not finished')
+          assert.deepStrictEqual(chat.pictureFetches, ['hash-1'])
+          assert.isNull(yield* avatarOf(kernel, guest))
+          yield* chat.releasePictures
+          assert.strictEqual((yield* eventually(avatarOf(kernel, guest), avatar => avatar !== null))?.mediaType, 'image/png')
+        }),
+      ),
     timeout,
   )
 

@@ -53,7 +53,7 @@ import {
   chatBridgeUnbind,
   operations,
 } from './contracts.ts'
-import { ChatGuests } from './guests.ts'
+import { ChatGuests, GuestPictures } from './guests.ts'
 import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations, type OutboxEntry, type StoredChannel } from './store.ts'
@@ -78,6 +78,11 @@ export interface ChatBridgeOptions {
    * keeps posting reads one line, not one per post, so the channel is not flooded with the bot's refusals.
    */
   readonly refusalEvery?: Duration.Input
+  /**
+   * How long a guest's picture that could not be read or was refused waits before it is fetched again (M57); each failure
+   * doubles it, up to six hours. Default 1 minute, so a guest posting often does not cost a fetch per post.
+   */
+  readonly pictureRetry?: Duration.Input
 }
 
 /** Attempts one mirrored message makes before the bridge gives up on it. */
@@ -171,6 +176,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        */
       const refusedAt = new Map<string, number>()
       const refusalEveryMs = Duration.toMillis(Duration.fromInputUnsafe(options.refusalEvery ?? '1 hour'))
+      const pictures = new GuestPictures(Duration.toMillis(Duration.fromInputUnsafe(options.pictureRetry ?? '1 minute')))
       const handle = yield* KernelHandle
       const adapter = options.adapter
       const where = platformName(adapter.platform)
@@ -638,6 +644,46 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         })
 
       /**
+       * Multiplayer M57 (D141 PROPOSED): a guest's platform picture on their profile, so the timeline and presence show
+       * their face rather than initials. Profiles hold bytes, never a URL, so the bridge fetches them, in the background:
+       * a slow image host never holds the intake, so no one's post waits on it. Like the name, the key is stored only
+       * once `participants.setFor` took the bytes; a failure waits `pictures`' backoff before the next try.
+       */
+      const wearPicture = (input: {
+        readonly thread: string
+        readonly user: string
+        readonly picture: string
+        readonly key: string
+        readonly subject: string
+        readonly owner: Invocation
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const avatar =
+            adapter.avatar === undefined
+              ? undefined
+              : yield* adapter.avatar({ user: input.user, key: input.picture }).pipe(
+                  Effect.map(bytes => (bytes === undefined ? undefined : ChatGuests.avatarOf(bytes))),
+                  Effect.orElseSucceed(() => undefined),
+                )
+          const pictured =
+            avatar !== undefined &&
+            (yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: input.subject, avatar }).pipe(
+              withInvocation(input.owner),
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            ))
+          if (pictured) yield* store.updateGuest({ thread: input.thread, platform: adapter.platform, user: input.user, avatar: input.picture })
+
+          return pictured
+        }).pipe(
+          Effect.catch(error => Effect.as(Effect.logWarning(`a ${where} guest’s picture was not saved: ${error.message}`), false)),
+          Effect.flatMap(pictured =>
+            Effect.flatMap(Clock.currentTimeMillis, now => Effect.sync(() => (pictured ? pictures.succeeded(input.key) : pictures.failed(input.key, now)))),
+          ),
+        )
+
+      /**
        * Multiplayer M45 (D116): a person who may not prompt, on a thread whose owner let guests in. They act as
        * `bridge:<platform>:<user>` — shared this thread once, with read and the owner's chosen right, on behalf of whoever
        * turned guests on — so the members policy, not the bridge, holds them to it. A share the owner revoked is never
@@ -711,23 +757,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (named) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
           }
           const picture = input.inbound.authorAvatar
-          const fetchAvatar = adapter.avatar
-          if (picture !== undefined && picture !== '' && picture !== admitted?.avatar && fetchAvatar !== undefined) {
-            // Multiplayer M57 (D140): the guest's platform picture on their profile, so the timeline and presence show
-            // their face rather than initials. Profiles hold bytes, never a URL, so the bridge fetches them. Like the
-            // name, the key is stored only once `participants.setFor` took it, so a failure is tried again next post.
-            const avatar = yield* fetchAvatar({ user: input.inbound.authorId, key: picture }).pipe(
-              Effect.map(bytes => (bytes === undefined ? undefined : ChatGuests.avatarOf(bytes))),
-              Effect.orElseSucceed(() => undefined),
-            )
-            const pictured =
-              avatar !== undefined &&
-              (yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, avatar }).pipe(
-                withInvocation(owner),
-                Effect.as(true),
-                Effect.orElseSucceed(() => false),
-              ))
-            if (pictured) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, avatar: picture })
+          if (picture !== undefined && picture !== '' && picture !== admitted?.avatar && adapter.avatar !== undefined) {
+            const key = GuestPictures.key(adapter.platform, input.inbound.authorId, picture)
+            if (pictures.claim(key, yield* Clock.currentTimeMillis))
+              yield* wearPicture({ thread, user: input.inbound.authorId, picture, key, subject, owner }).pipe(Effect.forkIn(pluginScope))
           }
           // The thread's setting now, read at each post, not the one they were admitted with (M50): a guest demoted to
           // comment queues again once the setting goes back to queue. Their share follows the setting while it still

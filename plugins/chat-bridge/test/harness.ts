@@ -57,6 +57,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
     /** The pictures the platform serves by key (M57), and every key the bridge fetched. */
     const pictures = new Map<string, Uint8Array>()
     const pictureFetches: Array<string> = []
+    /** While set, every picture fetch waits for it: a slow image host. */
+    let pictureHold: Deferred.Deferred<void> | undefined
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -123,8 +125,10 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
           )
         }),
       avatar: input =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
           pictureFetches.push(input.key)
+          if (pictureHold !== undefined) yield* Deferred.await(pictureHold)
+
           return pictures.get(input.key)
         }),
       channels: Effect.sync(() => visible),
@@ -160,6 +164,11 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
       historyReads,
       pictures,
       pictureFetches,
+      /** Picture fetches wait until `releasePictures`, as a slow image host makes them. */
+      holdPictures: Effect.map(Deferred.make<void>(), hold => {
+        pictureHold = hold
+      }),
+      releasePictures: Effect.suspend(() => (pictureHold === undefined ? Effect.void : Deferred.succeed(pictureHold, undefined))),
       /** The next listener is told these places moved to another server while it was away, as a routed relay says. */
       movedWhileAway: (places: ReadonlyArray<string>) =>
         Effect.sync(() => {
@@ -206,6 +215,8 @@ export interface SessionOptions {
   readonly failPosts?: number
   /** How long the bridge waits before retrying a failed post (default its own 1 second). */
   readonly retryDelay?: Duration.Input
+  /** How long a guest's refused picture waits before it is fetched again (default the bridge's own). */
+  readonly pictureRetry?: Duration.Input
   /** A home that shares (`sharing: true`), so the people plugins (members, comments) load as a release boots them. */
   readonly sharing?: boolean
   /** A real platform adapter (Slack's against its fake, M57) in place of the recording one; `chat` is then unused. */
@@ -270,6 +281,7 @@ export const session = <A, E>(
           promptChannels: options.promptChannels ?? 'all',
           profile: options.profile === null ? undefined : (options.profile ?? 'default'),
           ...(options.retryDelay === undefined ? {} : { retryDelay: options.retryDelay }),
+          ...(options.pictureRetry === undefined ? {} : { pictureRetry: options.pictureRetry }),
         }),
       ],
     })
