@@ -81,6 +81,7 @@ export class BetterUiConflict extends Schema.TaggedError<BetterUiConflict>()('Be
 export const betteruiStateGet = defineOperation({
   id: 'betterui.state.get',
   kind: 'query',
+  exposure: ['default'],
   description:
     "Read one BetterUI card's state in a thread: its `$` variables, the thread's shared `@` variables, whether it is locked and what it answered. Read-only.",
   input: Schema.Struct({ threadId: ThreadId, cardKey: CardKey }),
@@ -91,6 +92,7 @@ export const betteruiStateGet = defineOperation({
 export const betteruiStatePut = defineOperation({
   id: 'betterui.state.put',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Write one BetterUI card's state after a person used it (a field, a pick, Change). Runs only from the card a person pressed. `expectedRevision` must be the revision read; otherwise nothing changes and the error carries the current state. Variables whose name the card marks secret (a password field) are never stored.",
   input: Schema.Struct({
@@ -125,6 +127,7 @@ export type SavedCard = typeof SavedCard.Type
 export const betteruiSavedList = defineOperation({
   id: 'betterui.saved.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'List the BetterUI cards a person pinned or imported, newest first. `search` keeps those whose title or program holds it (case-insensitive). Read-only.',
   input: Schema.Struct({
@@ -138,6 +141,7 @@ export const betteruiSavedList = defineOperation({
 export const betteruiSavedSave = defineOperation({
   id: 'betterui.saved.save',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Pin a BetterUI card (or import a program) into the saved cards. Runs only when the user asked. Saving the same program from the same thread again returns the existing card instead of a duplicate. A program that does not draw a catalog component is refused.',
   input: Schema.Struct({
@@ -153,6 +157,7 @@ export const betteruiSavedSave = defineOperation({
 export const betteruiSavedRemove = defineOperation({
   id: 'betterui.saved.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description: 'Delete one saved BetterUI card. Runs only when the user asked. Irreversible: `confirm: true` is required.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.String }),
