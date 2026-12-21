@@ -788,6 +788,21 @@ describe('the thread list Started by (multiplayer M77)', () => {
       assert.include(decodeURIComponent(globalThis.location.search), 'sort=creator')
     }).pipe(asReader),
   )
+
+  it.effect('scene: a thread the reader started on a peer reads as theirs once the page knows its own did: Me heads it, Started by offers no stranger', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      viewer.installation = Option.some('did:key:z6MkSelf')
+      const ours = { ...startedBy('ours', 2, { id: 'web-dev', kind: 'human', installation: 'did:key:z6MkSelf' }), id: 'notre://z6MkPeer/thread/ours' }
+      const s = yield* loadedScene([startedBy('theirs', 3, anthony), ours, thread('mine', 1)])
+      s.expect(inView('by:web-dev@did:key:z6MkSelf')).toBeAbsent()
+      s.expect(inView('by:anthony')).toExist()
+      listOption(s, 'group:creator')
+      s.expect(Locator.attr('id', 'creator-web-dev')).toHaveText('Me')
+      s.expect(Locator.inside(Locator.attr('data-started-by', 'web-dev'), Locator.attr('data-thread', ours.id))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-started-by', 'web-dev'), Locator.attr('data-thread', 'mine'))).toExist()
+    }).pipe(Effect.ensuring(Effect.sync(() => void (viewer.installation = Option.none()))), asReader),
+  )
 })
 
 describe('the thread list saved views', () => {

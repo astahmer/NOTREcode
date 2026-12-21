@@ -1,7 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { StartedBy, type StartedByCreator } from '../contracts.ts'
 
 /**
@@ -48,10 +48,18 @@ export interface CreatorRef {
 /** Between a creator's id and the installation it belongs to, in a `p.threads.by` key: installations are `did:` ids. */
 const installationMark = '@did:'
 
+/**
+ * `ref` as this installation names it: its own did (`self`, once the page learned it) is this installation, `null`, as
+ * the server reads a shared row's creator (`StartedBy.keeps` in the owner's frame). Our person who started a thread on a
+ * peer is then the reader, not a stranger of the same name.
+ */
+const localRef = (ref: CreatorRef, self: Option.Option<string>): CreatorRef =>
+  ref.installation !== null && Option.contains(self, ref.installation) ? { id: ref.id, installation: null } : ref
+
 /** A `p.threads.by` key read back: the id, and the installation after the last `@did:` (`null`: this installation's). */
-const refOf = (key: string): CreatorRef => {
+const refOf = (key: string, self: Option.Option<string>): CreatorRef => {
   const at = key.lastIndexOf(installationMark)
-  return at <= 0 ? { id: key, installation: null } : { id: key.slice(0, at), installation: key.slice(at + 1) }
+  return at <= 0 ? { id: key, installation: null } : localRef({ id: key.slice(0, at), installation: key.slice(at + 1) }, self)
 }
 
 /**
@@ -97,24 +105,34 @@ export class ListScope {
     return toggled(ListScope.creators(by), key)
   }
 
-  /** A creator's key in `p.threads.by`: the id, then `@` and the installation for another installation's participant. */
-  static creatorKey(ref: CreatorRef): string {
-    return ref.installation === null ? ref.id : `${ref.id}@${ref.installation}`
+  /**
+   * A creator's key in `p.threads.by`: the id, then `@` and the installation for another installation's participant.
+   * `self` is this installation's did (`viewer.installation`): a ref that names it keys as one of ours.
+   */
+  static creatorKey(ref: CreatorRef, self: Option.Option<string> = Option.none()): string {
+    const local = localRef(ref, self)
+    return local.installation === null ? local.id : `${local.id}@${local.installation}`
   }
 
-  /** A `creatorKey` read back: who it names, and the installation (`null`: this one). */
-  static creatorRef(key: string): CreatorRef {
-    return refOf(key)
+  /** `ref` as this installation names it: a ref naming its own did (`self`) is one of ours, `installation: null`. */
+  static localRef(ref: CreatorRef, self: Option.Option<string>): CreatorRef {
+    return localRef(ref, self)
+  }
+
+  /** A `creatorKey` read back: who it names, and the installation (`null`: this one, `self` included). */
+  static creatorRef(key: string, self: Option.Option<string> = Option.none()): CreatorRef {
+    return refOf(key, self)
   }
 
   /**
    * The `startedBy` of `threads.list`, `threads.search` and `threads.counts` for `by`, `undefined` with none picked. Me
    * goes as `@me`: the server reads it as whoever calls, so the page need not know its reader to ask for their threads.
+   * A key naming this installation's own did (`self`) goes as one of ours, as the server names them.
    */
-  static startedBy(by: string): ReadonlyArray<StartedByCreator> | undefined {
+  static startedBy(by: string, self: Option.Option<string> = Option.none()): ReadonlyArray<StartedByCreator> | undefined {
     const creators = ListScope.creators(by)
     if (creators.length === 0) return undefined
-    return creators.map(key => (key === ListScope.me ? ListScope.me : refOf(key)))
+    return creators.map(key => (key === ListScope.me ? ListScope.me : refOf(key, self)))
   }
 
   /** Whether the list asks `threads.list` for archived threads: Archived is ticked. */

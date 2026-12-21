@@ -672,19 +672,21 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly by?: string
         readonly refresh?: boolean
       }) =>
-        client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '') })).pipe(
-          Effect.map(page =>
-            ThreadListMessage.ReceivedPage({
-              threads: page.threads,
-              next: page.next,
-              append,
-              empty: page.empty,
-              refresh: refresh === true,
-              ...(page.since === undefined ? {} : { since: page.since }),
-            }),
-          ),
-          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-        )
+        client
+          .invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '', viewer.installation) }))
+          .pipe(
+            Effect.map(page =>
+              ThreadListMessage.ReceivedPage({
+                threads: page.threads,
+                next: page.next,
+                append,
+                empty: page.empty,
+                refresh: refresh === true,
+                ...(page.since === undefined ? {} : { since: page.since }),
+              }),
+            ),
+            Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+          )
     }),
   )
 }
@@ -872,7 +874,7 @@ const scopeName = (scope: {
  */
 const creatorWord = (key: string, faces: Readonly<Record<string, CreatorFace>>): string => {
   if (key === ListScope.me) return 'Me'
-  const ref = ListScope.creatorRef(key)
+  const ref = ListScope.creatorRef(key, viewer.installation)
   const name = ref.installation === null ? faces[ref.id]?.name : undefined
   return name ?? ref.id.replace(/^(mcp|agent):/u, '')
 }
@@ -882,7 +884,7 @@ const creatorNames = (faces: Readonly<Record<string, CreatorFace>>): Readonly<Re
 
 /** How the creator order and groups name each row's creator: the reader as Me, the others by the faces read. */
 const creatorNamingOf = (model: { readonly creatorFaces: Readonly<Record<string, CreatorFace>> }): CreatorNaming =>
-  ThreadRow.creatorNaming({ viewer: viewer.participant, names: creatorNames(model.creatorFaces) })
+  ThreadRow.creatorNaming({ reader: viewer, names: creatorNames(model.creatorFaces) })
 
 const soleProject = (project: string) => {
   const projects = ListScope.projects(project)
@@ -1010,11 +1012,16 @@ const refreshedRows = (options: {
 
 /**
  * `seen` with the creators of `threads` added (multiplayer M77): what Started by offers. A row another installation
- * hosts names its creators in its owner's frame, which this page cannot tell from its own, so it is left out.
+ * hosts names its creators in its owner's frame, where our own person is our did: until the page learned that did
+ * (`viewer.installation`) it cannot tell them from a stranger, so such a row is left out until then.
  */
 const seenCreators = (seen: Readonly<Record<string, string>>, threads: ReadonlyArray<Thread>): Readonly<Record<string, string>> => {
-  const added = threads.filter(thread => !thread.id.startsWith('notre://') && seen[ThreadRow.creatorKey(thread)] === undefined)
-  return added.length === 0 ? seen : { ...seen, ...Object.fromEntries(added.map(thread => [ThreadRow.creatorKey(thread), thread.createdBy.kind])) }
+  const framed = Option.isSome(viewer.installation)
+  const keyed = threads
+    .filter(thread => framed || !thread.id.startsWith('notre://'))
+    .map(thread => [ThreadRow.creatorKey(thread, viewer.installation), thread.createdBy.kind] as const)
+  const added = keyed.filter(([key]) => seen[key] === undefined)
+  return added.length === 0 ? seen : { ...seen, ...Object.fromEntries(added) }
 }
 
 /** Started by's creators as one comparable value: the order they were picked in reads the same threads. */
@@ -1666,7 +1673,7 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
             ? ThreadRow.hostGroups(rows, model.collapsed)
             : model.group === 'creator'
               ? // Only the keys matter here: which creator's group is folded.
-                ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ viewer: viewer.participant, names: {} }))
+                ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
               : ThreadRow.projectGroups(rows, model.collapsed)
           )
             .filter(group => !group.collapsed)
@@ -3977,7 +3984,7 @@ const makeThreadList = (compact: boolean) =>
         if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed, creatorsSeen })
         if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed, creatorsSeen })
         // Started by: the server narrowed the pages to the creators picked, so the feed's new rows are narrowed the same way.
-        if (!ThreadRow.startedByKeeps(thread, $.model.by, viewer.participant)) return $.evolve({ feed, creatorsSeen })
+        if (!ThreadRow.startedByKeeps(thread, $.model.by, viewer)) return $.evolve({ feed, creatorsSeen })
         return $.evolve({ feed, creatorsSeen, threads: [thread, ...$.model.threads] })
       },
       ChoseSort: ($, { sort }) => {
@@ -4009,7 +4016,7 @@ const makeThreadList = (compact: boolean) =>
         $.evolve({
           // `threads.search` knows no Started by either: the hits keep the picked creators' threads only.
           hits: ($.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits).filter(hit =>
-            ThreadRow.startedByKeeps(hit.thread, $.model.by, viewer.participant),
+            ThreadRow.startedByKeeps(hit.thread, $.model.by, viewer),
           ),
           searching: false,
           error: '',
@@ -4508,7 +4515,8 @@ const makeThreadList = (compact: boolean) =>
         // clients. Only on a list more than one creator started, or once one is picked, so a solo list never shows it.
         const me = Option.map(viewer.participant, id => ListScope.creatorKey({ id, installation: null }))
         const others = [...new Set([...Object.keys(model.creatorsSeen), ...pickedCreators])]
-          .filter(key => key !== ListScope.me && !Option.contains(me, key))
+          // A pick that names our own did is ours too (an address written before the page knew it): Me covers it.
+          .filter(key => key !== ListScope.me && !Option.contains(me, ListScope.creatorKey(ListScope.creatorRef(key, viewer.installation))))
           .map(key => ({
             key,
             label: creatorWord(key, model.creatorFaces),
@@ -5468,9 +5476,7 @@ const makeThreadList = (compact: boolean) =>
         // `participants.resolve` answered; their name beside the title until then.
         const face = rowFace(thread)
         const creator =
-          model.creators && ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent'
-            ? ThreadRow.creator(thread, viewer.participant)
-            : Option.none()
+          model.creators && ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? ThreadRow.creator(thread, viewer) : Option.none()
         return [
           h.button
             .attr('id', `select-${thread.id}`)
@@ -5539,7 +5545,7 @@ const makeThreadList = (compact: boolean) =>
                         creatorFace(h, face, model.creatorPictures, {
                           participant: thread.createdBy.id,
                           named: Option.getOrUndefined(creator),
-                          mine: Option.exists(viewer.participant, id => id === thread.createdBy.id),
+                          mine: ThreadRow.mine(thread, viewer),
                         }),
                       ]),
                   ...projectIcon(thread),
@@ -6132,7 +6138,7 @@ const makeThreadList = (compact: boolean) =>
        */
       const creatorSection = (group: ThreadProjectGroup) => {
         const key = group.key.slice('by:'.length)
-        const ref = ListScope.creatorRef(key)
+        const ref = ListScope.creatorRef(key, viewer.installation)
         const known = ref.installation === null ? model.creatorFaces[ref.id] : undefined
         const face = known === undefined || (known.kind === 'agent' && known.agent == null) ? undefined : known
         return h.li
@@ -6154,7 +6160,7 @@ const makeThreadList = (compact: boolean) =>
                     : creatorFace(h, face, model.creatorPictures, {
                         participant: ref.id,
                         named: undefined,
-                        mine: Option.contains(viewer.participant, ref.id),
+                        mine: ref.installation === null && Option.contains(viewer.participant, ref.id),
                       }),
                   h.span.class(classes(styles.groupLabel, truncate)).children(group.label),
                   h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),

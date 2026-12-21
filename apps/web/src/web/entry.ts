@@ -21,7 +21,7 @@ import { makeShellRoot } from './shell/root.ts'
 import { ThemePart } from './shell/theme-part.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
 import { loadShellActions } from './views/palette.ts'
-import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
+import { learnInstallation, remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
@@ -152,7 +152,8 @@ const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, co
   })
   // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
   const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))
-  // The page's own identity, from the one connection the shell shares, before the shell draws with it.
+  // The page's own identity, from the one connection the shell shares, before the shell draws with it. Its installation's
+  // did follows beside the shell (one read, no wait to draw): the thread list reads our person on a peer's row by it.
   const adoptViewer = Effect.flatMap(KernelClient, client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id))))
   // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
   const mounted = (context: Context.Context<KernelClient | PageThemeHost | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
@@ -163,6 +164,7 @@ const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, co
         Effect.flatMap(services),
         Effect.flatMap(context =>
           adoptViewer.pipe(
+            Effect.andThen(Effect.forkScoped(learnInstallation)),
             Effect.andThen(Effect.forkScoped(connected)),
             Effect.provide(context),
             Effect.andThen(mounted(context)),

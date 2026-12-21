@@ -1,22 +1,8 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
-import { ListScope, type ThreadFilter, type ThreadSort } from './list-url.ts'
+import { type CreatorRef, ListScope, type ThreadFilter, type ThreadSort } from './list-url.ts'
 import { projectName, projectNames } from './project-names.ts'
-
-/**
- * Who started a thread, when that is not the person looking at it. The viewer is the participant the page signed in as;
- * without one (the served page before its session loads, the dev transport) only another installation is labelled, so a
- * row never names the person reading it. Chunk F adds the client and host an origin row records.
- */
-const creator = (thread: Pick<Thread, 'createdBy'>, viewer: Option.Option<string>): Option.Option<string> =>
-  Option.isSome(viewer)
-    ? thread.createdBy.id === viewer.value
-      ? Option.none()
-      : Option.some(thread.createdBy.id)
-    : thread.createdBy.installation === null
-      ? Option.none()
-      : Option.some(thread.createdBy.id)
 
 /** A project group's key: the project path, or `''` for threads that carry none. */
 const projectKey = (thread: Pick<Thread, 'project'>): string => thread.project ?? ''
@@ -49,14 +35,42 @@ const sharedOwnerOf = (threadId: string): string | undefined => {
 }
 
 /**
- * Who started a row, as `p.threads.by` keys them (multiplayer M77): `ListScope.creatorKey` of its `createdBy`. A row
- * another installation hosts names its creators as its owner does, so its own person (`installation: null` there) is
- * that owner's. A paired server's row (`server:…`) belongs to the same owner, so it reads as this installation's.
+ * Who reads the list (`viewer`): the participant the page speaks for, and this installation's did. Both stay empty until
+ * the connection answers; the did stays empty without federation.
  */
-const creatorKey = (thread: Pick<Thread, 'id' | 'createdBy'>): string => {
+export interface ListReader {
+  readonly participant: Option.Option<string>
+  readonly installation: Option.Option<string>
+}
+
+/**
+ * Who started a row, as this installation names them (multiplayer M77), the way the server's `StartedBy.keeps` reads a
+ * shared row in its owner's frame: a row another installation hosts names its creators as its owner does, so its own
+ * person (`installation: null` there) is that owner's, and our own person who started it there (our did, `self`) is
+ * ours. A paired server's row (`server:…`) belongs to the same owner, so it reads as this installation's.
+ */
+const creatorRef = (thread: Pick<Thread, 'id' | 'createdBy'>, self: Option.Option<string>): CreatorRef => {
   const owner = sharedOwnerOf(thread.id)
   const installation = owner !== undefined && thread.createdBy.installation === null ? owner : thread.createdBy.installation
-  return ListScope.creatorKey({ id: thread.createdBy.id, installation })
+  return ListScope.localRef({ id: thread.createdBy.id, installation }, self)
+}
+
+/** Who started a row, as `p.threads.by` keys them: `ListScope.creatorKey` of `creatorRef`. */
+const creatorKey = (thread: Pick<Thread, 'id' | 'createdBy'>, self: Option.Option<string> = Option.none()): string =>
+  ListScope.creatorKey(creatorRef(thread, self))
+
+/** Whether the reader started this row: their participant, on this installation (a shared row's included). */
+const mine = (thread: Pick<Thread, 'id' | 'createdBy'>, reader: ListReader): boolean =>
+  Option.contains(reader.participant, creatorKey(thread, reader.installation))
+
+/**
+ * Who started a thread, when that is not the person looking at it. Without a reader (the served page before its session
+ * loads, the dev transport) only another installation is labelled, so a row never names the person reading it. Chunk F
+ * adds the client and host an origin row records.
+ */
+const creator = (thread: Pick<Thread, 'id' | 'createdBy'>, reader: ListReader): Option.Option<string> => {
+  const theirs = Option.isSome(reader.participant) ? !mine(thread, reader) : creatorRef(thread, reader.installation).installation !== null
+  return theirs ? Option.some(thread.createdBy.id) : Option.none()
 }
 
 /** How the list heads and ranks one creator: Me first (`'0'`), then people, then agents and clients, each by name. */
@@ -68,7 +82,7 @@ export interface CreatorName {
 
 /** Names the list knows for a creator key (the faces it read), and who reads the list. */
 export interface CreatorNames {
-  readonly viewer: Option.Option<string>
+  readonly reader: ListReader
   readonly names: Readonly<Record<string, string>>
 }
 
@@ -83,21 +97,23 @@ const bareId = (id: string): string => id.replace(/^(mcp|agent):/, '')
  * closes it so two namesakes never merge.
  */
 const creatorNaming =
-  ({ viewer, names }: CreatorNames): CreatorNaming =>
+  ({ reader, names }: CreatorNames): CreatorNaming =>
   thread => {
-    const key = creatorKey(thread)
-    if (Option.isSome(viewer) && key === viewer.value) return { key, label: 'Me', rank: '0' }
+    const key = creatorKey(thread, reader.installation)
+    if (Option.contains(reader.participant, key)) return { key, label: 'Me', rank: '0' }
     const label = names[key] ?? bareId(thread.createdBy.id)
     const tier = thread.createdBy.kind === 'human' ? '1' : '2'
     return { key, label, rank: `${tier}${label.toLocaleLowerCase()}\u0000${key}` }
   }
 
 /** Whether a row stays under `by` (live upserts the server did not filter): every row with none picked, Me as the reader. */
-const startedByKeeps = (thread: Pick<Thread, 'id' | 'createdBy'>, by: string, viewer: Option.Option<string>): boolean => {
+const startedByKeeps = (thread: Pick<Thread, 'id' | 'createdBy'>, by: string, reader: ListReader): boolean => {
   const creators = ListScope.creators(by)
   if (creators.length === 0) return true
-  const key = creatorKey(thread)
-  return creators.some(each => (each === ListScope.me ? Option.isSome(viewer) && viewer.value === key : each === key))
+  const key = creatorKey(thread, reader.installation)
+  return creators.some(each =>
+    each === ListScope.me ? Option.contains(reader.participant, key) : ListScope.creatorKey(ListScope.creatorRef(each, reader.installation)) === key,
+  )
 }
 
 type ThreadOrder = (left: Thread, right: Thread) => number
@@ -286,6 +302,7 @@ export class ThreadRow {
   static readonly creatorGroups = creatorGroups
   static readonly creatorKey = creatorKey
   static readonly creatorNaming = creatorNaming
+  static readonly mine = mine
   static readonly startedByKeeps = startedByKeeps
   static readonly hostOf = hostOf
   static readonly projectLabel = projectLabel

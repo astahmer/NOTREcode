@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { ListScope, ListUrl, ListViews } from '../src/ui/list-url.ts'
+import { Option } from 'effect'
 
 describe('the thread list scope', () => {
   it('reads several Show states in the menu order, drops unknown words and repeats, and reads none as the default', () => {
@@ -31,6 +32,19 @@ describe('the thread list Started by (multiplayer M77)', () => {
     assert.strictEqual(ListScope.creatorKey({ id: 'anthony', installation: null }), 'anthony')
     assert.strictEqual(ListScope.creatorKey({ id: 'alice', installation: 'did:key:z6MkPeer' }), 'alice@did:key:z6MkPeer')
     assert.strictEqual(ListScope.creatorKey({ id: 'mcp:claude-code', installation: null }), 'mcp:claude-code')
+  })
+
+  it('reads its own installation’s did as this installation: a creator key and a startedBy name our own person plainly', () => {
+    const self = Option.some('did:key:z6MkSelf')
+    assert.strictEqual(ListScope.creatorKey({ id: 'josselin', installation: 'did:key:z6MkSelf' }, self), 'josselin')
+    assert.strictEqual(ListScope.creatorKey({ id: 'alice', installation: 'did:key:z6MkPeer' }, self), 'alice@did:key:z6MkPeer')
+    assert.deepStrictEqual(ListScope.creatorRef('josselin@did:key:z6MkSelf', self), { id: 'josselin', installation: null })
+    assert.deepStrictEqual(ListScope.creatorRef('josselin@did:key:z6MkSelf'), { id: 'josselin', installation: 'did:key:z6MkSelf' })
+    assert.deepStrictEqual(ListScope.startedBy('@me|josselin@did:key:z6MkSelf|alice@did:key:z6MkPeer', self), [
+      '@me',
+      { id: 'josselin', installation: null },
+      { id: 'alice', installation: 'did:key:z6MkPeer' },
+    ])
   })
 
   it('picks several creators like projects, Me as a word of its own', () => {
