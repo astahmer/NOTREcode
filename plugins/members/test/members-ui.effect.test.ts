@@ -446,6 +446,24 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
     }),
   )
 
+  // `orgs.roles.set` defines or replaces alike: a name typed for a new role that is already taken would silently change
+  // what its holders may call. The form says so before Save (M52 review).
+  it.effect('scene: a name that is already a custom role says Save replaces it, and for how many members', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, loadedAs({ admin: true, holds: 'reviewer' }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const replaces = Locator.attr('id', 'members-role-replaces')
+
+      s.type(roleName, 'triager')
+      s.type(roleOperations, '*')
+      s.expect(replaces).toBeAbsent()
+      s.type(roleName, 'reviewer')
+      s.expect(replaces).toHaveText('reviewer already exists (reviews.*, threads.get; 1 member holds it): Save replaces what it may call.')
+      s.expect(saveRole).toBeDisabled(false)
+    }),
+  )
+
   it.effect('scene: Delete removes a role nobody holds; a held one says who must change first', () =>
     Effect.gen(function* () {
       const held = yield* HtmlScene.make(MembersNoDeps, {})

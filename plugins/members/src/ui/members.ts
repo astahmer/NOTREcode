@@ -631,11 +631,26 @@ const roleActions = MembersDef.fragment((h, model: MembersModel, role: Role) => 
 })
 
 /**
+ * What Save does to a custom role that already exists under the typed name: it replaces what the role may call, for
+ * every member who holds it. `orgs.roles.set` defines or replaces alike, so a name typed for a new role that happens to
+ * be taken changed the rights of the people holding the old one without a word (M52 review); the form says so first.
+ */
+const replacesLine = (model: MembersModel, draft: RoleDraft): string | undefined => {
+  if (draft._tag !== 'Ready') return undefined
+  const existing = model.roles.find(role => !role.builtin && role.name === draft.name)
+  if (existing === undefined) return undefined
+  const held = holders(model, existing.name)
+  const who = held === 0 ? 'nobody holds it yet' : `${held} ${held === 1 ? 'member holds' : 'members hold'} it`
+  return `${existing.name} already exists (${operationsLabel(existing.operations)}; ${who}): Save replaces what it may call.`
+}
+
+/**
  * The role form: a name and the operations it may call, checked as typed against what `orgs.roles.set` would refuse.
- * Saving an existing custom role's name replaces its operations, which is how Edit changes one.
+ * Saving an existing custom role's name replaces its operations, which is how Edit changes one, and the form says so.
  */
 const roleForm = MembersDef.fragment((h, model: MembersModel) => {
   const draft = roleDraft({ name: model.roleName, operations: model.roleOperations, roles: model.roles })
+  const replaces = replacesLine(model, draft)
   return h.div
     .attr('data-members-role-form', '')
     .class(styles.section)
@@ -646,7 +661,7 @@ const roleForm = MembersDef.fragment((h, model: MembersModel) => {
           .attr('type', 'text')
           .attr('aria-label', 'Role name')
           .attr('placeholder', 'Role name')
-          .attr('aria-describedby', 'members-role-problem')
+          .attr('aria-describedby', 'members-role-problem members-role-replaces')
           .value(model.roleName)
           .on('input', ({ value }) => MembersMessage.TypedRoleName({ value }))
           .class(styles.field),
@@ -654,7 +669,7 @@ const roleForm = MembersDef.fragment((h, model: MembersModel) => {
           .attr('aria-label', 'Allowed operations')
           .attr('placeholder', 'messages.list, runs.*')
           .attr('rows', '2')
-          .attr('aria-describedby', 'members-role-problem')
+          .attr('aria-describedby', 'members-role-problem members-role-replaces')
           .value(model.roleOperations)
           .on('input', ({ value }) => MembersMessage.TypedRoleOperations({ value }))
           .class(classes(styles.field, styles.patterns)),
@@ -664,6 +679,7 @@ const roleForm = MembersDef.fragment((h, model: MembersModel) => {
           .children('Save role'),
       ),
       draft._tag === 'Invalid' ? h.p.attr('id', 'members-role-problem').class(inlineError).children(draft.problem) : [],
+      replaces === undefined ? [] : h.p.attr('id', 'members-role-replaces').class(settingsNote).children(replaces),
     )
 })
 
