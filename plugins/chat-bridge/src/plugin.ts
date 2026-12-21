@@ -691,9 +691,28 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, name }).pipe(withInvocation(owner), Effect.ignore)
             if (admitted !== undefined) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
           }
-          // The narrower of what they were admitted with and what the thread allows now: a setting moved to comment
-          // holds a guest admitted with queue to comment even if their share could not be narrowed.
-          const rights = ChatGuests.narrower(before ?? input.guests.rights, input.guests.rights)
+          // The thread's setting now, read at each post, not the one they were admitted with (M50): a guest demoted to
+          // comment queues again once the setting goes back to queue. Their share follows the setting while it still
+          // stands; one the owner revoked is never minted again. When the share cannot follow, the narrower of the two
+          // holds: a setting moved to comment keeps them to comment even if their share could not be narrowed.
+          const followed =
+            before === undefined ||
+            before === input.guests.rights ||
+            (yield* Effect.gen(function* () {
+              const access = yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread }).pipe(
+                withInvocation(owner),
+                Effect.map(ChatGuests.accessOf),
+                Effect.orElseSucceed(() => undefined),
+              )
+              if (access?.grants.some(grant => grant.participant === subject) !== true) return false
+              const reshared = yield* kernel
+                .invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf(input.guests.rights) })
+                .pipe(withInvocation(owner), Effect.result)
+              if (reshared._tag === 'Failure') return false
+              yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, rights: input.guests.rights })
+              return true
+            }))
+          const rights = followed ? input.guests.rights : ChatGuests.narrower(before ?? input.guests.rights, input.guests.rights)
           const as: Invocation = { participant: { id: subject, kind: 'human' }, scope: { thread }, correlationId: `chat:${input.inbound.id}` }
           if (rights === 'comment') {
             const latest = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 }).pipe(withInvocation(as), Effect.result)

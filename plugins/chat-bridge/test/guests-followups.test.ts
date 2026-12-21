@@ -98,6 +98,53 @@ describe('Discord guests, the M50 follow-ups', () => {
   )
 
   it.live(
+    'moving the setting back to queue lets a demoted guest queue again: their next post reaches the agent and their share widens',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first, queued' })
+          yield* chat.nextPost
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' })
+          yield* say(chat, { id: 'm2', author: stranger, text: 'second, a comment' })
+          yield* eventually(commentsOf(kernel, thread), list => list.length > 0)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm3', author: stranger, text: 'third, queued again' })
+          yield* chat.nextPost
+          const asked = (yield* messagesOf(kernel, thread)).find(message => textOf(message).includes('third, queued again'))
+          assert.strictEqual(asked?.author.id, guest, 'the post reached the agent as the guest')
+          assert.lengthOf(yield* commentsOf(kernel, thread), 1, 'not another comment')
+          assert.deepStrictEqual(yield* grantsOf(kernel, thread), [[guest, ['read', 'queue']]], 'the share widened with the setting')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'moving the setting back to queue never mints a share the owner revoked from a demoted guest',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* say(chat, { id: 'm0', author: owner, text: 'owner asks' })
+          yield* chat.nextPost
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first, a comment' })
+          yield* eventually(commentsOf(kernel, thread), list => list.length > 0)
+          yield* kernel.invokeEncoded('threads.unshare', { thread, with: guest })
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm2', author: stranger, text: 'second' })
+          assert.include((yield* chat.nextPost).text, 'not admitted')
+          assert.deepStrictEqual(yield* grantsOf(kernel, thread), [])
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'narrowing the setting never mints a share the owner revoked',
     () =>
       session({ sharing: true }, ({ kernel, chat }) =>
