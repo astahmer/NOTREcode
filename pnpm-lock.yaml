@@ -1603,18 +1603,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@notrecode/agent-loop':
-        specifier: workspace:*
-        version: link:../../plugins/agent-loop
-      '@notrecode/agent-mail':
-        specifier: workspace:*
-        version: link:../../plugins/agent-mail
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../plugins/agent-runtimes
-      '@notrecode/ai-accounts':
-        specifier: workspace:*
-        version: link:../../plugins/ai-accounts
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
@@ -1624,9 +1615,6 @@ importers:
       '@notrecode/backup':
         specifier: workspace:*
         version: link:../../plugins/backup
-      '@notrecode/budgets':
-        specifier: workspace:*
-        version: link:../../plugins/budgets
       '@notrecode/cache':
         specifier: workspace:*
         version: link:../../plugins/cache
@@ -1663,15 +1651,9 @@ importers:
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet
-      '@notrecode/goals':
-        specifier: workspace:*
-        version: link:../../plugins/goals
       '@notrecode/host':
         specifier: workspace:*
         version: link:../host
-      '@notrecode/integration-queue':
-        specifier: workspace:*
-        version: link:../../plugins/integration-queue
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
@@ -1744,9 +1726,6 @@ importers:
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
-      '@notrecode/workspace':
-        specifier: workspace:*
-        version: link:../../plugins/workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3948,6 +3927,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../chat-bridge
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7

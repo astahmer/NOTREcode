@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

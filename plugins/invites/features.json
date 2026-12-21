@@ -331,6 +331,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/multiplayer-share/desktop-01-share.png",
           "phone": "apps/web/artifacts/multiplayer-share/phone-01-share.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "Reset asks, then shows the new link with the expiry picked, and the old one no longer opens"
         }
       ],
       "evidence": {

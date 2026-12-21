@@ -27,14 +27,10 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@notrecode/agent-loop": "workspace:*",
-    "@notrecode/agent-mail": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
-    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/backlog": "workspace:*",
     "@notrecode/backup": "workspace:*",
-    "@notrecode/budgets": "workspace:*",
     "@notrecode/cache": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-discord": "workspace:*",
@@ -47,9 +43,7 @@
     "@notrecode/external-hooks": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/fleet": "workspace:*",
-    "@notrecode/goals": "workspace:*",
     "@notrecode/host": "workspace:*",
-    "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/language-host": "workspace:*",
     "@notrecode/mcp": "workspace:*",
@@ -74,7 +68,6 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-app": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
-    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

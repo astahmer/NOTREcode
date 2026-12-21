@@ -1,5 +1,5 @@
 import { canonicalJson, KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
-import { wordCodeOf } from '@notrecode/web-auth/match-words'
+import { wordCodeOf } from '@notrecode/web-auth/contracts'
 import { Effect, Layer, Result, Schema, Semaphore } from 'effect'
 import { Aead, Digest, Kdf, KeyAgreement, SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

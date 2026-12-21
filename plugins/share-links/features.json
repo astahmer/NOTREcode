@@ -49,7 +49,10 @@
           "desktop": "plugins/share-links/artifacts/share-links-desktop-01-page.png",
           "phone": "plugins/share-links/artifacts/share-links-phone-01-page.png"
         },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-create.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-create.txt"
+        }
       ]
     },
     {
@@ -64,8 +67,15 @@
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "a protected link asks for its passphrase, refuses a wrong one and lets a right one in with a grant"
         },
-        { "kind": "unit", "file": "plugins/share-links/test/share-links.test.ts", "test": "an expired link is a 404" },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-protect.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/share-links.test.ts",
+          "test": "an expired link is a 404"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-protect.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/share-links/artifacts/share-links-desktop-02-passphrase.png",
@@ -96,17 +106,13 @@
           "test": "reset is refused for a link another participant created, for a revoked link, and for no expiry unless the owner"
         },
         {
-          "kind": "unit",
-          "file": "plugins/invites/test/publish.effect.test.ts",
-          "test": "Reset asks, then shows the new link with the expiry picked, and the old one no longer opens"
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-list.txt"
         },
         {
-          "kind": "unit",
-          "file": "plugins/multiplayer/test/settings.effect.test.ts",
-          "test": "a public page has a Reset: it asks with the default expiry, then shows the new link and reads again"
-        },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-list.txt" },
-        { "kind": "cli", "recording": "plugins/share-links/artifacts/share-links-revoke.txt" }
+          "kind": "cli",
+          "recording": "plugins/share-links/artifacts/share-links-revoke.txt"
+        }
       ]
     }
   ]

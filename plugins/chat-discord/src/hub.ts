@@ -1,4 +1,5 @@
 import type { ChatCommandName, ChatDeliveryAnswer, ChatHandlers, ChatHubRequest, ChatInbound } from '@notrecode/chat-bridge/contracts'
+import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { Clock, Duration, Effect, Match, Queue, Redacted, Ref, Schema } from 'effect'
 import type { DiscordInteraction } from './gateway.ts'
 import type { RelayOutgoing, RoutedIdentity } from './relay.ts'
@@ -51,13 +52,6 @@ const movedLine =
   'This conversation moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
 
 const json = (status: number, value: unknown): ChatDeliveryAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
-
-/** Compares the bearer token in time that depends only on the expected one's length, as the Worker's `sameSecret` does. */
-const sameToken = (given: string, expected: string) => {
-  let difference = given.length === expected.length && expected.length > 0 ? 0 : 1
-  for (let index = 0; index < expected.length; index++) difference |= expected.charCodeAt(index) ^ (given.charCodeAt(index) || 0)
-  return difference === 0
-}
 
 /** The interaction another server answers: its token, kept for Discord's 15 minutes and only in this process. */
 interface Deferred {

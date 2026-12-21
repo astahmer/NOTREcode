@@ -44,7 +44,10 @@
           "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
           "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
         },
-        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/multiplayer/artifacts/desktop-01-exposure.png",
@@ -57,7 +60,11 @@
           "screenshots": ["plugins/multiplayer/artifacts/desktop-01-exposure.png", "plugins/multiplayer/artifacts/phone-01-exposure.png"],
           "recordings": []
         },
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"]
+        }
       }
     },
     {
@@ -83,7 +90,10 @@
           "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
           "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
         },
-        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/multiplayer/artifacts/desktop-01-exposure.png",
@@ -96,7 +106,11 @@
           "screenshots": ["plugins/multiplayer/artifacts/desktop-01-exposure.png", "plugins/multiplayer/artifacts/phone-01-exposure.png"],
           "recordings": []
         },
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"]
+        }
       }
     },
     {
@@ -157,11 +171,19 @@
           "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
           "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
         },
-        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/multiplayer/artifacts/desktop-02-revoked.png",
           "phone": "plugins/multiplayer/artifacts/phone-02-signed-out.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "a public page has a Reset: it asks with the default expiry, then shows the new link and reads again"
         }
       ],
       "evidence": {
@@ -170,7 +192,11 @@
           "screenshots": ["plugins/multiplayer/artifacts/desktop-02-revoked.png", "plugins/multiplayer/artifacts/phone-02-signed-out.png"],
           "recordings": []
         },
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"]
+        }
       }
     },
     {
@@ -211,7 +237,10 @@
           "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
           "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
         },
-        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/multiplayer/artifacts/desktop-00-chip.png",
@@ -224,7 +253,11 @@
           "screenshots": ["plugins/multiplayer/artifacts/desktop-00-chip.png", "plugins/multiplayer/artifacts/phone-00-chip.png"],
           "recordings": []
         },
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"]
+        }
       }
     }
   ]

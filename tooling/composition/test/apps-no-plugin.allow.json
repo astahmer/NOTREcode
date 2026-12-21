@@ -4,6 +4,7 @@
     "apps/chat-bridge-worker/src/discord.ts": 1,
     "apps/chat-bridge-worker/src/interactions.ts": 2,
     "apps/chat-bridge-worker/src/object.ts": 1,
+    "apps/chat-bridge-worker/src/router.ts": 1,
     "apps/cli/src/commands/repl.ts": 2,
     "apps/cli/src/commands/serve.ts": 1,
     "apps/cli/src/commands/setup-web.ts": 1,

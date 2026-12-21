@@ -562,3 +562,6 @@ export const operations = [
   webOrigins,
   webListenOnLan,
 ] as const
+
+/** The two words both ends of a pairing compare, here so the relay's channel reads them without loading web-auth's runtime. */
+export { wordCodeOf } from './match-words.ts'
