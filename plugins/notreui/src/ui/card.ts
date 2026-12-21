@@ -380,6 +380,7 @@ const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evalua
       act: act => CardMessage.Act({ action: act.action === null ? null : { ...act.action }, fallback: act.fallback ?? null, label: act.label ?? null }),
       bind: (binding, value) => CardMessage.Bind({ binding: { ...binding }, value }),
       copy: text => CardMessage.CopyRequested({ text }),
+      effects: action => runAction(CardState.program(model.source), input.evaluation.state, action).effects,
     },
     input.evaluation.root,
     input.path,

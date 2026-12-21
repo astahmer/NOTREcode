@@ -162,6 +162,8 @@ const styles = {
   stepLine: css.class({ width: '18px', height: '1px', backgroundColor: 'border-strong' }),
   nav: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }),
   navStart: css.class({ marginInlineEnd: 'auto' }),
+  // Inherits the button's own ink (a primary button is filled), only quieter.
+  host: css.class({ marginInlineStart: '6px', opacity: 0.75, fontSize: 'xs' }),
 }
 
 // ---------------------------------------------------------------- shared helpers
@@ -181,6 +183,36 @@ const press = <M>(ctx: RenderContext<M>, raw: Value | undefined, label: string):
   const reply = raw === undefined || raw === null ? label : text(raw)
   return ctx.act({ action: null, fallback: reply, label })
 }
+
+/** An `open()` link's host (`docs.example.com`), shown beside the label so a press holds no surprise. */
+const hostOf = (url: string): string => /^https?:\/\/(?:[^@/?#]*@)?([^/?#:]+)/iu.exec(url.trim())?.[1]?.toLowerCase() ?? ''
+
+/** A button's tip (`Sends: …`, `Opens …`; empty for none) and the host shown beside its label (empty for none). */
+interface Foretold {
+  readonly tip: string
+  readonly host: string
+}
+
+/**
+ * What a press would do, said before it: the exact text a reply sends (as the button's tip, when it differs from the
+ * label) and the host an `open()` goes to (beside the label).
+ */
+const foretell = <M>(ctx: RenderContext<M>, raw: Value | undefined, label: string): Foretold => {
+  if (!isAction(raw)) {
+    const reply = raw === undefined || raw === null ? label : text(raw)
+    return { tip: reply === label || reply === '' ? '' : `Sends: ${reply}`, host: '' }
+  }
+  const effects = ctx.effects?.(raw) ?? []
+  const reply = effects.find(effect => effect._tag === 'Reply')
+  const open = effects.find(effect => effect._tag === 'Open')
+  const host = open === undefined ? '' : hostOf(open.url)
+  const sends = reply === undefined || reply.text === label ? '' : `Sends: ${reply.text}`
+  return { tip: sends !== '' ? sends : open === undefined ? '' : `Opens ${open.url}`, host }
+}
+
+/** The label, then the `open()` host in a quieter face. */
+const labelled = <M>(ctx: RenderContext<M>, label: string, host: string) =>
+  host === '' ? [label] : [label, ctx.h.span.class(styles.host).attr('data-notreui-host', '').children(host)]
 
 const picked = <M>(ctx: RenderContext<M>, label: string): boolean => label !== '' && ctx.answered.includes(label)
 
@@ -273,10 +305,12 @@ const Button: Renderer = (ctx, args) => {
   const keepsWorking = resets(action)
   const disabled = ctx.locked && !keepsWorking
   const chosen = ctx.locked && picked(ctx, label)
+  const told: Foretold = disabled ? { tip: '', host: '' } : foretell(ctx, action, label)
   return KitButton(ctx.h, { props: { disabled }, onPress: disabled ? undefined : press(ctx, action, label) })
     .class(chosen ? buttonClasses.primary : variantClass(variant))
     .attr('data-picked', chosen ? '' : undefined)
-    .children(label)
+    .attr('data-tip', told.tip === '' ? undefined : told.tip)
+    .children(...labelled(ctx, label, told.host))
 }
 
 /**
@@ -296,10 +330,12 @@ const Submit: Renderer = (ctx, rawArgs) => {
       .on('click', () => ctx.setUi(Forms.attemptKey(mark.scope), true))
       .children(label)
   const onPress = mark !== null && mark.any ? ctx.setUi(Forms.attemptKey(mark.scope), true) : press(ctx, action, label)
+  const told: Foretold = ctx.locked ? { tip: '', host: '' } : foretell(ctx, action, label)
   return KitButton(ctx.h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : onPress })
     .class(buttonClasses.primary)
     .attr('data-picked', chosen ? '' : undefined)
-    .children(label)
+    .attr('data-tip', told.tip === '' ? undefined : told.tip)
+    .children(...labelled(ctx, label, told.host))
 }
 
 /** `Actions([…])`: a wrapping row of buttons. */

@@ -76,6 +76,30 @@ describe('notreui input and choice components', () => {
     }),
   )
 
+  it.effect('a button says what a press would do: the reply it sends as its tip, the host it opens beside its label', () =>
+    Effect.gen(function* () {
+      const call = (name: string, ...args: ReadonlyArray<string>): ActionValue => ({
+        _tag: 'Action',
+        ast: { k: 'call', name, args: args.map(value => ({ k: 'lit', v: value })) },
+      })
+      const s = yield* scene(
+        c('Actions', [
+          c('Button', 'Book', call('reply', 'Book 3 seats for Friday')),
+          c('Button', 'Docs', call('open', 'https://user@Docs.Example.com:8443/booking?x=1')),
+          c('Button', 'Yes'),
+        ]),
+      )
+      s.expect(Locator.attr('data-tip', 'Sends: Book 3 seats for Friday'))
+        .toHaveText('Book')
+        .expect(Locator.inside(button('Docs'), Locator.attr('data-notreui-host')))
+        .toHaveText('docs.example.com')
+        .expect(Locator.attr('data-tip', 'Opens https://user@Docs.Example.com:8443/booking?x=1'))
+        .toExist()
+        .expect(Locator.attr('data-tip'))
+        .toHaveCount(2)
+    }),
+  )
+
   it.effect('a bound input writes through bind; an unbound one keeps a draft and Enter replies it', () =>
     Effect.gen(function* () {
       const s = yield* scene([c('Input', 'Name', bound('name', '')), c('Input', 'Note', 'Say hi')])

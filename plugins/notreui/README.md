@@ -72,6 +72,10 @@ scroll inside their own box at phone width.
   `[NOTREui card "Title", changed but not sent: n = 3]` (only values that
   differ from the program's start; passwords are never stored, so never listed), plus a `notreui.unsent` part. A
   `messages.send` prepare step does it, for human senders only, and skips card replies.
+- A button says what a press would do before it: its tip is the exact reply it sends (`Sends: …`, when that differs
+  from its label), and an `open()` button shows the link's host beside its label. Both come from running the action
+  against the card's current state and throwing the result away.
+- A program over 40,000 characters is refused with one diagnostic instead of being evaluated on every draw.
 - Presentation state (tab, page, search, open accordion, drafts) stays on the page, so tabs, accordions and pagination
   still work on a locked card.
 - Password fields are masked, never replied as text, never stored and never pinned.

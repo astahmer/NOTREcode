@@ -1,7 +1,9 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Schema } from 'effect'
-import type { Value } from '../lang/types.ts'
+import { runAction } from '../lang/actions.ts'
+import { parseProgram } from '../lang/parse.ts'
+import type { ProgramState, Value } from '../lang/types.ts'
 import { renderValue } from './render.ts'
 
 /**
@@ -9,6 +11,9 @@ import { renderValue } from './render.ts'
  * search filters), and every press is logged instead of carried out, in the order pressed, on `data-notreui-log`
  * (one JSON line per press). What a component test and a scene mount; the live card is `card.ts`.
  */
+
+const empty = parseProgram('')
+const fresh: ProgramState = { card: { vars: {}, initials: {} }, shared: { vars: {}, initials: {} } }
 
 export const PreviewMessage = UiSchema.TaggedEnum({
   SetUi: { key: Schema.String, value: Schema.Json },
@@ -53,6 +58,8 @@ export const previewOf = (root: Value, options: { readonly locked?: boolean; rea
                 }),
               bind: (binding, value) => PreviewMessage.Logged({ entry: JSON.stringify({ bind: binding.name, scope: binding.scope, value }) }),
               copy: copied => PreviewMessage.Logged({ entry: JSON.stringify({ copy: copied }) }),
+              // No program here: an action reads only what it names itself (literals, helpers), like a fresh card.
+              effects: action => runAction(empty, fresh, action).effects,
             },
             model.root,
             'root',

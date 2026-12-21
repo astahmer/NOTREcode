@@ -64,16 +64,19 @@ const closest = (name: string, candidates: ReadonlyArray<string>): string | null
  */
 const typoHints = (unknown: ReadonlyArray<string>, diagnostics: ReadonlyArray<{ readonly message: string }>, defined: ReadonlyArray<string>): Array<string> => {
   // A lowercase call is a helper the diagnostics name; it gets the helper hint below.
-  const hints = unknown.filter(name => /^[A-Z]/u.test(name)).map(name => {
-    const near = closest(name, Catalog.names())
-    return near === null ? `${name} is not a component: see the notreui skill for the catalog.` : `${name} is not a component: did you mean ${near}?`
-  })
+  const hints = unknown
+    .filter(name => /^[A-Z]/u.test(name))
+    .map(name => {
+      const near = closest(name, Catalog.names())
+      return near === null ? `${name} is not a component: see the notreui skill for the catalog.` : `${name} is not a component: did you mean ${near}?`
+    })
   for (const { message } of diagnostics) {
     const helper = /^unknown helper (\S+):/u.exec(message)?.[1]
     const plain = /^unknown name (\S+)$/u.exec(message)?.[1]
     const near = helper !== undefined ? closest(helper, Helpers.names) : plain !== undefined ? closest(plain, defined) : null
     if (near === null) continue
-    const hint = helper !== undefined ? `${helper} is not a helper: did you mean ${near}?` : `${plain} is not a name this program defines: did you mean ${near}?`
+    const hint =
+      helper !== undefined ? `${helper} is not a helper: did you mean ${near}?` : `${plain} is not a name this program defines: did you mean ${near}?`
     if (!hints.includes(hint)) hints.push(hint)
   }
   return hints
@@ -138,7 +141,14 @@ export class ProgramCheck {
       components: found.components,
       unknown: found.unknown,
       diagnostics,
-      warnings: [...typoHints(found.unknown, diagnostics, program.statements.map(s => s.name)), ...found.warnings],
+      warnings: [
+        ...typoHints(
+          found.unknown,
+          diagnostics,
+          program.statements.map(s => s.name),
+        ),
+        ...found.warnings,
+      ],
     }
   }
 

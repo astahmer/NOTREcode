@@ -1,6 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import type { ActionValue, BindingValue, Json, Value } from '../lang/types.ts'
+import type { ActionEffect, ActionValue, BindingValue, Json, Value } from '../lang/types.ts'
 
 /**
  * The seam every NOTREui component renders through. A renderer is a pure function of its evaluated arguments and the
@@ -35,6 +35,11 @@ export interface RenderContext<M> {
    * `Option` without an action replies its own title). `label` marks what was pressed, so the card can show the pick.
    */
   readonly act: (input: { readonly action: ActionValue | null; readonly fallback?: string | undefined; readonly label?: string | undefined }) => M
+  /**
+   * What `action` would do if pressed now, run against the card's current state and thrown away: a button says the
+   * reply it sends and the host it opens before the press. Absent where nothing runs (a saved card): it says nothing.
+   */
+  readonly effects?: ((action: ActionValue) => ReadonlyArray<ActionEffect>) | undefined
   /** The message that writes an input's value through its `$var` / `@var` binding. */
   readonly bind: (binding: BindingValue, value: Json) => M
   /** The message that copies text through the page's clipboard (Code, DiffCard, Copy CSV, Link, Sources). */
