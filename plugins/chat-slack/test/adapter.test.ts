@@ -39,6 +39,13 @@ const receiveOf = (adapter: ChatAdapter) => {
 }
 
 describe('Slack chat adapter', () => {
+  it('keeps a person’s post that carries a file, as Discord keeps the text of one with an attachment', () => {
+    assert.isTrue(SlackEvents.isPersonPost({ user: 'U0ADA', subtype: 'file_share' }), 'text with a file is still what they said')
+    assert.isTrue(SlackEvents.isPersonPost({ user: 'U0ADA', subtype: 'thread_broadcast' }))
+    assert.isFalse(SlackEvents.isPersonPost({ user: 'U0ADA', subtype: 'channel_join' }))
+    assert.isFalse(SlackEvents.isPersonPost({ user: 'U0ADA', subtype: 'file_share', bot_id: 'B0BOT' }), 'a bot sharing a file is still a bot')
+  })
+
   it.live('refuses a delivery that is unsigned, signed with another secret, or signed more than five minutes ago', () =>
     Effect.scoped(
       Effect.gen(function* () {

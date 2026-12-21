@@ -7,6 +7,9 @@ import { Schema } from 'effect'
  */
 const UrlVerification = Schema.Struct({ type: Schema.Literal('url_verification'), challenge: Schema.String })
 
+/** The `message` subtypes that are still a person's own words, beside a plain post with no subtype. */
+const personSubtypes: ReadonlySet<string> = new Set(['thread_broadcast', 'file_share'])
+
 /** A `message` event: a person's post, or a bot's, an edit, a join notice, told apart by `subtype` and `bot_id`. */
 export const SlackMessageEvent = Schema.Struct({
   type: Schema.Literal('message'),
@@ -53,13 +56,15 @@ export class SlackEvents {
 
   /**
    * Whether a message is a person typing: not a bot (the bridge's own posts come back as events too), not an edit, a
-   * deletion or a join notice. A reply also sent to the channel (`thread_broadcast`) is still the person's post.
+   * deletion or a join notice. A reply also sent to the channel (`thread_broadcast`) is still the person's post, and so
+   * is one carrying a file (`file_share`): its text is what they said, as Discord's text beside an attachment is, and the
+   * bridge drops it when there is no text.
    */
   static readonly isPersonPost = (message: {
     readonly user?: string | undefined
     readonly subtype?: string | undefined
     readonly bot_id?: string | undefined
-  }) => message.user !== undefined && message.bot_id === undefined && (message.subtype === undefined || message.subtype === 'thread_broadcast')
+  }) => message.user !== undefined && message.bot_id === undefined && (message.subtype === undefined || personSubtypes.has(message.subtype))
 
   /** Where a Slack message sits, as the bridge names places: `<channel>/<root ts>` inside a thread, the channel id for a top-level post. */
   static readonly placeOf = (message: { readonly channel: string; readonly ts: string; readonly thread_ts?: string | undefined }) =>
