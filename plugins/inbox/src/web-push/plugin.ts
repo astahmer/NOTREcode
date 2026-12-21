@@ -428,7 +428,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
        * whose standing was withdrawn, or that was revoked or expired, is not in the list, so a lost phone hears nothing
        * more of the owner's. Nothing for any other participant, and nothing when the relay is not loaded.
        */
-      const ownerPhones = (participant: string): Effect.Effect<ReadonlyArray<string>> =>
+      const ownerPhones = (participant: string): Effect.Effect<ReadonlyArray<string>, never, Kernel> =>
         options.owner === undefined || participant !== options.owner
           ? Effect.succeed([])
           : Effect.gen(function* () {
