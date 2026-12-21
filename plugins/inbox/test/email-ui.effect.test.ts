@@ -2,7 +2,16 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Result } from 'effect'
-import { EmailSettingsForm, EmailSettingsMessage, EmailSettingsNoDeps, type EmailSnapshot, LoadEmail, SaveEmail, TestEmail } from '../src/ui/email.ts'
+import {
+  EmailSettingsForm,
+  EmailSettingsMessage,
+  EmailSettingsNoDeps,
+  type EmailSnapshot,
+  LoadEmail,
+  SaveAddress,
+  SaveEmail,
+  TestEmail,
+} from '../src/ui/email.ts'
 import { emailSettingsSection } from '../src/ui-metadata.ts'
 
 /**
@@ -23,7 +32,18 @@ const stored = {
   link: 'https://notre.example.test/',
 }
 
-const snapshot = (over: Partial<EmailSnapshot> = {}): EmailSnapshot => ({ stored, aliases: ['SMTP_PASS', 'OTHER'], failed: [], me: 'ann', ...over })
+const snapshot = (over: Partial<EmailSnapshot> = {}): EmailSnapshot => ({
+  stored,
+  aliases: ['SMTP_PASS', 'OTHER'],
+  failed: [],
+  me: 'ann',
+  owner: true,
+  relay: null,
+  ...over,
+})
+
+/** What a member reads: their own row of `recipients` only, as `config.get` narrows it for anyone but the owner. */
+const memberStored = { ...stored, recipients: { ann: 'ann@example.test' }, mode: 'digest', digestMinutes: 30 }
 
 describe('Settings › Notifications › Email', () => {
   it('is contributed as an island under the email plugin, so it never owns the inbox form', () => {
@@ -99,6 +119,55 @@ describe('Settings › Notifications › Email', () => {
       )
       s.expect(Locator.attr('data-email-failed')).toHaveCount(1)
       s.expect(Locator.attr('data-email-reason', '0')).toHaveText('the relay answered 550 5.1.1 mailbox unavailable')
+    }),
+  )
+
+  it.effect('a member sees only their own address and sending choice, and Save writes their address alone', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})
+      s.resolve(LoadEmail, EmailSettingsMessage.Loaded({ snapshot: snapshot({ stored: memberStored, owner: false, aliases: [] }) }))
+      s.expect(Locator.attr('data-email-view', 'member')).toExist()
+      s.expect(Locator.attr('id', 'email-host')).toBeAbsent()
+      s.expect(Locator.attr('id', 'email-security')).toBeAbsent()
+      s.expect(Locator.attr('id', 'email-password')).toBeAbsent()
+      s.expect(Locator.attr('id', 'email-mode-text')).toHaveText('Sending: a digest every 30 minutes, as the owner set it.')
+      s.expect(Locator.attr('id', 'email-address')).toHaveValue('ann@example.test')
+      s.type(Locator.attr('id', 'email-address'), 'not an address')
+      s.submit(Locator.attr('id', 'email-form'))
+      s.expect(Locator.attr('data-email-issue', 'address')).toExist()
+      s.type(Locator.attr('id', 'email-address'), 'ann@new.test')
+      s.submit(Locator.attr('id', 'email-form'))
+      s.expectExact(SaveAddress.make({ address: 'ann@new.test' }))
+      s.resolve(SaveAddress, EmailSettingsMessage.Saved({ notice: 'Saved.' }))
+      s.resolve(LoadEmail, EmailSettingsMessage.Loaded({ snapshot: snapshot({ stored: memberStored, owner: false, aliases: [] }) }))
+      s.type(Locator.attr('id', 'email-address'), '')
+      s.submit(Locator.attr('id', 'email-form'))
+      s.expectExact(SaveAddress.make({ address: null }))
+      s.resolve(SaveAddress, EmailSettingsMessage.Saved({ notice: 'Your address is removed: you get no mail.' }))
+      s.resolve(LoadEmail, EmailSettingsMessage.Loaded({ snapshot: snapshot({ stored: { ...memberStored, recipients: {} }, owner: false, aliases: [] }) }))
+      s.expect(Locator.attr('id', 'email-address')).toHaveValue('')
+    }),
+  )
+
+  it.effect('before the owner sets email up, a member reads that it is the owner’s to do, with no form', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})
+      s.resolve(LoadEmail, EmailSettingsMessage.Loaded({ snapshot: snapshot({ stored: null, failed: null, owner: false }) }))
+      s.expect(Locator.attr('id', 'email-status')).toHaveText('Email is not set up here yet: the owner names a mail relay in Settings › Notifications › Email.')
+      s.expect(Locator.attr('id', 'email-form')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a relay that refuses the server settings reads as an alert, with when it is tried again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})
+      s.resolve(
+        LoadEmail,
+        EmailSettingsMessage.Loaded({ snapshot: snapshot({ relay: { reason: 'the relay answered 535 5.7.8 authentication failed', retryAt: 0 } }) }),
+      )
+      s.expect(Locator.attr('id', 'email-relay')).toHaveAttribute('role', 'alert')
+      s.expect(Locator.attr('id', 'email-relay')).toHaveText(/535 5\.7\.8 authentication failed/)
+      s.expect(Locator.attr('id', 'email-relay')).toHaveText(/Mail waits/)
     }),
   )
 

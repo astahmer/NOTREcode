@@ -9,7 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option, Result, Schema } from 'effect'
-import { emailStatus, emailTest, EmailTestResult } from '../email/contracts.ts'
+import { emailSetAddress, emailStatus, emailTest, EmailTestResult } from '../email/contracts.ts'
 
 /**
  * Settings › Notifications › Email (M51): the relay notification mail goes through, edited as a form instead of JSON in
@@ -17,8 +17,10 @@ import { emailStatus, emailTest, EmailTestResult } from '../email/contracts.ts'
  * router question a notification asks, and the mails the relay refused for good with what it answered. The password is
  * never typed here: the form picks a `secret:ALIAS` from the secret store, the only form the config schema accepts.
  *
- * The whole `inbox.email` value is written at once (`config.set`), so a recipient the form does not show (another
- * person's address) and the link survive a save untouched.
+ * The owner sees the whole form and writes the whole `inbox.email` value at once (`config.set`), so a recipient the
+ * form does not show and the link survive a save untouched. Anyone else sees only their own address and how mail is
+ * sent: the relay is the owner's, `config.set` refuses them, and their Save writes their own row alone
+ * (`inbox.email.setAddress`), so nobody fills in a form whose Save is refused.
  */
 
 /** The config key the form reads and writes: the inbox built-in's `email` field (`plugins.builtin.inbox.config.email`). */
@@ -74,10 +76,18 @@ export const EmailSnapshot = Schema.Struct({
   failed: Schema.NullOr(Schema.Array(FailedMail)),
   /** The person this page speaks for, whose address the form edits. */
   me: Schema.String,
+  /** Whether this person owns the installation, the one who sets the relay; everyone else edits their own address only. */
+  owner: Schema.Boolean,
+  /** The relay refuses the server settings (`inbox.email.status`): nobody's mail goes until they change, or `retryAt`. */
+  relay: Schema.NullOr(Schema.Struct({ reason: Schema.String, retryAt: Schema.Number })),
 })
 export type EmailSnapshot = typeof EmailSnapshot.Type
 
 const blank: EmailForm = { host: '', port: '', security: 'starttls', username: '', password: '', from: '', mode: 'each', digestMinutes: '', address: '' }
+
+/** A plain address, the shape `inbox.email.setAddress` takes, checked here so the problem reads beside the field. */
+const addressPattern = /^[^\s<>@,;"]+@[^\s<>@,;"]+$/u
+const addressProblem = 'A plain address, e.g. you@example.com.'
 
 const aliasOf = (reference: string | undefined) => (reference !== undefined && reference.startsWith('secret:') ? reference.slice('secret:'.length) : '')
 
@@ -123,7 +133,7 @@ export class EmailSettingsForm {
     if (port !== undefined && !(Number.isInteger(port) && port >= 1 && port <= 65_535))
       issues.push({ field: 'port', message: 'A port is a whole number from 1 to 65535; leave it empty for the usual one.' })
     if (from === '') issues.push({ field: 'from', message: 'Every mail needs a From, e.g. notrecode <bot@example.com>.' })
-    if (address !== '' && !/^[^\s@<>]+@[^\s@<>]+$/.test(address)) issues.push({ field: 'address', message: 'A plain address, e.g. you@example.com.' })
+    if (address !== '' && !addressPattern.test(address)) issues.push({ field: 'address', message: addressProblem })
     if (digest !== undefined && !(Number.isInteger(digest) && digest >= 1 && digest <= 1_440))
       issues.push({ field: 'digestMinutes', message: 'From 1 to 1440 minutes; leave it empty for an hour.' })
     if (issues.length > 0) return Result.fail(issues)
@@ -144,6 +154,19 @@ export class EmailSettingsForm {
       ...(previous?.link === undefined ? {} : { link: previous.link }),
     })
   }
+
+  /** A member's Save: their own address, `null` to stop mail, or the problem beside the field. */
+  static readonly ownAddress = (form: EmailForm): Result.Result<string | null, ReadonlyArray<{ readonly field: FormField; readonly message: string }>> => {
+    const address = form.address.trim()
+    if (address === '') return Result.succeed(null)
+    return addressPattern.test(address) ? Result.succeed(address) : Result.fail([{ field: 'address', message: addressProblem }])
+  }
+
+  /** How the owner set mail to be sent, as a member reads it beside their address. */
+  static readonly sendingText = (form: EmailForm): string =>
+    form.mode === 'digest'
+      ? `Sending: a digest every ${form.digestMinutes === '' ? '60' : form.digestMinutes} minutes, as the owner set it.`
+      : 'Sending: one mail per notification, as the owner set it.'
 
   /** The Send test answer as one sentence: where it went or what the relay said, and whether a rule would mail. */
   static readonly testNotice = (sent: EmailTestResult): string => {
@@ -183,6 +206,8 @@ export const EmailSettingsMessage = UiSchema.TaggedEnum({
 
 /** The secret store's aliases, decoded from `secrets.list` (a runtime built-in, reached by id). */
 const AliasesAnswer = Schema.decodeUnknownEffect(Schema.Struct({ secrets: Schema.Array(Schema.Struct({ alias: Schema.String })) }))
+/** `members.me`, by id: the members plugin decides who owns the installation; without it there is one person, the owner. */
+const MeAnswer = Schema.decodeUnknownEffect(Schema.Struct({ installationOwner: Schema.Boolean }))
 const SettingAnswer = Schema.decodeUnknownEffect(Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) }))
 /**
  * The email plugin's own answers, reached by id: before email is set up `email` is not loaded, and the page hides a
@@ -200,7 +225,7 @@ export class LoadEmail extends Command.Service<LoadEmail>()('email-settings/Load
 
       return () =>
         Effect.gen(function* () {
-          const [setting, aliases, status] = yield* Effect.all(
+          const [setting, aliases, status, owner] = yield* Effect.all(
             [
               Effect.flatMap(client.invokeById('config.get', { key: emailSettingKey }), SettingAnswer),
               client.invokeById('secrets.list', {}).pipe(
@@ -210,6 +235,12 @@ export class LoadEmail extends Command.Service<LoadEmail>()('email-settings/Load
                 Effect.orElseSucceed(() => []),
               ),
               client.invokeById(emailStatus.id, {}).pipe(Effect.flatMap(StatusAnswer), Effect.option),
+              client.invokeById('members.me', {}).pipe(
+                Effect.flatMap(MeAnswer),
+                Effect.map(me => me.installationOwner),
+                // No members plugin (a solo install) or no answer: the owner's own page, as before multiplayer.
+                Effect.orElseSucceed(() => true),
+              ),
             ],
             { concurrency: 'unbounded' },
           )
@@ -220,6 +251,8 @@ export class LoadEmail extends Command.Service<LoadEmail>()('email-settings/Load
               aliases: [...new Set(aliases)].sort(),
               failed: Option.isNone(status) ? null : status.value.failed.map(mail => ({ title: mail.title, reason: mail.reason, at: mail.at })),
               me: Option.getOrElse(viewer.participant, () => ''),
+              owner,
+              relay: Option.isNone(status) || status.value.relay === null ? null : { reason: status.value.relay.reason, retryAt: status.value.relay.retryAt },
             },
           })
         }).pipe(Effect.catch(error => Effect.succeed(EmailSettingsMessage.Failed({ error: `The email settings could not be read: ${describeError(error)}` }))))
@@ -237,6 +270,28 @@ export class SaveEmail extends Command.Service<SaveEmail>()('email-settings/Save
         client.invokeById('config.set', { key: emailSettingKey, value }).pipe(
           Effect.as(EmailSettingsMessage.Saved({ notice: 'Saved. Mail goes through this relay from now on; send a test to check it.' })),
           Effect.catch(error => Effect.succeed(EmailSettingsMessage.Failed({ error: `The email settings were not saved: ${describeError(error)}` }))),
+        )
+    }),
+  )
+}
+
+/** `inbox.email.setAddress`: a member's own row of `recipients`, the one part of `inbox.email` they write. */
+export class SaveAddress extends Command.Service<SaveAddress>()('email-settings/SaveAddress', {
+  args: { address: Schema.NullOr(Schema.String) },
+  success: EmailSettingsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ address }: { readonly address: string | null }) =>
+        client.invokeById(emailSetAddress.id, { address }).pipe(
+          Effect.as(
+            EmailSettingsMessage.Saved({
+              notice: address === null ? 'Your address is removed: you get no mail.' : `Saved. Mail you turn email on for goes to ${address}.`,
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(EmailSettingsMessage.Failed({ error: `Your address was not saved: ${describeError(error)}` }))),
         )
     }),
   )
@@ -267,6 +322,8 @@ const Model = Schema.Struct({
   aliases: Schema.Array(Schema.String),
   failed: Schema.NullOr(Schema.Array(FailedMail)),
   me: Schema.String,
+  owner: Schema.Boolean,
+  relay: Schema.NullOr(Schema.Struct({ reason: Schema.String, retryAt: Schema.Number })),
   issues: Schema.Array(Issue),
   busy: Schema.Boolean,
   notice: Schema.NullOr(Schema.String),
@@ -281,6 +338,8 @@ const started: EmailSettingsModel = {
   aliases: [],
   failed: null,
   me: '',
+  owner: true,
+  relay: null,
   issues: [],
   busy: false,
   notice: null,
@@ -316,6 +375,8 @@ const styles = {
   failed: css.class({ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
   failedRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
   reason: css.class({ color: 'danger-ink', fontSize: 'xs', fontFamily: 'mono' }),
+  /** A member's form: their address alone, as wide as one column of the owner's grid. */
+  own: css.class({ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: '420px' }),
 }
 
 const issueOf = (model: EmailSettingsModel, field: FormField) => model.issues.find(issue => issue.field === field)?.message
@@ -378,6 +439,8 @@ export const EmailSettingsNoDeps = Definition.make({
         aliases: snapshot.aliases,
         failed: snapshot.failed,
         me: snapshot.me,
+        owner: snapshot.owner,
+        relay: snapshot.relay,
         busy: false,
         issues: [],
       }),
@@ -387,6 +450,11 @@ export const EmailSettingsNoDeps = Definition.make({
     PickedMode: ($, { value }) => $.evolve({ form: { ...$.model.form, mode: value === 'digest' ? 'digest' : 'each' } }),
     PickedPassword: ($, { value }) => $.evolve({ form: { ...$.model.form, password: value } }),
     ClickedSave: $ => {
+      if (!$.model.owner) {
+        const address = EmailSettingsForm.ownAddress($.model.form)
+        if (Result.isFailure(address)) return $.evolve({ issues: address.failure, notice: null, error: null })
+        return $.evolve({ busy: true, issues: [], notice: null, error: null }).run(SaveAddress.make({ address: address.success }))
+      }
       const value = EmailSettingsForm.toStored({ form: $.model.form, stored: $.model.stored, me: $.model.me })
       if (Result.isFailure(value)) return $.evolve({ issues: value.failure, notice: null, error: null })
       return $.evolve({ busy: true, issues: [], notice: null, error: null }).run(SaveEmail.make({ value: value.success }))
@@ -407,8 +475,50 @@ export const EmailSettingsNoDeps = Definition.make({
       ...(form.password === '' || model.aliases.includes(form.password) ? [] : [{ value: form.password, label: `secret:${form.password} (not in the store)` }]),
     ]
     const configured = model.stored !== null
+    const addressField = textField(h, model, { field: 'address', label: model.me === '' ? 'Your address' : `Your address (${model.me})`, value: form.address })
+    // The relay is the owner's: anyone else edits their own address and reads how mail is sent, never a field whose
+    // Save `config.set` would refuse them.
+    const fields = model.owner
+      ? [
+          textField(h, model, { field: 'host', label: 'SMTP host', value: form.host }),
+          textField(h, model, { field: 'port', label: 'Port', value: form.port, numeric: true }),
+          h.div.class(styles.field).children(
+            'Security',
+            SelectField(h, {
+              key: 'email-security',
+              props: { id: 'email-security', label: 'Security', value: form.security, options: securityOptions, wide: true, disabled: model.busy },
+              onEmit: ({ value }) => EmailSettingsMessage.PickedSecurity({ value }),
+            }),
+          ),
+          textField(h, model, { field: 'from', label: 'From', value: form.from }),
+          textField(h, model, { field: 'username', label: 'User', value: form.username }),
+          h.div.class(styles.field).children(
+            'Password (from the secret store)',
+            SelectField(h, {
+              key: 'email-password',
+              props: { id: 'email-password', label: 'Password secret', value: form.password, options: passwordOptions, wide: true, disabled: model.busy },
+              onEmit: ({ value }) => EmailSettingsMessage.PickedPassword({ value }),
+            }),
+          ),
+          h.div.class(styles.field).children(
+            'Send',
+            SelectField(h, {
+              key: 'email-mode',
+              props: { id: 'email-mode', label: 'Send', value: form.mode, options: modeOptions, wide: true, disabled: model.busy },
+              onEmit: ({ value }) => EmailSettingsMessage.PickedMode({ value }),
+            }),
+          ),
+          form.mode === 'digest'
+            ? textField(h, model, { field: 'digestMinutes', label: 'Digest every (minutes)', value: form.digestMinutes, numeric: true })
+            : null,
+          addressField,
+        ]
+      : [addressField, h.p.attr('id', 'email-mode-text').class(settingsNote).children(EmailSettingsForm.sendingText(form))]
+    // Before the owner sets email up there is nothing a member can save: their address row needs a relay to belong to.
+    const editable = model.owner || configured
     return h.div
       .attr('data-email-settings', model.loaded ? (configured ? 'configured' : 'off') : 'loading')
+      .attr('data-email-view', model.owner ? 'owner' : 'member')
       .class(classes(settingsPanel, phoneTargets))
       .children(
         h.p
@@ -418,70 +528,54 @@ export const EmailSettingsNoDeps = Definition.make({
           .children(
             !model.loaded
               ? 'Reading the email settings…'
-              : configured
-                ? 'Notifications you turn email on for in Notification rules are mailed through this relay.'
-                : 'Email is off: name a relay and save to mail notifications you turn email on for.',
+              : !model.owner
+                ? configured
+                  ? 'The owner runs the mail relay. Add your address to get by mail what you turn email on for in Notification rules.'
+                  : 'Email is not set up here yet: the owner names a mail relay in Settings › Notifications › Email.'
+                : configured
+                  ? 'Notifications you turn email on for in Notification rules are mailed through this relay.'
+                  : 'Email is off: name a relay and save to mail notifications you turn email on for.',
           ),
-        h.form
-          .attr('id', 'email-form')
-          .attr('aria-label', 'Email relay')
-          .on('submit', EmailSettingsMessage.ClickedSave())
-          .children(
-            h.div.class(styles.grid).children(
-              textField(h, model, { field: 'host', label: 'SMTP host', value: form.host }),
-              textField(h, model, { field: 'port', label: 'Port', value: form.port, numeric: true }),
-              h.div.class(styles.field).children(
-                'Security',
-                SelectField(h, {
-                  key: 'email-security',
-                  props: { id: 'email-security', label: 'Security', value: form.security, options: securityOptions, wide: true, disabled: model.busy },
-                  onEmit: ({ value }) => EmailSettingsMessage.PickedSecurity({ value }),
-                }),
-              ),
-              textField(h, model, { field: 'from', label: 'From', value: form.from }),
-              textField(h, model, { field: 'username', label: 'User', value: form.username }),
-              h.div.class(styles.field).children(
-                'Password (from the secret store)',
-                SelectField(h, {
-                  key: 'email-password',
-                  props: { id: 'email-password', label: 'Password secret', value: form.password, options: passwordOptions, wide: true, disabled: model.busy },
-                  onEmit: ({ value }) => EmailSettingsMessage.PickedPassword({ value }),
-                }),
-              ),
-              h.div.class(styles.field).children(
-                'Send',
-                SelectField(h, {
-                  key: 'email-mode',
-                  props: { id: 'email-mode', label: 'Send', value: form.mode, options: modeOptions, wide: true, disabled: model.busy },
-                  onEmit: ({ value }) => EmailSettingsMessage.PickedMode({ value }),
-                }),
-              ),
-              form.mode === 'digest'
-                ? textField(h, model, { field: 'digestMinutes', label: 'Digest every (minutes)', value: form.digestMinutes, numeric: true })
-                : null,
-              textField(h, model, { field: 'address', label: model.me === '' ? 'Your address' : `Your address (${model.me})`, value: form.address }),
+        model.relay === null
+          ? null
+          : h.p
+              .attr('id', 'email-relay')
+              .attr('role', 'alert')
+              .class(inlineError)
+              .children(`The mail server refuses the server settings: ${model.relay.reason}. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`),
+        !editable
+          ? null
+          : h.form
+              .attr('id', 'email-form')
+              .attr('aria-label', model.owner ? 'Email relay' : 'Your email address')
+              .on('submit', EmailSettingsMessage.ClickedSave())
+              .children(h.div.class(model.owner ? styles.grid : styles.own).children(...fields)),
+        !editable
+          ? null
+          : h.div.class(styles.actions).children(
+              h.button
+                .attr('type', 'submit')
+                .attr('form', 'email-form')
+                .attr('id', 'email-save')
+                .attr('disabled', model.busy || !model.loaded ? '' : undefined)
+                .class(buttonClasses.primarySm)
+                .children('Save'),
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'email-test')
+                .attr('disabled', model.busy || model.failed === null ? '' : undefined)
+                .attr(
+                  'data-tip',
+                  model.failed === null
+                    ? model.owner
+                      ? 'Save the relay first: the test mails through the saved one.'
+                      : 'Save your address first: the test mails it.'
+                    : 'Mail yourself one test through this relay.',
+                )
+                .class(buttonClasses.secondarySm)
+                .on('click', EmailSettingsMessage.ClickedTest())
+                .children(model.busy ? 'Working…' : 'Send test'),
             ),
-          ),
-        h.div.class(styles.actions).children(
-          h.button
-            .attr('type', 'submit')
-            .attr('form', 'email-form')
-            .attr('id', 'email-save')
-            .attr('disabled', model.busy || !model.loaded ? '' : undefined)
-            .class(buttonClasses.primarySm)
-            .children('Save'),
-          h.button
-            .attr('type', 'button')
-            .attr('id', 'email-test')
-            .attr('disabled', model.busy || model.failed === null ? '' : undefined)
-            .attr(
-              'data-tip',
-              model.failed === null ? 'Save the relay first: the test mails through the saved one.' : 'Mail yourself one test through this relay.',
-            )
-            .class(buttonClasses.secondarySm)
-            .on('click', EmailSettingsMessage.ClickedTest())
-            .children(model.busy ? 'Working…' : 'Send test'),
-        ),
         model.error === null ? null : h.p.attr('id', 'email-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === null ? null : h.p.attr('id', 'email-notice').class(settingsNote).children(model.notice),
         model.failed === null || model.failed.length === 0
@@ -511,6 +605,6 @@ export const EmailSettingsNoDeps = Definition.make({
 export const EmailSettingsEvents = IslandEvents
 
 /** The section on Effect UI: its reads and writes go through the page's own connection. */
-export const EmailSettings = EmailSettingsNoDeps.pipe(Component.provide([LoadEmail.layer, SaveEmail.layer, TestEmail.layer]))
+export const EmailSettings = EmailSettingsNoDeps.pipe(Component.provide([LoadEmail.layer, SaveEmail.layer, SaveAddress.layer, TestEmail.layer]))
 
 export default { component: EmailSettings, events: EmailSettingsEvents } satisfies IslandModule

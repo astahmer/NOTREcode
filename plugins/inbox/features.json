@@ -395,6 +395,26 @@
           "test": "before email is set up it draws the off form, reaching the email plugin by id only"
         },
         {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "a member sees only their own address and sending choice, and Save writes their address alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "before the owner sets email up, a member reads that it is the owner’s to do, with no form"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "a relay that refuses the server settings reads as an alert, with when it is tried again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui-reads.effect.test.ts",
+          "test": "a member who is not the owner is drawn the member form, and reads the relay problem as members read it"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/inbox/artifacts/email-settings-desktop-01-sent.png",
           "phone": "plugins/inbox/artifacts/email-settings-phone-01-form.png"
