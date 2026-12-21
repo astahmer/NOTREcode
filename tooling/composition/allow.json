@@ -41,6 +41,11 @@
       "reason": "The doctor contributes an implementation for `health.list`, so it names the operation definition; that definition lives in `health`, not `contracts`."
     },
     {
+      "file": "packages/runtime/src/home-sharing.ts",
+      "specifier": "@notrecode/storage-sqlite",
+      "reason": "The CLI's pre-boot sharing guard opens the database read-only with the same SQLite driver the boot composes (`profiles.ts`), so its answer never disagrees with the boot's."
+    },
+    {
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/events-bus",
       "reason": "The boot composes the root services as one Layer, before any plugin: the event bus's layer is part of that composition."

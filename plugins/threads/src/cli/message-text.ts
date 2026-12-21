@@ -10,7 +10,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
-import { DraftCoauthorParts, draftCoauthorsKind } from '@notrecode/drafts/coauthors'
+import { DraftCoauthorParts, draftCoauthorsKind } from '@notrecode/drafts/contracts'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/cli-plugin'
 import { Effect, Match, Result, Schema } from 'effect'
 

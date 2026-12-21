@@ -360,3 +360,6 @@ export const operations = [
   draftsRemove,
   draftsWatch,
 ]
+
+/** The co-typing extension's schema, here so a terminal transcript in the bootstrap core reads it without loading drafts' runtime. */
+export { DraftCoauthor, DraftCoauthorParts, DraftCoauthors, draftCoauthorsKind } from './coauthors.ts'

@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
-import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
+import { DraftCoauthorParts } from '@notrecode/drafts/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
