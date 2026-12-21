@@ -196,9 +196,9 @@ const team = {
 /** A home that shares with people: what it holds for them is listed, and Switch back to solo waits. */
 const held = {
   on: true,
-  reason: 'plugin',
-  detail: 'presence',
-  summary: 'Shared: the presence plugin is switched on',
+  reason: 'data',
+  detail: 'members_orgs',
+  summary: 'Shared: this installation holds people data (members_orgs)',
   adds: [],
   mode: 'shared',
   profile: null,

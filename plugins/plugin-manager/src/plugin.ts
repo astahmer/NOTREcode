@@ -596,12 +596,6 @@ export const makePluginManagerPlugin = (options: {
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
-      // A join record an M61 binary left in config.json moves to the plugin manager's own file (M64, D154), so restoring an
-      // older binary still boots. A failure leaves the key where it is: it is still read from there, and moved next boot.
-      yield* manager.moveProfileJoined.pipe(
-        Effect.provideContext(services),
-        Effect.catch(error => Effect.logWarning(`the join record stays in config.json for now: ${error.message}`)),
-      )
       const active = yield* control.active
       const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))

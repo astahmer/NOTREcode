@@ -9,7 +9,10 @@ import { ChildProcessSpawner } from 'effect/process'
 
 // `sharing-joined.json` is what a team join turned on (plugin-manager, multiplayer M64): kept out of config.json so an
 // older binary still boots, it must still travel with it, or a restored home's back to solo keeps the join's switches.
-const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json', 'sharing-joined.json']
+// `sharing-recognised.json` is whether the home shares, decided once (PR #82 review 2, point 2): without it a restore
+// would decide again from the restored rows.
+const recognised = 'sharing-recognised.json'
+const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json', 'sharing-joined.json', recognised]
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
 // `archive` holds the cold segments of pruned usage, runs and steps: without it a backup restores their totals but loses their rows.
 const dataDirectories = ['config', 'plugin-history', 'archive']
@@ -304,9 +307,14 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
 
       return Option.isSome(current) && current.value === sha256 ? ('unchanged' as const) : ('change' as const)
     })
-  const files = yield* Effect.forEach(manifest.files, file =>
+  const restored = yield* Effect.forEach(manifest.files, file =>
     Effect.map(actionOf(targetOf(file.path), file.sha256), action => ({ path: targetOf(file.path), entry: file.path, action })),
   )
+  // The only file a restore removes: the target's kept sharing answer was decided for the database being replaced, so an
+  // archive without one (an older build's) leaves the restored rows to be recognised at the next start (D191).
+  const answer = path.join(home, recognised)
+  const stale = !manifest.files.some(file => file.path === `home/${recognised}`) && (yield* exists(answer))
+  const files = stale ? [...restored, { path: answer, entry: undefined, action: 'remove' as const }] : restored
   const fresh = !(yield* exists(path.join(home, 'config.json'))) && !(yield* exists(locations.sqlite))
 
   const atRestart = path.resolve(options.current.sqlite) === locations.sqlite
@@ -362,7 +370,10 @@ const restore = Effect.fn('installation restore')(function* (options: {
     }).pipe(Effect.mapError(io(target)))
   yield* Effect.forEach(
     planned.files.filter(file => file.action !== 'unchanged'),
-    file => Effect.flatMap(planned.opened.streamOf(file.entry), source => put(file.path, source)),
+    file =>
+      file.entry === undefined
+        ? fs.remove(file.path, { force: true }).pipe(Effect.mapError(io(file.path)))
+        : Effect.flatMap(planned.opened.streamOf(file.entry), source => put(file.path, source)),
     { discard: true },
   )
   const target = planned.plan.database.target

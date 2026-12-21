@@ -46,3 +46,10 @@ export const applyStagedRestore = Effect.fn('installation restore staged')(funct
 
   return true
 })
+
+/** Whether a restore is still staged for `sqlite`: another process held the database, so the swap waits for the next start. */
+export const restorePending = Effect.fn('installation restore pending')(function* (sqlite: string) {
+  const fs = yield* FileSystem.FileSystem
+
+  return yield* fs.exists(stagedDatabase(sqlite)).pipe(Effect.orElseSucceed(() => false))
+})

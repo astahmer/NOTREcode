@@ -17,13 +17,17 @@ const cliEntries = await Effect.runPromise(
  * the CLI profile's `cliCatalog` for an entry with nothing recorded, and for a conditional one with a config.
  */
 
-const inScratch = <A, E>(config: Schema.Json | undefined, test: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+/** Why a solo home leaves a people built-in off, and the command that turns sharing on. */
+const solo = { why: 'only you use this installation', command: 'notre sharing start' }
+
+const inScratch = <A, E>(config: Schema.Json | undefined, test: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>, recognised?: Schema.Json) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-plugin-state-home-' })
     const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-plugin-state-project-' })
     if (config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config))
+    if (recognised !== undefined) yield* fs.writeFileString(path.join(home, 'sharing-recognised.json'), JSON.stringify(recognised))
     return yield* test.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project } }))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
@@ -47,33 +51,43 @@ describe('the pre-boot plugin state', () => {
     inScratch(
       undefined,
       Effect.gen(function* () {
-        assert.strictEqual(yield* pluginState('tracing'), 'builtin-off')
-        assert.strictEqual(yield* pluginState('threads'), 'absent')
-        assert.strictEqual(yield* pluginState('no-such-plugin'), 'absent')
+        assert.deepStrictEqual(yield* pluginState('tracing'), { state: 'builtin-off' })
+        assert.deepStrictEqual(yield* pluginState('threads'), { state: 'absent' })
+        assert.deepStrictEqual(yield* pluginState('no-such-plugin'), { state: 'absent' })
       }),
     ),
   )
 
   it.effect('a conditional built-in follows the config this installation records for it', () =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: {} } } } }, pluginState('backlog')), 'builtin-off')
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: { sources: [] } } } } }, pluginState('backlog')), 'absent')
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { tracing: { enabled: true } } } }, pluginState('tracing')), 'enabled')
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: {} } } } }, pluginState('backlog')), { state: 'builtin-off' })
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: { sources: [] } } } } }, pluginState('backlog')), { state: 'absent' })
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { tracing: { enabled: true } } } }, pluginState('tracing')), { state: 'enabled' })
     }),
   )
-  it.effect('a people built-in is solo-off on a fresh home and absent once the home shares (M36)', () =>
+  it.effect('a people built-in is builtin-off on a fresh home, with the reason, and absent once the home shares (M36, PR #82 review 2)', () =>
     Effect.gen(function* () {
       // A fresh home is solo (M34): the boot leaves members, invitations and comments out, so the guard must say so too
-      // rather than let a people command boot to find nothing serving it.
-      for (const id of ['members', 'invites', 'comments']) assert.strictEqual(yield* inScratch(undefined, pluginState(id)), 'solo-off', id)
-      // Shared by the setting, or by a people built-in switched on (the owner's live install): they load, nothing to refuse.
-      assert.strictEqual(yield* inScratch({ sharing: true }, pluginState('members')), 'absent')
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { presence: { enabled: true } } } }, pluginState('invites')), 'absent')
-      // An explicit switch is still the whole answer, solo or not.
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { comments: { enabled: false } } } }, pluginState('comments')), 'builtin-off')
-      assert.strictEqual(yield* inScratch({ plugins: { builtin: { members: { enabled: true } } } }, pluginState('members')), 'enabled')
+      // rather than let a people command boot to find nothing serving it. It is the normal off state (point 1), with why.
+      for (const id of ['members', 'invites', 'comments']) {
+        assert.deepStrictEqual(yield* inScratch(undefined, pluginState(id)), { state: 'builtin-off', reason: solo }, id)
+      }
+      // Shared by the setting: they load, nothing to refuse.
+      assert.deepStrictEqual(yield* inScratch({ sharing: true }, pluginState('members')), { state: 'absent' })
+      // Another people built-in switched on turns that one on, never sharing (point 1): invites stays off.
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { presence: { enabled: true } } } }, pluginState('invites')), {
+        state: 'builtin-off',
+        reason: solo,
+      })
+      // A sharing answer the first boot kept beside config.json (point 2) is read too.
+      assert.deepStrictEqual(yield* inScratch(undefined, pluginState('invites'), { database: 'data/notrecode.sqlite', on: true, detail: 'invites' }), {
+        state: 'absent',
+      })
+      // An explicit switch is still the whole answer, solo or not, and carries no reason.
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { comments: { enabled: false } } } }, pluginState('comments')), { state: 'builtin-off' })
+      assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { members: { enabled: true } } } }, pluginState('members')), { state: 'enabled' })
       // A built-in that is not a people one never asks about sharing.
-      assert.strictEqual(yield* inScratch(undefined, pluginState('threads')), 'absent')
+      assert.deepStrictEqual(yield* inScratch(undefined, pluginState('threads')), { state: 'absent' })
     }),
   )
 })

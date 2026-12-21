@@ -197,7 +197,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 
 const countOf = (plan: RestorePlanValue): string => {
   const count = (action: RestorePlanValue['files'][number]['action']) => plan.files.filter(file => file.action === action).length
-  return `${count('add')} added, ${count('change')} changed, ${count('unchanged')} unchanged`
+  return `${count('add')} added, ${count('change')} changed, ${count('unchanged')} unchanged${count('remove') > 0 ? `, ${count('remove')} removed` : ''}`
 }
 
 const databaseText = (plan: RestorePlanValue): string => {

@@ -485,11 +485,11 @@ const desktopNotifierAdvice = (input: {
  */
 export const SharingStatus = Schema.Struct({
   on: Schema.Boolean,
-  reason: Schema.Literals(['setting', 'plugin', 'tokens', 'data', 'solo']).annotate({
+  reason: Schema.Literals(['profile', 'setting', 'tokens', 'plugin', 'data', 'solo']).annotate({
     description:
-      '`setting`: `sharing` in the installation file. `plugin`: a people built-in a config switches on. `tokens`: a server token for another person. `data`: a row in a people table. `solo`: none of these.',
+      '`profile`: the team profile is in effect (`notre profiles use team` or `sharing.start --team`); it switches every people plugin on, and the way back drops it. `setting`: `sharing` in the installation file, which Share writes. `tokens`: a server token for another person. `plugin`: a people plugin was switched on when an older build last ran here, which shared the home then; recognised once at the upgrade and kept in `sharing-recognised.json`. `data`: a row in a people table, recognised once on the first boot that asked and kept the same way. `solo`: none of these. Enabling a people plugin on this build is never a reason: it turns that plugin on alone.',
   }),
-  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The built-in, token holder or table that decided it.' })),
+  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The profile, token holder, plugin or table that decided it.' })),
   summary: Schema.String.annotate({
     description: 'One sentence a person reads: `Solo: only you use this installation`, or `Shared:` and why. Settings and `notre status` print it as is.',
   }),
@@ -534,10 +534,10 @@ const sharingSummary = (state: {
   if (!state.on) return state.reason === 'setting' ? 'Solo: sharing is turned off for this installation' : 'Solo: only you use this installation'
   if (state.mode === 'team') return 'Shared: the team profile is on for this installation'
   switch (state.reason) {
-    case 'plugin':
-      return `Shared: the ${state.detail ?? 'people'} plugin is switched on`
     case 'tokens':
       return `Shared: ${state.detail ?? 'another person'} signs in here too`
+    case 'plugin':
+      return `Shared: ${state.detail ?? 'a people plugin'} was switched on when this installation was upgraded`
     case 'data':
       return state.detail === 'unreadable'
         ? 'Shared: the database could not be read, so its people data stays on'
@@ -584,7 +584,7 @@ export const sharingStart = defineOperation({
     status: SharingStatus,
     joined: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
-        description: 'With `join`: the built-ins this call switched on for the join. Absent from a server older than M61, whose join enables them one by one.',
+        description: 'With `join`: the built-ins this call switched on for the join, recorded in `sharing-joined.json`.',
       }),
     ),
   }),

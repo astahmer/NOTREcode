@@ -87,6 +87,8 @@ const RestorePreviewInput = Schema.Struct(RestoreTarget)
 const RestoreInput = Schema.Struct({ ...RestoreTarget, confirm: Schema.Literal(true) })
 
 const Action = Schema.Literals(['add', 'change', 'unchanged'])
+/** `remove`: only the target's kept sharing answer, when the archive carries none for the database it restores. */
+const FileAction = Schema.Literals(['add', 'change', 'unchanged', 'remove'])
 
 export const RestorePlan = Schema.Struct({
   archive: Schema.String,
@@ -104,7 +106,7 @@ export const RestorePlan = Schema.Struct({
     /** The target is the database this runtime has open: the restored copy is staged and swapped in at the next start. */
     atRestart: Schema.Boolean,
   }),
-  files: Schema.Array(Schema.Struct({ path: Schema.String, action: Action })),
+  files: Schema.Array(Schema.Struct({ path: Schema.String, action: FileAction })),
   skipped: Schema.Array(Skipped),
   excluded: Schema.Array(Schema.String),
   applied: Schema.Boolean,
@@ -130,7 +132,7 @@ export const installationRestorePreview = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'Show what restoring a backup archive would do to a home (this one by default, or a fresh directory): checksums verified, each file added, changed or unchanged, the database added or replaced. Changes nothing; installation.restore applies it.',
+    'Show what restoring a backup archive would do to a home (this one by default, or a fresh directory): checksums verified, each file added, changed, unchanged or removed, the database added or replaced. Changes nothing; installation.restore applies it.',
   input: RestorePreviewInput,
   output: RestorePlan,
   error: BackupError,
@@ -141,7 +143,7 @@ export const installationRestore = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Restore a backup archive into a home (this one by default, or a fresh directory) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the user asked.",
+    "Restore a backup archive into a home (this one by default, or a fresh directory) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay, except the kept sharing answer (sharing-recognised.json), removed when the archive has none so the restored database is recognised at the next start. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the user asked.",
   input: RestoreInput,
   output: RestorePlan,
   error: BackupError,

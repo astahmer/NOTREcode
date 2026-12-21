@@ -39,9 +39,17 @@ const recording = (answers: Record<string, Schema.Json | string>) => {
 }
 
 const solo = { on: false, reason: 'solo', summary: 'Solo: only you use this installation', adds: [], mode: 'solo', profile: null, holds: [] }
-const shared = { on: true, reason: 'plugin', summary: 'Shared: the Members plugin is on', adds: [], mode: 'shared', profile: null, holds: [] }
+const shared = {
+  on: true,
+  reason: 'setting',
+  summary: 'Shared: sharing is turned on for this installation',
+  adds: [],
+  mode: 'shared',
+  profile: null,
+  holds: [],
+}
 const generation = { generation: 2, added: [], removed: [], changed: [] }
-const started = { files: [], generation, status: { ...shared, reason: 'setting' } }
+const started = { files: [], generation, status: shared }
 const joined = { roster: { team: 'notre://did:key:z6MkOwner/team/t1', name: 'Alpha', version: 2 }, signature: 'sig' }
 
 describe('the invite link a teammate sends', () => {
@@ -63,7 +71,7 @@ describe('the invite link a teammate sends', () => {
 
 describe('Join on a solo home and on a shared one', () => {
   // M61 (D148): one `sharing.start` with `join` turns on sharing, federation and the team plugin, recorded as the join's,
-  // so back to solo turns them off again; an older server that does not know `join` gets the switches one by one.
+  // so back to solo turns them off again.
   it.effect('a solo home shares for the join in one call, which turns on federation and the team plugin, then joins and shows the team', () =>
     Effect.gen(function* () {
       const { client, calls } = recording({
@@ -84,23 +92,21 @@ describe('Join on a solo home and on a shared one', () => {
     }),
   )
 
-  it.effect('against a server older than M61, the join still turns federation and then the team plugin on one by one', () =>
+  // PR #82 review 2, point 5: no server from before M61 joins a team, so the join never turns plugins on one by one: the
+  // server's `sharing.start` with `join` owns those switches and records them as the join's.
+  it.effect('an answer without `joined` switches nothing on one by one: the join goes straight on to the team', () =>
     Effect.gen(function* () {
       const { client, calls } = recording({
         'sharing.status': solo,
         'sharing.start': started,
-        'plugins.enable': { id: 'team', files: [], generation },
         'team.join': joined,
         'team.pick': {},
       })
       yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
       assert.deepStrictEqual(
         calls.map(call => call.operation),
-        ['sharing.status', 'sharing.start', 'plugins.enable', 'plugins.enable', 'team.join', 'team.pick'],
+        ['sharing.status', 'sharing.start', 'team.join', 'team.pick'],
       )
-      // The team plugin requires federation, and plugins.enable refuses it while federation is off.
-      assert.deepStrictEqual(calls[2]?.input, { id: 'federation' })
-      assert.deepStrictEqual(calls[3]?.input, { id: 'team' })
     }),
   )
 

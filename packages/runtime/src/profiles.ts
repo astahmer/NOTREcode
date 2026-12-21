@@ -102,7 +102,7 @@ import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
-import { applyStagedRestore } from './backup-staged.ts'
+import { applyStagedRestore, restorePending } from './backup-staged.ts'
 import { PluginSources } from './plugin-index.ts'
 
 /**
@@ -349,8 +349,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
-      // Whether the people built-ins load (`sharing.ts`): decided before resolution, from the files and, when they say
-      // nothing, a read-only look at the database. Opened apart from the runtime's connection, which opens later.
+      // Whether the people built-ins load (`sharing.ts`): decided before resolution, from the files, the answer kept in
+      // `sharing-recognised.json` and, when neither says, one read-only look at the database whose answer the boot keeps.
+      // Opened apart from the runtime's connection, which opens later.
       const storageDrivers = [sqliteDriver, ...(options.storageDrivers ?? [])]
       const readonlyDatabase = (each: NotrecodeConfig) =>
         Layer.unwrap(
@@ -367,7 +368,12 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
           }),
         )
-      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, database: readonlyDatabase(each) })
+      yield* fs.makeDirectory(merged.dataDir, { recursive: true })
+      // A restore into this home's open database staged it; it replaces the old file before SQLite opens, and before
+      // sharing is decided, so the answer is the restored database's. One still staged is not kept: the next start asks.
+      yield* applyStagedRestore(merged.sqlite)
+      const keep = !(yield* restorePending(merged.sqlite))
+      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
@@ -385,9 +391,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
-      yield* fs.makeDirectory(config.dataDir, { recursive: true })
-      // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
-      yield* applyStagedRestore(config.sqlite)
       const hotOn = options.hot === true && profile !== 'worker'
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
@@ -504,7 +507,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           Effect.map(Ref.get(sharingRef), running => ({
             ...each.fresh.config,
             project: paths.project,
-            sharing: (sharingFromConfig({ catalog, config: each.fresh.config }) ?? running).on,
+            sharing: (sharingFromConfig({ config: each.fresh.config }) ?? running).on,
           })),
         ),
         sharing: Ref.get(sharingRef),

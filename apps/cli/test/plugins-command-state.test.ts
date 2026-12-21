@@ -332,12 +332,12 @@ describe('a built-in plugin that is off', () => {
 
 describe('a people command on a solo home (M36)', () => {
   live(
-    'names notre sharing start, not plugins enable',
+    'refuses early in the normal off words, with the reason and notre sharing start beside the plugin’s own switch',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // A fresh home is solo: the boot leaves members, invitations and comments out (M34). Telling the person to enable
-        // one plugin would be wrong twice: it switches one of three, and it records a switch the first Share never needs.
+        // A fresh home is solo: the boot leaves members, invitations and comments out (M34). The plugin is off like any
+        // built-in that is off (PR #82 review 2, point 1): its own switch turns it on alone, and Share turns sharing on.
         for (const [args, plugin] of [
           [['invites', 'list', 't1'], 'invites'],
           [['comments', 'list', 't1'], 'comments'],
@@ -346,9 +346,9 @@ describe('a people command on a solo home (M36)', () => {
           const refused = yield* notre(dirs, args)
           assert.isFalse(refused.success, refused.output)
           assert.strictEqual(refused.failure?.code, 'unknown_command', `${args.join(' ')}: ${refused.output}`)
-          assert.include(refused.failure?.message ?? '', `the ${plugin} plugin is off while only you use this installation`, args.join(' '))
+          assert.include(refused.failure?.message ?? '', `the ${plugin} plugin is built in and disabled while only you use this installation`, args.join(' '))
+          assert.include(refused.failure?.hint ?? '', `notre plugins enable ${plugin}`, args.join(' '))
           assert.include(refused.failure?.hint ?? '', 'notre sharing start', args.join(' '))
-          assert.notInclude(refused.failure?.hint ?? '', 'notre plugins enable', args.join(' '))
         }
       }),
     120_000,
@@ -374,7 +374,7 @@ describe('a people command on a solo home (M36)', () => {
         )
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.failure?.code, 'unknown_command', refused.output)
-        assert.include(refused.failure?.message ?? '', 'the invites plugin is off while only you use this installation')
+        assert.include(refused.failure?.message ?? '', 'the invites plugin is built in and disabled while only you use this installation')
         assert.include(refused.failure?.hint ?? '', 'notre sharing start')
       }),
     120_000,
@@ -395,7 +395,7 @@ describe('a people command on a solo home (M36)', () => {
           assert.isFalse(refused.success, refused.output)
           assert.include(refused.failure?.hint ?? '', 'notre sharing start', `${args.join(' ')}: ${refused.output}`)
           assert.include(refused.failure?.hint ?? '', `The ${plugin} plugin`, args.join(' '))
-          assert.notInclude(refused.failure?.hint ?? '', 'notre plugins enable', args.join(' '))
+          assert.include(refused.failure?.hint ?? '', `notre plugins enable ${plugin}`, args.join(' '))
         }
       }),
     120_000,
