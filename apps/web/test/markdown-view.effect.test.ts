@@ -724,6 +724,40 @@ describe('a fenced code block plugins extend', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('keeps a named comment hidden when no plugin claims it, and draws the claimed one where it stands', () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly slot: string; readonly params: Readonly<Record<string, string>> }> = []
+      const provide = (claimed: boolean) =>
+        pageSlots.provide({
+          ordered: (slot, params) => {
+            asked.push({ slot, params })
+            return claimed && slot === 'markdown.comment:betterui' ? [{ id: 'betterui.card' }] : []
+          },
+          load: () => Promise.resolve(undefined),
+          version: () => 1,
+          subscribe: () => () => undefined,
+        })
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => pageSlots.provide({ ordered: () => [], load: () => Promise.resolve(undefined), version: () => 0, subscribe: () => () => undefined })),
+      )
+      const source = 'Here.\n\n<!--betterui\ncard "Hi"\n-->\n\n<!--other x -->\n\nDone.'
+      provide(false)
+      const hidden = yield* HtmlScene.make(CodeProse, { source })
+      hidden.expect(Locator.attr('data-markdown-comment')).toBeAbsent()
+      hidden.expect(Locator.tag('p')).toHaveCount(2)
+      hidden.expect(Locator.text('betterui', { exact: false })).toBeAbsent()
+      provide(true)
+      const claimed = yield* HtmlScene.make(CodeProse, { source })
+      claimed.expect(Locator.attr('data-markdown-comment', 'betterui')).toHaveCount(1)
+      claimed.expect(Locator.attr('data-slot-item', 'betterui.card')).toHaveCount(1)
+      claimed.expect(Locator.attr('data-markdown-comment', 'other')).toBeAbsent()
+      assert.deepInclude(asked, { slot: 'markdown.comment:betterui', params: { threadId: 't1', name: 'betterui', text: 'card "Hi"', open: 'false' } })
+      const streaming = yield* HtmlScene.make(CodeProse, { source: 'Here.\n\n<!--betterui\ncard "Hi' })
+      streaming.expect(Locator.attr('data-markdown-comment', 'betterui')).toHaveCount(1)
+      assert.deepInclude(asked, { slot: 'markdown.comment:betterui', params: { threadId: 't1', name: 'betterui', text: '', open: 'true' } })
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('draws a table and a nested list from the one parse the terminal draws too', () =>
     Effect.gen(function* () {
       const source = ['| Name | Count |', '| --- | --- |', '| a | 1 |', '', '- parent', '  - child'].join('\n')

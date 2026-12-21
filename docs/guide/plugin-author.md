@@ -338,7 +338,10 @@ button {
     is in its `languages`: the page command it runs, with `{text}` (the code), `{language}` and `{threadId}` filled, and a
     `rank`. A slot item of `markdown.code:<language>` draws a whole block in place of its code with
     `{ threadId, language, text }`; the bar keeps its buttons and Copy. Both wait for the closing fence, so a streaming
-    block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action.
+    block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action. A
+    block-level HTML comment whose first word names it (`<!--name …-->`) is never drawn as text: a slot item of
+    `markdown.comment:<name>` draws it where it stands with `{ threadId, name, text, open }` (`open` is `'true'`, and
+    `text` empty, until its `-->` arrives), and a comment nobody claims stays hidden. BetterUI's card is the example.
 13. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
     subscription), the `label` templates its answer fills (`{count}`, the count `field` reads; `{path}`, a field of the
     answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status

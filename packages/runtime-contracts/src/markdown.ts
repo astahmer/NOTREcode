@@ -34,6 +34,11 @@ export type Block =
   | List
   | { readonly _tag: 'Code'; readonly language: string; readonly text: string; readonly open?: true }
   | { readonly _tag: 'Quote'; readonly text: string }
+  /**
+   * A block-level HTML comment whose first word names it (`<!--betterui ... -->`): never drawn as text, only by what a
+   * plugin puts in `markdown.comment:<name>`. `open` marks one whose closing `-->` has not arrived yet (still streaming).
+   */
+  | { readonly _tag: 'Comment'; readonly name: string; readonly text: string; readonly open?: true }
   | {
       readonly _tag: 'Table'
       readonly header: ReadonlyArray<string>
@@ -46,6 +51,8 @@ const listMarker = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/u
 const heading = /^(#{1,6})\s+(.*)$/u
 const quote = /^>\s?(.*)$/u
 const delimiterCell = /^:?-+:?$/u
+/** `<!--name`, the name right after the opener (`<!-- note -->` names nothing and stays text, as it always did). */
+const commentOpener = /^ {0,3}<!--([A-Za-z][\w-]*)(?=\s|-->|$)(.*)$/u
 
 /** One GFM table row: pipes split cells, a backslash keeps a literal pipe, unmatched cells pad to the header. */
 const rowCells = (line: string): ReadonlyArray<string> => {
@@ -175,7 +182,7 @@ const listFrom = (lines: ReadonlyArray<string>, index: number): ListRun => {
 /**
  * Splits Markdown into blocks. An unclosed fence (a code block still streaming) runs to the end, so a partial answer
  * draws as code instead of jumping between shapes as it arrives; `open` marks it so a diagram waits for its closing
- * fence.
+ * fence. A named HTML comment (`<!--name`) runs to its `-->` the same way, `open` until it arrives.
  */
 export const parseBlocks = (source: string): ReadonlyArray<Block> => {
   const lines = source.replace(/\r\n?/gu, '\n').split('\n')
@@ -206,6 +213,34 @@ export const parseBlocks = (source: string): ReadonlyArray<Block> => {
       const code = { _tag: 'Code' as const, language: opened[2] ?? '', text: body.join('\n') }
       blocks.push(closed ? code : { ...code, open: true })
       index += 1
+      continue
+    }
+    const comment = commentOpener.exec(line)
+    if (comment !== null) {
+      flush()
+      // The body runs to the first `-->`, on this line or a later one; what follows it on its line is read again.
+      const body: Array<string> = []
+      let rest = (comment[2] ?? '').replace(/^\s+/u, '')
+      let closed = false
+      while (true) {
+        const end = rest.indexOf('-->')
+        if (end !== -1) {
+          body.push(rest.slice(0, end).replace(/\s+$/u, ''))
+          const after = rest.slice(end + 3)
+          if (after.trim() === '') index += 1
+          else lines[index] = after
+          closed = true
+          break
+        }
+        body.push(rest)
+        index += 1
+        if (index >= lines.length) break
+        rest = lines[index] ?? ''
+      }
+      if (body[0] === '') body.shift()
+      if (body.at(-1) === '') body.pop()
+      const named = { _tag: 'Comment' as const, name: (comment[1] ?? '').toLowerCase(), text: body.join('\n') }
+      blocks.push(closed ? named : { ...named, open: true })
       continue
     }
     if (line.includes('|') && index + 1 < lines.length) {

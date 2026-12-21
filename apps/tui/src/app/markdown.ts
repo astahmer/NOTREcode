@@ -163,6 +163,8 @@ const blockLines = (block: Block, width: number, theme: Theme): ReadonlyArray<Li
     List: (block): ReadonlyArray<Line> => listLines(block, width, theme),
     Quote: (block): ReadonlyArray<Line> => wrapped(block.text, width, '▎ ', '▎ ', theme.muted, theme),
     Table: (block): ReadonlyArray<Line> => tableLines(block, width, theme),
+    // A named HTML comment is for a plugin to draw on the page (`markdown.comment:<name>`): the terminal keeps it hidden.
+    Comment: (): ReadonlyArray<Line> => [],
     Code: (block): ReadonlyArray<Line> => {
       const label = block.language === '' ? 'code' : block.language
       return [
@@ -179,4 +181,6 @@ const blockLines = (block: Block, width: number, theme: Theme): ReadonlyArray<Li
  * stay aligned), and GFM tables as aligned columns under a header rule — all from the one parse the page draws too.
  */
 export const markdownLines = (source: string, width: number, theme: Theme): ReadonlyArray<Line> =>
-  parseBlocks(source).flatMap((block, at) => (at > 0 ? [{ spans: [] }, ...blockLines(block, width, theme)] : blockLines(block, width, theme)))
+  parseBlocks(source)
+    .filter(block => block._tag !== 'Comment')
+    .flatMap((block, at) => (at > 0 ? [{ spans: [] }, ...blockLines(block, width, theme)] : blockLines(block, width, theme)))

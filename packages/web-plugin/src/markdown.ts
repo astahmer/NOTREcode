@@ -36,7 +36,8 @@ import { slotItems } from './slot-items.ts'
 /**
  * Markdown as Effect UI elements, for a `prose` container (`markdown-blocks.ts`): paragraphs, headings, lists, quotes,
  * code and tables, safe links, drawn as elements and never as `innerHTML`. A plugin draws a language's blocks its own way
- * (`markdown.code:<language>`: the diagrams plugin's Mermaid).
+ * (`markdown.code:<language>`: the diagrams plugin's Mermaid), and draws a named HTML comment (`<!--name …-->`), which
+ * is never text, through `markdown.comment:<name>` (BetterUI's card).
  */
 
 /** The words a copy leaves behind: the button says it happened, and its live region says it to a screen reader. */
@@ -98,7 +99,7 @@ export interface MarkdownRefs<Msg> {
   readonly path?: (target: { readonly path: string; readonly line: number | undefined }, label: View.Children<Msg>) => View.Children<Msg> | null
   /** A closed fenced block's buttons, before its Copy (`CodeBlockAction`); without it a block has Copy only. */
   readonly codeActions?: (block: CodeOf) => View.Children<Msg>
-  /** The thread the text is in, handed to the `markdown.code:<language>` items that draw a block. */
+  /** The thread the text is in, handed to the `markdown.code:<language>` and `markdown.comment:<name>` items that draw a block. */
   readonly threadId?: string
   /**
    * What tells this text's drawn blocks apart from every other text's in the same view (the timeline's message key): an
@@ -321,6 +322,29 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
   return drawn.length === 0 ? frame : frame.key(key)
 }
 
+/**
+ * A named HTML comment (`<!--name …-->`): the items a plugin put in `markdown.comment:<name>`, where it stands, and
+ * nothing when no plugin claims it, so the comment stays hidden as HTML keeps it. While it streams (`open`) the items
+ * get an empty `text`: its body arrives whole once `-->` does, and an item is not drawn afresh on every token.
+ */
+const commentOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Comment' }>, refs: MarkdownRefs<Msg> | undefined, at: number) => {
+  const open = item.open === true
+  const key = `${refs?.key ?? `comment:${item.name}`}:comment-${at}`
+  const drawn = slotItems(h, {
+    slot: `markdown.comment:${item.name}`,
+    params: { threadId: refs?.threadId ?? '', name: item.name, text: open ? '' : item.text, open: open ? 'true' : 'false' },
+    key,
+  })
+  return drawn.length === 0
+    ? []
+    : [
+        h.div
+          .key(key)
+          .attr('data-markdown-comment', item.name)
+          .children(...drawn),
+      ]
+}
+
 const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, refs: MarkdownRefs<Msg> | undefined) =>
   h.div
     .class(tableFrame)
@@ -365,13 +389,13 @@ const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs:
     .children(
       ...item.items.map(entry =>
         h.li.children(
-          ...(entry.blocks === undefined ? inline(h, entry.text, refs) : entry.blocks.map((nested, at) => block(h, nested, refs, at))),
+          ...(entry.blocks === undefined ? inline(h, entry.text, refs) : blocksOf(h, entry.blocks, refs)),
           ...entry.nested.map(nested => list(h, nested, refs)),
         ),
       ),
     )
 
-const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined, at: number) => {
+const block = <Msg>(h: Html.H<Msg>, item: Exclude<Block, { _tag: 'Comment' }>, refs: MarkdownRefs<Msg> | undefined, at: number) => {
   return Match.valueTags(item, {
     Paragraph: item => {
       return h.p.children(
@@ -392,10 +416,14 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
   })
 }
 
+/** Blocks as elements, in order: a named comment draws only what a plugin puts in its slot. */
+const blocksOf = <Msg>(h: Html.H<Msg>, items: ReadonlyArray<Block>, refs: MarkdownRefs<Msg> | undefined) =>
+  items.flatMap((item, at) => (item._tag === 'Comment' ? commentOf(h, item, refs, at) : [block(h, item, refs, at)]))
+
 /** Markdown as elements, for a `prose` container; `refs` draws what the message names (revisions, images). */
 export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string, refs?: MarkdownRefs<Msg>) => {
   if (globalThis.document !== undefined) listenForCopies(globalThis.document)
-  return parseBlocks(source).map((item, at) => block(h, item, refs, at))
+  return blocksOf(h, parseBlocks(source), refs)
 }
 
 /**
