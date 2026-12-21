@@ -342,7 +342,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     name: row.name,
     agent: null,
     runId: row.run_id,
-    focus: row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor },
+    focus: Here.focusOf(row.focus_panel, row.focus_anchor),
     source: 'lease',
     since: row.since,
     seenAt: row.seen_at,
@@ -884,6 +884,44 @@ const makePresence = (options: {
       return true
     })
 
+  /**
+   * Whom a heartbeat says its tab follows, as everyone on the thread reads it back ("Bea is following you"). It is the
+   * caller's own string, so it is kept only when it names someone the caller can see right now (PR #82 review,
+   * should-fix 6): a person or run where the caller would find them (`whereIs`: not hiding, not Invisible, in a thread
+   * it may read), or an agent of this installation it may follow from this thread. Anything else is stored as no one,
+   * so a heartbeat cannot make anyone appear followed, nor tell the thread of someone it cannot see. Omitted keeps it.
+   */
+  const followable = (following: string | null | undefined, thread: string) =>
+    Effect.gen(function* () {
+      if (following === undefined || following === null) return following
+      const agent = agentIdentityOf(following)
+      if (agent === null) return (yield* whereIs(following)).thread === null ? null : following
+      if (!(yield* namesAgent(following, agent.handle, agent.did))) return null
+      const found = yield* whereIsAgent({ participant: following, handle: agent.handle, scope: thread, held: null, last: null })
+
+      return found.where.thread === null ? null : following
+    })
+
+  /**
+   * Whether this installation's directory names the agent a follow names, as the caller reads it: unlike
+   * `isLocalAgent`, which lets an unresolvable handle through so a follow keeps waiting, a follow the thread is told of
+   * needs an agent that is there. No participants plugin, or a caller that may not ask, names none.
+   */
+  const namesAgent = (following: string, handle: string, did: string | null) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('participants.resolve', { ids: [`${agentPrefix}${handle}`] }).pipe(
+        Effect.map(answer => {
+          const identity = Option.getOrUndefined(decodeAgentIdentity(answer))?.profiles[0]?.agent?.identity
+          return identity !== undefined && (did === null || identity === following)
+        }),
+        Effect.orElseSucceed(() => false),
+      ),
+    )
+
+  /** A heartbeat's focus, kept only when it names a panel this server knows (`Here.panels`); any other is none. */
+  const knownFocus = (focus: (typeof presenceWatch.input.Type)['focus']) =>
+    focus === undefined || focus === null || Here.panels.has(focus.panel) ? focus : null
+
   const watch = (input: typeof presenceWatch.input.Type) =>
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
@@ -903,8 +941,8 @@ const makePresence = (options: {
         via: input.via ?? (kind === 'agent' ? 'agent' : kind === 'peer' ? 'peer' : 'other'),
         name: input.name ?? null,
         runId: input.runId ?? null,
-        focus: input.focus,
-        following: input.following,
+        focus: knownFocus(input.focus),
+        following: yield* followable(input.following, thread),
         presenting,
         invisible: input.invisible === true,
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
@@ -1041,7 +1079,7 @@ const makePresence = (options: {
       const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers, shown: true })
       for (const move of moves) {
         if (!(yield* readable(move.thread))) continue
-        return { participant, thread: move.thread, focus: move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor } }
+        return { participant, thread: move.thread, focus: Here.focusOf(move.focus_panel, move.focus_anchor) }
       }
       if (runId === null) return nowhere
       // A run that heartbeats nothing is still in its thread, read as the caller so `runs.get` applies its own guard.
@@ -1151,7 +1189,7 @@ const makePresence = (options: {
         const moves = yield* store.moves({ participant: `run:${run.runId}`, runId: run.runId, now, limit: settings.maxWatchers })
         for (const move of moves) {
           if (!(yield* readable(move.thread))) continue
-          const focus = move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor }
+          const focus = Here.focusOf(move.focus_panel, move.focus_anchor)
           return { where: { participant: input.participant, thread: move.thread, focus }, run: run.runId }
         }
         return at(run.thread, run.runId)
@@ -1162,7 +1200,7 @@ const makePresence = (options: {
       const announced = yield* store.moves({ participant: `${agentPrefix}${input.handle}`, runId: null, now, limit: settings.maxWatchers })
       for (const move of announced) {
         if (!(yield* readable(move.thread))) continue
-        return at(move.thread, null, move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor })
+        return at(move.thread, null, Here.focusOf(move.focus_panel, move.focus_anchor))
       }
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
     })
@@ -1389,7 +1427,7 @@ const makePresence = (options: {
       const states = early ?? (yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))]))
       const faceOfRow = (row: LeaseRow, typing: boolean): RowWatcher => {
         const watcher = named.get(row.participant)
-        const focus = row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor }
+        const focus = Here.focusOf(row.focus_panel, row.focus_anchor)
         const activity = row.kind === 'agent' && row.run_id !== null ? (states.get(row.run_id) ?? null) : null
         const face = {
           participant: row.participant,
