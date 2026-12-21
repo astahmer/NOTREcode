@@ -324,14 +324,27 @@ const bindingOf = (row: typeof BindingRow.Type): ChatBinding => ({
 const failure = (what: string) => (cause: unknown) =>
   new ChatBridgeStorageFailed({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database with `notre doctor`, then retry.' })
 
-/** The bridge's tables; no other plugin reads them. */
-export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
+/**
+ * The bridge's tables; no other plugin reads them. `platform` is the one the running adapter speaks (M57, D140
+ * PROPOSED): every binding has carried the platform it was opened on since the first migration, and the store reads only
+ * that platform's, so an installation that moved from Discord to Slack never asks Slack to post into, or read the history
+ * of, a Discord thread. The Discord mirrors stay in the database and come back if the platform does. `none`, an
+ * unconfigured bridge that posts nothing, still reads them all, as before M57.
+ */
+export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string) => {
+  const every = platform === 'none'
   const select = (where: 'thread' | 'place' | 'all', value = '') =>
     (where === 'thread'
-      ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
+      ? every
+        ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
+        : sql`SELECT * FROM chat_bindings WHERE thread = ${value} AND platform = ${platform}`
       : where === 'place'
-        ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
-        : sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
+        ? every
+          ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
+          : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND platform = ${platform}`
+        : every
+          ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
+          : sql`SELECT * FROM chat_bindings WHERE platform = ${platform} ORDER BY created_at, rowid`
     ).pipe(
       Effect.flatMap(decodeBindings),
       Effect.map(rows => rows.map(bindingOf)),
@@ -341,12 +354,19 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
     all: select('all'),
     byThread: (thread: string) => Effect.map(select('thread', thread), rows => rows[0]),
     byPlace: (place: string) => Effect.map(select('place', place), rows => rows[0]),
+    /**
+     * Record a mirror. A thread mirrors on one platform at a time: one it still had on another platform, which this store
+     * no longer reads (M57), gives way to the new one, with that mirror's catch-up offer.
+     */
     insert: (binding: ChatBinding) =>
-      sql`INSERT INTO chat_bindings (thread, platform, place, channel, guild, url, name, created_by, created_at)
-          VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.guild}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`.pipe(
-        Effect.asVoid,
-        Effect.mapError(failure('record the chat binding')),
-      ),
+      Effect.andThen(
+        sql`DELETE FROM chat_catch_up WHERE thread IN (SELECT thread FROM chat_bindings WHERE thread = ${binding.thread} AND platform <> ${binding.platform})`,
+        Effect.andThen(
+          sql`DELETE FROM chat_bindings WHERE thread = ${binding.thread} AND platform <> ${binding.platform}`,
+          sql`INSERT INTO chat_bindings (thread, platform, place, channel, guild, url, name, created_by, created_at)
+              VALUES (${binding.thread}, ${binding.platform}, ${binding.place}, ${binding.channel}, ${binding.guild}, ${binding.url}, ${binding.name}, ${binding.createdBy}, ${binding.createdAt})`,
+        ),
+      ).pipe(sql.withTransaction, Effect.asVoid, Effect.mapError(failure('record the chat binding'))),
     setRoute: (thread: string, route: ChatRoute) =>
       sql`UPDATE chat_bindings SET route_model = ${route.model}, route_effort = ${route.effort}, route_agent = ${route.agent} WHERE thread = ${thread}`.pipe(
         Effect.asVoid,

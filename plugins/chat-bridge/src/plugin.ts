@@ -159,7 +159,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'chat-bridge', migrations })
       const sql = yield* SqlClient.SqlClient
-      const store = makeBridgeStore(sql)
+      const store = makeBridgeStore(sql, options.adapter.platform)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const intake = yield* Semaphore.make(1)

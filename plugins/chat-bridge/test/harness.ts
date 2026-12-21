@@ -37,7 +37,7 @@ interface Post {
  * the post rather than a clock); `say` hands the bridge a person's message and `command` a slash command, as the
  * platform's listener would, and `command` resolves with the bridge's answer.
  */
-const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
+const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform = 'discord') =>
   Effect.gen(function* () {
     const opened: Array<{ readonly name: string; readonly channel: string | undefined; readonly guild: string | undefined; readonly fromMessage?: string }> = []
     let failedPosts = 0
@@ -65,8 +65,10 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
       { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Notrecode' },
       { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
     ]
+    // Discord's places keep their historical names; another platform's are prefixed, so a test tells them apart (M57).
+    const placeOf = (count: number) => (platform === 'discord' ? `place-${count}` : `${platform}-place-${count}`)
     const adapter: ChatAdapter = {
-      platform: 'discord',
+      platform,
       openThread: input =>
         Effect.sync(() => {
           opened.push(
@@ -75,10 +77,10 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
               : { name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage },
           )
           return {
-            place: `place-${opened.length}`,
+            place: placeOf(opened.length),
             channel: input.channel ?? 'channel-1',
             guild: input.guild ?? 'guild-1',
-            url: `https://chat.test/place-${opened.length}`,
+            url: `https://chat.test/${placeOf(opened.length)}`,
           }
         }),
       post: input =>
@@ -137,7 +139,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         takeovers++
         return { previous: 'other-host (/scratch/other)' }
       }),
-      connection: Effect.succeed({ platform: 'discord', state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
+      connection: Effect.succeed({ platform, state: 'ready', bot: 'notrebot', guild: 'guild-1', channel: 'channel-1', problem: null, hint: null }),
     }
     return {
       adapter,
@@ -208,6 +210,10 @@ export interface SessionOptions {
   readonly sharing?: boolean
   /** A real platform adapter (Slack's against its fake, M57) in place of the recording one; `chat` is then unused. */
   readonly adapter?: ChatAdapter
+  /** The platform the recording adapter says it is (default `discord`), for an installation that switched (M57). */
+  readonly platform?: string
+  /** A home another session already used, so a second process sees the first one's database; scratch by default. */
+  readonly home?: string
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -218,7 +224,7 @@ export const session = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
+    const home = options.home ?? path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
     if (options.sharing === true) {
       yield* fs.makeDirectory(home, { recursive: true })
       // `owner`, the default caller, owns the installation as the person who set the bridge up does: with no
@@ -226,7 +232,7 @@ export const session = <A, E>(
       const config = { sharing: true, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
       yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config)}\n`)
     }
-    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
+    const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0, options.platform ?? 'discord')
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({
       project: null,
