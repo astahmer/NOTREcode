@@ -62,29 +62,16 @@ const Joined = Schema.Struct({ roster: Schema.Struct({ team: Schema.String, name
 type JoinCall<E> = (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>
 
 /**
- * The part of `sharing.start`'s answer the join reads: `joined` is there when the server switched federation and the
- * team plugin on for the join (M61); a server older than that ignores `join` and leaves it out.
- */
-const Started = Schema.Struct({ joined: Schema.optionalKey(Schema.Array(Schema.String)) })
-
-/**
  * The whole join, in the order a solo home needs it. `served` says whether this installation already serves
  * `team.join`, so a home that has the team plugin writes no config. Otherwise one `sharing.start` with `join` turns on
  * sharing, federation and the team plugin together, recorded as the join's switches so "back to solo" turns them off
- * again (M61, D148), where `plugins.enable` would have written them as the person's own. A server older than that
- * answers without `joined`; then federation is switched on first, since the team plugin requires it and
- * `plugins.enable` refuses it while federation is off. The pick is a convenience: a refused one leaves the person in
- * the team, which is what they asked for.
+ * again (M61, D148), where `plugins.enable` would have written them as the person's own. The pick is a convenience: a
+ * refused one leaves the person in the team, which is what they asked for.
  */
 const joinBy = Effect.fn('team join by invite')(function* <E>(call: JoinCall<E>, target: JoinTarget, served: boolean) {
   const status = yield* Effect.flatMap(call('sharing.status', {}), Schema.decodeUnknownEffect(Sharing))
-  if (!served) {
-    const started = yield* Effect.flatMap(call('sharing.start', { join: true }), Schema.decodeUnknownEffect(Started))
-    if (started.joined === undefined) {
-      yield* call('plugins.enable', { id: 'federation' })
-      yield* call('plugins.enable', { id: 'team' })
-    }
-  } else if (!status.on) yield* call('sharing.start', {})
+  if (!served) yield* call('sharing.start', { join: true })
+  else if (!status.on) yield* call('sharing.start', {})
   const joined = yield* Effect.flatMap(call('team.join', target), Schema.decodeUnknownEffect(Joined))
   yield* call('team.pick', { team: joined.roster.team }).pipe(Effect.ignore)
 

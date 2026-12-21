@@ -37,15 +37,35 @@ export const locate = Effect.gen(function* () {
 
 /**
  * What this installation says about one plugin id: installed and off, installed and on, a built-in of this build that is
- * off, a people built-in a solo home leaves out (`solo-off`, turned on by `notre sharing start`, not by a switch), or nothing.
+ * off, or nothing. A people built-in a solo home leaves out is a built-in that is off like any other (PR #82 review 2,
+ * point 1): its own switch turns it on alone, and `PluginStatus.reason` says why it is off and how sharing turns it on.
  */
-export type PluginState = 'absent' | 'enabled' | 'disabled' | 'builtin-off' | 'solo-off'
+export type PluginState = 'absent' | 'enabled' | 'disabled' | 'builtin-off'
 
 /** The states a refusal names: the plugin is off, and the hint says how to bring it back. */
-export type OffState = 'disabled' | 'builtin-off' | 'solo-off'
+export type OffState = 'disabled' | 'builtin-off'
+
+/**
+ * Why a built-in is off beyond its own switch, and the command that changes that: a people built-in waits for sharing on
+ * a solo home (multiplayer M34), which `notre sharing start` turns on for every people built-in at once.
+ */
+export interface OffReason {
+  /** The words a refusal says after "off while" (`only you use this installation`). */
+  readonly why: string
+  readonly command: string
+}
+
+/** A people built-in a solo home leaves out. */
+const soloReason: OffReason = { why: 'only you use this installation', command: 'notre sharing start' }
+
+/** A plugin's state, with the reason a built-in is off when it is more than its switch. */
+export interface PluginStatus {
+  readonly state: PluginState
+  readonly reason?: OffReason
+}
 
 /** Whether a state is one the guard refuses a command for. */
-const isOffState = (state: PluginState): state is OffState => state === 'disabled' || state === 'builtin-off' || state === 'solo-off'
+const isOffState = (state: PluginState): state is OffState => state === 'disabled' || state === 'builtin-off'
 
 /** One plugin's config entry: its switch, and, for a built-in, the config its `enabledWhen` reads. */
 const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
@@ -56,7 +76,7 @@ const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean),
  * selects.
  */
 const InstalledConfig = Schema.Struct({
-  /** The installation's sharing switch (multiplayer M34): `true` loads the people built-ins whatever else the home holds. */
+  /** The installation's sharing setting (multiplayer M34), which Share writes: `true` loads the people built-ins. */
   sharing: Schema.optionalKey(Schema.Boolean),
   plugins: Schema.optionalKey(
     Schema.Struct({
@@ -110,7 +130,7 @@ export interface BuiltinPlacement {
   readonly conditional: boolean
   /**
    * A people built-in (`BuiltinPlugin.people`): on by default, yet a solo home leaves it out (multiplayer M34), which only
-   * the home's sharing decides (`./builtin-condition.ts`).
+   * the home's sharing decides (`./builtin-condition.ts`); its own switch still turns it on alone.
    */
   readonly people: boolean
   /** Its manifest's `capabilities.operations` prefixes (`traces.*`, `hooks.*`). */
@@ -162,17 +182,17 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
 const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
   readonly id: string
   readonly settings: typeof PluginEntry.Type
-  /** The config layers, read for the sharing signals a people built-in answers to without the runtime. */
+  /** The config layers, read for the sharing setting a people built-in answers to without the runtime. */
   readonly layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>
   readonly project: string
-}): Effect.fn.Return<'absent' | 'enabled' | 'builtin-off' | 'solo-off', never, FileSystem.FileSystem | Path.Path> {
+}): Effect.fn.Return<PluginStatus, never, FileSystem.FileSystem | Path.Path> {
   // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
   // turned off, which no reinstall fixes.
-  if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
+  if (options.settings.enabled !== undefined) return { state: options.settings.enabled ? 'enabled' : 'builtin-off' }
   // A command switches this entry on for itself and nothing is recorded: the boot decides, not this table.
-  if (commandEntryIds.has(options.id)) return 'absent' as const
+  if (commandEntryIds.has(options.id)) return { state: 'absent' }
   const placement = (yield* builtinPlacements).find(each => each.id === options.id)
-  if (placement === undefined) return 'absent' as const
+  if (placement === undefined) return { state: 'absent' }
   const config = options.settings.config
   const enabled =
     placement.conditional && config !== undefined
@@ -181,33 +201,27 @@ const builtinPluginState = Effect.fn('builtin plugin state')(function* (options:
           module => module.enabledUnderConfig({ id: options.id, config }),
         )
       : placement.enabled
-  if (enabled === false) return 'builtin-off' as const
-  if (!placement.people) return 'absent' as const
-  // A people built-in on by default still waits for sharing (M34). The files answer the common shared homes without the
-  // runtime: the switch says so, or another people built-in is switched on (the owner's live install). Anything else
-  // (tokens, rows in a people table, a requirement of another entry) is the boot's own decision, asked of the runtime.
-  const placements = yield* builtinPlacements
-  const shares = options.layers.some(
-    layer =>
-      Option.isSome(layer) &&
-      (layer.value.sharing === true || placements.some(each => each.people && layer.value.plugins?.builtin?.[each.id]?.enabled === true)),
-  )
-  if (shares) return 'absent' as const
+  if (enabled === false) return { state: 'builtin-off' }
+  if (!placement.people) return { state: 'absent' }
+  // A people built-in on by default still waits for sharing (M34). The setting answers the common shared home without the
+  // runtime; another people built-in switched on is no sign (PR #82 review 2, point 1). Anything else (tokens, the answer
+  // the first boot kept, a requirement of another entry) is the boot's own decision, asked of the runtime.
+  if (options.layers.some(layer => Option.isSome(layer) && layer.value.sharing === true)) return { state: 'absent' }
   const loads = yield* Effect.flatMap(
     Effect.promise(() => import('./builtin-condition.ts')),
     module => module.loadsOnThisHome({ id: options.id, project: options.project }),
   )
 
-  return loads ? ('absent' as const) : ('solo-off' as const)
+  return loads ? { state: 'absent' } : { state: 'builtin-off', reason: soloReason }
 })
 
 /**
  * What this installation says about one plugin id, as the files and this build's declarations say it: `disabled`
  * (installed and switched off), `enabled` (installed and on, so a missing command is a load failure), `builtin-off` (a
- * built-in of this build, off) or `absent`. Read, never booted: a command a turned-off plugin used to add is refused
- * before any runtime exists.
+ * built-in of this build, off, with the reason when its switch is not the whole story) or `absent`. Read, never booted:
+ * a command a turned-off plugin used to add is refused before any runtime exists.
  */
-export const pluginState = (id: string): Effect.Effect<PluginState, never, FileSystem.FileSystem | Path.Path> =>
+export const pluginState = (id: string): Effect.Effect<PluginStatus, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const where = yield* locate
     const path = yield* Path.Path
@@ -225,9 +239,9 @@ export const pluginState = (id: string): Effect.Effect<PluginState, never, FileS
       const entry = layer.value.plugins?.installed?.[id]
       if (entry !== undefined) state = entry.enabled === false ? 'disabled' : 'enabled'
     }
-    if (state !== 'absent') return state
+    if (state !== 'absent') return { state }
     return yield* builtinPluginState({ id, settings: builtinSettings(id, layers), layers, project: where.project })
-  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+  }).pipe(Effect.orElseSucceed((): PluginStatus => ({ state: 'absent' })))
 
 /** One built-in's command placement, as data a refusal reads: the plugin and the command words it would serve. */
 interface Placement {
@@ -276,7 +290,7 @@ const placements = Effect.gen(function* () {
  */
 export const offOwnerOf = (
   words: ReadonlyArray<string>,
-): Effect.Effect<{ readonly plugin: string; readonly state: OffState } | undefined, never, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<{ readonly plugin: string; readonly state: OffState; readonly reason?: OffReason } | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const spelled = (yield* placements).filter(placement => spells(placement.words, words))
     // The most specific placement owns the line (`runs inspect` is tracing's, not the `runs` group's), and two plugins that
@@ -285,12 +299,12 @@ export const offOwnerOf = (
     const matched = spelled.filter(placement => placement.words.length === longest)
     const states = yield* Effect.forEach(
       [...new Set(matched.map(placement => placement.plugin))],
-      plugin => Effect.map(pluginState(plugin), state => ({ plugin, state })),
+      plugin => Effect.map(pluginState(plugin), status => ({ plugin, ...status })),
       { concurrency: 4 },
     )
 
-    const off: ReadonlyArray<{ readonly plugin: string; readonly state: OffState }> = states.flatMap(owner =>
-      isOffState(owner.state) ? [{ plugin: owner.plugin, state: owner.state }] : [],
+    const off: ReadonlyArray<{ readonly plugin: string; readonly state: OffState; readonly reason?: OffReason }> = states.flatMap(owner =>
+      isOffState(owner.state) ? [{ plugin: owner.plugin, state: owner.state, ...(owner.reason === undefined ? {} : { reason: owner.reason }) }] : [],
     )
     // No placement, a plugin it names is on, or more than one is off: nothing proves who owns the word, so the caller
     // keeps the answer it already had rather than guessing one.

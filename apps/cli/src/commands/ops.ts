@@ -104,9 +104,14 @@ const offOwnerOf = (id: string) =>
     return yield* exposedManifest.offOwnerOf(id.split('.').map(kebab))
   }).pipe(Effect.orElseSucceed(() => undefined))
 
-/** The hint for an operation a solo home leaves out (multiplayer M34): sharing brings its plugin back, not a switch of its own. */
-const soloOffHint = (plugin: string, id: string) =>
-  `The ${plugin} plugin serves ${id} and is off while only you use this installation: turn on sharing with \`notre sharing start\`. \`notre ops list\` shows every operation this installation provides.`
+/**
+ * The hint for an operation whose plugin is off: its own switch turns it on, and a people built-in a solo home leaves out
+ * (multiplayer M34) also names why and `notre sharing start` beside it (PR #82 review 2, point 1).
+ */
+const offHint = (off: { readonly plugin: string; readonly reason?: { readonly why: string; readonly command: string } }, id: string) =>
+  off.reason === undefined
+    ? `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`
+    : `The ${off.plugin} plugin serves ${id} and is disabled while ${off.reason.why}: turn it on alone with \`notre plugins enable ${off.plugin}\`, or share this installation, which turns it on with the other people plugins: \`${off.reason.command}\`. \`notre ops list\` shows every operation this installation provides.`
 
 const findOperation = Effect.fn('operation find')(function* (id: string) {
   const operations = yield* registry
@@ -114,14 +119,7 @@ const findOperation = Effect.fn('operation find')(function* (id: string) {
   if (found !== undefined) return found
   // A near-miss id cannot name a plugin that is off: its operations are not in this registry at all (`codemode.run`).
   const off = yield* offOwnerOf(id)
-  if (off !== undefined)
-    return yield* cliErrors.failure(
-      `no operation named ${id}`,
-      off.state === 'solo-off'
-        ? soloOffHint(off.plugin, id)
-        : `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
-      'not_found',
-    )
+  if (off !== undefined) return yield* cliErrors.failure(`no operation named ${id}`, offHint(off, id), 'not_found')
   const close = closestIds(
     id,
     operations.map(operation => operation.id),
@@ -233,9 +231,10 @@ const suggestOperation = Effect.fn('suggest operation')(function* (wanted: strin
 })
 
 /**
- * An operation this home leaves out because only one person uses it (members, invitations, comments) is no typo, and no
- * plugin to switch on alone: the kernel's UnknownOperation hint names `notre plugins enable <plugin>`, while the first
- * Share loads the three together (M36, as the command guard and `ops describe` answer). Asked only of a call without an
+ * An operation this home leaves out because only one person uses it (members, invitations, comments) is no typo: the
+ * kernel's UnknownOperation hint names only `notre plugins enable <plugin>`, while the plugin is off because the home is
+ * solo, so the answer says so and names `notre sharing start` beside the switch (M36, PR #82 review 2, point 1, as the
+ * command guard and `ops describe` answer). Asked only of a call without an
  * explicit target: a server, or a solo client reaching one with `--server`, answers for its own plugins. A daemon this
  * home routes a query to is this home, so its answer is judged here too.
  */
@@ -245,8 +244,8 @@ const soloOffOperation = Effect.fn('solo off operation')(function* (options: {
   readonly error: CliFailure
 }) {
   const off = options.target._tag === 'Local' ? yield* offOwnerOf(options.wanted) : undefined
-  if (off?.state !== 'solo-off') return yield* Effect.fail(options.error)
-  return yield* Effect.fail(cliErrors.failure(options.error.message, soloOffHint(off.plugin, options.wanted), options.error.code))
+  if (off?.reason === undefined) return yield* Effect.fail(options.error)
+  return yield* Effect.fail(cliErrors.failure(options.error.message, offHint(off, options.wanted), options.error.code))
 })
 
 /**

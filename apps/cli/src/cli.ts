@@ -1224,12 +1224,15 @@ const cachedGenerated = Effect.gen(function* () {
   }
 }).pipe(Effect.orElseSucceed(() => ({ paths: [], aliases: [], targets: {}, clashes: [], current: false, fromSnapshot: true, manifest: undefined })))
 
-/** What this installation says about one plugin id, read from the files and this build's declarations: no boot. */
-const pluginStateOf = (id: string) =>
+/** What this installation says about one plugin id, and why a built-in is off, read from the files and this build's declarations: no boot. */
+const pluginStatusOf = (id: string) =>
   Effect.gen(function* () {
     const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
     return yield* pluginState(id)
-  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+  }).pipe(Effect.orElseSucceed(() => ({ state: 'absent' as const })))
+
+/** What this installation says about one plugin id, without the reason. */
+const pluginStateOf = (id: string) => Effect.map(pluginStatusOf(id), status => status.state)
 
 /** Whether a people built-in spells this command line, from the generated placements alone: no config read, no boot. */
 const spellsAPeoplePlugin = (words: ReadonlyArray<string>) =>
@@ -1277,8 +1280,9 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
   words: ReadonlyArray<string>,
 ): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
   const [word = ''] = words
-  const named = yield* pluginStateOf(word)
-  if (named === 'disabled' || named === 'builtin-off' || named === 'solo-off') {
+  const status = yield* pluginStatusOf(word)
+  const named = status.state
+  if (named === 'disabled' || named === 'builtin-off') {
     // A plugin word below which the plugin declares the whole line names that line (`notre codemode run` is codemode's
     // `codemode.run`), unless a hand-written group owns the words: `notre drop list` is the drop group's, and its own
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
@@ -1290,6 +1294,7 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
       id: word,
       command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
       state: named,
+      ...(status.reason === undefined ? {} : { reason: status.reason }),
       ...(whenOff === undefined ? {} : { whenOff }),
     }
   }
@@ -1301,6 +1306,7 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     id: owner.plugin,
     command: `notre ${words.join(' ')}`,
     state: owner.state,
+    ...(owner.reason === undefined ? {} : { reason: owner.reason }),
     declared: true,
     ...(whenOff === undefined ? {} : { whenOff }),
   }
@@ -1364,8 +1370,8 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
   const owner = yield* offOwnerOf([word])
   if (owner === undefined) {
     // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
-    const state = yield* pluginStateOf(word)
-    if (state !== 'disabled' && state !== 'builtin-off' && state !== 'solo-off')
+    const status = yield* pluginStatusOf(word)
+    if (status.state !== 'disabled' && status.state !== 'builtin-off')
       return yield* Effect.fail(
         cliErrors.failure(
           `notre ${word} is not a command: nothing in this build serves the ${word} group`,
@@ -1374,11 +1380,27 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
         ),
       )
     const whenOff = yield* whenOffOf(word, words ?? [word])
-    return yield* Effect.fail(offPluginFailure({ id: word, command: `notre ${word}`, state, ...(whenOff === undefined ? {} : { whenOff }) }))
+    return yield* Effect.fail(
+      offPluginFailure({
+        id: word,
+        command: `notre ${word}`,
+        state: status.state,
+        ...(status.reason === undefined ? {} : { reason: status.reason }),
+        ...(whenOff === undefined ? {} : { whenOff }),
+      }),
+    )
   }
   // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
   const whenOff = yield* whenOffOf(owner.plugin, words ?? [word])
-  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state, ...(whenOff === undefined ? {} : { whenOff }) }))
+  return yield* Effect.fail(
+    offPluginFailure({
+      id: owner.plugin,
+      command: `notre ${word}`,
+      state: owner.state,
+      ...(owner.reason === undefined ? {} : { reason: owner.reason }),
+      ...(whenOff === undefined ? {} : { whenOff }),
+    }),
+  )
 })
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
@@ -1438,9 +1460,9 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
   if (known && !handWrittenForAPlugin) {
     // Except a people command on a solo home (multiplayer M36): the bundle's snapshot is written for a home that shares, so
     // it knows `notre invites list` while this home boots without invites, and the boot's missing operation would name
-    // `notre plugins enable invites`, a switch that turns on one plugin of three instead of sharing.
+    // only `notre plugins enable invites`. Refused early in the normal off words, with why and `notre sharing start` beside.
     const off = (yield* spellsAPeoplePlugin(words)) ? yield* offPluginFor(words) : undefined
-    if (off?.state === 'solo-off') return yield* Effect.fail(offPluginFailure(off))
+    if (off?.reason !== undefined) return yield* Effect.fail(offPluginFailure(off))
     return generated
   }
   const mistyped = mistypedCommand({ words, paths })

@@ -56,7 +56,8 @@ export interface BuiltinPlugin {
   readonly enabledWhen?: (config: Schema.Json) => boolean
   /**
    * A feature for a second person (members, invitations, comments, shared drafts): off by default while the installation
-   * is solo (`sharing`), and a sign that it shares when a person switches one on (solo-and-team M1, multiplayer M34).
+   * is solo (`sharing`, solo-and-team M1, multiplayer M34). Switching one on turns that entry on and nothing else: only
+   * Share turns sharing on (PR #82 review 2, point 1).
    */
   readonly people?: true
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError | BuiltinNotInstalled>

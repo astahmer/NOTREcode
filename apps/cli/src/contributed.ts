@@ -36,10 +36,15 @@ const answersWhileOff = (plugin: string) => contributedIndex.some(each => each.p
 const offPlugin = Effect.fn('cli plugin off check')(function* (entry: Declaration, route: string) {
   if (answersWhileOff(entry.plugin)) return undefined
   const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
-  const state = yield* pluginState(entry.plugin)
+  const { state, reason } = yield* pluginState(entry.plugin)
 
-  if (state !== 'disabled' && state !== 'builtin-off' && state !== 'solo-off') return undefined
-  const off = { id: entry.plugin, command: `notre ${route.split(' ')[0] ?? route}`, state } satisfies OffPlugin
+  if (state !== 'disabled' && state !== 'builtin-off') return undefined
+  const off = {
+    id: entry.plugin,
+    command: `notre ${route.split(' ')[0] ?? route}`,
+    state,
+    ...(reason === undefined ? {} : { reason }),
+  } satisfies OffPlugin
   if (entry.whenOff === undefined) return off
   // A command that declares its own refusal while off answers with the plugin's words, not the guard's generic line.
   const { locate } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))

@@ -18,8 +18,8 @@ export const teamBuiltins = ['web-auth', 'members', 'invites', 'comments', 'pres
  * What joining a teammate's team turns on beyond sharing (multiplayer M61, D148): federation, which signs with the
  * installation key, and the team plugin, which requires it. Join writes these as switches, since a profile cannot be
  * layered over a default the person chose, and records them in the plugin manager's own `sharing-joined.json` (M64,
- * D154; M61 wrote `profile.joined` in config.json, which an older binary refuses), so the way back to solo turns them off
- * like the profile's set and never a switch the person wrote.
+ * D154), never in config.json, which an older binary decodes strictly, so the way back to solo turns them off like the
+ * profile's set and never a switch the person wrote.
  */
 export const joinBuiltins = ['federation', 'team'] as const
 

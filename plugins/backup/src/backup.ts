@@ -9,7 +9,9 @@ import { ChildProcessSpawner } from 'effect/process'
 
 // `sharing-joined.json` is what a team join turned on (plugin-manager, multiplayer M64): kept out of config.json so an
 // older binary still boots, it must still travel with it, or a restored home's back to solo keeps the join's switches.
-const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json', 'sharing-joined.json']
+// `sharing-recognised.json` is whether the home shares, decided once (PR #82 review 2, point 2): without it a restore
+// would decide again from the restored rows.
+const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json', 'sharing-joined.json', 'sharing-recognised.json']
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
 // `archive` holds the cold segments of pruned usage, runs and steps: without it a backup restores their totals but loses their rows.
 const dataDirectories = ['config', 'plugin-history', 'archive']

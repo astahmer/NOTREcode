@@ -3,12 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
-import { orgsCreate } from '@notrecode/members/contracts'
+import { orgsCreate, threadsUnshare } from '@notrecode/members/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Clock, Effect, Layer, type Schema } from 'effect'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { Clock, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
-import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { distributionBuiltins, homeSharing, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { peopleTables, sharingFromConfig, sharingHolds } from '../src/sharing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -70,10 +71,11 @@ describe('sharing: solo by default', () => {
     }),
   )
 
-  it.live('a people built-in the config switches on keeps them all, as on an owner’s live install', () =>
+  it.live('a people built-in the config switches on loads alone: enabling one plugin never turns sharing on (PR #82 review 2, point 1)', () =>
     Effect.gen(function* () {
       const loaded = yield* loadedOn({ config: { plugins: { builtin: { presence: { enabled: true }, 'share-links': { enabled: true } } } } })
-      for (const id of [...people, 'presence', 'share-links']) assert.include(loaded, id)
+      for (const id of ['presence', 'share-links']) assert.include(loaded, id, `${id} is on: its own switch says so`)
+      for (const id of people) assert.notInclude(loaded, id, `${id} waits for the first Share`)
     }),
   )
 
@@ -244,7 +246,7 @@ describe('sharing: solo by default', () => {
         yield* sql`INSERT INTO members_threads VALUES ('t-private', 'private'), ('t-shared', 'shared')`
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
       const holdsNow = sharingHolds({
-        config: { sqlite, plugins: { builtin: {} } },
+        config: { sqlite },
         database: SqlitePlatform.node({ filename: sqlite, readonly: true }),
       })
       assert.deepStrictEqual(yield* holdsNow, [], 'nothing left behind shares anything')
@@ -285,7 +287,7 @@ describe('sharing: solo by default', () => {
         ['agent', null, author('assistant', 'agent'), null],
       ])
       const holdsNow = sharingHolds({
-        config: { sqlite, participant: { id: 'ada', kind: 'human' }, plugins: { builtin: {} } },
+        config: { sqlite, participant: { id: 'ada', kind: 'human' } },
         database: SqlitePlatform.node({ filename: sqlite, readonly: true }),
       })
       assert.deepStrictEqual(yield* holdsNow, [], 'the owner alone commented: the home may go back to solo')
@@ -306,6 +308,117 @@ describe('sharing: solo by default', () => {
       const comments = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { comments: { enabled: true } } } } })
       assert.include(comments, 'comments', 'a switch a person wrote for one built-in is theirs')
     }),
+  )
+})
+
+/**
+ * Decided once (PR #82 review 2, point 2): the row-based recognition runs on the first boot of a home that does not say,
+ * and its answer is kept in `sharing-recognised.json` beside config.json (never in it, so an older binary rolled back
+ * still boots). Later boots and reloads read that answer; only `sharing start` / `sharing stop` change it afterwards.
+ */
+describe('sharing: decided once', () => {
+  const recognisedOf = (home: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const file = path.join(home, 'sharing-recognised.json')
+
+      return (yield* fs.exists(file)) ? JSON.parse(yield* fs.readFileString(file)) : undefined
+    })
+  const statusOf = (options: { readonly home: string; readonly project: string }) =>
+    session({
+      home: options.home,
+      profile: { project: options.project, pluginLoad: 'off' },
+      use: Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const control = yield* PluginControl
+
+        return { sharing: yield* control.sharing, loaded: (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin }
+      }),
+    })
+
+  it.live(
+    'a solo home with drop on makes a thread private, reboots and is still solo, also once its recorded answer is gone',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        // Drop requires members, so members loads on this solo home and can write a thread's visibility.
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { drop: { enabled: true } } } })
+        const first = yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const control = yield* PluginControl
+            const owner = human('local', { correlationId: 'corr-private-thread' })
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'mine' }).pipe(withInvocation(owner))
+            yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(owner))
+
+            return { sharing: yield* control.sharing, loaded: (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin }
+          }),
+        })
+        assert.isFalse(first.sharing.on)
+        assert.include(first.loaded, 'members', 'drop requires it')
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: false }, 'the first boot of this build records what it recognised')
+        const again = yield* statusOf(dirs)
+        assert.isFalse(again.sharing.on, 'the reboot reads the recorded answer')
+        for (const id of ['invites', 'comments']) assert.notInclude(again.loaded, id)
+        yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
+        const recognised = yield* statusOf(dirs)
+        assert.deepStrictEqual(recognised.sharing, { on: false, reason: 'solo' }, 'a private thread is no sign of sharing: members_threads is not read')
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: false })
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live(
+    'an upgraded home that holds an organization is recognised once, and the answer is recorded beside config.json, not in it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { sharing: true })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(human('local', { correlationId: 'corr-upgrade' })))
+          }),
+        })
+        assert.isUndefined(yield* recognisedOf(dirs.home), 'a home whose setting decides recognises nothing')
+        // The installation as an older build left it: an organization in the database and nothing in config.json.
+        yield* dirs.writeJson(dirs.installationFile, {})
+        const upgraded = yield* statusOf(dirs)
+        assert.deepStrictEqual(upgraded.sharing, { on: true, reason: 'data', detail: 'members_orgs' })
+        for (const id of people) assert.include(upgraded.loaded, id)
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, detail: 'members_orgs' })
+        const fs = yield* FileSystem.FileSystem
+        assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(dirs.installationFile)), {}, 'config.json is left as an older binary reads it')
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live('later boots read only the recorded answer: a recorded share loads the people built-ins on an empty home', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { on: true, detail: 'members_orgs' })
+      const shared = yield* statusOf(dirs)
+      assert.deepStrictEqual(shared.sharing, { on: true, reason: 'data', detail: 'members_orgs' })
+      for (const id of people) assert.include(shared.loaded, id)
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('the CLI’s pre-boot read (homeSharing) never writes the answer: only a boot records it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const read = yield* homeSharing({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(read.sharing, { on: false, reason: 'solo' })
+      assert.isUndefined(yield* recognisedOf(dirs.home))
+      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { on: true, detail: 'invites' })
+      const recorded = yield* homeSharing({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(recorded.sharing, { on: true, reason: 'data', detail: 'invites' })
+    }).pipe(Effect.provide(platform)),
   )
 })
 
@@ -333,30 +446,23 @@ describe('the sharing rule', () => {
     assert.isTrue(isBuiltinEnabled(entry('threads'), config({ sharing: false })), 'a solo built-in is untouched')
   })
 
-  it('reads the config signals in order: the setting, then a people switch, then another person’s token', () => {
+  it('reads the config signals in order: the setting, then another person’s token', () => {
     const base = {
       participant: { id: 'ada', kind: 'human' as const },
       plugins: { builtin: {} },
       server: { tokens: [] },
     }
-    assert.deepStrictEqual(sharingFromConfig({ catalog: builtinPlugins, config: { ...base, sharing: false } }), { on: false, reason: 'setting' })
-    assert.deepStrictEqual(sharingFromConfig({ catalog: builtinPlugins, config: { ...base, plugins: { builtin: { multiplayer: { enabled: true } } } } }), {
+    assert.deepStrictEqual(sharingFromConfig({ config: { ...base, sharing: false } }), { on: false, reason: 'setting' })
+    // The whole installation file, switches included, as the boot hands it over.
+    const switchedOn = { ...base, plugins: { builtin: { multiplayer: { enabled: true } } } }
+    const switchedOff = { ...base, plugins: { builtin: { members: { enabled: false } } } }
+    assert.isNull(sharingFromConfig({ config: switchedOn }), 'a people switch turns that plugin on, never sharing (PR #82 review 2, point 1)')
+    assert.isNull(sharingFromConfig({ config: switchedOff }), 'nor does a switch turning one off')
+    assert.deepStrictEqual(sharingFromConfig({ config: { ...base, server: { tokens: [{ participant: { id: 'bob', kind: 'human' } }] } } }), {
       on: true,
-      reason: 'plugin',
-      detail: 'multiplayer',
+      reason: 'tokens',
+      detail: 'bob',
     })
-    assert.deepStrictEqual(
-      sharingFromConfig({ catalog: builtinPlugins, config: { ...base, plugins: { builtin: { members: { enabled: false } } } } }),
-      null,
-      'a switch turning one off is no sign of sharing',
-    )
-    assert.deepStrictEqual(
-      sharingFromConfig({
-        catalog: builtinPlugins,
-        config: { ...base, server: { tokens: [{ participant: { id: 'bob', kind: 'human' } }] } },
-      }),
-      { on: true, reason: 'tokens', detail: 'bob' },
-    )
-    assert.isNull(sharingFromConfig({ catalog: builtinPlugins, config: base }))
+    assert.isNull(sharingFromConfig({ config: base }))
   })
 })

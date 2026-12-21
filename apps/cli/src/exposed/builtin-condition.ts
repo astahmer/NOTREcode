@@ -17,9 +17,9 @@ export const enabledUnderConfig = Effect.fn('builtin condition evaluate')(functi
 
 /**
  * Whether a people built-in loads on this home, decided as the boot decides it (`homeSharing`): the home's sharing from
- * its files and, when they say nothing, a read-only look at its database, then the requirements of every entry that loads.
- * Asked only for a people built-in on by default with no switch and no sharing signal in the files: a solo home, or one
- * that shares through tokens or data.
+ * its files, the answer its first boot kept in `sharing-recognised.json` and, when none says, a read-only look at its
+ * database, then the requirements of every entry that loads. Asked only for a people built-in on by default with no
+ * switch and no sharing setting in the files: a solo home, or one that shares through tokens or recognised data.
  */
 export const loadsOnThisHome = Effect.fn('builtin loads on this home')(function* (options: { readonly id: string; readonly project: string }) {
   const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))

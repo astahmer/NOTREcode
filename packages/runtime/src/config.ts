@@ -283,12 +283,6 @@ export const InstallationConfigFile = Schema.Struct({
     Schema.Struct({
       default: Schema.optionalKey(ProfileName),
       projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)),
-      /**
-       * The built-ins a team join switched on, as an M61 binary recorded them here (`joinBuiltins`, multiplayer M61). Still
-       * accepted so such a file boots, but no longer written: the plugin manager moves it into its own
-       * `sharing-joined.json` on the first boot (M64, D154), since an M60 binary refuses a config.json holding it.
-       */
-      joined: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   ),
   /** The `notre` CLI: what bare `notre` opens on a terminal, and whether it attaches to the shared server. */

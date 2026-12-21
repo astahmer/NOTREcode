@@ -31,6 +31,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeJson(path.join(dirs.home, 'plugins.lock.json'), { version: 1, plugins: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'trust.json'), { projects: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'sharing-joined.json'), { joined: ['federation', 'team'] })
+  yield* dirs.writeJson(path.join(dirs.home, 'sharing-recognised.json'), { on: false })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'plugin.json'), '{"id":"greeter"}')
   yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'notrecode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
@@ -132,6 +133,9 @@ describe('installation backup and restore', () => {
           // Multiplayer M64 (D154): what a team join turned on left config.json for this file; without it a restored
           // home's way back to solo would keep federation and the team plugin on as if the person had chosen them.
           'home/sharing-joined.json',
+          // PR #82 review 2, point 2: whether the home shares is decided once and kept here; a restore that dropped it
+          // would decide again from the restored rows, and a home its owner kept solo could come back shared.
+          'home/sharing-recognised.json',
           'home/plugins/greeter/plugin.json',
           // Blind council 2026-12-06 #14: the user's profiles were left out of the backup.
           'home/profiles/work.json',

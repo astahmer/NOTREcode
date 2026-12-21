@@ -691,7 +691,7 @@
     {
       "id": "solo-by-default",
       "title": "Solo by default, sharing at the first Share",
-      "summary": "An installation only one person uses leaves the people plugins (members, invitations, comments, shared drafts) off, so it pays nothing for them. It counts as shared, and keeps every plugin as it was, as soon as the sharing setting is on, a people plugin is switched on in config, a server token names another person, or an organization, member, grant, invitation or share link is in the database. sharing.status says which, and what sharing would add; the thread header shows Share on a solo home, which lists those plugins, and Turn on sharing (sharing.start) writes sharing = true, loads them live and opens the invitations Share for that thread.",
+      "summary": "An installation only one person uses leaves the people plugins (members, invitations, comments, shared drafts) off, so it pays nothing for them. It counts as shared when the sharing setting is on or a server token names another person. Switching one people plugin on loads that plugin alone and leaves the home solo. An installation upgraded from before the setting existed is recognised once, from an organization, member, grant, invitation or share link in its database, and the answer is kept in sharing-recognised.json beside config.json: later boots and reloads read only that answer, so a private thread or a people plugin switched on later never makes a solo home shared. sharing.status says which, and what sharing would add; the thread header shows Share on a solo home, which lists those plugins, and Turn on sharing (sharing.start) writes sharing = true, loads them live and opens the invitations Share for that thread.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["sharing.status", "sharing.start"],
       "settings": ["sharing"],
@@ -720,7 +720,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
-          "test": "an installation that already shares adds nothing and says why"
+          "test": "a people plugin switched on loads alone: the home stays solo, and Share still lists what it adds (PR #82 review 2, point 1)"
         },
         {
           "kind": "unit",
@@ -756,7 +756,7 @@
     {
       "id": "solo-or-shared",
       "title": "Solo or shared, said where people look",
-      "summary": "One sentence says whether only you use this installation or it shares, and why: \"Solo: only you use this installation\", or \"Shared\" with the reason. Settings › People & sharing › Sharing shows it with Turn on sharing on a solo home, `notre status` prints it in its Installation block, and `notre sharing status` prints it alone. On a solo home a people command (invites, members, comments) answers before booting that the plugin is off while only you use this installation and names `notre sharing start`, and the palette's \"Share this thread\" opens the same first Share as the thread header.",
+      "summary": "One sentence says whether only you use this installation or it shares, and why: \"Solo: only you use this installation\", or \"Shared\" with the reason. Settings › People & sharing › Sharing shows it with Turn on sharing on a solo home, `notre status` prints it in its Installation block, and `notre sharing status` prints it alone. On a solo home a people command (invites, members, comments) answers before booting that the plugin is built in and disabled while only you use this installation, and names both its own switch (`notre plugins enable <plugin>`, which turns on that plugin alone) and `notre sharing start`, and the palette's \"Share this thread\" opens the same first Share as the thread header.",
       "surfaces": ["web", "cli"],
       "operations": ["sharing.status", "sharing.start"],
       "settings": ["sharing"],
@@ -799,7 +799,7 @@
         {
           "kind": "unit",
           "file": "apps/cli/test/plugins-command-state.test.ts",
-          "test": "names notre sharing start, not plugins enable"
+          "test": "refuses early in the normal off words, with the reason and notre sharing start beside the plugin’s own switch"
         },
         {
           "kind": "unit",
@@ -968,7 +968,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
-          "test": "an owner’s live setup (people plugins switched on by hand, with data) reads Shared and cannot be switched back"
+          "test": "an owner’s live setup (people plugins switched on by hand, with data) is recognised Shared from its data and cannot be switched back"
         },
         {
           "kind": "unit",
