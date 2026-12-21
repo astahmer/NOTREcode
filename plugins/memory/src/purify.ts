@@ -2,6 +2,7 @@ import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { Note, ProposedChange } from './contracts.ts'
+import { Review } from './review.ts'
 import { Utf8 } from './utf8.ts'
 
 /**
@@ -72,6 +73,8 @@ interface RepositoryState {
   readonly missingSymbols: ReadonlySet<string>
   /** Scripts the notes run that the commit's root package.json does not list. */
   readonly missingScripts: ReadonlySet<string>
+  /** sha256 (hex) of each named path's blob content at the commit. */
+  readonly hashes: ReadonlyMap<string, string>
 }
 
 const renameHops = 16
@@ -91,11 +94,30 @@ const chain = (path: string, renames: ReadonlyMap<string, string>): ReadonlyArra
 const resolved = (path: string, state: RepositoryState): string | undefined =>
   [path, ...chain(path, state.renames)].find(candidate => state.present.has(candidate))
 
+/** The files a note's text names that still exist at the checked commit, each with its blob's sha256; a deleted path has no entry. */
+const evidenceOf = (input: {
+  readonly texts: ReadonlyArray<string>
+  readonly state: RepositoryState
+}): ReadonlyArray<{ readonly path: string; readonly sha256: string }> => {
+  const found = new Map<string, string>()
+  for (const text of input.texts)
+    for (const path of namedPaths(text)) {
+      if (!input.state.top.has(path.split('/')[0] ?? '')) continue
+      const now = resolved(path, input.state)
+      if (now === undefined) continue
+      const sha256 = input.state.hashes.get(now)
+      if (sha256 !== undefined && !found.has(now)) found.set(now, sha256)
+    }
+
+  return [...found].map(([path, sha256]) => ({ path, sha256 }))
+}
+
 /**
  * The deterministic pre-pass behind `memory.purify`: a note naming a path the default branch deleted is proposed for
  * archive, one naming a renamed path for a rewrite to the new path. A note whose path check proposes nothing and that
- * names a vanished symbol or a missing package script is proposed for archive. Pinned notes and notes in a pending item
- * (`busy`) are left alone. A proposal, never a write.
+ * names a vanished symbol or a missing package script is proposed for archive. Two notes of one scope and kind that
+ * clean's 55% rule calls duplicates are proposed for merge. Pinned notes and notes in a pending item (`busy`) are left
+ * alone, each note lands in one item at most, and items come oldest note first. A proposal, never a write.
  */
 const purifyChanges = (input: {
   readonly notes: ReadonlyArray<Note>
@@ -103,38 +125,60 @@ const purifyChanges = (input: {
   readonly state: RepositoryState
 }): ReadonlyArray<ProposedChange> => {
   const commit = input.state.commit.slice(0, 12)
-  return input.notes.flatMap((note): ReadonlyArray<ProposedChange> => {
-    if (note.pinned === true || input.busy.has(note.id)) return []
+  const taken = new Set([...input.busy, ...input.notes.filter(note => note.pinned === true).map(note => note.id)])
+  const changes: Array<ProposedChange> = []
+  for (const note of input.notes) {
+    if (taken.has(note.id)) continue
     const judged = namedPaths(note.text).filter(path => input.state.top.has(path.split('/')[0] ?? ''))
     const moves = judged.map(path => ({ path, now: resolved(path, input.state) }))
     const gone = moves.filter(move => move.now === undefined).map(move => move.path)
-    if (gone.length > 0) return [{ action: 'archive', notes: [note.id], reason: Utf8.clip(`Names ${gone.join(', ')}, gone at ${commit}.`, 300) }]
+    if (gone.length > 0) {
+      taken.add(note.id)
+      changes.push({ action: 'archive', notes: [note.id], reason: Utf8.clip(`Names ${gone.join(', ')}, gone at ${commit}.`, 300) })
+      continue
+    }
     const renamed = moves.flatMap(move => (move.now === undefined || move.now === move.path ? [] : [{ path: move.path, now: move.now }]))
     if (renamed.length > 0) {
+      taken.add(note.id)
       const text = renamed.reduce((sum, move) => sum.replaceAll(move.path, move.now), note.text)
       const reason = Utf8.clip(`${renamed.map(move => `${move.path} is now ${move.now}`).join('; ')} at ${commit}.`, 300)
-      return [{ action: 'rewrite', notes: [note.id], text, reason }]
+      changes.push({ action: 'rewrite', notes: [note.id], text, reason })
+      continue
     }
     const symbol = namedSymbols(note.text).find(candidate => input.state.missingSymbols.has(candidate.name))
-    if (symbol !== undefined)
-      return [
-        {
-          action: 'archive',
-          notes: [note.id],
-          reason: Utf8.clip(`names ${symbol.symbol}, which is no longer in the repository at ${commit}`, 300),
-        },
-      ]
+    if (symbol !== undefined) {
+      taken.add(note.id)
+      changes.push({
+        action: 'archive',
+        notes: [note.id],
+        reason: Utf8.clip(`names ${symbol.symbol}, which is no longer in the repository at ${commit}`, 300),
+      })
+      continue
+    }
     const script = namedCommands(note.text).find(name => input.state.missingScripts.has(name))
-    if (script !== undefined)
-      return [
-        {
-          action: 'archive',
-          notes: [note.id],
-          reason: Utf8.clip(`runs ${script}, which package.json no longer has at ${commit}`, 300),
-        },
-      ]
-    return []
-  })
+    if (script === undefined) continue
+    taken.add(note.id)
+    changes.push({
+      action: 'archive',
+      notes: [note.id],
+      reason: Utf8.clip(`runs ${script}, which package.json no longer has at ${commit}`, 300),
+    })
+  }
+  changes.push(...Review.mergeChanges({ notes: input.notes, taken }))
+  const byId = new Map(input.notes.map(note => [note.id, note] as const))
+  const oldest = (change: ProposedChange): number => Math.min(...change.notes.map(id => byId.get(id)?.createdAt ?? Number.POSITIVE_INFINITY))
+  const withEvidence = changes.map(change => ({
+    ...change,
+    evidence: evidenceOf({
+      texts: change.notes.flatMap(id => {
+        const note = byId.get(id)
+        return note === undefined ? [] : [note.text]
+      }),
+      state: input.state,
+    }),
+  }))
+
+  return withEvidence.sort((left, right) => oldest(left) - oldest(right))
 }
 
 /** Renames in this many commits of history are followed; older ones read as deletions. */
@@ -154,6 +198,7 @@ const readRepository = (input: {
   readonly paths: ReadonlyArray<string>
   readonly symbols: ReadonlyArray<string>
   readonly scripts: ReadonlyArray<string>
+  readonly sha256: (text: string) => Effect.Effect<string>
 }): Effect.Effect<Option.Option<RepositoryState>> => {
   const run = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<{ readonly exitCode: number; readonly stdout: string }>> =>
     Effect.scoped(
@@ -192,6 +237,20 @@ const readRepository = (input: {
     const asked = [...new Set([...input.paths, ...input.paths.flatMap(path => chain(path, renames))])]
     const present = asked.length === 0 ? Option.some('') : yield* git(['ls-tree', '-z', '-r', '--name-only', commit, '--', ...asked])
     if (Option.isNone(present)) return Option.none()
+    const hashes = new Map<string, string>()
+    const hashed = yield* Effect.forEach(
+      [...new Set(fields(present.value))],
+      path =>
+        Effect.gen(function* () {
+          const blob = yield* run(['cat-file', 'blob', `${commit}:${path}`])
+          if (Option.isNone(blob) || blob.value.exitCode !== 0) return undefined
+          const sha256 = yield* input.sha256(blob.value.stdout)
+
+          return { path, sha256 }
+        }),
+      { concurrency: 1 },
+    )
+    for (const entry of hashed) if (entry !== undefined) hashes.set(entry.path, entry.sha256)
 
     const askedSymbols = [...new Set(input.symbols)]
     const missingSymbols = new Set<string>()
@@ -221,6 +280,7 @@ const readRepository = (input: {
       renames,
       missingSymbols,
       missingScripts,
+      hashes,
     })
   })
 }

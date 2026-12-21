@@ -1,19 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { EmptyActions } from '../src/web/empty-actions.ts'
-import { OnboardingMessage } from '../src/web/shell/chrome-parts.ts'
-import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { appeared } from './fixtures/appeared.ts'
-import { bootShell, until } from './fixtures/shell-root.ts'
+import { bootShell } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
  * The 2026-11-29 setup quality session, finding 2: `notre serve` is the documented way into the web page — the installer prints its one link — yet
  * the first-run card was gated on `served === false`, so a fresh installation's checklist was unreachable on every
  * page a first-time user can open. The gate narrows from "served" to "served *remotely*": the browser on the machine
- * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets one
- * line naming the command only the host can run.
+ * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets the
+ * host's slot, whose island names the command only the host can run.
  */
 describe('web: the first-run card belongs to the machine, not to the transport', () => {
   it('`notre serve` on 127.0.0.1 draws the card; a page reached from another machine does not', () => {
@@ -43,7 +41,7 @@ describe('web: the first-run card belongs to the machine, not to the transport',
     assert.isFalse(remoteView({ served: false, hostname: '10.0.5.7' }), 'the dev page is this installation’s own page')
   })
 
-  it.effect('the served page on this machine draws the card, and the remote one draws the sentence that names the host', () =>
+  it.effect('the served page on this machine draws the checklist slot, and the remote one draws the host slot', () =>
     Effect.gen(function* () {
       // The page's own boot state, as `entry.ts` sets it from the served marker and the origin this browser opened.
       yield* Effect.sync(() => {
@@ -51,35 +49,18 @@ describe('web: the first-run card belongs to the machine, not to the transport',
         viewer.remote = false
       })
       const servedHere = yield* bootShell()
-      yield* appeared(servedHere.element, '#onboarding-island')
+      yield* appeared(servedHere.element, '#onboarding-island [data-wb-slot="shell.first-run"]')
 
       yield* Effect.sync(() => {
         viewer.remote = true
       })
       const servedRemotely = yield* bootShell()
       yield* appeared(servedRemotely.element, '#thread-title')
-      // The page reads its checklist first; only an installation with something left to finish names the host.
-      servedRemotely.root.send(
-        ShellMessage.GotOnboardingMessage({
-          message: OnboardingMessage.Loaded({
-            report: '{"complete":false}',
-            complete: false,
-            blocking: { title: 'Pick a default model', hint: 'A turn needs a model to answer.', command: 'notre config set agent-loop.defaultModel <model>' },
-          }),
-        }),
-      )
-      // It names the one missing step, why, and the command the host runs: never a bare "finish setup".
-      yield* appeared(
-        servedRemotely.element,
-        '[data-remote-setup]',
-        /Pick a default model.*A turn needs a model to answer.*notre config set agent-loop.defaultModel <model>/u,
-      )
+      // The remote page mounts the same slot outside the checklist wrapper: its island reads the checklist and names
+      // the host's missing step, never the host's card.
+      yield* appeared(servedRemotely.element, '[data-ui-item="core:onboarding"] [data-wb-slot="shell.first-run"]')
       assert.isNull(servedRemotely.element.querySelector('#onboarding-island'), 'the remote page never draws the host’s checklist')
-      // Only optional steps left: a thread can run, so the empty page is the composer alone.
-      servedRemotely.root.send(
-        ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Loaded({ report: '{"complete":false}', complete: false, blocking: null }) }),
-      )
-      yield* until(servedRemotely.element, () => servedRemotely.element.querySelector('[data-remote-setup]') === null)
+      assert.isNull(servedRemotely.element.querySelector('[data-remote-setup]'), 'no island is registered on the scene kernel')
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {

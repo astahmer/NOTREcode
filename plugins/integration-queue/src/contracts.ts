@@ -2,6 +2,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
+import { FleetSettings } from './landing-config.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 
 /**
@@ -368,7 +369,9 @@ const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, La
 
 /**
  * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
- * paths this host can read, and `repo` the jj checkout the enqueue resolves the commit in. Off by default: no path, no fleet view, and the shell consumer keeps going.
+ * paths this host can read, `repo` the jj checkout the enqueue resolves the commit in, and the optional `hosts`,
+ * `lanes` and `budgets` are typed plugin settings read before landq.conf and LANDQ_*. Off by default: no path, no
+ * fleet view, and the shell consumer keeps going.
  */
 export const LandingFleet = Schema.Struct({
   queue: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
@@ -382,6 +385,7 @@ export const LandingFleet = Schema.Struct({
       description: 'The jj checkout the enqueue resolves the commit in and checks its stack against. Required to enqueue.',
     }),
   ),
+  ...FleetSettings.fields,
 })
 export type LandingFleet = typeof LandingFleet.Type
 
@@ -475,7 +479,7 @@ export const IntegrationQueueOptions = Schema.Struct({
    */
   fleet: Schema.optionalKey(LandingFleet).annotate({
     description:
-      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
+      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, optionally `repo`, and the typed `hosts`, `lanes` and `budgets` settings that win over landq.conf and LANDQ_*. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
   }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type

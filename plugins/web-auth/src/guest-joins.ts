@@ -44,6 +44,16 @@ export const guestJoinsMigration: Migration = {
   ),
 }
 
+/**
+ * The `Host` the named link was redeemed on (else the one it was minted for): the session an approval mints is bound to
+ * it, like the session a plain link mints, so a token handed to the waiting page is no sign-in on another origin. Null
+ * on a join opened before this column, whose session stays unbound.
+ */
+export const guestJoinHostMigration: Migration = {
+  id: '009-web-guest-join-host',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE web_guest_joins ADD COLUMN host TEXT`)),
+}
+
 const JoinRow = Schema.Struct({
   id: Schema.String,
   request_hash: Schema.String,
@@ -61,6 +71,7 @@ const JoinRow = Schema.Struct({
   expires_at: Schema.Int,
   decided_at: Schema.NullOr(Schema.Int),
   claimed_at: Schema.NullOr(Schema.Int),
+  host: Schema.NullOr(Schema.String),
 })
 type JoinRow = typeof JoinRow.Type
 
@@ -68,7 +79,7 @@ const getJoins = Schema.decodeUnknownEffect(Schema.Array(JoinRow))
 const decodeParticipant = Schema.decodeUnknownEffect(Schema.fromJsonString(WebParticipant))
 const encodeParticipant = Schema.encodeEffect(Schema.fromJsonString(WebParticipant))
 const joinColumns =
-  'id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, decided_at, claimed_at'
+  'id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, decided_at, claimed_at, host'
 
 const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
   new WebFailure({
@@ -111,11 +122,13 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
     readonly address: string | null
     readonly createdAt: number
     readonly expiresAt: number
+    /** The `Host` the session it leads to is bound to; null leaves it unbound. */
+    readonly host: string | null
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant)
-      yield* sql`INSERT INTO web_guest_joins (id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at)
-        VALUES (${input.id}, ${input.requestHash}, ${input.prefix}, ${participant}, ${input.ceiling}, ${input.sessionDays}, ${input.matchCode}, ${input.sharer}, ${input.thread}, ${input.userAgent}, ${input.address}, 'pending', ${input.createdAt}, ${input.expiresAt})`
+      yield* sql`INSERT INTO web_guest_joins (id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, host)
+        VALUES (${input.id}, ${input.requestHash}, ${input.prefix}, ${participant}, ${input.ceiling}, ${input.sessionDays}, ${input.matchCode}, ${input.sharer}, ${input.thread}, ${input.userAgent}, ${input.address}, 'pending', ${input.createdAt}, ${input.expiresAt}, ${input.host})`
     }).pipe(Effect.mapError(storageFailure))
 
   const byHash = (input: { readonly requestHash: string; readonly at: number }) =>

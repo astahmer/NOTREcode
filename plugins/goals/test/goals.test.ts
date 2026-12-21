@@ -11,7 +11,7 @@ import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '
 import { triggersGet, triggersHistory, triggersList } from '@notrecode/triggers'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStart } from '@notrecode/runs'
-import { Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
+import { Clock, Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
@@ -293,6 +293,53 @@ describe('goals', () => {
               const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id })
               assert.deepStrictEqual([resumed.phase, resumed.idleRounds, resumed.rounds], ['active', 0, 5], 'resuming starts round 5 at once')
               yield* kernel.invoke(goalsPause, { threadId: thread.id, reason: 'enough for today' })
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the sweep wakes a stale active goal with a round and leaves fresh or paused goals alone',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['worked after the sweep'] }),
+            goals: { staleAfterMinutes: 1, staleSweep: false },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const sql = yield* SqlClient.SqlClient
+              const old = (yield* Clock.currentTimeMillis) - 2 * 60_000
+              const age = (goalId: string) =>
+                Effect.all([sql`UPDATE goals SET created_at = ${old} WHERE id = ${goalId}`, sql`UPDATE goal_events SET at = ${old} WHERE goal_id = ${goalId}`])
+
+              const staleThread = yield* kernel.invoke(threadsCreate, { title: 'stale goal' })
+              const stale = yield* kernel.invoke(goalsCreate, { threadId: staleThread.id, objective: 'Wake when stale.', start: false, maxRounds: 1 })
+              yield* age(stale.id)
+              const freshThread = yield* kernel.invoke(threadsCreate, { title: 'fresh goal' })
+              const fresh = yield* kernel.invoke(goalsCreate, { threadId: freshThread.id, objective: 'Still fresh.', start: false })
+              const pausedThread = yield* kernel.invoke(threadsCreate, { title: 'paused goal' })
+              const paused = yield* kernel.invoke(goalsCreate, { threadId: pausedThread.id, objective: 'Paused by a person.', start: false })
+              yield* kernel.invoke(goalsPause, { threadId: pausedThread.id, reason: 'not yet' })
+              yield* age(paused.id)
+
+              const swept = yield* kernel.invokeEncoded('goals.sweep', {})
+              const sweptText = JSON.stringify(swept)
+              assert.include(sweptText, stale.id)
+              assert.notInclude(sweptText, fresh.id)
+              assert.notInclude(sweptText, paused.id)
+
+              const woke = yield* goalWhere(kernel, staleThread.id, goal => goal.rounds >= 1)
+              assert.strictEqual(woke.rounds, 1, 'the sweep started the stale goal’s next round')
+              const freshAfter = (yield* kernel.invoke(goalsGet, { threadId: freshThread.id })).goal
+              assert.strictEqual(freshAfter?.rounds, 0, 'a goal within staleAfterMinutes is left alone')
+              const pausedAfter = (yield* kernel.invoke(goalsGet, { threadId: pausedThread.id })).goal
+              assert.strictEqual(pausedAfter?.phase, 'paused', 'a paused goal is never woken')
             }),
           })
         }),

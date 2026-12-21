@@ -3,11 +3,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { FleetVersionRules } from './fleet-versions.ts'
 import { choosePass, DownRules, SpareRules } from './landing-choose.ts'
-import type { QueueConfig, QueueHost } from './landing-config.ts'
+import type { QueueConfig } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
-import { type LanderHost, makeLandingHosts } from './landing-hosts.ts'
+import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
@@ -629,6 +629,29 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }).pipe(Effect.catchCause(cause => log(`WARNING landq: lane ${String(number)} on ${lander} stopped: ${String(cause)}`))),
     )
 
+  /**
+   * A take-over's old owner: on each lane's lander, every process whose gate token names its pid (`<start>-<pid>-<lane>-<seq>`)
+   * is stopped, then the owner and its ssh children here when it still runs with a stale heartbeat.
+   * 2026-12-21: the old consumer kept gating on both landers after its lines were requeued to the new one.
+   */
+  const stopOwner = Effect.fn('landing stop owner')(function* (owner: string) {
+    const [pid = '', host = ''] = owner.split(' ')
+    if (!/^\d+$/u.test(pid)) return
+    // The token lives in each gate process's environment, not its argv: /proc on Linux, `ps eww` on macOS.
+    const token = `LANDQ_TOKEN=[0-9]*-${pid}-`
+    const kill = `if [ -d /proc/self ]; then pids=$(grep -l '${token}' /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); else pids=$(ps eww -axo pid=,command= | grep '${token}' | awk '{print $1}'); fi; [ -n "$pids" ] && kill $pids 2>/dev/null; true`
+    for (let n = 1; n <= config.limits.lanes; n++) {
+      const [lander = ''] = (yield* read(queueFile(`lane${String(n)}`))).split('\t')
+      const name = lander.trim()
+      if (name === '' || name === 'idle') continue
+      yield* remote(name, kill).pipe(Effect.ignore)
+      yield* log(`=== take-over: stopped the gates pid ${pid} on ${host} left on ${name} (lane ${String(n)})`)
+    }
+    if (host !== input.hostname) return
+    yield* local(capture('pkill', ['-TERM', '-P', pid])).pipe(Effect.ignore)
+    yield* local(capture('kill', ['-TERM', pid])).pipe(Effect.ignore)
+  })
+
   const status = yield* makeLandingStatus({
     directory: config.directory,
     landers: config.landers.join(' '),
@@ -805,6 +828,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     lineFiles: (host, branch) => local(lanes.lineFiles(host, branch).pipe(Effect.orElseSucceed(() => Option.none<string>()))),
     probeBad,
     ownerAlive: () => local(Effect.flatMap(status.owner, status.alive)).pipe(Effect.orElseSucceed(() => false)),
+    stopOwner: owner => stopOwner(owner),
     importLegacy: local(importLegacy),
     tick: local(tick),
     expire: local(

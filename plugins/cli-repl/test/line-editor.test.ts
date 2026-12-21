@@ -88,6 +88,8 @@ describe('the @ completion rows', () => {
     const state = press(emptyEditor([]), typed('look at @wor')).state
     assert.deepStrictEqual(mentionTyping(state), { kind: null, target: 'wor' })
     assert.deepStrictEqual(mentionTyping(press(emptyEditor([]), typed('@thread:abc')).state), { kind: 'thread', target: 'abc' })
+    assert.deepStrictEqual(mentionTyping(press(emptyEditor([]), typed('@b:ship')).state), { kind: 'backlog', target: 'ship' })
+    assert.deepStrictEqual(mentionTyping(press(emptyEditor([]), typed('@backlog:k3f9')).state), { kind: 'backlog', target: 'k3f9' })
     assert.isNull(mentionTyping(press(emptyEditor([]), typed('an email@example.com')).state), 'an @ inside a word is no mention')
     assert.isNull(mentionTyping(press(emptyEditor([]), typed('meet @peer:x')).state), 'an unknown kind completes nothing')
   })
@@ -98,6 +100,37 @@ describe('the @ completion rows', () => {
     assert.strictEqual(completeMention(press(emptyEditor([]), typed('@01JABC')).state, byTitle).buffer, `@thread:${threadId} `)
     const byAgent = mentionCandidates({ kind: 'agent', files: [], threads: [], agents: [{ id: 'build' }] })
     assert.strictEqual(completeMention(press(emptyEditor([]), typed('@agent:bu')).state, byAgent).buffer, '@agent:build ')
+  })
+
+  it('completes a backlog item by its title or ref, through @b: or @backlog:', () => {
+    const items = mentionCandidates({
+      kind: null,
+      files: [],
+      threads: [],
+      agents: [],
+      backlog: [{ id: 'k3f9', title: 'Ship the strip' }],
+    })
+    assert.deepStrictEqual(
+      items.map(row => row.token),
+      ['@backlog:k3f9'],
+    )
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@b:shi')).state, items).buffer, '@backlog:k3f9 ')
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@backlog:k3')).state, items).buffer, '@backlog:k3f9 ')
+  })
+
+  it('a busy list keeps every kind, the backlog included', () => {
+    const many = <A>(count: number, of: (index: number) => A) => Array.from({ length: count }, (_, index) => of(index))
+    const rows = mentionCandidates({
+      kind: null,
+      files: many(20, index => `dir/file-${index}.ts`),
+      threads: many(20, index => ({ id: `thread-${index}`, title: `Thread ${index}` })),
+      agents: many(20, index => ({ id: `agent-${index}` })),
+      backlog: [{ id: 'k3f9', title: 'Ship the strip' }],
+    })
+    assert.isTrue(
+      rows.some(row => row.token === '@backlog:k3f9'),
+      'no total cut drops the last kind',
+    )
   })
 
   it('inserts a path with a space as the %20 a composer writes', () => {
@@ -136,6 +169,10 @@ describe('a mentioned token', () => {
       assert.deepStrictEqual(peer.attached, [], 'a thread and an agent are resolved by the loop, not read from disk')
       assert.deepStrictEqual(peer.missing, [], 'a token is never a missing file')
       assert.strictEqual(peer.parts.length, 1, 'no file part is made up for a token')
+      const backlog = yield* expandMentions({ text: 'refs @backlog:k3f9 and @b:k3f9', project })
+      assert.deepStrictEqual(backlog.attached, [], 'a backlog ref is resolved by its plugin, not read from disk')
+      assert.deepStrictEqual(backlog.missing, [])
+      assert.strictEqual(backlog.parts.length, 1)
     }),
   )
 })

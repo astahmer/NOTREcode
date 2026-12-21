@@ -18,6 +18,11 @@ import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
 import { replCommands } from './repl-commands.ts'
 
+/** The fields the REPL reads from a `backlog.list` answer for the `@` completion. */
+const BacklogMentions = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
+})
+
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk
  * E2): the CLI wires it to this process's kernel or to a shared server's connection, and neither the terminal handling
@@ -473,16 +478,16 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
 
       /**
        * What one Tab offers for the mention being typed: the paths `fs.mentions` ranks for it, this project's threads
-       * (by title or id) and the agents — read once per Tab, never per keystroke, and each source's failure just drops
-       * its rows. Nothing is read unless an `@` word sits at the cursor.
+       * (by title or id), the agents and the backlog items — read once per Tab, never per keystroke, and each source's
+       * failure just drops its rows. Nothing is read unless an `@` word sits at the cursor.
        */
       const mentionRows = (state: EditorState) =>
         Effect.gen(function* () {
           const typing = lineEditor.mentionTyping(state)
           if (typing === null) return []
           const current = yield* Ref.get(session)
-          const wanted = (kind: 'file' | 'thread' | 'agent') => typing.kind === null || typing.kind === kind
-          const [files, threads, agents] = yield* Effect.all(
+          const wanted = (kind: 'file' | 'thread' | 'agent' | 'backlog') => typing.kind === null || typing.kind === kind
+          const [files, threads, agents, backlog] = yield* Effect.all(
             [
               wanted('file')
                 ? calls.invoke(fsMentions, { query: typing.target, limit: mentionLimit }).pipe(
@@ -499,11 +504,18 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               wanted('agent')
                 ? calls.invoke(agentsList, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<{ readonly id: string }> => []))
                 : Effect.succeed<ReadonlyArray<{ readonly id: string }>>([]),
+              wanted('backlog')
+                ? calls.invokeEncoded('backlog.list', typing.target === '' ? { limit: mentionLimit } : { search: typing.target, limit: mentionLimit }).pipe(
+                    Effect.flatMap(answer => Schema.decodeUnknownEffect(BacklogMentions)(answer)),
+                    Effect.map(found => found.items),
+                    Effect.orElseSucceed((): ReadonlyArray<{ readonly id: string; readonly title: string }> => []),
+                  )
+                : Effect.succeed<ReadonlyArray<{ readonly id: string; readonly title: string }>>([]),
             ] as const,
-            { concurrency: 3 },
+            { concurrency: 4 },
           )
 
-          return mentionCandidates({ kind: typing.kind, files, threads, agents })
+          return mentionCandidates({ kind: typing.kind, files, threads, agents, backlog })
         })
 
       /** Raw mode: the line editor. Line mode (pipes, `notre repl` without a terminal): Terminal.readLine. */

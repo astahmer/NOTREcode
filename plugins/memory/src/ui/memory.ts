@@ -474,12 +474,13 @@ const minNoteLength = 8
 /** `2026-11-26 18:02` in UTC: one note's moment, the same in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-/** The facts beside the kind pill: where the note is shared, its moment, its tags and its redactions. */
+/** The facts beside the kind pill: where the note is shared, its moment, its tags, its redactions and its uses. */
 const factText = (note: NoteRow): string => {
   // The kind pill already says "project" for a project note filed in the project scope: say the scope only when it adds.
   const parts = [...(note.scope === note.kind ? [] : [`${note.scope} scope`]), moment(note.createdAt)]
   if (note.tags.length > 0) parts.push(note.tags.join(', '))
   if (note.redactions > 0) parts.push(`${note.redactions} redaction(s)`)
+  parts.push(note.uses === undefined || note.lastUsedAt === undefined ? 'never used' : `used ${note.uses}× · last ${moment(note.lastUsedAt)}`)
   return parts.join(' · ')
 }
 

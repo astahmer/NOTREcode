@@ -31,55 +31,77 @@ const shortened = (text: string): string | undefined => {
   return result
 }
 
+/** A merge item for two notes of one scope and kind that say nearly the same thing; the longer text is kept. */
+const mergeChange = (note: Note, twin: Note): ProposedChange => ({
+  action: 'merge',
+  notes: [note.id, twin.id],
+  text: Utf8.byteLength(twin.text) > Utf8.byteLength(note.text) ? twin.text : note.text,
+  reason: 'The two notes say nearly the same thing.',
+})
+
 /**
- * The deterministic clean-up pass behind `memory.clean`: archive a note a newer one replaced and the older copies of the
- * same text, merge two notes of one scope and kind that share most of their words, and shorten a very long note to its
- * leading sentences. Notes come newest first; a note already in a pending item (`busy`) is left alone, and each note
- * lands in one change at most. A proposal, never a write: a person applies the items they pick.
+ * The deterministic clean-up rules behind `memory.clean` and `memory.purify`'s duplicate check: two notes of one scope
+ * and kind that share at least 55% of their words are a merge a person decides. Notes already taken (busy, pinned or
+ * proposed already) are left alone, and each note lands in one change at most.
  */
-export const cleanChanges = (notes: ReadonlyArray<Note>, busy: ReadonlySet<string>): ReadonlyArray<ProposedChange> => {
-  const taken = new Set(busy)
-  const changes: Array<ProposedChange> = []
-  const free = () => notes.filter(note => !taken.has(note.id))
-  for (const note of free())
-    if (note.supersededBy !== undefined) {
+export class Review {
+  /**
+   * The deterministic clean-up pass behind `memory.clean`: archive a note a newer one replaced and the older copies of
+   * the same text, merge two notes of one scope and kind that share most of their words, and shorten a very long note
+   * to its leading sentences. Notes come newest first; a note already in a pending item (`busy`) is left alone, and
+   * each note lands in one change at most. A proposal, never a write: a person applies the items they pick.
+   */
+  static readonly cleanChanges = (notes: ReadonlyArray<Note>, busy: ReadonlySet<string>): ReadonlyArray<ProposedChange> => {
+    const taken = new Set(busy)
+    const changes: Array<ProposedChange> = []
+    const free = () => notes.filter(note => !taken.has(note.id))
+    for (const note of free())
+      if (note.supersededBy !== undefined) {
+        taken.add(note.id)
+        changes.push({ action: 'archive', notes: [note.id], reason: 'A newer note replaced it.' })
+      }
+    const seen = new Map<string, Note>()
+    for (const note of free()) {
+      const key = `${note.scope}\u0000${normalized(note.text)}`
+      const newer = seen.get(key)
+      if (newer === undefined) {
+        seen.set(key, note)
+        continue
+      }
       taken.add(note.id)
-      changes.push({ action: 'archive', notes: [note.id], reason: 'A newer note replaced it.' })
+      changes.push({ action: 'archive', notes: [note.id], reason: 'Same text as a newer note.' })
     }
-  const seen = new Map<string, Note>()
-  for (const note of free()) {
-    const key = `${note.scope}\u0000${normalized(note.text)}`
-    const newer = seen.get(key)
-    if (newer === undefined) {
-      seen.set(key, note)
-      continue
+    changes.push(...Review.mergeChanges({ notes, taken }))
+    for (const note of free()) {
+      if (Utf8.byteLength(note.text) <= longBytes) continue
+      const text = shortened(note.text)
+      if (text === undefined) continue
+      taken.add(note.id)
+      changes.push({ action: 'shorten', notes: [note.id], text, reason: 'Long; its first sentences carry it.' })
     }
-    taken.add(note.id)
-    changes.push({ action: 'archive', notes: [note.id], reason: 'Same text as a newer note.' })
+    return changes
   }
-  const terms = new Map(free().map(note => [note.id, new Set(MemoryScoring.queryTerms(note.text))] as const))
-  for (const note of free()) {
-    if (taken.has(note.id)) continue
-    const twin = free().find(
-      other =>
-        other.id !== note.id &&
-        !taken.has(other.id) &&
-        other.scope === note.scope &&
-        other.kind === note.kind &&
-        overlap(terms.get(note.id) ?? new Set(), terms.get(other.id) ?? new Set()) >= sameThreshold,
-    )
-    if (twin === undefined) continue
-    taken.add(note.id)
-    taken.add(twin.id)
-    const text = Utf8.byteLength(twin.text) > Utf8.byteLength(note.text) ? twin.text : note.text
-    changes.push({ action: 'merge', notes: [note.id, twin.id], text, reason: 'The two notes say nearly the same thing.' })
+
+  /** Merge items for near-duplicate pairs among the notes not in `taken`; adds both notes of each pair to `taken`. */
+  static readonly mergeChanges = (input: { readonly notes: ReadonlyArray<Note>; readonly taken: Set<string> }): ReadonlyArray<ProposedChange> => {
+    const changes: Array<ProposedChange> = []
+    const free = () => input.notes.filter(note => !input.taken.has(note.id))
+    const terms = new Map(free().map(note => [note.id, new Set(MemoryScoring.queryTerms(note.text))] as const))
+    for (const note of free()) {
+      if (input.taken.has(note.id)) continue
+      const twin = free().find(
+        other =>
+          other.id !== note.id &&
+          !input.taken.has(other.id) &&
+          other.scope === note.scope &&
+          other.kind === note.kind &&
+          overlap(terms.get(note.id) ?? new Set(), terms.get(other.id) ?? new Set()) >= sameThreshold,
+      )
+      if (twin === undefined) continue
+      input.taken.add(note.id)
+      input.taken.add(twin.id)
+      changes.push(mergeChange(note, twin))
+    }
+    return changes
   }
-  for (const note of free()) {
-    if (Utf8.byteLength(note.text) <= longBytes) continue
-    const text = shortened(note.text)
-    if (text === undefined) continue
-    taken.add(note.id)
-    changes.push({ action: 'shorten', notes: [note.id], text, reason: 'Long; its first sentences carry it.' })
-  }
-  return changes
 }

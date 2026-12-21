@@ -118,6 +118,25 @@ describe('fleet verdicts', () => {
     ),
   )
 
+  it.effect('a gate stopped only by a static red already on main requeues every time, and never counts toward the three strikes', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false)
+        const why = 'main red: lint is red on main, not on the line (x effect-traits-ui(render-optional-children-with-and)); tests stopped at it'
+        const stopped = verdicts.record({ output: `VERDICT agent-imp-l-a HOST_FAILED ${why}\n`, lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })
+        yield* stopped
+        yield* stopped
+        yield* stopped
+        assert.deepStrictEqual(
+          yield* events(1),
+          Array.flatten(Array.makeBy(3, () => [`host-failed ${why}`, 'queued requeued while main is red: no retry used'])),
+        )
+        yield* verdicts.record({ output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n', lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })
+        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a host failure')
+      }),
+    ),
+  )
+
   it.effect('a batch past its budget splits: every line requeues with half the batch as its cap', () =>
     run(
       Effect.gen(function* () {

@@ -75,7 +75,7 @@ const inlineSets = {
   core: 'agent-loop checkpoints cli-repl config federation inbox memory observability plugin-manager processes tui web-auth',
   bootstrap: 'config doctor events-bus mcp plugin-manager storage-sqlite toolchain',
   offline:
-    'agent-loop cli-repl inbox instructions leftovers memory models observability paired-servers processes runs terminal threads tools-core ui-kit web-app web-auth',
+    'agent-loop cli-repl inbox instructions leftovers memory models observability paired-servers processes runs terminal threads tools-core ui-kit web-app web-auth web-preferences',
 }
 
 /** The default profile's built-in switches as they were, in order; `:off` marks one it names but turns off. */

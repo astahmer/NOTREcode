@@ -1057,6 +1057,17 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     FAILLINE="${FAILLINE:+$FAILLINE | also red $n: }$red"
   done
   if [ -n "$REDS" ]; then FAILGATE=${REDS%%,*}; return 1; fi
+  # 2026-12-21 (#2874, #2875): a batch's unit run ended by a static red M3 then excused as main's left no red and no test
+  # run, so "tests did not run" refused both lines as a host failing three times. The `main red: ` line names main; the
+  # queue requeues it without spending a retry (landing-verdicts.ts).
+  local stopped
+  stopped=$(cat "$G/tests.killed" "$G/system.killed" 2>/dev/null | head -1)
+  case ",$excused," in *",${stopped:-none},"*)
+    FAILGATE=host
+    FAILLINE="main red: $stopped is red on main, not on the line ($(red_line "$stopped" | head -1 | cut -c1-200)); tests stopped at it, the queue requeues the batch without a retry"
+    return 1
+    ;;
+  esac
   # A gate whose unit step ran (or the cache served) no file proved nothing: never READY. It is the host's failure, not the
   # line's, so the queue requeues it (2026-12-13: a batch landed with `tests  system  s` empty and main went red).
   local ran; ran=$(tr -dc '0-9' <"$G/tests.ran" 2>/dev/null)

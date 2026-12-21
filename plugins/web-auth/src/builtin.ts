@@ -28,6 +28,7 @@ export const webAuthBuiltin = {
       operations: [
         'web.login',
         'web.redeem',
+        'web.resume',
         'web.sessions',
         'web.revoke',
         'web.extend',
@@ -93,6 +94,7 @@ export const webAuthBuiltin = {
               yield* WebSessions.fromSql({
                 sql,
                 idleHours: config.sessionIdleHours,
+                deviceDays: config.deviceDays,
                 ceilingOf: name =>
                   name === guestExposure
                     ? Effect.map(control.operations, operations => new Set(exposureOf({ expose: [guestExposure], operations })))

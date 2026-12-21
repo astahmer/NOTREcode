@@ -1,7 +1,7 @@
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { GenerationInfo, KernelShape } from '@notrecode/kernel/kernel-service'
 import type { PluginApiShimFailed } from '@notrecode/plugin-host'
-import type { Authenticated } from '@notrecode/transport'
+import type { Authenticated, Presentation } from '@notrecode/transport'
 import { Context, type Effect, type FileSystem, type Option, type Path, type Ref, Schema, type Scope, type Stream } from 'effect'
 import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { ApprovalMode } from './approvals.ts'
@@ -285,8 +285,11 @@ export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('
 /** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
 export type MountedApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
 
-/** The session a browser token names, `None` when it is unknown, revoked or expired (the `web-auth` built-in's resolver). */
-export type WebCredentials = (token: string) => Effect.Effect<Option.Option<Authenticated>>
+/**
+ * The session a browser token names, `None` when it is unknown, revoked, expired or presented on another origin than the
+ * one it was issued on (the `web-auth` built-in's resolver).
+ */
+export type WebCredentials = (token: string, presentation?: Presentation) => Effect.Effect<Option.Option<Authenticated>>
 
 /**
  * Builds the served page once the kernel exists: a plugin's setup runs before the kernel service does, so the built-in

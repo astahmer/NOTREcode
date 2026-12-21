@@ -9,13 +9,11 @@ import { measureBuild, webBudgets } from '../src/bundle-size.ts'
  */
 const lazyComponents = [
   'settings-form',
-  'onboarding',
   'timeline-component',
   'composer-component',
   'run-control-component',
   'thread-context',
   'turn-rail-component',
-  'setup-notice-component',
   'page-dialog-view',
   'column-handle-component',
   'message-queue',
@@ -36,6 +34,12 @@ describe('web bundle budget', () => {
           )
           assert.notInclude(initialModules.join('\n'), `/views/${component}.ts`, `${component} is loaded with the page`)
         }
+        // The first-run card and the host's missing-step notice belong to the shell.first-run island, never the page.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/plugins\/plugin-manager\/src\/ui\/(onboarding|first-run|setup-notice)\.ts$/u.test(id)),
+          [],
+          'the first-run card loads with its island, not with the page',
+        )
         assert.deepStrictEqual(
           initialModules.filter(id => /\/relay\/src\/(client|web\/pairing|web\/pair-page)\.ts$/u.test(id)),
           [],

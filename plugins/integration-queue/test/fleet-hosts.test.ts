@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Result, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
-import { type LanderHost, makeLandingHosts, ProbeRules } from '../src/landing-hosts.ts'
+import { type LanderHost, FleetHost, hostFromSetting, makeLandingHosts, ProbeRules } from '../src/landing-hosts.ts'
 
 /**
  * Transport (integration-queue-step2 S5): the lander probe the shell's `probe_lander` makes, with its cache, its reasons
@@ -90,6 +90,39 @@ describe('fleet hosts', () => {
     )
     assert.strictEqual(ProbeRules.explain('no-origin-main', host, 'c'), 'no-origin-main')
   })
+
+  it('rejects an invalid fleet host setting and fills the probe fields it leaves unset', () => {
+    const decoded = Schema.decodeUnknownResult(FleetHost)({ name: 'host-a', config: '/conf/lander.conf' })
+    assert.isTrue(Result.isSuccess(decoded))
+    if (Result.isFailure(decoded)) return assert.fail(decoded.failure.message)
+    assert.deepStrictEqual(hostFromSetting({ host: decoded.success, landerConfig: '/fallback.conf', landCommand: 'bash /fallback.sh' }), {
+      name: 'host-a',
+      ssh: 'host-a',
+      config: '/conf/lander.conf',
+      command: 'bash /fallback.sh',
+    })
+    assert.isTrue(Result.isFailure(Schema.decodeUnknownResult(FleetHost)({ name: '../host' })))
+    assert.isTrue(Result.isFailure(Schema.decodeUnknownResult(FleetHost)({ name: 'host-a', config: 'relative/lander.conf' })))
+    assert.isTrue(Result.isFailure(Schema.decodeUnknownResult(FleetHost)({ name: 'host-a', ssh: 'host a' })))
+  })
+
+  it.effect('probes a host resolved from the fleet setting', () =>
+    run(
+      Effect.gen(function* () {
+        const decoded = Schema.decodeUnknownResult(FleetHost)({ name: 'host-a', config: '/conf/lander.conf', command: 'bash /fleet/bin/land-git.sh' })
+        assert.isTrue(Result.isSuccess(decoded))
+        if (Result.isFailure(decoded)) return assert.fail(decoded.failure.message)
+        const { hosts, calls, read } = yield* fixture({ output: '@env LANDER_CLONE=/c' })
+        const settingHost: LanderHost = {
+          ...hostFromSetting({ host: decoded.success, landerConfig: '', landCommand: '' }),
+          local: false,
+        }
+        assert.isTrue(Option.isNone(yield* hosts.probe(settingHost, false)))
+        assert.deepStrictEqual(calls, ['reach host-a', 'run host-a'])
+        assert.strictEqual(yield* read('host-a.env'), 'LANDER_CLONE=/c\n')
+      }),
+    ),
+  )
 
   it.live('passes on a scratch lander when the remote script runs in bash, and names the first thing missing', () =>
     run(

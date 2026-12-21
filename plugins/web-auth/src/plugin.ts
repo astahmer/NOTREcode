@@ -37,13 +37,14 @@ import {
   webGuestSessions,
   webLogin,
   webRedeem,
+  webResume,
   webRequestAccess,
   webRequestStatus,
   webRevoke,
   webSessions,
 } from './contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSettings } from './settings.ts'
-import { WebSessions } from './resolver.ts'
+import { liveSession, WebSessions } from './resolver.ts'
 import { wordCodeOf as wordCode } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { deviceOf } from './device.ts'
@@ -403,6 +404,7 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: ['refused {request.id}: that request can never be approved.'] },
     },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
+    { _tag: 'Internal', operation: webResume.id, reason: 'pre-auth: the /web/resume route calls it as a service, so it is not offered as a tool' },
     {
       _tag: 'Internal',
       operation: webRequestAccess.id,
@@ -455,6 +457,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
     operations: [
       webLogin,
       webRedeem,
+      webResume,
       webSessions,
       webRevoke,
       webExtend,
@@ -478,8 +481,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const settings = resolveWebAuthOptions(yield* Schema.decodeUnknownEffect(WebAuthOptions)(options))
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: migrationLedger, migrations })
-      // The idle window lives in the store, so the list and the resolver agree on when one session goes idle.
-      const store = makeWebStore(sql, settings.sessionIdleHours)
+      // The idle window and device lifetime live in the store, so the list and the resolver agree on when a session ends.
+      const store = makeWebStore(sql, { idleHours: settings.sessionIdleHours, deviceDays: settings.deviceDays })
       const joins = makeGuestJoinStore(sql)
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
@@ -636,6 +639,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             maxUses: 1,
             deviceDays: paired ? settings.deviceDays : null,
             mintedBy: paired ? yield* callerLogin : null,
+            host: new URL(resolved.origin).host,
           })
 
           const link = `${resolved.origin}/#login=${code}`
@@ -658,6 +662,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly userAgent?: string | undefined
         readonly address?: string | undefined
         readonly browser?: string | undefined
+        readonly host?: string | undefined
       }) =>
         Effect.gen(function* () {
           const at = yield* now
@@ -670,34 +675,45 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web login\`.`,
             )
           }
+          const host = input.host?.toLowerCase()
           const short = shortCodeOf(input.code)
-          if (short !== null) return yield* redeemShort({ ...input, code: short, address, at })
+          if (short !== null) return yield* redeemShort({ ...input, code: short, address, at, host })
           const codeHash = yield* hash(input.code)
           // Read before the use is taken: a removed guest's browser is refused without spending the link (D87).
           if (input.browser !== undefined) {
             const removed = yield* store.removedOnLink({ codeHash, browserHash: yield* hash(input.browser) })
             if (Option.isSome(removed)) return yield* removedFromLink(removed.value)
           }
-          const consumed = yield* store.consumeLogin({ codeHash, at })
+          const consumed = yield* store.consumeLogin({ codeHash, at, host })
           if (Option.isNone(consumed)) {
             remember(misses, address, [...recent, at])
-            const used = yield* store.usedApprovalLogin({ codeHash, at })
+            const used = yield* store.usedApprovalLogin({ codeHash, at, host })
             if (Option.isSome(used)) return yield* alreadyUsed(used.value)
             return yield* invalidCode()
           }
           misses.delete(address)
-          if (consumed.value.approval && consumed.value.prefix !== null) return yield* openJoin({ consumed: consumed.value, input, at })
-          return yield* startSession({ consumed: consumed.value, input, at })
+          if (consumed.value.approval && consumed.value.prefix !== null) return yield* openJoin({ consumed: consumed.value, input: { ...input, host }, at })
+          return yield* startSession({ consumed: consumed.value, input: { ...input, host }, at })
         }).pipe(Effect.withSpan('web redeem'))
 
-      /** One redeemed link or code becomes one session, carrying the link's ceiling and naming its thread for a guest. */
+      /**
+       * One redeemed link or code becomes one session, carrying the link's ceiling and naming its thread for a guest. It
+       * is bound to the `Host` it was redeemed on, else to the one its link was minted for (null on an older row: unbound).
+       */
       const startSession = (options: {
         readonly consumed: Consumed
-        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined; readonly browser?: string | undefined }
+        readonly input: {
+          readonly userAgent?: string | undefined
+          readonly address?: string | undefined
+          readonly browser?: string | undefined
+          /** Lowercased already. */
+          readonly host?: string | undefined
+        }
         readonly at: number
       }) =>
         Effect.gen(function* () {
           const { consumed, input, at } = options
+          const boundTo = input.host ?? consumed.host
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
           const expiresAt = at + (consumed.deviceDays ?? consumed.sessionDays) * dayMillis
@@ -713,7 +729,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             browserHash: input.browser === undefined || consumed.prefix === null ? null : yield* hash(input.browser),
             deviceDays: consumed.deviceDays,
             pairedBy: consumed.pairedBy,
+            host: boundTo,
           })
+          if (consumed.pairedBy !== null && boundTo !== null) yield* store.replaceCarried({ id: sessionId, pairedBy: consumed.pairedBy, host: boundTo, at })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
           // an extension from Settings › Session passes to `web.extend`.
@@ -729,6 +747,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly userAgent?: string | undefined
         readonly address: string
         readonly browser?: string | undefined
+        readonly host: string | undefined
         readonly at: number
       }) =>
         Effect.gen(function* () {
@@ -737,7 +756,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           codeBurst = withinWindow(codeBurst, at, rateWindowMillis)
           if (recent.length >= codeFailuresPerAddress) return yield* tooManyCodes(`from ${address}`)
           if (codeBurst.length >= codeFailuresPerMinute) return yield* tooManyCodes('on this server right now')
-          const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at })
+          const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at, host: input.host })
           if (Option.isNone(consumed)) {
             remember(codeMisses, address, [...recent, at])
             codeBurst = [...codeBurst, at]
@@ -756,7 +775,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
        */
       const openJoin = (options: {
         readonly consumed: Consumed
-        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined }
+        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined; readonly host?: string | undefined }
         readonly at: number
       }) =>
         Effect.gen(function* () {
@@ -781,6 +800,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             address: input.address ?? null,
             createdAt: at,
             expiresAt,
+            host: input.host ?? consumed.host,
           })
           const kernel = yield* Kernel
           // Best effort: the sharer also finds the row in Share and `notre invites pending`, so a missing notice never fails the guest.
@@ -796,6 +816,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             thread: consumed.thread ?? '',
           })
         })
+
+      /** The session a page's HttpOnly cookie names, under the same rules the transport applies to its token. */
+      const resumeSession = (input: { readonly token: string; readonly host?: string | undefined }) =>
+        Effect.gen(function* () {
+          const found = yield* liveSession({ store, hash, now, idleHours: settings.sessionIdleHours }, input.token, { host: input.host })
+          if (found._tag !== 'Live') return yield* failure('this browser session was revoked or expired', 'Sign in again with a link from `notre web login`.')
+
+          return { token: input.token, sessionId: found.session.id, participant: found.session.participant, expiresAt: found.session.expiresAt }
+        }).pipe(Effect.withSpan('web resume'))
 
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
         Effect.gen(function* () {
@@ -875,6 +904,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             thread: input.thread,
             deviceDays: null,
             mintedBy: null,
+            host: new URL(resolved.origin).host,
           })
 
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
@@ -1111,6 +1141,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   ceiling: claim.ceiling,
                   deviceDays: null,
                   pairedBy: null,
+                  host: null,
                 })
 
                 return { participant: claim.participant, sessionId, expiresAt, thread: claim.thread }
@@ -1177,6 +1208,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                     thread: claim.row.thread,
                     deviceDays: null,
                     pairedBy: null,
+                    host: claim.row.host,
                   },
                   input: { userAgent: claim.row.user_agent ?? undefined, address: claim.row.address ?? undefined },
                   at: input.at,
@@ -1327,6 +1359,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webListenOnLan).impl({ name: 'web', run: () => listenOnLan }),
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
+        contribute(webResume).impl({ name: 'web', strength: 'default', run: resumeSession }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
         contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),

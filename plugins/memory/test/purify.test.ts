@@ -3,10 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
 import { memoryList, memoryPin, memoryPurify } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
 import { addNote, alice, database } from './harness.ts'
+
+const renamedContent = 'export const rule = "keep the parser pure"\n'
 
 /** A repository whose history deletes `src/gone.ts` and renames `src/old-name.ts` to `src/new-name.ts`; removed with the scope. */
 const makeRepository = (options: { readonly manifest: boolean }) =>
@@ -28,7 +32,7 @@ const makeRepository = (options: { readonly manifest: boolean }) =>
       )
     yield* fs.makeDirectory(path.join(root, 'src'))
     yield* fs.writeFileString(path.join(root, 'src/gone.ts'), 'export const gone = 1\n')
-    yield* fs.writeFileString(path.join(root, 'src/old-name.ts'), 'export const rule = "keep the parser pure"\n')
+    yield* fs.writeFileString(path.join(root, 'src/old-name.ts'), renamedContent)
     yield* fs.writeFileString(path.join(root, 'src/kept.ts'), 'export const kept = 1\nexport function keepMe() { return kept }\n')
     if (options.manifest) yield* fs.writeFileString(path.join(root, 'package.json'), `${JSON.stringify({ scripts: { lint: 'x' } })}\n`)
     yield* git('init', '--quiet', '--initial-branch=main')
@@ -160,6 +164,71 @@ describe('memory.purify', () => {
 
       const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
       assert.isNull(proposal, 'an unreadable manifest is no evidence a script is gone')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a rewrite item carries the sha256 of the renamed file at the checked commit', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      const renamed = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'The parser rule lives in src/old-name.ts:1.' }, as)
+      const digest = yield* Digest.Digest
+      const expected = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(renamedContent))
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      if (proposal === null) return assert.fail('a proposal')
+      const item = proposal.items.find(candidate => candidate.before.some(before => before.id === renamed.id))
+      assert.strictEqual(item?.action, 'rewrite')
+      assert.deepStrictEqual(item?.evidence, [{ path: 'src/new-name.ts', sha256: expected }], 'the renamed path is hashed at the commit')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(Digest.layerWebCrypto), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('proposes merging two notes of one scope and kind that share most of their words, naming both', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      const left = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Always run the parser checks before merging a patch.' }, as)
+      const right = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Always run the parser checks before merging a change.' }, as)
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      if (proposal === null) return assert.fail('a proposal')
+      assert.strictEqual(proposal.items.length, 1)
+      const item = proposal.items[0]
+      assert.strictEqual(item?.action, 'merge')
+      assert.sameMembers(item?.before.map(before => before.id) ?? [], [left.id, right.id], 'the merge item names both notes')
+      assert.strictEqual(item?.before.length, 2)
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('age alone never proposes a note: an old clean note gives no proposal', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'The parser keeps src/kept.ts pure.' }, as)
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      assert.isNull(proposal, 'nothing stale and no duplicate means no item, however old the note is')
+    }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('orders proposed items oldest note first', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      const older = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run src/gone.ts before saving.' }, as)
+      yield* TestClock.adjust('1 hour')
+      const newer = yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Always run src/gone.ts first.' }, as)
+
+      const { proposal } = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      assert.deepStrictEqual(
+        proposal?.items.map(item => item.before[0]?.id),
+        [older.id, newer.id],
+        'the older note comes first',
+      )
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

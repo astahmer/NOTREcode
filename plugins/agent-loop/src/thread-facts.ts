@@ -311,6 +311,7 @@ const attentionCount = (scope: CountScope) =>
       ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
       ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
     ])
+
     return (yield* inScope([...threads], scope)).length
   }).pipe(Effect.orElseSucceed(() => 0))
 

@@ -147,16 +147,17 @@ const mentionTyping = (state: EditorState): { readonly kind: string | null; read
   if (!word.word.startsWith('@')) return null
   const typed = word.word.slice(1)
   const colon = typed.indexOf(':')
-  const kind = colon === -1 ? null : typed.slice(0, colon)
-  if (kind !== null && kind !== 'file' && kind !== 'thread' && kind !== 'agent') return null
+  const rawKind = colon === -1 ? null : typed.slice(0, colon)
+  if (rawKind !== null && rawKind !== 'file' && rawKind !== 'thread' && rawKind !== 'agent' && rawKind !== 'backlog' && rawKind !== 'b') return null
+  const kind = rawKind === null ? null : rawKind === 'b' ? 'backlog' : rawKind
   return { kind, target: colon === -1 ? typed : typed.slice(colon + 1) }
 }
 
 /**
  * Completes the `@` mention being typed: rows whose label or target starts with what follows the `@` (a row a source
- * already ranked matches as is), narrowed to one kind by a typed `file:`/`thread:`/`agent:` prefix. A unique row inserts
- * its whole token and a space, several insert their common prefix, and nothing longer than what was typed leaves the line
- * alone — a completion never eats the `@` it started from.
+ * already ranked matches as is), narrowed to one kind by a typed `file:`/`thread:`/`agent:`/`backlog:` prefix (`b:` is
+ * the backlog's alias). A unique row inserts its whole token and a space, several insert their common prefix, and
+ * nothing longer than what was typed leaves the line alone — a completion never eats the `@` it started from.
  */
 const completeMention = (state: EditorState, candidates: ReadonlyArray<MentionCandidate>): EditorState => {
   const typing = mentionTyping(state)

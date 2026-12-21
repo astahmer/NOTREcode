@@ -71,6 +71,9 @@ const terminal = (connection: Local, start: Model): Effect.Effect<Terminal> =>
 /** The screen the model has open, or `undefined` when no screen covers the thread. */
 const openScreen = (model: Model) => (model.overlay._tag === 'Screen' ? model.overlay : undefined)
 
+/** The note rows of the open Memory screen: its Review section is not what a query narrows. */
+const noteRows = (model: Model) => openScreen(model)?.rows.filter(row => row.section !== 'review').length
+
 /** One scratch installation with two notes in it, a Memory screen and the controller over it. */
 const scene = <A, E>(use: (scene: { readonly connection: Local; readonly terminal: Terminal }) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
@@ -94,7 +97,7 @@ describe('a screen’s filter as a command', () => {
           Effect.gen(function* () {
             yield* terminal.control.run('tui.screen.open', { screen: 'memory' }, paired)
             yield* terminal.settle()
-            assert.strictEqual(openScreen(terminal.model())?.rows.length, 2, 'the screen lists both notes')
+            assert.strictEqual(noteRows(terminal.model()), 2, 'the screen lists both notes')
             assert.include(terminal.frame(), 'alpha', 'one note is on the screen')
             assert.include(terminal.frame(), 'beta', 'and the other')
 
@@ -112,7 +115,7 @@ describe('a screen’s filter as a command', () => {
             // An empty query asks the load again: the whole list comes back, as Escape on the line does.
             yield* terminal.control.run('tui.screen.filter', { screen: 'memory', query: '' }, paired)
             yield* terminal.settle()
-            assert.strictEqual(openScreen(terminal.model())?.rows.length, 2, 'clearing the query brings the whole list back')
+            assert.strictEqual(noteRows(terminal.model()), 2, 'clearing the query brings the whole list back')
           }),
         ),
       20_000,
@@ -132,7 +135,7 @@ describe('a screen’s filter as a command', () => {
             const wrong = yield* terminal.control.run('tui.screen.filter', { screen: 'traces', query: 'alpha' }, paired).pipe(Effect.flip)
             assert.strictEqual(wrong.code, 'precondition')
             assert.match(wrong.message, /the traces screen is not open: this terminal shows memory/u)
-            assert.strictEqual(openScreen(terminal.model())?.rows.length, 2, 'a refused call narrows nothing')
+            assert.strictEqual(noteRows(terminal.model()), 2, 'a refused call narrows nothing')
           }),
         ),
       20_000,

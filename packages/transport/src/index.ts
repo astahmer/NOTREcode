@@ -1,4 +1,4 @@
-export { Authenticate, layerStaticTokens, type Authenticated } from './authenticate.ts'
+export { Authenticate, layerStaticTokens, type Authenticated, type Presentation } from './authenticate.ts'
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 export type { Exposure } from './exposure.ts'
 export { browserWebSocketOptions, makeNodeHttpServer, serve, type RunningServer } from './node-server.ts'

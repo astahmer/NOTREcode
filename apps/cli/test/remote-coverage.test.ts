@@ -194,10 +194,10 @@ describe('remote coverage', () => {
   /**
    * Minting a browser login, listing and revoking browser sessions, and the servers this installation signs into
    * (plans/serve-web, chunk B0) are one decision: each one hands out or lists credentials for the served web UI. A
-   * `@default` or `@ui` token is refused rather than served a shortened list. `web.redeem` is in no group at all: only
-   * the `/web/login` route calls it, as a service invocation.
+   * `@default` or `@ui` token is refused rather than served a shortened list. `web.redeem` and `web.resume` are in no group
+   * at all: only the `/web/login` and `/web/resume` routes call them, as service invocations.
    */
-  it('the web login and session operations are @admin, and web.redeem is in no exposure group', () => {
+  it('the web login and session operations are @admin, and web.redeem and web.resume are in no exposure group', () => {
     const admin = expand(['@default', '@admin'])
     const refused = [expand(['@default']), expand(['@default', '@ui']), expand(['@default', '@ui', '@tools'])]
     for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.servers', 'web.open']) {
@@ -206,7 +206,8 @@ describe('remote coverage', () => {
         assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)
     }
     for (const expose of [...refused, expand(['@default', '@admin', '@ui'])])
-      assert.notInclude(expose, 'web.redeem', `web.redeem is pre-auth: only the /web/login route calls it, never an exposed token`)
+      for (const preAuth of ['web.redeem', 'web.resume'])
+        assert.notInclude(expose, preAuth, `${preAuth} is pre-auth: only its /web route calls it, never an exposed token`)
   })
 
   /**

@@ -3,11 +3,11 @@
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│ ┌─ Memory · personal · 2 ──────────────────────────────────────────────────┐ │
+│ ┌─ Memory · personal · 3 ──────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
 │ │ › ◇ The sourdough starter needs a twel… user · personal                  │ │
 │ │   ◇ Deploys go through the kubernetes … project · project                │ │
-│ │                                                                          │ │
+│ │   No change waiting for review          run notre memory clean           │ │
 │ │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │

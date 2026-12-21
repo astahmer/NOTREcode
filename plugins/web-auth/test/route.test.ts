@@ -9,7 +9,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webSessions } from '../src/contracts.ts'
+import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webRevoke, webSessions } from '../src/contracts.ts'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
 
@@ -47,6 +47,14 @@ const loginRequest = (url: string, code: string, origin?: string, browser?: stri
     ? HttpClientRequest.post(`${url}/web/login`).pipe(withBody)
     : HttpClientRequest.post(`${url}/web/login`).pipe(withBody, HttpClientRequest.setHeader('origin', origin))
 }
+
+const resumeRequest = (url: string, options: { readonly origin: string; readonly cookie?: string }) => {
+  const request = HttpClientRequest.post(`${url}/web/resume`).pipe(HttpClientRequest.setHeader('origin', options.origin))
+  return options.cookie === undefined ? request : request.pipe(HttpClientRequest.setHeader('cookie', options.cookie))
+}
+
+/** `name=value` of the session cookie a response set, as the browser would send it back. */
+const sessionCookieOf = (setCookie: string | undefined): string => setCookie?.split(';')[0] ?? ''
 
 const scenario = (title: string, body: (served: Served) => Effect.Effect<void, unknown>) =>
   it.effect(title, () =>
@@ -215,6 +223,39 @@ describe('web sign-in route', () => {
       assert.include((yield* decodeRefusal(nowhere.body)).hint, 'thread’s link')
       const unknownRole = yield* ask({ thread: 'thr_review', role: 'admin' })
       assert.strictEqual(unknownRole.status, 400, 'a role outside viewer, commenter and owner is refused')
+    }),
+  )
+
+  scenario('a page whose storage was cleared signs back in from its HttpOnly cookie, on its own origin only', ({ client, url, kernel }) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: url, device: true }).pipe(withInvocation(alice))
+      const redeemed = yield* answer(client, loginRequest(url, codeOf(minted.link), url))
+      const setCookie = redeemed.headers['set-cookie']
+      assert.match(setCookie ?? '', /^__Host-notrecode-session=mws_/, 'the login keeps the token in a __Host- cookie too')
+      for (const attribute of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) assert.include(setCookie ?? '', attribute)
+      assert.notInclude(setCookie ?? '', 'Domain', 'a __Host- cookie is never shared with another host')
+      const cookie = sessionCookieOf(setCookie)
+      const signedIn = yield* decodeRedeemed(redeemed.body)
+
+      const resumed = yield* answer(client, resumeRequest(url, { origin: url, cookie }))
+      assert.strictEqual(resumed.status, 200, resumed.body)
+      assert.strictEqual(resumed.headers['cache-control'], 'no-store')
+      const again = yield* decodeRedeemed(resumed.body)
+      assert.deepStrictEqual(
+        { token: again.token, sessionId: again.sessionId, participant: again.participant.id },
+        { token: signedIn.token, sessionId: signedIn.sessionId, participant: 'alice' },
+        'the cookie answers the same session the login minted',
+      )
+
+      const foreign = yield* answer(client, resumeRequest(url, { origin: 'https://evil.example', cookie }))
+      assert.strictEqual(foreign.status, 403, 'a cross-site page cannot read the session back')
+      const bare = yield* answer(client, resumeRequest(url, { origin: url }))
+      assert.strictEqual(bare.status, 401, 'no cookie, nothing to resume')
+
+      yield* kernel.invoke(webRevoke, { id: signedIn.sessionId, confirm: true }).pipe(withInvocation(alice))
+      const revoked = yield* answer(client, resumeRequest(url, { origin: url, cookie }))
+      assert.strictEqual(revoked.status, 401, 'a revoked session resumes nothing')
+      assert.match(revoked.headers['set-cookie'] ?? '', /^__Host-notrecode-session=;.*Max-Age=0/, 'and the dead cookie is cleared')
     }),
   )
 })

@@ -79,6 +79,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   Answered: { value: Schema.Json },
   /**
+   * The page's first-run card (`shell.first-run`): `open` while it still holds the starter tasks back
+   * (`thread.composer`'s `firstRun`), and `dismissed` once the person skipped it, so a remount keeps it away.
+   */
+  FirstRunChanged: { open: Schema.Boolean, dismissed: Schema.Boolean },
+  /**
    * Something in the panel failed while it may be out of sight (a terminal's shell exited non-zero): a hidden panel is
    * marked until it is shown (the bottom panel's status item flashes a dot), as VS Code marks a terminal that exited.
    */

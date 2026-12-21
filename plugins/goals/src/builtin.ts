@@ -27,6 +27,11 @@ const GoalsConfig = Schema.Struct({
   retryFailedChecks: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Also rerun checks that failed outright (a known flaky suite). Default false: a red check is a red goal.',
   }),
+  /** Wake an active goal whose last round is older than staleAfterMinutes when its thread runs no turn. Default true. */
+  staleSweep: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Wake an active goal whose last round is older than staleAfterMinutes when its thread runs no turn. Default true.',
+    default: true,
+  }),
 })
 type GoalsConfig = typeof GoalsConfig.Type
 

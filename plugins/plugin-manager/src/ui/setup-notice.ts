@@ -1,16 +1,12 @@
-import { UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
-import { Schema } from 'effect'
 import { css } from '@notrecode/design/css'
+import type { Html } from '@effect/ui/html'
 
 /**
  * What a page reached from another machine says when the installation cannot run a thread yet: the one required setup
  * step that is missing, why it matters, and the command that does it on the host, instead of a bare "finish setup"
  * (the owner's 2026-12-02 review). The steps are the host's own shell work, so the page names them and never runs them.
- * Loaded only on such a page.
+ * Drawn only on such a page.
  */
-
-const SetupNoticeProps = Schema.Struct({ title: Schema.String, hint: Schema.String, command: Schema.String })
 
 const styles = {
   card: css.class({
@@ -42,25 +38,13 @@ const styles = {
   }),
 }
 
-const SetupNoticeDef = Html.component({
-  name: 'SetupNotice',
-  props: SetupNoticeProps,
-  model: Schema.Null,
-  message: UiSchema.TaggedEnum({}),
-  events: UiSchema.TaggedEnum({}),
-})
-
-export const SetupNotice = SetupNoticeDef.make({
-  init: $ => $.set(null),
-  update: {},
-  view: h =>
-    h.div
-      .class(styles.card)
-      .attr('data-remote-setup', '')
-      .attr('role', 'status')
-      .children(
-        h.p.class(styles.title).children(h.span.class(styles.mark).attr('aria-hidden', 'true'), h.props.title),
-        h.p.class(styles.hint).children(h.props.hint),
-        h.p.class(styles.hint).children('On the host, run ', h.code.class(styles.command).children(h.props.command)),
-      ),
-})
+export const setupNotice = <M>(h: Html.H<M>, props: { readonly title: string; readonly hint: string; readonly command: string }) =>
+  h.div
+    .class(styles.card)
+    .attr('data-remote-setup', '')
+    .attr('role', 'status')
+    .children(
+      h.p.class(styles.title).children(h.span.class(styles.mark).attr('aria-hidden', 'true'), props.title),
+      h.p.class(styles.hint).children(props.hint),
+      h.p.class(styles.hint).children('On the host, run ', h.code.class(styles.command).children(props.command)),
+    )

@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tracesActivity } from './activity.ts'
 import { analyticsOperations, analyticsSkills, operationAnalytics, skillAnalytics } from './analytics.ts'
-import { reportHealth } from './health-contracts.ts'
+import { healthReport, reportHealth } from './health-contracts.ts'
 import { inspectRun } from './inspector.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
 import { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from './trace-store.ts'
@@ -63,8 +63,8 @@ const storeHealth = (report: ReturnType<typeof healthFrom>) => (outcome: TraceSt
 const isDatabaseSpan = (span: FinishedSpan) =>
   span.attributes.has('db.query.text') || span.attributes.has('db.operation.name') || span.attributes.has('db.system.name') || span.name === 'sql.transaction'
 
-/** The reads this plugin serves: a call that reads the store is not traced into it (see `spanContribution`). */
-const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id, analyticsOperations.id, analyticsSkills.id]
+/** The reads this plugin serves, and the failure reports its own exporters raise: never traced into the store. */
+const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id, analyticsOperations.id, analyticsSkills.id, healthReport.id]
 
 const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean): SpanExporter => ({
   export: span => {

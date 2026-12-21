@@ -82,6 +82,41 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE trace_hourly_tagged RENAME TO trace_hourly`
     }),
   },
+  {
+    id: '005_trace_hourly_error_tag_key',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // The upsert names every natural-key column in its conflict target; a table an older generation or a restored
+      // ledger left on the pre-004 key rejects that statement at prepare time, so the physical key is checked and rebuilt.
+      const columns = yield* sql<{ readonly name: string; readonly pk: number }>`PRAGMA table_info(trace_hourly)`
+      const key = columns
+        .filter(column => column.pk > 0)
+        .toSorted((left, right) => left.pk - right.pk)
+        .map(column => column.name)
+      const expected = ['hour', 'operation_id', 'caller', 'subject', 'error_tag']
+      if (key.length === expected.length && expected.every((name, index) => key[index] === name)) return
+      const hasErrorTag = columns.some(column => column.name === 'error_tag')
+      yield* sql`CREATE TABLE trace_hourly_rekeyed (
+        hour INTEGER NOT NULL,
+        operation_id TEXT NOT NULL,
+        caller TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        error_tag TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        failures INTEGER NOT NULL,
+        last_us INTEGER NOT NULL,
+        PRIMARY KEY (hour, operation_id, caller, subject, error_tag)
+      ) WITHOUT ROWID`
+      if (hasErrorTag)
+        yield* sql`INSERT INTO trace_hourly_rekeyed (hour, operation_id, caller, subject, error_tag, calls, failures, last_us)
+          SELECT hour, operation_id, caller, subject, error_tag, calls, failures, last_us FROM trace_hourly`
+      if (!hasErrorTag)
+        yield* sql`INSERT INTO trace_hourly_rekeyed (hour, operation_id, caller, subject, error_tag, calls, failures, last_us)
+          SELECT hour, operation_id, caller, subject, '', calls, failures, last_us FROM trace_hourly`
+      yield* sql`DROP TABLE trace_hourly`
+      yield* sql`ALTER TABLE trace_hourly_rekeyed RENAME TO trace_hourly`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {

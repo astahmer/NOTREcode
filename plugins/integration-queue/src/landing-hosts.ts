@@ -1,4 +1,4 @@
-import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
  * Transport (integration-queue-step2 S5): whether a lander can land, decision for decision as `landq.sh probe_lander`.
@@ -37,6 +37,49 @@ export interface LanderHost {
   /** True for `local` or this host's own name: the probe runs here, without ssh. */
   readonly local: boolean
 }
+
+/** One fleet host the queue may land on: the typed plugin form of a `host <name>,ssh=…,config=…,cmd=…` line. */
+const absolutePath = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+  description: 'Absolute path, with no `..` segment.',
+})
+
+/** A host name or ssh alias: letters, digits, dot, dash and underscore, starting with a letter or digit. */
+export const FleetHostName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u)).annotate({
+  description: 'Host name or ssh alias: letters, digits, dot, dash and underscore, starting with a letter or digit.',
+})
+
+export const FleetHost = Schema.Struct({
+  name: FleetHostName,
+  ssh: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256), Schema.isPattern(/^[^\s,]+$/u)).annotate({
+      description: 'Ssh destination (alias or user@host); defaults to the host name.',
+    }),
+  ),
+  config: Schema.optionalKey(absolutePath.annotate({ description: 'Absolute path of the host’s lander.conf.' })),
+  command: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_096), Schema.isPattern(/^[^\r\n]+$/u)).annotate({
+      description: 'The host’s land command (`bash …/land-git.sh`); defaults to the fleet command.',
+    }),
+  ),
+})
+export type FleetHost = typeof FleetHost.Type
+
+/** A resolved host candidate: every field a probe or an ssh needs, with the defaults applied. */
+export interface QueueHost {
+  readonly name: string
+  readonly ssh: string
+  /** The host's lander.conf path and land command; empty when its line names none (the probe says what to write). */
+  readonly config: string
+  readonly command: string
+}
+
+/** One `FleetHost` setting resolved with the fleet’s lander config and command fallbacks. */
+export const hostFromSetting = (input: { readonly host: FleetHost; readonly landerConfig: string; readonly landCommand: string }): QueueHost => ({
+  name: input.host.name,
+  ssh: input.host.ssh ?? input.host.name,
+  config: input.host.config ?? input.landerConfig,
+  command: input.host.command ?? input.landCommand,
+})
 
 /** How the probe reaches a host: a reachability check and one script in the host's login shell. */
 interface Transport {

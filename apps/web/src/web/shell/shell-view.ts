@@ -22,9 +22,9 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '@notrecode/threads/web/attachments'
 import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
-import { ConfigChild, islandChild, OnboardingChild, SetupNoticeChild, ShortcutsChild } from './children.ts'
+import { ConfigChild, islandChild, ShortcutsChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
-import { IslandHostMessage, OnboardingMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
+import { IslandHostMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
@@ -256,31 +256,15 @@ export const makeShellView = (options: ShellViewOptions) => {
           )
       : null
 
-  /** The host's missing required step, named on a page reached from another machine (`views/setup-notice-component.ts`). */
-  const hostSetup = (h: H, step: ShellModel['onboarding']['blocking']) =>
-    step === null
-      ? null
-      : h.div
-          .key(`setup:${step.title}`)
-          .children(SetupNoticeChild(h, { key: `setup:${step.title}`, props: { title: step.title, hint: step.hint, command: step.command ?? 'notre setup' } }))
-
-  /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
-  const onboardingCard = (h: H, model: ShellModel) => {
-    // Mounted before the page's own read lands, the card would read the checklist a second time.
-    if (model.onboarding.placed === 0 && model.onboarding.error === '') return h.div.key('onboarding:unread').attr('id', 'onboarding-island').children()
-    if (model.onboarding.complete || model.onboarding.dismissed) return h.div.key('onboarding:done').attr('id', 'onboarding-island').children()
+  /** The first-run card: the slot's island reads the checklist, and the shell keeps the page's own gating. */
+  const onboardingCard = (h: H, model: ShellModel, panel: string) => {
     const compact = model.threadTitles.length > 0
-    const key = `onboarding:${model.onboarding.placed}:${compact ? 'line' : 'card'}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
+    const input = { compact: String(compact), remote: 'false', dismissed: String(model.firstRun.dismissed) }
+    const key = `${panel}:onboarding:${compact ? 'line' : 'card'}`
     return h.div
       .key(key)
       .attr('id', 'onboarding-island')
-      .children(
-        OnboardingChild(h, {
-          key,
-          props: { report: model.onboarding.report, dismissed: model.onboarding.dismissed, compact },
-          onEmit: () => ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Dismissed() }),
-        }),
-      )
+      .children(slot(h, model, { name: shellSlots.firstRun, input, key }))
   }
 
   /** The header chips past their budget, drawn at the top of the thread's ⋯ menu: the start group's, then the end group's. */
@@ -441,8 +425,9 @@ export const makeShellView = (options: ShellViewOptions) => {
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
         if (setup === 'none') return null
-        if (setup === 'host') return model.onboarding.visible ? hostSetup(h, model.onboarding.blocking) : null
-        return isCurrent ? onboardingCard(h, model) : h.p.class(settingsNote).children('Type below to start this thread.')
+        if (setup === 'host')
+          return slot(h, model, { name: shellSlots.firstRun, input: { compact: 'false', remote: 'true', dismissed: 'false' }, key: `${panel}:onboarding-host` })
+        return isCurrent ? onboardingCard(h, model, panel) : h.p.class(settingsNote).children('Type below to start this thread.')
       },
       landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),
       // The panel's three regions: settled by `resolveSlot` over the panel's own items, keyed by tab and thread so two
@@ -479,7 +464,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           when:
             threadId === ''
               ? {
-                  firstRun: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible ? 'done' : 'open',
+                  firstRun: setup !== 'host' && !model.firstRun.open ? 'done' : 'open',
                   ...(threadView.sending === null ? { [threadScope.param]: threadScope.draft } : {}),
                 }
               : regionWhen(name),
@@ -1019,6 +1004,8 @@ export const makeShellView = (options: ShellViewOptions) => {
             core: {
               // DSH's tooltips for icon-only controls: one bubble for the page (`tips.ts`).
               'core:tips': () => TipsHostChild(h, { key: 'tips' }),
+              // The first visit's hand-over: its island reads the checklist and opens the setup page when it should.
+              'core:first-visit': () => slot(h, model, { name: shellSlots.firstVisit, input: {}, key: 'first-visit' }),
               // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
               // to the control that opened it when it closes (the sections arrive as the frame's slot).
               'core:settings': () =>

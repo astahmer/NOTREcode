@@ -47,6 +47,7 @@ const fixture = Effect.gen(function* () {
     lineFiles: (_host, branch) => Effect.succeed(Option.some(`${branch}.ts`)),
     probeBad: () => Effect.succeed(false),
     ownerAlive: () => Effect.succeed(false),
+    stopOwner: owner => note(`stop ${owner}`),
     importLegacy: Effect.void,
     expire: Effect.void,
     tick: note('tick'),
@@ -115,7 +116,7 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('leaves a live consumer alone and takes a dead one over, requeueing what it left running', () =>
+  it.live('leaves a live consumer alone and takes a dead one over, stopping its gates and requeueing what it left running', () =>
     Effect.gen(function* () {
       const t = yield* fixture
       const lock = t.path.join(t.directory, 'consumer.lock')
@@ -123,12 +124,16 @@ describe('the landing consumer', () => {
       yield* t.fs.writeFileString(t.path.join(lock, 'owner'), '123 there 0 landq run\n')
       const alive = yield* t.consumer({ ownerAlive: () => Effect.succeed(true) })
       assert.deepStrictEqual(yield* alive.run(), Option.some('123 there 0 landq run'))
+      assert.notInclude(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
       const { seq } = yield* t.ledger.enqueue('a', 'me')
       yield* t.ledger.append(seq, 'a', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+      yield* t.fs.writeFileString(t.path.join(t.directory, 'lane2'), 'cachyos\t1797887482\t9:b\n')
       const dead = yield* t.consumer({})
       assert.isTrue(Option.isNone(yield* dead.run()))
       const rows = yield* t.details('a')
       assert.deepStrictEqual(rows.slice(2), ['queued requeued: consumer 123 there gone', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
+      assert.include(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
+      assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane2')), 'idle\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

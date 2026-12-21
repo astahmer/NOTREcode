@@ -32,12 +32,18 @@ describe('a @backlog: mention', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Ship the strip', body: 'Tiles of 64 px that scroll.', status: 'todo' })
+          const aliasItem = yield* kernel.invoke(backlogCreate, { title: 'Alias only', body: 'Mentioned through @b:.', status: 'todo' })
           const thread = yield* kernel.invoke(threadsCreate, { title: 'mention' })
-          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `look at @backlog:${item.id} and @backlog:zzzz` }] })
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: `look at @backlog:${item.id}, @b:${aliasItem.id} and @backlog:zzzz` }],
+          })
           yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
           const prompt = JSON.stringify(seen[0]?.messages ?? [])
           assert.include(prompt, `The person mentioned backlog item b:${item.id}: Ship the strip`)
           assert.include(prompt, 'Tiles of 64 px that scroll.')
+          assert.include(prompt, `The person mentioned backlog item b:${aliasItem.id}: Alias only`)
+          assert.include(prompt, 'Mentioned through @b:.')
           assert.notInclude(prompt, 'backlog item b:zzzz')
           assert.notInclude(prompt, 'could not be resolved')
         }),

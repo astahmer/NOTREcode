@@ -95,6 +95,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [
         { operation: 'memory.list', reply: { ok: true, output: [] } },
+        { operation: 'memory.proposals', reply: { ok: true, output: [] } },
         { operation: 'tui.pair', reply: lease },
       ],
     },
@@ -112,6 +113,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [
         { operation: 'memory.list', reply: { ok: false, error: 'MemoryStorageFailure: database is locked — check the SQLite file' } },
+        { operation: 'memory.proposals', reply: { ok: true, output: [] } },
         { operation: 'tui.pair', reply: lease },
       ],
     },
@@ -122,6 +124,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [
         { operation: 'memory.list', reply: { ok: true, output: notes } },
+        { operation: 'memory.proposals', reply: { ok: true, output: [] } },
         { operation: 'tui.pair', reply: lease },
       ],
     },

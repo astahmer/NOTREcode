@@ -4,7 +4,6 @@ import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-
 import type { Panel } from '@notrecode/runtime-contracts/layout'
 import { Layer, Record } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
-import { ThemePart } from './theme-part.ts'
 
 /**
  * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them
@@ -18,15 +17,7 @@ pageSettingsForm.provide(loadConfig)
 // The palette's operation form, for a plugin's view that asks a person for a call's input (the Policies tester).
 pageOperationForm.provide(() => import('../views/operation-form-component.ts').then(module => module.OperationFormLive))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))
-/**
- * The first-run card: the setup steps, its theme step included, read the page's `PageThemeHost`.
- * The provide is the shell's own host layer, so the card's requirement stays the connection alone:
- * the shell draws it as a `Content`, and a core region item takes the connection, not the theme host.
- */
-const loadOnboarding = () => import('@notrecode/plugin-manager/web/onboarding').then(module => module.Onboarding.pipe(Component.provide(ThemePart.hostLayer)))
-export const OnboardingChild = Component.lazy('Onboarding', loadOnboarding)
 export const PaletteChild = Component.lazy('Palette', () => import('../views/palette-component.ts').then(module => module.PaletteBody))
-export const SetupNoticeChild = Component.lazy('SetupNotice', () => import('../views/setup-notice-component.ts').then(module => module.SetupNotice))
 
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
 const paramsText = (params: Panel['params']): Record.ReadonlyRecord<string, string> =>

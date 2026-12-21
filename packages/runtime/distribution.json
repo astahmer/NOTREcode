@@ -134,6 +134,7 @@
     "@notrecode/watchtower",
     "@notrecode/web-app",
     "@notrecode/web-auth",
+    "@notrecode/web-preferences",
     "@notrecode/web-tools",
     "@notrecode/webmcp",
     "@notrecode/whiteboard",

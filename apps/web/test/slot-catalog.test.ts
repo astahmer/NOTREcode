@@ -104,4 +104,9 @@ describe('slotCatalog', () => {
     assert.strictEqual(new Set(names).size, names.length)
     for (const entry of slotCatalog) assert.isAbove(entry.what.length, 0, entry.name)
   })
+
+  it('lists the shell setup slots with the params their items read', () => {
+    assert.deepStrictEqual(slotCatalog.find(entry => entry.name === 'shell.first-run')?.params, ['compact', 'remote', 'dismissed'])
+    assert.deepStrictEqual(slotCatalog.find(entry => entry.name === 'shell.first-visit')?.params, [])
+  })
 })

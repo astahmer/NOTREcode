@@ -71,7 +71,11 @@ const drive = (start: Model) => {
   }
 }
 
-const loaded = (query: string, files: ReadonlyArray<string>) => ({ _tag: 'MentionsLoaded' as const, thread: 't1', query, files, error: '' })
+const loaded = (
+  query: string,
+  files: ReadonlyArray<string>,
+  backlog: ReadonlyArray<{ readonly id: string; readonly title: string; readonly status: string }> = [],
+) => ({ _tag: 'MentionsLoaded' as const, thread: 't1', query, files, backlog, error: '' })
 
 describe('the TUI composer @ menu', () => {
   it('typing @ opens the menu, offers the other threads and the agents, and asks for the workspace paths', () => {
@@ -96,6 +100,47 @@ describe('the TUI composer @ menu', () => {
     tui.send(loaded('stale', ['gone/from-an-older-query.ts']))
     assert.notInclude(tui.screen, 'gone/from-an-older-query.ts')
     assert.notInclude(tui.screen, 'src/main.ts')
+  })
+
+  it('a @b: prefix lists backlog items and Enter inserts the @backlog: token', () => {
+    const tui = drive(base())
+    tui.type('see @b:ship')
+    tui.send(loaded('ship', [], [{ id: 'k3f9', title: 'Ship the strip', status: 'todo' }]))
+    assert.include(tui.screen, 'Ship the strip')
+    assert.deepStrictEqual(
+      MentionsMenu.rows(tui.model).map(row => [row.kind, row.target]),
+      [['backlog', 'k3f9']],
+    )
+    tui.press('return')
+    assert.strictEqual(tui.model.composer.text, 'see @backlog:k3f9 ')
+  })
+
+  it('a busy @ menu keeps every kind, the backlog included', () => {
+    const many = <A>(count: number, of: (index: number) => A) => Array.from({ length: count }, (_, index) => of(index))
+    const tui = drive(
+      base({
+        threads: [thread('t1', 'Fix the flaky watcher test', 5), ...many(6, index => thread(`x${index}`, `Other thread ${index}`, index))],
+        agents: many(6, index => ({
+          id: `agent-${index}`,
+          description: 'An agent.',
+          model: null,
+          systemPrompt: '',
+          tools: [],
+          approvalMode: 'inherit' as const,
+          maxSteps: 20,
+          isDefault: false,
+        })),
+      }),
+    )
+    tui.type('@')
+    tui.send(
+      loaded(
+        '',
+        many(6, index => `dir/file-${index}.ts`),
+        [{ id: 'k3f9', title: 'Ship the strip', status: 'todo' }],
+      ),
+    )
+    assert.strictEqual(MentionsMenu.rows(tui.model).at(-1)?.target, 'k3f9')
   })
 
   it('a typed kind narrows the list, and only paths are ever read', () => {

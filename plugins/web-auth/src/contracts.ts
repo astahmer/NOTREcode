@@ -363,6 +363,8 @@ export const webRedeem = defineOperation({
     address: Schema.optionalKey(Bounded(100)),
     /** The page's own browser id (`notrecode.device`): a guest removed from a link is refused there from the same browser. */
     browser: Schema.optionalKey(Bounded(128)),
+    /** The `Host` the code was presented on: a code minted for another origin is refused, and the session is bound to it. */
+    host: Schema.optionalKey(Bounded(255)),
   }),
   output: Schema.Struct({
     token: Schema.String,
@@ -378,6 +380,20 @@ export const webRedeem = defineOperation({
     thread: Schema.optionalKey(Schema.String),
   }),
   error: Schema.Union([WebFailure, WebRateLimited, GuestWaiting]),
+})
+
+export const webResume = defineOperation({
+  id: 'web.resume',
+  kind: 'mutation',
+  description:
+    'Answer the live browser session a token names, so a page whose storage was cleared signs back in from its HttpOnly cookie. The /web/resume route calls it; a revoked, expired, idle or other-origin token resumes nothing.',
+  input: Schema.Struct({
+    token: Bounded(100),
+    /** The `Host` the cookie came back on: a session bound to another origin resumes nothing. */
+    host: Schema.optionalKey(Bounded(255)),
+  }),
+  output: webRedeem.output,
+  error: WebFailure,
 })
 
 /**
@@ -557,6 +573,7 @@ export const webExtend = defineOperation({
 export const operations = [
   webLogin,
   webRedeem,
+  webResume,
   webSessions,
   webRevoke,
   webExtend,

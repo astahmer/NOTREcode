@@ -62,10 +62,21 @@ class LandingStatusView {
   }
 
   /** One sentence: whether anything drains the queue, and the one recovery command when nothing does. */
-  static consumer(input: { readonly owner: Option.Option<ConsumerOwner>; readonly alive: boolean; readonly pending: number; readonly now: number }) {
+  static consumer(input: {
+    readonly owner: Option.Option<ConsumerOwner>
+    readonly alive: boolean
+    readonly pending: number
+    readonly now: number
+    /** Seconds the oldest running batch has run, when past its budget plus the stale limit: a split batch, still the owner's work. */
+    readonly busy: Option.Option<number>
+  }) {
     if (Option.isSome(input.owner) && input.alive) {
       const age = Math.max(0, input.now - input.owner.value.beat)
-      return `alive (pid ${input.owner.value.pid} on ${input.owner.value.host}, lease ${String(age)}s old, ${String(input.pending)} lines pending)`
+      const where = `pid ${input.owner.value.pid} on ${input.owner.value.host}`
+      if (Option.isSome(input.busy)) {
+        return `busy (${where}, heartbeat ${String(age)}s old, a batch running ${String(input.busy.value)}s, ${String(input.pending)} lines pending)`
+      }
+      return `alive (${where}, lease ${String(age)}s old, ${String(input.pending)} lines pending)`
     }
     const stale = Option.map(input.owner, owner => ({
       idle: `; a stale lock is left by pid ${owner.pid} on ${owner.host} — bash landq.sh unlock clears it`,
@@ -76,13 +87,29 @@ class LandingStatusView {
     return `DEAD — ${String(input.pending)} lines pending${Option.match(stale, { onNone: () => '', onSome: s => s.dead })}, run: nohup bash landq.sh run >> landq/consumer.log 2>&1 &`
   }
 
-  /** `lane <n>: idle` or `lane <n>: <lander> (<elapsed>s) <seq:branch…>` from the per-lane files the consumer writes. */
-  static lane(n: number, text: string, now: number) {
+  /** The per-lane file the consumer writes: `<lander>\t<start epoch>\t<seq:branch…>`, or `idle`. */
+  static laneOf(text: string) {
     const [lander = '', start = '', seqs = ''] = (text.split('\n')[0] ?? '').split('\t')
-    if (lander === '' || lander === 'idle') return `lane ${String(n)}: idle`
-    const elapsed = /^\d+$/u.test(start) ? now - Number(start) : 0
+    return { lander, start, seqs, idle: lander === '' || lander === 'idle' }
+  }
 
-    return `lane ${String(n)}: ${lander} (${String(elapsed)}s) ${seqs}`
+  /** How far a batch split: each `BATCH_FAILED` line the gate printed, with the new reds it named. */
+  static splits(output: string) {
+    return output
+      .split('\n')
+      .filter(line => line.startsWith('BATCH_FAILED'))
+      .map(line => /\bnew=(\d+)/u.exec(line)?.[1] ?? '?')
+  }
+
+  /** `lane <n>: idle` or `lane <n>: <lander> (<elapsed>s) <seq:branch…>`, and the splits when its batch went red. */
+  static lane(input: { readonly n: number; readonly text: string; readonly now: number; readonly output: string }) {
+    const lane = LandingStatusView.laneOf(input.text)
+    if (lane.idle) return `lane ${String(input.n)}: idle`
+    const elapsed = /^\d+$/u.test(lane.start) ? input.now - Number(lane.start) : 0
+    const reds = LandingStatusView.splits(input.output)
+    const split = reds.length === 0 ? '' : ` — red ${String(reds.length)}x, bisecting (new reds ${reds.join(', then ')}), gate ${String(reds.length + 1)}`
+
+    return `lane ${String(input.n)}: ${lane.lander} (${String(elapsed)}s) ${lane.seqs}${split}`
   }
 }
 
@@ -109,19 +136,38 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     text => LedgerFormat.latest(LedgerFormat.rows(text)),
   )
 
-  /** The shell's `owner_alive`. */
+  /**
+   * The shell's `owner_alive`: its pid runs and its heartbeat is fresh. A batch's age never makes it dead: a batch that
+   * splits runs one gate per half, and each lane kills its own gate past the budget (2026-12-21: a 1300 s split batch
+   * read as DEAD, a second consumer took the lease and requeued a line that had just gone READY).
+   */
   const alive = Effect.fn('landing consumer alive')(function* (candidate: Option.Option<ConsumerOwner>) {
     if (Option.isNone(candidate)) return false
     const current = candidate.value
     if (!(yield* input.probes.alive(current.host, current.pid))) return false
-    const now = yield* nowSeconds
-    if (now - current.beat > input.limits.heartbeatStaleSeconds) return false
-    const overdue = Array.some(
-      Array.filter(yield* latest, row => row.state === 'running'),
-      row => now - epochOf(row.at) > input.limits.maxSelectedSeconds + input.limits.heartbeatStaleSeconds,
-    )
 
-    return !overdue
+    return (yield* nowSeconds) - current.beat <= input.limits.heartbeatStaleSeconds
+  })
+
+  /** The oldest running batch's age when it is past the budget plus the stale limit. */
+  const busy = (rows: ReadonlyArray<LedgerRow>, now: number) => {
+    const ages = Array.map(
+      Array.filter(rows, row => row.state === 'running'),
+      row => now - epochOf(row.at),
+    )
+    const oldest = Math.max(0, ...ages)
+
+    return oldest > input.limits.maxSelectedSeconds + input.limits.heartbeatStaleSeconds ? Option.some(oldest) : Option.none<number>()
+  }
+
+  /** The gate output of the lane's current batch: `.out.lane<n>.<start millis>`, written as the batch starts. */
+  const laneOutput = Effect.fn('landing lane output')(function* (n: number, start: string) {
+    const prefix = `.out.lane${String(n)}.${start}`
+    const names = yield* fs.readDirectory(input.directory).pipe(Effect.orElseSucceed(() => []))
+    const name = Array.findLast(names, found => start !== '' && found.startsWith(prefix))
+    if (Option.isNone(name)) return ''
+
+    return Option.getOrElse(yield* read(name.value), () => '')
   })
 
   const snapshot = Effect.fn('landing status read')(function* () {
@@ -129,13 +175,15 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     const current = yield* owner
     const pending = Array.filter(rows, row => row.state === 'queued').length
     const now = yield* nowSeconds
-    const consumer = LandingStatusView.consumer({ owner: current, alive: yield* alive(current), pending, now })
+    const consumer = LandingStatusView.consumer({ owner: current, alive: yield* alive(current), pending, now, busy: busy(rows, now) })
     const lander = Option.getOrElse(yield* read('lander'), () => 'none\n').trim() || 'none'
     const skipped = Option.getOrElse(yield* read('lander.skipped'), () => '').trim()
     const lanes: Array<string> = []
     for (let n = 1; n <= input.lanes; n++) {
       const text = yield* read(`lane${String(n)}`)
-      if (Option.isSome(text)) lanes.push(LandingStatusView.lane(n, text.value, now))
+      if (Option.isNone(text)) continue
+      const output = yield* laneOutput(n, LandingStatusView.laneOf(text.value).start)
+      lanes.push(LandingStatusView.lane({ n, text: text.value, now, output }))
     }
 
     const versions = Option.getOrElse(yield* read(FleetVersionRules.file), () => '')

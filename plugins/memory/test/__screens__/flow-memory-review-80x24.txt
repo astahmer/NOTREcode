@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│ ┌─ Memory · review · 5 ────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │   ◇ Keep answers short and lead with t… feedback · personal              │ │
+│ │   ◇ staging deploys from the main bran… project · project                │ │
+│ │   ◇ Staging deploys from the main bran… project · project                │ │
+│ │ › archive Staging deploys from the mai… Same text as a newer note.       │ │
+│ │   shorten Keep answers short and lead … Long; its first sentences carry… │ │
+│ │ [n] Add a note  [a] Apply twice  [s] Skip  [/] filter  [esc] close       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

@@ -59,6 +59,10 @@ export const Note = Schema.Struct({
   archiveReason: Schema.optionalKey(Schema.String),
   /** True when a person pinned the note: purify passes leave it alone. Absent when not pinned. */
   pinned: Schema.optionalKey(Schema.Boolean),
+  /** How many times a digest showed the note or a search returned it. Absent when the note was never used. */
+  uses: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** When a digest showed the note or a search returned it, in epoch millis. Absent when the note was never used. */
+  lastUsedAt: Schema.optionalKey(Millis),
 })
 export type Note = typeof Note.Type
 
@@ -275,6 +279,9 @@ const changeActions = ['archive', 'rewrite', 'shorten', 'merge'] as const
 const ChangeAction = Schema.Literals(changeActions)
 type ChangeAction = typeof ChangeAction.Type
 
+/** A file a change cites, with the sha256 (hex) of its blob content at the checked commit. */
+const Evidence = Schema.Array(Schema.Struct({ path: Schema.String, sha256: Schema.String }))
+
 export const ProposedChange = Schema.Struct({
   action: ChangeAction.annotate({ description: 'archive, rewrite, shorten or merge.' }),
   notes: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(8)).annotate({
@@ -282,6 +289,10 @@ export const ProposedChange = Schema.Struct({
   }),
   text: Schema.optionalKey(NoteText).annotate({ description: 'The new text for rewrite, shorten and merge; absent for archive.' }),
   reason: NonEmptyText(300).annotate({ description: 'Why, in one line the reviewer reads next to the change.' }),
+  evidence: Schema.optionalKey(Evidence).annotate({
+    description:
+      'The files the change cites that still exist at the checked commit, each with its path and the sha256 (hex) of its blob content there; a deleted path has no entry.',
+  }),
 })
 export type ProposedChange = typeof ProposedChange.Type
 
@@ -304,6 +315,8 @@ export const ProposalItem = Schema.Struct({
   /** The note a rewrite, shorten or merge wrote once applied. */
   result: Schema.NullOr(Schema.String),
   decidedAt: Schema.NullOr(Millis),
+  /** The files the change cites that still existed at the checked commit, each with its path and the sha256 (hex) of its content. */
+  evidence: Schema.optionalKey(Evidence),
 })
 export type ProposalItem = typeof ProposalItem.Type
 
@@ -352,7 +365,7 @@ export const memoryPurify = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed. Pinned notes and notes in an open proposal are skipped. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed, and merge two notes of one scope and kind that share most of their words. Pinned notes and notes in an open proposal are skipped. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description:

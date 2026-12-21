@@ -8,15 +8,15 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Memory · personal · 4 ────────────────────────────────────────────────────────────────┐              │
+│              ┌─ Memory · personal · 5 ────────────────────────────────────────────────────────────────┐              │
 │              │ / filter                                                                               │              │
 │              │ › ◇ Explain the fix before applying it, then a… user · personal · #style               │              │
 │              │   ◇ Never reach for `as unknown as`.            project · project · notrecode · #anti… │              │
 │              │   ◇ The Effect 4.1 reference checkout is ~/.re… reference · project · notrecode · #ef… │              │
 │              │   ◇ A review names the file and the line, neve… feedback · team · #review · #team      │              │
+│              │   No change waiting for review                  run notre memory clean                 │              │
 │              │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close                             │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │

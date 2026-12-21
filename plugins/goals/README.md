@@ -39,6 +39,7 @@ are in the runtime's `@default` client exposure (the goal row above the composer
 | `goals.continue` | mutation     | Internal (the goal trigger's action): account the turn that ended, then start the next round or stop.                                                                                                                                                                                                                              |
 | `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                                                                                                                                      |
 | `goals.brief`    | query        | Internal: `{ threadId }` → `{ text \| null }`, the `<goals>` block a turn opens with (its open goal, then its delegated threads') or `null` when none is open. `agent-runtimes` prepends it to every CLI turn's prompt.                                                                                                            |
+| `goals.sweep`    | mutation     | Internal: fires the trigger of every active goal whose last round is older than `staleAfterMinutes` and whose thread runs no turn, so an idle lead wakes and continues its goal. The plugin runs it on a timer.                                                                                                                    |
 
 ```sh
 notre goals create <thread> --objective 'Ship the release notes.' --max-rounds 10
@@ -68,6 +69,10 @@ notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '
 3. A person's turn in between counts as engagement: it resets the idle counter and still continues the goal.
 4. `goals.create`, `goals.resume` and a reopening `goals.extend` start a round through `triggers.fire` on the goal's own
    trigger, so budgets, the trigger's history and its rate limit see it like any other round.
+5. A stale active goal (no round for `staleAfterMinutes`, no turn running on its thread) is woken by the plugin's
+   `goals.sweep` timer, through the same trigger: an idle lead gets its next round without waiting for a turn that never
+   comes. A paused, blocked or completed goal is never swept, and a goal still waiting on its plan fires once and is
+   deduped until a round moves its last-round key.
 
 **Restart.** The goal, its counters and the last turn it accounted are rows; the trigger's cursor is durable. The
 `goal.turns` source first looks at the thread's newest turn when it starts, so a turn that ended while no supervisor
@@ -88,7 +93,8 @@ they are not loaded (once per thread: loaded tools stay loaded). An agent with i
 `plugins.builtin.goals.config` (built-in `goals`, on by default: two tables are migrated at boot, nothing runs until a
 goal exists): `defaultMaxRounds` (20), `blockedAfterRounds` (3, DSH `blockedAfterConsecutiveRounds`), `stallRounds` (3,
 goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `staleAfterMinutes` (120, how long
-a goal may take no round before `goals.brief` calls it `stalled` in a turn's prompt), `stallAdvice` (`off`).
+a goal may take no round before `goals.brief` calls it `stalled` and the sweep wakes it), `stallAdvice` (`off`),
+`staleSweep` (true, the timer that wakes a stale goal; off turns it off).
 
 `stallAdvice: 'decide'` asks `decide.ask` — by operation id, so nothing here depends on the decide plugin — whether
 meaningful progress occurred, on the round that first reaches the stall threshold and at most once per stall episode (a
@@ -155,6 +161,8 @@ default because it spends model tokens on every stall.
     `idle` history line records its reason) and the goal stalls on the round after; a judge whose answer no verdict can
     be read from, and the default `off`, both stall on time and the second asks nobody; a deferred stall at the round
     limit blocks on `round-limit` instead of running another round.
+13. `goals.sweep`: an active goal older than `staleAfterMinutes` with no running turn starts its next round; a fresh goal
+    and a paused goal are left alone.
 
 Also `apps/cli/test/goals.test.ts` (recorded session), `plugins/goals/test/goals.system.test.ts` (desktop and phone
 screenshots `apps/web/artifacts/{desktop,phone}-goal-*.png`) and the TUI screen `thread-goal`.

@@ -18,10 +18,14 @@ const isBinaryName = (name: string) => binaryExtensions.has(name.slice(name.last
 
 /**
  * The path a mention names: `@file:src/main.ts`, the token a web or TUI composer inserts, is the file `@src/main.ts`
- * is, and `token` escapes a space and a `%`. A `thread:` or `agent:` token names no path: the loop resolves it.
+ * is, and `token` escapes a space and a `%`. Any other `<kind>:` token (`thread:`, `agent:`, `backlog:`, `skill:`…)
+ * names no path: the loop or its plugin resolves it.
  */
+const mentionKindPrefix = /^([a-z][a-z0-9-]{0,23}):/u
+
 const mentionedFile = (raw: string): string | undefined => {
-  if (/^(?:thread|agent):/u.test(raw)) return undefined
+  const kind = mentionKindPrefix.exec(raw)?.[1]
+  if (kind !== undefined && kind !== 'file') return undefined
   const file = /^file:(.+)$/u.exec(raw)?.[1]
   return (file ?? raw).replaceAll('%20', ' ').replaceAll('%25', '%')
 }
@@ -92,20 +96,22 @@ export const expandMentions = Effect.fn('expand mentions')(function* (options: {
   }
 })
 
-/** How many rows one Tab offers across every kind: a menu, not a listing, and one read per Tab. */
+/** How many rows one source reads for a Tab: a menu, not a listing, and one read per Tab. */
 export const mentionLimit = 50
 
 /**
  * The `@` completion rows for what is typed: the workspace paths `fs.mentions` ranked for the query, this project's
- * threads by title or id, and the agents by id — each as the token a web or TUI composer inserts (`Mentions.token`), so a
- * picked row resolves exactly like a pasted one. Files first: `mentionKinds` order. `ranked` rows are already matched by
- * the source, so the editor only prefix-matches a label or a target.
+ * threads by title or id, the agents by id and the backlog items by title or ref — each as the token a web or TUI
+ * composer inserts (`Mentions.token`), so a picked row resolves exactly like a pasted one. Files first, then threads,
+ * agents and backlog; no total cut drops the last kind on a busy installation. `ranked` rows are already matched by the
+ * source, so the editor only prefix-matches a label or a target.
  */
 export const mentionCandidates = (options: {
   readonly kind: string | null
   readonly files: ReadonlyArray<string>
   readonly threads: ReadonlyArray<{ readonly id: string; readonly title: string }>
   readonly agents: ReadonlyArray<{ readonly id: string }>
+  readonly backlog?: ReadonlyArray<{ readonly id: string; readonly title: string }>
 }): ReadonlyArray<MentionCandidate> => {
   const everyKind = options.kind === null
   const rows: ReadonlyArray<MentionCandidate> = [
@@ -123,6 +129,14 @@ export const mentionCandidates = (options: {
     ...(everyKind || options.kind === 'agent'
       ? options.agents.map(agent => ({ token: Mentions.token({ kind: 'agent', target: agent.id }), label: agent.id, target: agent.id, ranked: false }))
       : []),
+    ...(everyKind || options.kind === 'backlog'
+      ? (options.backlog ?? []).map(item => ({
+          token: Mentions.token({ kind: 'backlog', target: item.id }),
+          label: item.title,
+          target: item.id,
+          ranked: false,
+        }))
+      : []),
   ]
-  return rows.slice(0, mentionLimit)
+  return rows
 }

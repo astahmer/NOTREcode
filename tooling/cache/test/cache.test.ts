@@ -222,6 +222,21 @@ describe('runTask', () => {
       ).pipe(Effect.provide(layer)),
     20_000,
   )
+  it.effect(
+    'a failure carries its whole output: the static diff reads every finding, not the last 40 lines (#2874)',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const noisy: Task = { ...task, name: 'noisy', command: ['node', '-e', 'for (let n = 1; n <= 60; n++) console.log(`finding ${n}`); process.exit(1)'] }
+          const outcome = yield* runTask({ task: noisy, context: repo.context })
+          assert.isFalse(outcome.ok)
+          assert.include(outcome.detail, 'finding 1\n')
+          assert.include(outcome.detail, 'finding 60')
+        }),
+      ).pipe(Effect.provide(layer)),
+    20_000,
+  )
 })
 
 describe('signed entries', () => {

@@ -41,19 +41,20 @@ exit 0
 EOF
 chmod +x "$T/bin/"*
 # M3's answers, as static_shadow would leave them: lint pass, typecheck unknown, features refuse.
-run() { # run <LAND_STATIC_DIFF> → RC, REDS and GATETIME lines in $T/out
+run() { # run <LAND_STATIC_DIFF> [members] → RC, REDS, FAILGATE, FAILLINE and GATETIME lines in $T/out
   rm -f "$G"/*.m3 "$G"/*.m3.rc "$G"/*.rc
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G LAND_STATIC_DIFF=$1 bash -c '
     . "$1"
-    MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo 1 >"$G/tests.ran"; echo unit ran; }
+    read -ra MEMBERS <<<"$2"; TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    # A batch fails fast: its unit run outlasts the red static step, so the gate ends it.
+    unit_tests() { [ "${#MEMBERS[@]}" -gt 1 ] && sleep 30; echo 1 >"$G/tests.ran"; echo unit ran; }
     static_shadow() {
       echo 0 >"$G/lint.m3.rc"; echo "static-diff lint: pass — 0 new, 0 resolved, 1 same" >"$G/lint.m3"
       echo 3 >"$G/typecheck.m3.rc"; echo "static-diff typecheck: unknown — no base-status record" >"$G/typecheck.m3"
       echo 1 >"$G/features.m3.rc"; echo "static-diff features: refuse — 1 new, 0 resolved, 0 same" >"$G/features.m3"
     }
     gates; rc=$?
-    printf "RC=%s\nREDS=%s\nGATETIME=%s\n" "$rc" "${REDS:-}" "${GATETIME:-}"' _ "$LG" >"$T/out" 2>&1
+    printf "RC=%s\nREDS=%s\nFAILGATE=%s\nFAILLINE=%s\nGATETIME=%s\n" "$rc" "${REDS:-}" "${FAILGATE:-}" "${FAILLINE:-}" "${GATETIME:-}"' _ "$LG" "${2:-one}" >"$T/out" 2>&1
 }
 val() { sed -n "s/^$1=//p" "$T/out" | head -1; }
 run enforce
@@ -73,6 +74,10 @@ esac
 EOF
 run enforce
 check "a gate whose only red M3 excuses is ready" '[ "$(val RC)" = 0 ] && [ -z "$(val REDS)" ]'
+# 2026-12-21 (#2874, #2875): in a batch the excused red still ended the unit run, and "tests did not run" refused both
+# lines as a host failing three times. Main's red is named instead, and the queue requeues without a retry.
+run enforce "one two"
+check "a batch stopped only by main's static red names main, not the host" '[ "$(val RC)" = 1 ] && [ "$(val FAILGATE)" = host ] && val FAILLINE | grep -q "^main red: lint "'
 [ "$fail" -gt 0 ] && { echo "--- out"; cat "$T/out"; }
 echo "static-excuse-stub: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -121,6 +121,36 @@ describe('paired device', () => {
     }),
   )
 
+  scenario('a token signed in on one origin is refused on another', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
+      assert.isTrue(Option.isSome(yield* credentials(phone.token, { host: 'MAC.tail0000.ts.net' })), 'the origin it signed in on')
+      assert.isTrue(Option.isNone(yield* credentials(phone.token, { host: '192.168.1.44:7340' })), 'a token copied to another origin')
+    }),
+  )
+
+  scenario('a code presented on a host it was not minted for matches nothing and stays usable on its own origin', kernel =>
+    Effect.gen(function* () {
+      const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin, device: true }).pipe(withInvocation(owner))
+      const rebound = yield* Effect.exit(kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.9', host: 'rebound.example:7340' }))
+      assert.isTrue(rebound._tag === 'Failure', 'a page that rebinds its own name to this server cannot redeem')
+      const phone = yield* kernel.invoke(webRedeem, { code: codeOf(minted.link), address: '100.64.0.7', host: 'mac.tail0000.ts.net' })
+      assert.isString(phone.token, 'the refused attempt did not spend the code')
+    }),
+  )
+
+  scenario('carrying a paired phone to the same origin twice keeps one sign-in there', (kernel, credentials) =>
+    Effect.gen(function* () {
+      const phone = yield* pair(kernel)
+      const first = yield* carry(kernel, phone.sessionId)
+      const second = yield* carry(kernel, phone.sessionId)
+      assert.isTrue(Option.isNone(yield* credentials(first.token)), 'the earlier carry to that origin ends')
+      assert.isTrue(Option.isSome(yield* credentials(second.token)), 'the latest carry holds')
+      assert.isTrue(Option.isSome(yield* credentials(phone.token)), 'the phone itself stays paired')
+    }),
+  )
+
   scenario('a desktop browser that pairs a phone is not signed out with it', (kernel, credentials) =>
     Effect.gen(function* () {
       const minted = yield* kernel.invoke(webLogin, { origin: tailnetOrigin }).pipe(withInvocation(owner))
@@ -145,5 +175,35 @@ describe('paired device', () => {
         assert.isTrue(Option.isNone(yield* credentials(phone.token)), 'a token sent in the clear keeps the idle window')
       }),
     { allowInsecureOrigins: ['192.168.1.44:7340'] },
+  )
+
+  it.effect('lowering deviceDays shortens the phones already paired, not only the next ones', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-auth.db')
+      yield* TestClock.setTime(start)
+      const { unused, used } = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([webAuthPlugin({})])
+        const unused = yield* pair(kernel)
+        const used = yield* pair(kernel)
+
+        return { unused, used }
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([webAuthPlugin({ deviceDays: 7 })])
+        const credentials = yield* WebSessions.fromSql({ sql: yield* SqlClient.SqlClient, deviceDays: 7 })
+        yield* TestClock.adjust('3 days')
+        assert.isTrue(Option.isSome(yield* credentials(used.token)))
+        yield* TestClock.adjust('5 days')
+        assert.isTrue(Option.isNone(yield* credentials(unused.token)), 'eight days unused is past the lowered seven')
+        assert.isTrue(Option.isSome(yield* credentials(used.token)), 'a phone used three days ago still holds')
+
+        const listed = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(owner))
+        const row = listed.sessions.find(session => session.id === used.sessionId)
+        assert.isTrue((row?.expiresAt ?? Infinity) <= start + 8 * day + 7 * day, 'the listed end follows the lowered lifetime')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

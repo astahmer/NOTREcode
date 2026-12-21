@@ -51,6 +51,11 @@ interface RankedNote {
   readonly score: number
 }
 
+interface RenderedDigest {
+  readonly digest: Digest
+  readonly used: ReadonlyArray<string>
+}
+
 /** How much of a note the judge reads: enough to decide relevance, never the whole body. */
 const rerankEvidenceBytes = 2_000
 
@@ -137,29 +142,35 @@ export class MemoryScoring {
    * asked for a role says which scope to file that role's lessons under, so the agent chooses it explicitly.
    */
   static renderDigest(input: { readonly notes: readonly Note[]; readonly maxBytes: number; readonly role?: string | undefined }): Digest {
+    return MemoryScoring.renderDigestWithIds(input).digest
+  }
+
+  /** The rendered digest plus the ids of the notes that made it into the byte budget, for use accounting. */
+  static renderDigestWithIds(input: { readonly notes: readonly Note[]; readonly maxBytes: number; readonly role?: string | undefined }): RenderedDigest {
     const instruction = neutralize(Utf8.clip(digestInstruction, input.maxBytes))
-    if (input.notes.length === 0) return { text: '', bytes: 0, notes: 0, truncated: false }
+    if (input.notes.length === 0) return { digest: { text: '', bytes: 0, notes: 0, truncated: false }, used: [] }
     const roleLine =
       input.role === undefined || !input.notes.some(note => note.scope === `role:${input.role}`)
         ? undefined
         : `Notes for the ${input.role} role. File lessons about this role with scope role:${input.role}.`
     const lines: Array<string> = []
-    let used = 0
+    let usedBytes = 0
     const add = (line: string): boolean => {
       const size = Utf8.byteLength(line) + (lines.length === 0 ? 0 : 1)
-      if (used + size > input.maxBytes) return false
+      if (usedBytes + size > input.maxBytes) return false
       lines.push(line)
-      used += size
+      usedBytes += size
       return true
     }
-    if (!add(instruction)) return { text: instruction, bytes: Utf8.byteLength(instruction), notes: 0, truncated: true }
+    if (!add(instruction)) return { digest: { text: instruction, bytes: Utf8.byteLength(instruction), notes: 0, truncated: true }, used: [] }
     if (roleLine !== undefined) add(neutralize(roleLine))
-    let included = 0
+    const used: Array<string> = []
     for (const note of input.notes) {
       if (!add(noteLine(note))) break
-      included++
+      used.push(note.id)
     }
     const text = lines.join('\n')
-    return { text, bytes: Utf8.byteLength(text), notes: included, truncated: included < input.notes.length }
+
+    return { digest: { text, bytes: Utf8.byteLength(text), notes: used.length, truncated: used.length < input.notes.length }, used }
   }
 }

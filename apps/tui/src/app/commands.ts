@@ -35,6 +35,26 @@ const PendingQuestions = Schema.Array(PendingQuestion)
  */
 const mentionOperation = () => import('@notrecode/tools-core/contracts').then(module => module.fsMentions)
 
+/** The backlog items the mention menu offers, read through the contribution's own operation id. */
+const BacklogMentions = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, status: Schema.String })),
+})
+const decodeBacklogMentions = Schema.decodeUnknownEffect(BacklogMentions)
+const DeclaredMentionSource = Schema.Struct({
+  _tag: Schema.Literal('MentionSource'),
+  kind: Schema.String,
+  operation: Schema.String,
+})
+const decodeMentionSource = Schema.decodeUnknownOption(DeclaredMentionSource)
+const backlogOperationOf = (contributions: Schema.Json): string | undefined => {
+  if (!Array.isArray(contributions)) return undefined
+  for (const entry of contributions) {
+    const decoded = decodeMentionSource(entry)
+    if (Option.isSome(decoded) && decoded.value.kind === 'backlog') return decoded.value.operation
+  }
+  return undefined
+}
+
 /** A plugin screen whose module did not load: the banner names what failed and the fix, never a bare stack. */
 class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoadFailed', {
   message: Schema.String,
@@ -290,17 +310,40 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         )
         yield* emit({ _tag: 'SuggestionsLoaded', rows: rows.flat() })
       }),
-    // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does.
+    // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does. The
+    // backlog is optional (its plugin is off by default): it contributes no rows there, never an error on the menu.
     LoadMentions: (command): Effect.Effect<void, unknown> =>
-      Effect.flatMap(Effect.promise(mentionOperation), mentions =>
-        connection.invoke(mentions, { query: command.query, limit: 30 }).pipe(
-          Effect.map(listed => ({ _tag: 'MentionsLoaded', thread: command.thread, query: command.query, files: listed.paths, error: '' }) as const),
-          Effect.catch(error =>
-            Effect.succeed({ _tag: 'MentionsLoaded', thread: command.thread, query: command.query, files: [], error: describe(error) } as const),
-          ),
-          Effect.flatMap(emit),
-        ),
-      ),
+      Effect.gen(function* () {
+        const mentions = yield* Effect.promise(mentionOperation)
+        const backlogOperation = yield* connection.invokeEncoded('ui.contributions', {}).pipe(
+          Effect.map(backlogOperationOf),
+          Effect.orElseSucceed(() => undefined),
+        )
+        const [files, items] = yield* Effect.all(
+          [
+            connection.invoke(mentions, { query: command.query, limit: 30 }).pipe(
+              Effect.map(listed => ({ ok: true as const, paths: listed.paths })),
+              Effect.catch(error => Effect.succeed({ ok: false as const, error: describe(error) })),
+            ),
+            backlogOperation === undefined
+              ? Effect.succeed([])
+              : connection.invokeEncoded(backlogOperation, command.query === '' ? { limit: 30 } : { search: command.query, limit: 30 }).pipe(
+                  Effect.flatMap(decodeBacklogMentions),
+                  Effect.map(board => board.items),
+                  Effect.orElseSucceed((): ReadonlyArray<{ readonly id: string; readonly title: string; readonly status: string }> => []),
+                ),
+          ],
+          { concurrency: 2 },
+        )
+        yield* emit({
+          _tag: 'MentionsLoaded',
+          thread: command.thread,
+          query: command.query,
+          files: files.ok ? files.paths : [],
+          backlog: items,
+          error: files.ok ? '' : files.error,
+        })
+      }),
     // The plugins' status items as the layout reads them (`ui.statusItems`), by id, for the open thread: the budget and the
     // context share are items their plugins declare. A server without the layout serves none. An item offered hidden
     // (`hiddenByDefault`) stays off the line, as on the web bar, unless `tui.statusItems` names it; only then are the

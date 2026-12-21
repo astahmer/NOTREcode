@@ -10664,6 +10664,15 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
+  plugins/web-preferences:
+    dependencies:
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   plugins/web-tools:
     dependencies:
       '@effect/platform-node':

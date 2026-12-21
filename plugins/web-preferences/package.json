@@ -1,0 +1,17 @@
+{
+  "name": "@notrecode/web-preferences",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts"
+  },
+  "dependencies": {
+    "@notrecode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "web"
+  }
+}

@@ -64,18 +64,29 @@ describe('fleet status', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('a live owner whose batch is past its budget by more than the stale limit is dead', () =>
-    Effect.gen(function* () {
-      const { status, write, lock, at } = yield* fixture(new Set(['queue:42']))
-      yield* lock('42', 'queue', now)
-      yield* write('ledger.tsv', `1\t${at(1000)}\ta\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n`)
-      assert.match(yield* status.text(false), /alive \(pid 42/u)
-      yield* write(
-        'ledger.tsv',
-        `1\t${at(1300)}\ta\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n2\t${at(1300)}\tb\trunning\tbatch of 1 on m1 (lane 1) mode=alone (heavy: toolchain files)\n`,
-      )
-      assert.match(yield* status.text(false), /DEAD — 0 lines pending|idle \(no pending lines; a stale lock/u)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.effect(
+    'a live owner with a fresh heartbeat whose batch splits past 1300 s is busy, never dead (2026-12-21: lane 1 read as DEAD and lost a READY line)',
+    () =>
+      Effect.gen(function* () {
+        const { status, write, lock, at } = yield* fixture(new Set(['queue:42']))
+        yield* lock('42', 'queue', now - 59)
+        yield* write('ledger.tsv', `1\t${at(1000)}\ta\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n`)
+        assert.match(yield* status.text(false), /alive \(pid 42/u)
+        yield* write(
+          'ledger.tsv',
+          `1\t${at(1300)}\ta\trunning\tbatch of 2 on m1 (lane 1) mode=selected\n2\t${at(1300)}\tb\trunning\tbatch of 2 on m1 (lane 1) mode=selected\n`,
+        )
+        yield* write('lane1', `m1\t${String(now - 1300)}\t1:a 2:b\n`)
+        yield* write(
+          `.out.lane1.${String(now - 1300)}123`,
+          'BATCH_FAILED gate=tests reds new=7 already-red-on-main=5 flaky=0; first new: x; bisecting 2 into 1+1\nRERUN_ALONE tests x\nBATCH_FAILED gate=tests reds new=6 already-red-on-main=9 flaky=0; first new: y; bisecting 2 into 1+1\n',
+        )
+        const text = yield* status.text(false)
+        assert.match(text, /^consumer: busy \(pid 42 on queue, heartbeat 59s old, a batch running 1300s, 0 lines pending\)$/mu)
+        assert.match(text, /^lane 1: m1 \(1300s\) 1:a 2:b — red 2x, bisecting \(new reds 7, then 6\), gate 3$/mu)
+        assert.isTrue(yield* status.alive(yield* status.owner))
+        assert.strictEqual((yield* status.unlock())._tag, 'Alive')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('unlock never removes a live lock and removes a dead one', () =>

@@ -9,6 +9,7 @@ import {
   type ConnectionRegistry,
   makeNodeHttpServer,
   makeTransportApp,
+  type Presentation,
   type RunningServer,
   Unauthenticated,
 } from '@notrecode/transport'
@@ -144,7 +145,7 @@ const unknownToken = () => Effect.fail(new Unauthenticated({ reason: 'unknown to
 
 /** The served page's sign-in endpoints, answered by `web-auth` while it is on. */
 const signsIn = (request: HttpServerRequest.HttpServerRequest, path: string): boolean =>
-  request.method === 'POST' && (path === '/web/login' || path === '/web/request' || path === '/web/request/status')
+  request.method === 'POST' && (path === '/web/login' || path === '/web/request' || path === '/web/request/status' || path === '/web/resume')
 
 /**
  * What the served page answers: its own files and routes (`GET`/`HEAD`). Never the transport's own paths or a WebSocket
@@ -254,7 +255,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     }
   }
   const authenticate = Layer.succeed(Authenticate, {
-    authenticate: (token: string) => {
+    authenticate: (token: string, presentation?: Presentation) => {
       const found = live.tokens.get(token)
       if (found !== undefined) return Effect.succeed(credentialOf(found))
       const credentials = live.web?.credentials
@@ -263,7 +264,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         Option.match(current, {
           onNone: unknownToken,
           onSome: resolve =>
-            Effect.flatMap(resolve(token), session =>
+            Effect.flatMap(resolve(token, presentation), session =>
               Option.match(session, {
                 onNone: unknownToken,
                 onSome: authenticated => Effect.succeed(credentialOf(authenticated)),

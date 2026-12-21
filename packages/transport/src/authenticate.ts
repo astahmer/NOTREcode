@@ -36,10 +36,17 @@ export interface Authenticated {
   readonly owner?: boolean
 }
 
+/** Where a token was presented: a credential bound to one origin refuses the others. */
+export interface Presentation {
+  /** The request's `Host`, when it came over HTTP or a WebSocket upgrade; absent on a relay channel or an in-memory pipe. */
+  readonly host?: string | undefined
+}
+
 /** Maps a bearer token to a participant and its scope. Replace the layer to plug in sessions, API keys or signed tokens. */
-export class Authenticate extends Context.Service<Authenticate, { readonly authenticate: (token: string) => Effect.Effect<Authenticated, Unauthenticated> }>()(
-  'notrecode/transport/Authenticate',
-) {}
+export class Authenticate extends Context.Service<
+  Authenticate,
+  { readonly authenticate: (token: string, presentation?: Presentation) => Effect.Effect<Authenticated, Unauthenticated> }
+>()('notrecode/transport/Authenticate') {}
 
 /** A fixed token table, for tests and single-user local installations. */
 export const layerStaticTokens = (tokens: ReadonlyMap<string, Authenticated>) =>

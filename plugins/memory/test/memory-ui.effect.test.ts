@@ -122,9 +122,10 @@ describe('Memory on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a note names its kind, its scope, its text and its moment, and Archive moves it out with an Undo', () =>
+  it.effect('scene: a note names its kind, its scope, its text, its moment and its uses, and Archive moves it out with an Undo', () =>
     Effect.gen(function* () {
-      const s = yield* opened([note('n1', { tags: ['pnpm', 'packages'], redactions: 1 })])
+      const used = note('n1', { tags: ['pnpm', 'packages'], redactions: 1, uses: 2, lastUsedAt: 1_766_100_000_000 })
+      const s = yield* opened([used, note('n2')])
       s.expect(inNote('n1', Locator.text('project')))
         .toExist()
         .expect(inNote('n1', Locator.text('Use pnpm, not npm, in this repository.')))
@@ -134,6 +135,10 @@ describe('Memory on Effect UI', () => {
         .expect(inNote('n1', Locator.text('pnpm, packages')))
         .toExist()
         .expect(inNote('n1', Locator.text('1 redaction(s)')))
+        .toExist()
+        .expect(inNote('n1', Locator.text('used 2× · last 2025-12-18 23:20')))
+        .toExist()
+        .expect(inNote('n2', Locator.text('never used')))
         .toExist()
         .click(inNote('n1', button('Archive')))
         .expectExact(Archive.make({ ids: ['n1'] }))

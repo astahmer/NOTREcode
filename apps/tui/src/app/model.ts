@@ -250,15 +250,16 @@ export interface Model {
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
   /**
-   * The composer's `@` menu (`mentions.ts`): its selection, whether Esc dismissed it, the workspace paths read for the
-   * query being typed, and what could not be listed. Threads and agents come from the model, only paths are read.
+   * The composer's `@` menu (`mentions.ts`): its selection, whether Esc dismissed it, the workspace paths and backlog
+   * items read for the query being typed, and what could not be listed. Threads and agents come from the model.
    */
   readonly mentions: {
     readonly index: number
     readonly dismissed: boolean
-    /** The target the loaded `files` answer for, `null` before the first read: rows from another query never draw. */
+    /** The target the loaded `files` and `backlog` answer for, `null` before the first read: rows from another query never draw. */
     readonly query: string | null
     readonly files: ReadonlyArray<string>
+    readonly backlog: ReadonlyArray<{ readonly id: string; readonly title: string; readonly status: string }>
     readonly error: string
   }
   readonly timeline: { readonly view: ViewportState; readonly selected: number | null; readonly expanded: ReadonlyArray<string> }
@@ -358,7 +359,7 @@ const initialModel = (options: {
   focus: 'composer',
   composer: emptyField,
   slash: { index: 0, dismissed: false },
-  mentions: { index: 0, dismissed: false, query: null, files: [], error: '' },
+  mentions: { index: 0, dismissed: false, query: null, files: [], backlog: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
   find: { searching: false, query: emptyField, index: -1, restore: null },
   drafts: { slots: [] },
@@ -436,8 +437,15 @@ export type Msg =
   | { readonly _tag: 'CardsRead'; readonly thread: string }
   /** The draft's suggested rows; empty when no plugin declares any, or none has rows to offer. */
   | { readonly _tag: 'SuggestionsLoaded'; readonly rows: ReadonlyArray<DraftSuggestionRow> }
-  /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */
-  | { readonly _tag: 'MentionsLoaded'; readonly thread: string | null; readonly query: string; readonly files: ReadonlyArray<string>; readonly error: string }
+  /** The paths `fs.mentions` and the backlog items `backlog.list` offered for the `@` query being typed, or why the paths could not be listed. */
+  | {
+      readonly _tag: 'MentionsLoaded'
+      readonly thread: string | null
+      readonly query: string
+      readonly files: ReadonlyArray<string>
+      readonly backlog: ReadonlyArray<{ readonly id: string; readonly title: string; readonly status: string }>
+      readonly error: string
+    }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
   | { readonly _tag: 'Generation'; readonly id: number }
   /** The dialog host asked or settled a request: `dialog` is what the box shows now, `undefined` once nobody asks. */

@@ -45,7 +45,7 @@
         {
           "kind": "unit",
           "file": "plugins/memory/test/memory-ui.effect.test.ts",
-          "test": "scene: a note names its kind, its scope, its text and its moment, and Archive moves it out with an Undo"
+          "test": "scene: a note names its kind, its scope, its text, its moment and its uses, and Archive moves it out with an Undo"
         },
         {
           "kind": "screenshot",

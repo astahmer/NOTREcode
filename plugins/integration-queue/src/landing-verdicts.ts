@@ -21,6 +21,8 @@ type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 const capPattern = /the next batch takes at most (\d+)$/u
 
 const peerRequeue = 'requeued after a conflict with its batch peer'
+/** land-git.sh's FAILLINE when a static step red only on main's record stopped the tests: main's red, never the line's or the host's. */
+const mainRed = 'main red: '
 
 export class TimeoutRules {
   /** The cap the last timeout left on a line: half the batch it timed out in, none when it never timed out in one. */
@@ -86,6 +88,10 @@ export const makeLandingVerdicts = (input: {
         why.startsWith('gate over its') && batchSize > 1 ? TimeoutRules.requeue(batchSize) : 'requeued after a spare lander failed',
       )
     }
+    if (why.startsWith(mainRed)) {
+      yield* ledger.append(seq, branch, 'host-failed', why)
+      return yield* ledger.append(seq, branch, 'queued', 'requeued while main is red: no retry used')
+    }
     const rows = yield* ledger.rows
     if (why.startsWith('gate over its')) {
       yield* ledger.append(seq, branch, 'host-failed', why)
@@ -101,7 +107,12 @@ export const makeLandingVerdicts = (input: {
     }
     const hostFailures = Array.filter(
       rows,
-      row => row.seq === seq && row.state === 'host-failed' && !row.detail.startsWith('gate over its') && !row.detail.startsWith('spare lander: '),
+      row =>
+        row.seq === seq &&
+        row.state === 'host-failed' &&
+        !row.detail.startsWith('gate over its') &&
+        !row.detail.startsWith('spare lander: ') &&
+        !row.detail.startsWith(mainRed),
     )
     if (hostFailures.length < 2) {
       yield* ledger.append(seq, branch, 'host-failed', why)

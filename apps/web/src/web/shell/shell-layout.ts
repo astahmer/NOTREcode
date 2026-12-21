@@ -57,6 +57,8 @@ export const shellSlots = {
   sidebar: 'sidebar.sections',
   statusbar: 'statusbar.items',
   palette: 'palette.actions',
+  firstRun: 'shell.first-run',
+  firstVisit: 'shell.first-visit',
 } as const
 
 /**

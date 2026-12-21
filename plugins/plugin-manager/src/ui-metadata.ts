@@ -152,6 +152,32 @@ export const updatePanel = {
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
 } satisfies UiContribution
 
+/**
+ * The first-run card (`shell.first-run`): the empty new-thread page draws it, or the host's missing step on a remote
+ * page. The island reads `onboarding.status` itself and renders nothing once the checklist is complete.
+ */
+export const firstRunCard = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'shell.first-run',
+  id: 'plugin-manager.onboarding',
+  title: 'Setup',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/first-run' },
+} satisfies UiContribution
+
+/**
+ * The first visit's hand-over to the setup page (`shell.first-visit`): the island reads `onboarding.status` itself and
+ * draws nothing; the setup page opens once for a brand-new installation's owner.
+ */
+export const firstVisit = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'shell.first-visit',
+  id: 'plugin-manager.first-visit',
+  title: 'First visit',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/first-visit' },
+} satisfies UiContribution
+
 /** The status bar's `Update · N` (DSH's chip): drawn only while the checkout is behind, it opens the panel above. */
 export const updateChip = {
   _tag: 'SlotItem',

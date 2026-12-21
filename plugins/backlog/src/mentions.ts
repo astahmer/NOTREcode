@@ -6,9 +6,10 @@ import { Effect, Option } from 'effect'
 import type { ItemDetail } from './contracts.ts'
 
 /**
- * DSH's `@b:` in the composer: a person's message that mentions `@backlog:<id>` gives the thread's turns that item's
- * title, column, priority and description, as a `mention` runtime context entry (`agent.context.inject`), kept while the
- * mention is in the thread's recent history. A mention the board does not hold is left out, never a failed turn.
+ * DSH's `@b:` in the composer: a person's message that mentions `@backlog:<id>` (or its `@b:` alias) gives the thread's
+ * turns that item's title, column, priority and description, as a `mention` runtime context entry
+ * (`agent.context.inject`), kept while the mention is in the thread's recent history. A mention the board does not hold
+ * is left out, never a failed turn.
  */
 
 /** The most items one thread carries in its context at once: the newest mentions win. */
@@ -51,7 +52,9 @@ export const backlogMentions = Effect.fn('backlog mentions')(function* (get: (id
               ? []
               : message.parts.flatMap(part =>
                   part._tag === 'Text'
-                    ? Mentions.parse(part.text).flatMap(mention => (mention.kind === 'backlog' ? [mention.target.replace(/^b:/u, '')] : []))
+                    ? Mentions.parse(part.text).flatMap(mention =>
+                        mention.kind === 'backlog' || mention.kind === 'b' ? [mention.target.replace(/^b:/u, '')] : [],
+                      )
                     : [],
                 ),
           ),

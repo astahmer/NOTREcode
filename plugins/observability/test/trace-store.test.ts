@@ -1,8 +1,9 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Layer, Tracer } from 'effect'
+import { Effect, FileSystem, Layer, Path, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore, tracesGet, tracesList, usagePlugin } from '../src/index.ts'
@@ -109,6 +110,67 @@ describe('local trace store', () => {
         ],
       )
     }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('repairs an hourly totals table left on the old key so its upsert writes again', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-traces-' }), 'traces.sqlite')
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`CREATE TABLE _migrations (plugin TEXT NOT NULL, id TEXT NOT NULL, applied_at INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+        for (const id of ['001_trace_spans', '002_trace_hourly', '003_trace_durations', '004_trace_hourly_error_tag'])
+          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('observability-traces', ${id}, 1)`
+        yield* sql`CREATE TABLE trace_spans (
+          id INTEGER PRIMARY KEY,
+          span_id TEXT NOT NULL UNIQUE,
+          trace_id TEXT NOT NULL,
+          parent_span_id TEXT,
+          name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          start_us INTEGER NOT NULL,
+          end_us INTEGER NOT NULL,
+          attributes TEXT NOT NULL,
+          operation_id TEXT,
+          correlation_id TEXT,
+          thread TEXT,
+          run_id TEXT,
+          plan_identity TEXT
+        )`
+        yield* sql`CREATE TABLE trace_hourly (
+          hour INTEGER NOT NULL,
+          operation_id TEXT NOT NULL,
+          caller TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          calls INTEGER NOT NULL,
+          failures INTEGER NOT NULL,
+          last_us INTEGER NOT NULL,
+          PRIMARY KEY (hour, operation_id, caller, subject)
+        ) WITHOUT ROWID`
+        yield* sql`INSERT INTO trace_hourly (hour, operation_id, caller, subject, calls, failures, last_us)
+          VALUES (1, 'chat.invoke', 'agent', '', 2, 0, 1)`
+        yield* sql`CREATE TABLE trace_durations (
+          hour INTEGER NOT NULL,
+          operation_id TEXT NOT NULL,
+          buckets TEXT NOT NULL,
+          PRIMARY KEY (hour, operation_id)
+        ) WITHOUT ROWID`
+        yield* traced({}, kernel => Effect.asVoid(kernel.invoke(chatInvoke, { prompt: 'after repair', costMicros: 1 })))
+        const spans = yield* sql<{ readonly spans: number }>`SELECT COUNT(*) AS spans FROM trace_spans`
+        assert.strictEqual(spans[0]?.spans, 2)
+        const columns = yield* sql<{ readonly name: string }>`SELECT name FROM pragma_table_info('trace_hourly') WHERE pk > 0 ORDER BY pk`
+        assert.deepStrictEqual(
+          columns.map(column => column.name),
+          ['hour', 'operation_id', 'caller', 'subject', 'error_tag'],
+        )
+        const migrated = yield* sql<{
+          readonly calls: number
+          readonly errorTag: string
+        }>`SELECT calls, error_tag AS "errorTag" FROM trace_hourly WHERE hour = 1`
+        assert.deepStrictEqual(migrated, [{ calls: 2, errorTag: '' }])
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename }))))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('keeps the newest 5000 spans by default', () =>

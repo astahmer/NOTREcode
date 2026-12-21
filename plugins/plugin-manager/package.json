@@ -19,6 +19,8 @@
     "./page/setup": "./src/ui/setup-route.ts",
     "./plugin-versions": "./src/plugin-versions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/first-run": "./src/ui/first-run.ts",
+    "./ui/first-visit": "./src/ui/first-visit.ts",
     "./ui/discover": "./src/ui/discover/discover.ts",
     "./ui/packs": "./src/ui/packs.ts",
     "./ui/manager": "./src/ui/manager.ts",
@@ -30,9 +32,7 @@
     "./ui/share-entry": "./src/ui/share-entry.ts",
     "./ui/sharing-settings": "./src/ui/sharing-settings.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
-    "./market-match": "./src/market-match.ts",
-    "./web/onboarding": "./src/ui/onboarding.ts",
-    "./web/setup-first-visit": "./src/ui/setup-first-visit.ts"
+    "./market-match": "./src/market-match.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

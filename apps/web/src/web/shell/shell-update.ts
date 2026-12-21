@@ -164,7 +164,6 @@ const keptForNewThreads = (choice: AgentChoice) => {
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
-  ChromeParts.layer,
   TabMenu.layer,
   StatusItems.save.layer,
   layoutCommands,
@@ -828,6 +827,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ),
       ),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
+      // The first-run card's island reports what the starter tasks wait for and whether the person dismissed it.
+      Match.tag('FirstRunChanged', (asked): ShellStep =>
+        model.firstRun.open === asked.open && model.firstRun.dismissed === asked.dismissed
+          ? step(model)
+          : step({ ...model, firstRun: { open: asked.open, dismissed: asked.dismissed } }),
+      ),
       // A plugin list's row pressed: the layout takes it, and past the drag threshold drags it over its drop targets.
       Match.tag('PressedSource', (asked): ShellStep =>
         update(
@@ -1301,7 +1306,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
           settingsOpening: false,
         }),
-      GotOnboardingMessage: (message): ShellStep => step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) }),
       GotShortcutsMessage: (message): ShellStep => {
         const shortcuts = ChromeParts.shortcutsUpdate(model.shortcuts, message.message)
         // The sheet closing gives the focus back the way the palette does: to what `?` was pressed on, else the composer.
@@ -1610,7 +1614,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       threadList: {},
       config: {},
       settings: { id: 'settings', isOpen: false },
-      onboarding: ChromeParts.onboardingInitial,
+      firstRun: { open: true, dismissed: false },
       shortcuts: { open: false, from: '' },
       theme: theme.model,
       look: ChromeParts.lookInitial,
@@ -1623,7 +1627,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsSections: SettingsSectionsPart.init(),
     }
     const started: ReadonlyArray<ShellCommand> = [
-      ...lifted([ChromeParts.loadOnboarding({})], message => ShellMessage.GotOnboardingMessage({ message })),
       ...lifted(theme.commands, message => ShellMessage.GotThemeMessage({ message })),
       ...lifted(panels.commands, toPanels),
     ]

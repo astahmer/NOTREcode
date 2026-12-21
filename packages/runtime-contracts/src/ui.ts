@@ -58,6 +58,12 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
   { name: 'shell.overlays', params: [], what: 'Settings, the palette, the shortcuts sheet, menus and the page dialog.' },
+  {
+    name: 'shell.first-run',
+    params: ['compact', 'remote', 'dismissed'],
+    what: "The first-run checklist, or the host's missing step on a remote page; empty once complete.",
+  },
+  { name: 'shell.first-visit', params: [], what: 'First visit: hands the browser over to the setup page.' },
   { name: 'shell.statusbar', params: [], what: "The status row's container." },
   { name: 'sidebar.sections', params: [], what: 'Sections under the thread list.' },
   {

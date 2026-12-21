@@ -1,18 +1,113 @@
-import { Array, Option } from 'effect'
+import { Array, Option, Result, Schema, SchemaIssue } from 'effect'
+import { FleetHost, FleetHostName, hostFromSetting, type QueueHost } from './landing-hosts.ts'
 
 /**
- * The landing queue's settings (integration-queue-step2, the thin launcher): `landq.conf` as `setup-lander.ts --queue`
- * writes it (`key=<printf %q value>` lines and ordered `host <name>[,ssh=…][,config=…][,cmd=…]` lines), then the
- * `LANDQ_*` variables that override a key or a limit for one run. Every location comes from the file or a variable;
- * nothing is derived from a home directory.
+ * The landing queue's settings (integration-queue-step2, the thin launcher): the typed plugin setting first, then
+ * `landq.conf` as `setup-lander.ts --queue` writes it (`key=<printf %q value>` lines and ordered
+ * `host <name>[,ssh=…][,config=…][,cmd=…]` lines), then the `LANDQ_*` variables that override a key or a limit for one
+ * run. Every location comes from the setting, the file or a variable; nothing is derived from a home directory.
  */
 
-export interface QueueHost {
-  readonly name: string
-  readonly ssh: string
-  /** The host's lander.conf path and land command; empty when its line names none (the probe says what to write). */
-  readonly config: string
-  readonly command: string
+const budgetPart = (description: string) =>
+  Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 })).annotate({ description }))
+const budgetCount = (description: string) =>
+  Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })).annotate({ description }))
+
+/** The gate deadlines, TTLs and lane budgets a fleet queue accepts as plugin settings; unset falls back to landq.conf. */
+const FleetBudgets = Schema.Struct({
+  maxSelected: budgetPart('Seconds one gate may run before the lander lands what it has (LANDQ_MAX_SELECTED, default 600).'),
+  grace: budgetPart('Seconds the lander gets to land what it has after a gate overran its deadline (LANDQ_GRACE, default 60).'),
+  poll: budgetPart('Seconds between two checks of a running gate (default 30).'),
+  batch: budgetPart('Most lines one batch carries (LANDQ_BATCH; default every queued line).'),
+  batchSeconds: budgetPart('Predicted seconds one batch’s lines may take together (LANDQ_BATCH_SECONDS, default 900).'),
+  laneMinPending: budgetCount('Queued lines needed before a second lane admits one (LANDQ_LANE_MIN_PENDING, default 1).'),
+  laneScan: budgetPart('Queued lines the consumer scans per turn (LANDQ_LANE_SCAN; default every queued line).'),
+  laneTry: budgetCount('Seconds between two attempts to admit a second lane (LANDQ_LANE_TRY, default 30).'),
+  lanePoll: budgetPart('Seconds between two consumer turns while work waits (LANDQ_LANE_POLL, default 5).'),
+  probeTtl: budgetPart('Seconds a lander probe is trusted (LANDQ_PROBE_TTL, default 600).'),
+  downTtl: budgetPart('Seconds a down mark holds a lander out (LANDQ_DOWN_TTL, default 300).'),
+  pushWait: budgetPart('Seconds a push waits for the publication lock (LANDQ_PUSH_WAIT, default 120).'),
+  filesTtl: budgetPart('Seconds a line’s changed-files read is cached (LANDQ_LANE_FILES_TTL, default 600).'),
+  heartbeat: budgetPart('Seconds between consumer heartbeats (LANDQ_HEARTBEAT, default 60).'),
+  heartbeatStale: budgetPart('Seconds after which a consumer heartbeat is stale (LANDQ_HEARTBEAT_STALE, default 300).'),
+  handoverWatch: budgetPart('Seconds the old consumer watches its successor after a handover (LANDQ_HANDOVER_WATCH, default 60).'),
+  mainCheckEvery: budgetPart('Seconds between two main-check starts from the consumer (LANDQ_MAIN_CHECK_EVERY, default 300).'),
+  readTimeout: budgetPart('Seconds a composition-side read may hold a consumer turn (LANDQ_READ_TIMEOUT, default 60).'),
+  selfUpdateEvery: budgetPart('Seconds between two reads of the consumer checkout against main@origin (LANDQ_SELF_UPDATE_EVERY, default 60).'),
+  heavyChanged: budgetPart('Changed files that make a line heavy (LANDQ_HEAVY_CHANGED, default 150).'),
+  heavySelected: budgetPart('Selected files that make a line heavy (LANDQ_HEAVY_SELECTED, default 1000).'),
+})
+type FleetBudgets = typeof FleetBudgets.Type
+
+/** The fields a fleet queue plugin setting may carry; unset fields fall back to landq.conf and LANDQ_*. */
+export const FleetSettings = Schema.Struct({
+  hosts: Schema.optionalKey(
+    Schema.Array(FleetHost)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(64))
+      .annotate({ description: 'The lander candidates, in order; unset reads the `host` lines of landq.conf.' }),
+  ),
+  landers: Schema.optionalKey(
+    Schema.Array(FleetHostName)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(64))
+      .annotate({ description: 'Candidate host names in order when `hosts` is unset or a subset is named; unset reads LANDQ_LANDERS or every host.' }),
+  ),
+  never: Schema.optionalKey(
+    Schema.Array(FleetHostName)
+      .check(Schema.isMaxLength(64))
+      .annotate({ description: 'Hosts that never land (LANDQ_LANDERS_NEVER); unset reads the `never=` line of landq.conf.' }),
+  ),
+  spare: Schema.optionalKey(
+    Schema.Array(FleetHostName)
+      .check(Schema.isMaxLength(64))
+      .annotate({ description: 'Spare landers whose failures requeue and disable them (LANDQ_SPARE); unset reads `spare=`.' }),
+  ),
+  spareAlert: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024)).annotate({
+      description: 'Command told when a spare lander disables itself (LANDQ_SPARE_ALERT); unset reads `spare_alert=`.',
+    }),
+  ),
+  lanes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })).annotate({
+      description: 'Gate lanes the consumer runs at once (LANDQ_LANES, default 2).',
+    }),
+  ),
+  budgets: Schema.optionalKey(FleetBudgets).annotate({
+    description: 'Gate deadlines, TTLs and lane limits; unset values fall back to LANDQ_* and landq.conf.',
+  }),
+  fleet: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+      description: 'The fleet folder (NOTRECODE_FLEET_DIR, `fleet=`); must be absolute.',
+    }),
+  ),
+  state: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+      description: 'The queue state folder (`state=`, LANDQ_STATE); must be absolute.',
+    }),
+  ),
+  directory: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
+      description: 'The queue’s own folder (`LANDQ_DIR`); must be absolute.',
+    }),
+  ),
+})
+export type FleetSettings = typeof FleetSettings.Type
+
+export type QueueSettings = FleetSettings & {
+  /** The queue file (`queue=`), when the caller carries it (the plugin’s `fleet.queue`). */
+  readonly queue?: string
+}
+
+/** Format the first bad setting field, prefixed with the plugin option path a person can fix. */
+const settingProblem = (failure: Schema.SchemaError): ConfigProblem => {
+  const issues = SchemaIssue.makeFormatterStandardSchemaV1()(failure.issue).issues
+  const detail = issues
+    .map(issue => {
+      const path = issue.path === undefined || issue.path.length === 0 ? 'fleet' : issue.path.map(segment => String(segment)).join('.')
+      return `${path}: ${issue.message}`
+    })
+    .join('; ')
+
+  return { message: `landq: invalid integration-queue.fleet setting: ${detail}` }
 }
 
 export interface QueueConfig {
@@ -350,23 +445,35 @@ interface QueueConfigFiles {
 }
 
 export class QueueConfigRules {
-  /** The paths `landq.conf` and the environment resolve, without requiring host lines: what a setup form prefills. */
-  static files(text: string, env: Env): QueueConfigFiles {
+  /** The paths the plugin setting, `landq.conf` and the environment resolve, without requiring host lines: what a setup form prefills. */
+  static files(text: string, env: Env, settings?: QueueSettings): QueueConfigFiles {
     const { keys } = readConf(text)
     const { value } = confReader(keys, env)
-    const fleet = value('NOTRECODE_FLEET_DIR', 'fleet')
-    const directory = Option.orElse(value('LANDQ_DIR'), () => Option.map(fleet, root => `${root}/landq`))
-    const state = Option.orElse(value('LANDQ_STATE', 'state'), () => Option.map(directory, root => `${root}/state`))
-    const queue = Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== '')
+    const settingFleet = Option.fromNullishOr(settings?.fleet)
+    const fleet = Option.orElse(settingFleet, () => value('NOTRECODE_FLEET_DIR', 'fleet'))
+    const directory = Option.orElse(Option.fromNullishOr(settings?.directory), () =>
+      Option.orElse(value('LANDQ_DIR'), () => Option.map(fleet, root => `${root}/landq`)),
+    )
+    const state = Option.orElse(Option.fromNullishOr(settings?.state), () =>
+      Option.orElse(value('LANDQ_STATE', 'state'), () => Option.map(directory, root => `${root}/state`)),
+    )
+    const queue = Option.orElse(
+      Option.filter(Option.fromNullishOr(settings?.queue), found => found !== ''),
+      () => Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== ''),
+    )
 
     return { fleet, directory, state, queue }
   }
 
-  /** The settings `landq.conf` (its text) and the environment give, or what to run to write the missing part. */
-  static decode(conf: string, text: string, env: Env): QueueConfig | ConfigProblem {
+  /** The settings the plugin setting, `landq.conf` (its text) and the environment give, or what to run to write the missing part. */
+  static decode(conf: string, text: string, env: Env, settings?: QueueSettings): QueueConfig | ConfigProblem {
+    if (settings !== undefined) {
+      const checked = Schema.decodeUnknownResult(FleetSettings)(settings)
+      if (Result.isFailure(checked)) return settingProblem(checked.failure)
+    }
     const { keys, lines } = readConf(text)
     const { value, positive, count, on } = confReader(keys, env)
-    const fleet = value('NOTRECODE_FLEET_DIR', 'fleet')
+    const fleet = Option.orElse(Option.fromNullishOr(settings?.fleet), () => value('NOTRECODE_FLEET_DIR', 'fleet'))
     if (Option.isNone(fleet)) {
       return {
         message: `landq: no fleet folder: write ${conf} with node tooling/land-queue/setup-lander.ts --queue --config ${conf} --fleet <dir> … (or set NOTRECODE_FLEET_DIR)`,
@@ -375,26 +482,47 @@ export class QueueConfigRules {
     const landerConfig = Option.getOrElse(env('LANDQ_LANDER_CONFIG'), () => '')
     const landCommand = Option.getOrElse(env('LANDQ_LAND_CMD'), () => '')
     const hosts = new Map<string, QueueHost>()
-    for (const line of lines) {
-      if (line.name === '') continue
-      hosts.set(line.name, { name: line.name, ssh: line.ssh, config: line.config || landerConfig, command: line.command || landCommand })
+    if (settings?.hosts !== undefined) {
+      for (const host of settings.hosts) {
+        const resolved = hostFromSetting({ host, landerConfig, landCommand })
+        hosts.set(resolved.name, resolved)
+      }
+    }
+    if (settings?.hosts === undefined) {
+      for (const line of lines) {
+        if (line.name === '') continue
+        hosts.set(line.name, { name: line.name, ssh: line.ssh, config: line.config || landerConfig, command: line.command || landCommand })
+      }
     }
     const named = Option.orElse(value('LANDQ_LANDERS'), () => value('LANDQ_LANDER'))
-    const landers = Option.match(named, { onNone: () => [...hosts.keys()], onSome: words })
+    const landers =
+      settings?.landers !== undefined
+        ? [...settings.landers]
+        : settings?.hosts !== undefined
+          ? [...hosts.keys()]
+          : Option.match(named, { onNone: () => [...hosts.keys()], onSome: words })
     for (const host of landers) if (!hosts.has(host)) hosts.set(host, { name: host, ssh: host, config: landerConfig, command: landCommand })
     if (Array.isReadonlyArrayEmpty(landers)) {
       return { message: `landq: no lander candidates: add --host lines to ${conf} with node tooling/land-queue/setup-lander.ts --queue` }
     }
-    const directory = Option.getOrElse(value('LANDQ_DIR'), () => `${fleet.value}/landq`)
+    const directory = Option.getOrElse(Option.fromNullishOr(settings?.directory), () => Option.getOrElse(value('LANDQ_DIR'), () => `${fleet.value}/landq`))
     const repo = Option.getOrElse(value('LANDQ_REPO', 'repo'), () => `${directory}/git`)
     const systemWorkers = Option.filter(Option.fromNullishOr(keys.get('main_system_workers')), found => found !== '')
+    const budgets: FleetBudgets = Option.getOrElse(Option.fromNullishOr(settings?.budgets), () => ({}))
+    const budgetValue = (key: keyof FleetBudgets) => Option.fromNullishOr(budgets[key])
+    const budget = (key: keyof FleetBudgets, variable: string, fallback: number) => Option.getOrElse(budgetValue(key), () => positive(variable, fallback))
+    const budgetCountOf = (key: keyof FleetBudgets, variable: string, fallback: number) => Option.getOrElse(budgetValue(key), () => count(variable, fallback))
+    const settingLanes = Option.fromNullishOr(settings?.lanes)
 
     return {
       conf,
       fleet: fleet.value,
       directory,
-      queue: Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== ''),
-      state: Option.getOrElse(value('LANDQ_STATE', 'state'), () => `${directory}/state`),
+      queue: Option.orElse(
+        Option.filter(Option.fromNullishOr(settings?.queue), found => found !== ''),
+        () => Option.filter(Option.fromNullishOr(keys.get('queue')), found => found !== ''),
+      ),
+      state: Option.getOrElse(Option.fromNullishOr(settings?.state), () => Option.getOrElse(value('LANDQ_STATE', 'state'), () => `${directory}/state`)),
       repo,
       origin: value('LANDQ_ORIGIN_URL', 'origin'),
       deleteLanded: value('LANDQ_DELETE_LANDED', 'delete_landed'),
@@ -417,37 +545,39 @@ export class QueueConfigRules {
       ),
       deployRepo: Option.getOrElse(value('LANDQ_DEPLOY_REPO'), () => repo),
       landers,
-      never: words(Option.getOrElse(value('LANDQ_LANDERS_NEVER', 'never'), () => '')),
-      spare: words(Option.getOrElse(value('LANDQ_SPARE', 'spare'), () => '')),
-      spareAlert: value('LANDQ_SPARE_ALERT', 'spare_alert'),
+      never: settings?.never !== undefined ? [...settings.never] : words(Option.getOrElse(value('LANDQ_LANDERS_NEVER', 'never'), () => '')),
+      spare: settings?.spare !== undefined ? [...settings.spare] : words(Option.getOrElse(value('LANDQ_SPARE', 'spare'), () => '')),
+      spareAlert: Option.orElse(Option.fromNullishOr(settings?.spareAlert), () => value('LANDQ_SPARE_ALERT', 'spare_alert')),
       hosts,
       limits: {
-        heartbeat: positive('LANDQ_HEARTBEAT', 60),
-        heartbeatStale: positive('LANDQ_HEARTBEAT_STALE', 300),
-        handoverWatch: positive('LANDQ_HANDOVER_WATCH', 60),
-        maxSelected: positive('LANDQ_MAX_SELECTED', 600),
-        heavyChanged: positive('LANDQ_HEAVY_CHANGED', 150),
-        heavySelected: positive('LANDQ_HEAVY_SELECTED', 1000),
-        grace: positive('LANDQ_GRACE', 60),
-        poll: positive('LANDQ_POLL', 30),
+        heartbeat: budget('heartbeat', 'LANDQ_HEARTBEAT', 60),
+        heartbeatStale: budget('heartbeatStale', 'LANDQ_HEARTBEAT_STALE', 300),
+        handoverWatch: budget('handoverWatch', 'LANDQ_HANDOVER_WATCH', 60),
+        maxSelected: budget('maxSelected', 'LANDQ_MAX_SELECTED', 600),
+        heavyChanged: budget('heavyChanged', 'LANDQ_HEAVY_CHANGED', 150),
+        heavySelected: budget('heavySelected', 'LANDQ_HEAVY_SELECTED', 1000),
+        grace: budget('grace', 'LANDQ_GRACE', 60),
+        poll: budget('poll', 'LANDQ_POLL', 30),
         // Every queued line by default (owner, 2026-12-20): the gate-time budget cuts a batch, and a red one bisects.
-        batch: positive('LANDQ_BATCH', Number.POSITIVE_INFINITY),
-        batchSeconds: positive('LANDQ_BATCH_SECONDS', 900),
-        lanes: Option.getOrElse(
-          Option.filter(Option.map(value('LANDQ_LANES', 'lanes'), Number), n => Number.isInteger(n) && n > 0),
-          () => 2,
+        batch: budget('batch', 'LANDQ_BATCH', Number.POSITIVE_INFINITY),
+        batchSeconds: budget('batchSeconds', 'LANDQ_BATCH_SECONDS', 900),
+        lanes: Option.getOrElse(settingLanes, () =>
+          Option.getOrElse(
+            Option.filter(Option.map(value('LANDQ_LANES', 'lanes'), Number), n => Number.isInteger(n) && n > 0),
+            () => 2,
+          ),
         ),
-        laneMinPending: count('LANDQ_LANE_MIN_PENDING', 1),
-        laneScan: positive('LANDQ_LANE_SCAN', Number.POSITIVE_INFINITY),
-        laneTry: count('LANDQ_LANE_TRY', 30),
-        lanePoll: positive('LANDQ_LANE_POLL', 5),
-        probeTtl: positive('LANDQ_PROBE_TTL', 600),
-        downTtl: positive('LANDQ_DOWN_TTL', 300),
-        pushWait: positive('LANDQ_PUSH_WAIT', 120),
-        filesTtl: positive('LANDQ_LANE_FILES_TTL', 600),
-        mainCheckEvery: positive('LANDQ_MAIN_CHECK_EVERY', 300),
-        readTimeout: positive('LANDQ_READ_TIMEOUT', 60),
-        selfUpdateEvery: positive('LANDQ_SELF_UPDATE_EVERY', 60),
+        laneMinPending: budgetCountOf('laneMinPending', 'LANDQ_LANE_MIN_PENDING', 1),
+        laneScan: budget('laneScan', 'LANDQ_LANE_SCAN', Number.POSITIVE_INFINITY),
+        laneTry: budgetCountOf('laneTry', 'LANDQ_LANE_TRY', 30),
+        lanePoll: budget('lanePoll', 'LANDQ_LANE_POLL', 5),
+        probeTtl: budget('probeTtl', 'LANDQ_PROBE_TTL', 600),
+        downTtl: budget('downTtl', 'LANDQ_DOWN_TTL', 300),
+        pushWait: budget('pushWait', 'LANDQ_PUSH_WAIT', 120),
+        filesTtl: budget('filesTtl', 'LANDQ_LANE_FILES_TTL', 600),
+        mainCheckEvery: budget('mainCheckEvery', 'LANDQ_MAIN_CHECK_EVERY', 300),
+        readTimeout: budget('readTimeout', 'LANDQ_READ_TIMEOUT', 60),
+        selfUpdateEvery: budget('selfUpdateEvery', 'LANDQ_SELF_UPDATE_EVERY', 60),
         fullPattern: Option.getOrElse(value('LANDQ_FULL_RE'), () => '^$'),
       },
       guard: {

@@ -175,6 +175,28 @@ describe('M3 static diff', () => {
     assert.include(decision.why, 'cycles')
   })
 
+  it('a lint log cut shorter than the errors oxlint counted is unknown, never a pass (#2874: 3 errors, the log kept 1)', () => {
+    const text = [
+      '  x effect-traits-ui(render-optional-children-with-and): Write `!condition && child` instead of a ternary with an empty branch.',
+      '      ,-[plugins/tools-core/src/ui/files.ts:2233:11]',
+      '      `----',
+      '',
+      'Found 0 warnings and 3 errors.',
+      'Finished in 61.1s on 7829 files with 152 rules using 12 threads.',
+      "lint: 1 of 8 steps red: oxlint. Each red step's own findings are above; fix them all before landing.",
+    ].join('\n')
+    const scan = StaticDiff.scanOf('lint', text)
+    assert.strictEqual(scan.fingerprints.length, 1)
+    assert.isFalse(scan.complete)
+    const decision = StaticDiff.decide({
+      step: 'lint',
+      candidate: scan,
+      base: StaticDiff.baseFromRecord({ step: 'lint', sha: 'e5637780', diagnostics: StaticDiff.renderFindings('lint', scan.fingerprints).split('\n') }),
+    })
+    assert.strictEqual(decision.decision, 'unknown')
+    assert.include(decision.why, '3 errors')
+  })
+
   it.effect('an incomplete regen scan is unknown, never a pass', () =>
     Effect.gen(function* () {
       const text = yield* load('regen-incomplete.txt')

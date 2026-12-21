@@ -1,7 +1,6 @@
-import { pageRegions } from './regions-page.ts'
-import { settingSourceKey } from './settings.ts'
+import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { pageRegions } from './regions-page.ts'
 
 /** The color scheme the web UI paints: the operating system's, or one picked. */
 const webThemeModes = ['system', 'light', 'dark'] as const
@@ -157,13 +156,12 @@ const WebConfig = Schema.Struct({
  * operation; the page reads `web.*` through `config.get` and follows `config.changes`, so the CLI, an agent or another
  * page changing it repaints every open page.
  */
-export const webBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'web',
-    description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
-    enabledByDefault: true,
-    manifest: { tags: ['ui'], area: 'general', hosts: ['web'] },
-    config: WebConfig,
-    machineSettings: ['theme', 'regions', 'statusChips'],
-    plugins: () => [],
-  })
+export const webBuiltin = {
+  id: 'web',
+  description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
+  enabledByDefault: true,
+  manifest: { tags: ['ui'] as const, area: 'general' as const, hosts: ['web'] as const },
+  config: WebConfig,
+  machineSettings: ['theme', 'regions', 'statusChips'],
+  load: async () => [],
+}

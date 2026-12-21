@@ -2,7 +2,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { ConditionProbes } from '@notrecode/plans/condition-probes'
 import { plansCancel, plansStart } from '@notrecode/plans/contracts'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -13,7 +13,7 @@ import { type RunState, runsGet } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@notrecode/threads/contracts'
 import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@notrecode/triggers/contracts'
-import { Clock, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { publishStoppedGoal } from './notification.ts'
 import {
@@ -39,6 +39,7 @@ import {
   goalsProgress,
   goalsResume,
   GoalsRefused,
+  goalsSweep,
   goalsUpdate,
   goalsWatch,
   maxRoundsCap,
@@ -74,6 +75,8 @@ export const GoalsOptions = Schema.Struct({
   checkRetries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
   /** Also rerun checks that failed outright (a known flaky suite). Default false: a red check is a red goal. */
   retryFailedChecks: Schema.optionalKey(Schema.Boolean),
+  /** Wake an active goal whose last round is older than `staleAfterMinutes` when its thread runs no turn. Default true. */
+  staleSweep: Schema.optionalKey(Schema.Boolean),
 })
 export type GoalsOptions = typeof GoalsOptions.Type
 
@@ -145,6 +148,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const blockedAfter = settings.blockedAfterRounds ?? 3
       const stallRounds = settings.stallRounds ?? 3
       const staleAfter = settings.staleAfterMinutes ?? 120
+      const sweepEnabled = settings.staleSweep ?? true
       const stallAdvice = settings.stallAdvice ?? 'off'
       const probeSettings = { retries: settings.checkRetries ?? 1, retryFailed: settings.retryFailedChecks ?? false }
       const sql = yield* SqlClient.SqlClient
@@ -992,6 +996,47 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return { text: GoalRules.brief({ now: yield* Clock.currentTimeMillis, afterMinutes: staleAfter, goals }) }
         })
 
+      /**
+       * Fires the trigger of every active goal whose last round is older than `staleAfterMinutes` and whose thread runs
+       * no turn, so an idle lead wakes and continues its goal. The trigger's dedup key is the last round, so a goal
+       * still waiting on its plan is not fired again until a round moves it.
+       */
+      const sweep = (_input: typeof goalsSweep.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const now = yield* Clock.currentTimeMillis
+          const active = yield* store.list({ phase: 'active', limit: 500 })
+          if (active.length === 0) return { swept: 0, goalIds: [] }
+          const lastRounds = yield* store.lastRound(active.map(goal => goal.id))
+          const swept = yield* Effect.forEach(
+            active,
+            goal =>
+              Effect.gen(function* () {
+                const last = lastRounds.get(goal.id) ?? goal.createdAt
+                if (now - last < staleAfter * 60_000) return null
+                if (Option.isSome(yield* activeTurn(goal.threadId))) return null
+                const fired = yield* kernel
+                  .invoke(triggersFire, {
+                    id: goal.triggerId,
+                    summary: `goal ${goal.id.slice(0, 8)} stale: no round for ${Math.floor((now - last) / 60_000)} min`,
+                    key: `stale:${goal.id}:${last}`,
+                    data: { runId: null, state: 'stale' },
+                  })
+                  .pipe(Effect.result)
+                if (fired._tag === 'Failure') {
+                  yield* Effect.logWarning(`goal ${goal.id}: the stale sweep could not fire its trigger`, fired.failure)
+                  return null
+                }
+
+                return fired.success.outcome === 'fired' ? goal.id : null
+              }),
+            { concurrency: 1 },
+          )
+          const goalIds = swept.filter((id): id is string => id !== null)
+
+          return { swept: goalIds.length, goalIds }
+        }).pipe(Effect.withSpan('goal stale sweep'))
+
       const watch = (input: typeof goalsWatch.input.Type) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -1020,6 +1065,23 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             }),
           )
           .pipe(Effect.catchCause(cause => Effect.logWarning(`goal trigger ${triggerId}: could not pause after a refused round`, cause)))
+
+      if (sweepEnabled) {
+        const everySeconds = Math.max(5, Math.min(60, Math.floor((staleAfter * 60) / 4)))
+        const handle = yield* KernelHandle
+        yield* Effect.forkScoped(
+          Effect.gen(function* () {
+            while (true) {
+              yield* Effect.sleep(Duration.seconds(everySeconds))
+              const kernel = yield* handle.ready
+              yield* sweep({}).pipe(
+                Effect.provideService(Kernel, kernel),
+                Effect.catchCause(cause => Effect.logWarning('goal stale sweep failed', cause)),
+              )
+            }
+          }),
+        )
+      }
 
       return [
         contribute(goalsCreate).impl({ name: 'sqlite', strength: 'default', run: create }),
@@ -1052,6 +1114,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         contribute(goalsContinue).impl({ name: 'sqlite', strength: 'default', run: continueGoal }),
         contribute(goalsProgress).impl({ name: 'messages', strength: 'default', run: progress }),
         contribute(goalsBrief).impl({ name: 'sqlite', strength: 'default', run: brief }),
+        contribute(goalsSweep).impl({ name: 'sqlite', strength: 'default', run: sweep }),
         // A goal not yet complete is unfinished work: auto-archive would hide it from its owner.
         whenLoaded(
           contribute(threadsArchiveHolds).finalize({

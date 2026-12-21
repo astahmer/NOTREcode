@@ -21,12 +21,12 @@ zones:
 
 The names are the page's own data, not a settings view's:
 
-1. `packages/runtime/src/regions-page.ts` lists every arrangeable region: its slot and the person's name for the region
+1. `plugins/web-preferences/src/regions-page.ts` lists every arrangeable region: its slot and the person's name for the region
    itself. Item names are not copied there (an earlier draft did, breaking rules 15 and 16): the form reads them from the
    registry the shell draws from, `ui.contributions`, in the same `LoadConfig` read that already pulls in themes, plus
    `plugins.list` for each plugin's own name.
 2. That declaration rides on `web.regions`' own schema as the `x-regions` annotation
-   (`packages/runtime/src/web-builtin.ts`), and `plugins/config/src/registry.ts` passes `x-regions` through to the form
+   (`plugins/web-preferences/src/builtin.ts`), and `plugins/config/src/registry.ts` passes `x-regions` through to the form
    beside `x-unit` and `x-source` (the only annotations the registry sends).
 3. `packages/web-plugin/src/settings-form/shape.ts` reads `x-regions` into the record's shape; `setting-controls.ts` draws a
    record with regions as cards and every other record as before.

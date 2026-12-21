@@ -2,13 +2,13 @@
 │/ search              ││                                                      │
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
-│                      ││                                                      │
-│ ┌─ Memory · personal · 4 ──────────────────────────────────────────────────┐ │
+│ ┌─ Memory · personal · 5 ──────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
 │ │ › ◇ Explain the fix before applying it… user · personal · #style         │ │
 │ │   ◇ Never reach for `as unknown as`.    project · project · notrecode ·… │ │
 │ │   ◇ The Effect 4.1 reference checkout … reference · project · notrecode… │ │
 │ │   ◇ A review names the file and the li… feedback · team · #review · #te… │ │
+│ │   No change waiting for review          run notre memory clean           │ │
 │ │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │

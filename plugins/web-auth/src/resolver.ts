@@ -1,4 +1,4 @@
-import type { Authenticated } from '@notrecode/transport'
+import type { Authenticated, Presentation } from '@notrecode/transport'
 import { Unauthenticated } from '@notrecode/transport'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
@@ -14,7 +14,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * row before every call on the connection it opened, so `web.revoke` cuts a live socket on its next call.
  */
 
-interface WebCredentialsOptions {
+export interface WebCredentialsOptions {
   readonly store: WebStore
   /** SHA-256 hex of the presented token: the same hash the store keyed the session by. */
   readonly hash: (value: string) => Effect.Effect<string>
@@ -34,6 +34,8 @@ export interface WebResolverOptions {
   readonly now?: Effect.Effect<number> | undefined
   /** The idle window to enforce, in hours; defaults to `webAuthDefaults.sessionIdleHours`. */
   readonly idleHours?: number | undefined
+  /** Days a paired device may go unused; defaults to `webAuthDefaults.deviceDays`. */
+  readonly deviceDays?: number | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
   /** The ceiling a session's stored name maps to (the `@guest` group), read per call like the exposure it caps. */
@@ -61,7 +63,11 @@ const idleHint = (hours: number) => `signed out after ${TextKit.plural({ count: 
 type Resolution = { readonly _tag: 'Live'; readonly session: LiveSession } | { readonly _tag: 'Idle'; readonly hours: number } | { readonly _tag: 'Ended' }
 
 /** The session a token names, once it is revoked, expired or past its idle window it resolves to nothing. */
-const liveSession = Effect.fn('web session resolve')(function* (options: WebCredentialsOptions, token: string): Effect.fn.Return<Resolution> {
+export const liveSession = Effect.fn('web session resolve')(function* (
+  options: WebCredentialsOptions,
+  token: string,
+  presentation: Presentation | undefined,
+): Effect.fn.Return<Resolution> {
   const hash = yield* options.hash(token)
   const at = yield* options.now
   // A row nobody could read says nothing about the session: dying keeps everyone out without answering "unknown token",
@@ -69,6 +75,10 @@ const liveSession = Effect.fn('web session resolve')(function* (options: WebCred
   const session = yield* options.store.byTokenHash(hash).pipe(Effect.orDie)
   if (session === null) return { _tag: 'Ended' } as const
   if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
+  // A token copied off one origin is not a sign-in on another: each origin signs in for itself. A relay channel or an
+  // in-process caller has no `Host` to compare, and reaches this resolver only behind its own authentication.
+  const host = presentation?.host?.toLowerCase()
+  if (session.host !== null && host !== undefined && host !== session.host) return { _tag: 'Ended' } as const
   // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept. A
   // paired device was let in on purpose and has no window of hours: its sliding expiry above is what ends it.
   if (!session.paired && at > idleAtOf(session, options.idleHours)) return { _tag: 'Idle', hours: options.idleHours } as const
@@ -90,11 +100,11 @@ const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null
 /** The resolver the transport asks after `server.tokens` misses; `None` for an unknown, revoked or expired session. */
 const webCredentials =
   (options: WebCredentialsOptions) =>
-  (token: string): Effect.Effect<Option.Option<Authenticated>> =>
+  (token: string, presentation?: Presentation): Effect.Effect<Option.Option<Authenticated>> =>
     Effect.gen(function* () {
       const resolve = () =>
         Effect.gen(function* () {
-          const found = yield* liveSession(options, token)
+          const found = yield* liveSession(options, token, presentation)
 
           if (found._tag !== 'Live') return found
           const ceiling = yield* ceilingOfSession(options, found.session.ceiling)
@@ -137,7 +147,7 @@ export class WebSessions {
 
       const idleHours = options.idleHours ?? webAuthDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
-        store: makeWebStore(options.sql, idleHours),
+        store: makeWebStore(options.sql, { idleHours, deviceDays: options.deviceDays ?? webAuthDefaults.deviceDays }),
         hash: WebSessions.hash(digest),
         now: options.now ?? Clock.currentTimeMillis,
         idleHours,

@@ -1863,9 +1863,13 @@ const update = (model: Model, msg: Msg): Next => {
     CardsRead: (msg): Next => stay(msg.thread === model.selected ? { ...model, cardsRead: true } : model),
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
     SuggestionsLoaded: (msg): Next => stay({ ...model, suggestions: msg.rows, suggestionsLoaded: true }),
-    // A read answers for the query it was asked for: a newer query never shows an older read's paths.
+    // A read answers for the query it was asked for: a newer query never shows an older read's paths or items.
     MentionsLoaded: (msg): Next =>
-      stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model),
+      stay(
+        msg.thread === model.selected
+          ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, backlog: msg.backlog, error: msg.error } }
+          : model,
+      ),
     // A request takes the frame, and keeps what it covered: a plugin that asks while a screen is open does not cost the
     // person the list they were reading.
     DialogChanged: (msg): Next => {

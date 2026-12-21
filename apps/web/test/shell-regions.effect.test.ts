@@ -48,7 +48,7 @@ const regions = {
   'shell.phone-nav': ['core:phone-nav'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
-  'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
+  'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips', 'core:first-visit'],
   'shell.statusbar': ['core:status-row'],
 } as const
 

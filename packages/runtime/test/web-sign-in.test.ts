@@ -81,6 +81,8 @@ describe('browser sign-in on a loopback server', () => {
             assert.notStrictEqual(remotePage.status, 403, 'sign-in is the guard for other names, so they still reach the sign-in page')
             const signIn = yield* request({ method: 'POST', url: `${running.url}/web/login`, headers: { origin: running.url } })
             assert.notStrictEqual(signIn.status, 404, 'the sign-in endpoints still answer for invites and links')
+            const resumed = yield* request({ method: 'POST', url: `${running.url}/web/resume`, headers: { origin: running.url } })
+            assert.strictEqual(resumed.status, 401, 'a page with no session cookie reaches the resume endpoint and is told so')
           }),
         ),
       timeout,

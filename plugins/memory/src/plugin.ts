@@ -42,7 +42,7 @@ import {
   operations,
 } from './contracts.ts'
 import { Purify } from './purify.ts'
-import { cleanChanges } from './review.ts'
+import { Review } from './review.ts'
 import { redactText } from '@notrecode/runtime-contracts/text'
 import { MemoryScoring } from './scoring.ts'
 import type { MemoryOptions } from './settings.ts'
@@ -119,10 +119,11 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const fullTextSearch = options.search === 'like' ? false : yield* prepareFullTextSearch(sql)
       const providedDigest = yield* Effect.serviceOption(Digest.Digest)
       const digest = Option.isSome(providedDigest) ? providedDigest.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+      const sha256 = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.orDie)
       const store = makeStore({
         sql,
         fullTextSearch,
-        sha256: text => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.orDie),
+        sha256,
       })
       const redactLiterals = options.redactLiterals ?? []
       // Purify reads the repository with git; a host without a process runner keeps every other memory operation.
@@ -245,6 +246,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 state: 'pending',
                 result: null,
                 decidedAt: null,
+                ...(change.evidence === undefined ? {} : { evidence: change.evidence }),
               }
               return item
             }),
@@ -393,16 +395,21 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const ranked = store.fullTextSearch
                 ? yield* searchFullText(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
                 : yield* searchLike(input.scope, terms, now, limit, includeSuperseded, input.role, input.includeArchived)
-              if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
-              const kernel = yield* Kernel
-              if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
-              const verdicts = yield* Effect.forEach(
-                ranked.slice(0, Math.min(ranked.length, rerankBudget)),
-                hit => judgeRelevant(kernel, input.query, hit.note),
-                { concurrency: 1 },
-              )
+              let hits = ranked
+              if ((options.rerank ?? 'off') !== 'off' && ranked.length >= 2) {
+                const kernel = yield* Kernel
+                if (Option.isSome(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) {
+                  const verdicts = yield* Effect.forEach(
+                    ranked.slice(0, Math.min(ranked.length, rerankBudget)),
+                    hit => judgeRelevant(kernel, input.query, hit.note),
+                    { concurrency: 1 },
+                  )
+                  hits = MemoryScoring.applyRerank(ranked, verdicts)
+                }
+              }
+              yield* store.recordUses({ ids: hits.map(hit => hit.note.id), at: now })
 
-              return MemoryScoring.applyRerank(ranked, verdicts)
+              return hits
             }),
         }),
 
@@ -472,7 +479,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const active = yield* store.listNotes({ status: 'active', project: input.project, limit: 500 })
-              const changes = cleanChanges(active, yield* busyNotes)
+              const changes = Review.cleanChanges(active, yield* busyNotes)
               if (changes.length === 0) return { proposal: null, hint: 'Nothing to clean: no replaced, repeated or overlong note outside an open proposal.' }
               const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
 
@@ -516,13 +523,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 paths: [...new Set(texts.flatMap(text => Purify.namedPaths(text)))],
                 symbols: [...new Set(texts.flatMap(text => Purify.namedSymbols(text).map(symbol => symbol.name)))],
                 scripts: [...new Set(texts.flatMap(text => Purify.namedCommands(text)))],
+                sha256,
               })
               if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
               const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })
               if (changes.length === 0)
                 return {
                   proposal: null,
-                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${state.value.commit.slice(0, 12)} no longer has.`,
+                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${state.value.commit.slice(0, 12)} no longer has or duplicates another.`,
                 }
               const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
 
@@ -625,7 +633,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const roleScope = input.role === undefined ? undefined : `role:${input.role}`
               const ordered =
                 roleScope === undefined ? ranked : [...ranked.filter(note => note.scope === roleScope), ...ranked.filter(note => note.scope !== roleScope)]
-              return MemoryScoring.renderDigest({ notes: ordered, maxBytes: input.maxBytes ?? defaultDigestBytes, role: input.role })
+              const rendered = MemoryScoring.renderDigestWithIds({
+                notes: ordered,
+                maxBytes: input.maxBytes ?? defaultDigestBytes,
+                role: input.role,
+              })
+              yield* store.recordUses({ ids: rendered.used, at: now })
+
+              return rendered.digest
             }),
         }),
       ]

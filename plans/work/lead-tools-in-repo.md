@@ -1,10 +1,9 @@
 # Lead-tools: what should live in the repo
 
-Status: `OPEN` — S1 repo side built; the repo's `land-line.sh` became `landq.sh stage`
+Status: `OPEN` — S1 done; the repo's `land-line.sh` became `landq.sh stage`
 ([instructions](../../tooling/land-line/README.md)). 2026-12-21: the private wrapper stages through `landq.sh stage` and
 waits on its seq; the runner and after-land probes look for the staging process; the deployer's probe was already gone.
-The 52 retired lead files are archived in `lead-tools/archive/s1-retired-2026-12-21.tgz`; deleting the originals waits
-on a permitted run. 2026-12-21: S2 rules in `AGENTS.md` (Delegation and recovery 5–8) and `fleet-machine-change`; S3
+The 52 retired lead files are deleted, with no archive kept (owner's call). 2026-12-21: S2 rules in `AGENTS.md` (Delegation and recovery 5–8) and `fleet-machine-change`; S3
 `docs/incidents/README.md`, the quality-report rule (Plans 8) and the two 12-12 reports moved; S4 and S5 were already
 on main. Resume here: S6 (lock and untracked-dir repair as `notre doctor` rows); S7 lives in
 [integration-queue-step2](integration-queue-step2.md), S8 follows it.

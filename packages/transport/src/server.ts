@@ -5,7 +5,7 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
-import { Authenticate, type Authenticated } from './authenticate.ts'
+import { Authenticate, type Authenticated, type Presentation } from './authenticate.ts'
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
@@ -263,6 +263,11 @@ const resolveStartInput = (operation: AnyOperation, input: unknown, cursor: stri
     Effect.flatMap(resumed => Schema.encodeUnknownEffect(codec)(resumed).pipe(Effect.mapError(error => invalidResume(operation.id, 'encode', error.message)))),
   )
 }
+
+/** One connection's `Authenticate`: every check it makes presents the token where the connection was opened. */
+const presentedAt = (authenticate: Authenticate['Service'], presentation: Presentation): Authenticate['Service'] => ({
+  authenticate: token => authenticate.authenticate(token, presentation),
+})
 
 const liveSession = (options: {
   readonly dispatch: Dispatch
@@ -566,8 +571,11 @@ const serveConnection = (options: {
   readonly connections?: ConnectionRegistry | undefined
   readonly remoteAddress?: string | undefined
   readonly transport?: SessionTransport | undefined
+  /** The upgrade request's `Host`: every check on this connection presents the token there. */
+  readonly host?: string | undefined
 }) =>
   Effect.gen(function* () {
+    const authenticate = presentedAt(options.authenticate, { host: options.host })
     const pull = yield* Socket.readerString(options.socket)
     const writer = yield* options.socket.writer
     // A frame for a peer that already left has nowhere to go; the closed socket ends this connection right after.
@@ -585,7 +593,7 @@ const serveConnection = (options: {
       Effect.mapError(error => new Unauthenticated({ reason: `undecodable first frame: ${error.message}` })),
       Effect.flatMap(readHello),
       Effect.flatMap(hello =>
-        Effect.map(options.authenticate.authenticate(hello.token), authenticated => ({
+        Effect.map(authenticate.authenticate(hello.token), authenticated => ({
           authenticated,
           token: hello.token,
           rest,
@@ -619,7 +627,7 @@ const serveConnection = (options: {
     const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client: opening.info }
     const dispatch: Dispatch = {
       ...starting,
-      session: liveSession({ dispatch: starting, authenticate: options.authenticate, token: opening.token, connection }),
+      session: liveSession({ dispatch: starting, authenticate, token: opening.token, connection }),
     }
     const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
@@ -916,7 +924,7 @@ const serveHttp = (options: {
     const operation = path.slice(invokePrefix.length)
     const token = bearer(request.headers.authorization)
     if (token === undefined) return yield* new Unauthenticated({ reason: 'send Authorization: Bearer <token>' })
-    const authenticated = yield* options.authenticate.authenticate(token)
+    const authenticated = yield* options.authenticate.authenticate(token, { host: request.headers.host })
     const correlationId = request.headers['x-correlation-id'] ?? `http:${SecureRandom.uuidV4Unsafe()}`
     const remoteAddress = Option.getOrUndefined(request.remoteAddress)
     const client = clientOf(request.headers['x-notrecode-client'])
@@ -1001,6 +1009,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       connections: options.connections,
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
       transport: 'websocket',
+      host: request.headers.host,
     })
 
     return HttpServerResponse.empty()

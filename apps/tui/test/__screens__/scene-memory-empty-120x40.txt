@@ -8,10 +8,10 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Memory · 1 ───────────────────────────────────────────────────────────────────────────┐              │
+│              ┌─ Memory · 2 ───────────────────────────────────────────────────────────────────────────┐              │
 │              │ / filter                                                                               │              │
-│              │ › No note yet press n to write one                                                     │              │
-│              │                                                                                        │              │
+│              │ › No note yet                  press n to write one                                    │              │
+│              │   No change waiting for review run notre memory clean                                  │              │
 │              │                                                                                        │              │
 │              │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close                             │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
@@ -37,4 +37,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>                             esc close · ↑↓ move · n Add a note · x Archive twice
+ local  ● idle  default  pair <lease>               esc close · ↑↓ move · tab section · n Add a note · x Archive twice

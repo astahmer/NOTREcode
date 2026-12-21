@@ -3,13 +3,14 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
+import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus, webResume } from './contracts.ts'
 
 /**
  * The sign-in endpoints of the served page: `POST /web/login` trades a one-time code for a browser session token,
  * `POST /web/request` asks the owner to sign this browser in, and `POST /web/request/status` polls that request and
  * receives the session token once the owner approves. The route is transport only: the logic is `web.redeem`,
- * `web.requestAccess` and `web.requestStatus`, invoked as services.
+ * `web.requestAccess` and `web.requestStatus`, invoked as services. `POST /web/resume` hands a page whose storage was
+ * cleared its session back from the HttpOnly cookie the sign-in set.
  */
 
 /** An answer carrying a credential is never cached, framed or sent on as a `Referer`. */
@@ -36,6 +37,18 @@ const serviceInvocation: Invocation = { participant: { id: 'web-login', kind: 's
 
 const json = (status: number, body: Schema.Json): HttpServerResponse.HttpServerResponse => HttpServerResponse.jsonUnsafe(body, { status, headers: noStore })
 
+/**
+ * The session token again, out of reach of the page's script and of Safari's 7-day eviction of script-writable storage.
+ * `__Host-` pins it to this exact host over https; only `/web/resume` reads it, behind the same-origin check, so no
+ * other request ever acts on it. The server decides how long the session lasts; the cookie only has to outlive it.
+ */
+const sessionCookie = '__Host-notrecode-session'
+const cookieOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'strict', maxAge: '400 days' } as const
+const keepSession = (token: string) => (response: HttpServerResponse.HttpServerResponse) =>
+  HttpServerResponse.setCookieUnsafe(response, sessionCookie, token, cookieOptions)
+const forgetSession = (response: HttpServerResponse.HttpServerResponse) =>
+  HttpServerResponse.expireCookieUnsafe(response, sessionCookie, { path: '/', secure: true, httpOnly: true, sameSite: 'strict' })
+
 /** The `Origin` must be this server's own: a cross-site page must not redeem a code it somehow learned. */
 const sameOrigin = (request: HttpServerRequest.HttpServerRequest): boolean => {
   const origin = request.headers['origin']
@@ -50,6 +63,7 @@ interface RedeemInput {
   userAgent?: string
   address?: string
   browser?: string
+  host?: string
 }
 
 const login = Effect.fn('web-auth login')(function* (options: { readonly kernel: KernelShape }) {
@@ -74,9 +88,12 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
   if (userAgent !== undefined) input.userAgent = userAgent
   const address = Option.getOrNull(request.remoteAddress)
   if (address !== null) input.address = address
+  // `sameOrigin` above already matched it against `Origin`, so it is the origin the browser keeps the token in.
+  const host = request.headers['host']
+  if (host !== undefined) input.host = host
   return yield* options.kernel.invoke(webRedeem, input).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),
-    Effect.map(redeemed => json(200, redeemed)),
+    Effect.map(redeemed => keepSession(redeemed.token)(json(200, redeemed))),
     // A named link's first browser: no session yet, it waits for the sharer and polls /web/request/status.
     Effect.catchTag('GuestWaiting', waiting =>
       Effect.succeed(
@@ -168,9 +185,25 @@ const pollAccess = Effect.fn('access poll')(function* (options: { readonly kerne
     })
   return yield* options.kernel.invoke(webRequestStatus, { requestId: decoded.value.requestId }).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),
-    Effect.map(status => json(200, status)),
+    Effect.map(status => (status._tag === 'Approved' ? keepSession(status.token)(json(200, status)) : json(200, status))),
     Effect.catchTag('WebFailure', failure => Effect.succeed(json(404, { error: failure.message, hint: failure.hint }))),
     Effect.withSpan('web access status route'),
+  )
+})
+
+/** `POST /web/resume`: the session this page's cookie names, or a cleared cookie and the sign-in screen. */
+const resume = Effect.fn('web resume route')(function* (options: { readonly kernel: KernelShape }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  const token = request.cookies[sessionCookie]
+  const signedOut = json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' })
+  if (token === undefined || token === '' || token.length > 100) return signedOut
+  const host = request.headers['host']
+  return yield* options.kernel.invoke(webResume, host === undefined ? { token } : { token, host }).pipe(
+    Effect.provideService(CurrentInvocation, serviceInvocation),
+    Effect.map(resumed => json(200, resumed)),
+    Effect.catchTag('WebFailure', failure => Effect.succeed(forgetSession(json(401, { error: failure.message, hint: failure.hint })))),
+    Effect.withSpan('web resume exchange'),
   )
 })
 
@@ -182,6 +215,7 @@ export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   if (path === '/web/login') return yield* login(options)
   if (path === '/web/request') return yield* askAccess(options)
   if (path === '/web/request/status') return yield* pollAccess(options)
+  if (path === '/web/resume') return yield* resume(options)
 
   return json(404, {
     error: `${path} is not a sign-in endpoint`,

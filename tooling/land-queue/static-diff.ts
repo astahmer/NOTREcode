@@ -215,6 +215,12 @@ const parseLint = (text: string, root: string): Parsed => {
         pending = undefined
       }
     }
+    // A log cut to its tail (#2874: oxlint counted 3 errors, the log kept 1) would call the lost findings resolved.
+    const counted = Number(/^Found \d+ warnings? and (\d+) errors?\./mu.exec(text)?.[1] ?? 0)
+    if (rows.length < counted) {
+      complete = false
+      why = `oxlint counted ${String(counted)} errors and the log names ${String(rows.length)}: the log was cut, so the findings it lost cannot be compared`
+    }
   }
 
   const summary = text.split('\n').find(line => line.startsWith('lint: '))

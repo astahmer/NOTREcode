@@ -95,6 +95,8 @@ import {
   discoverPanel,
   joinTeamCommand,
   joinTeamPanel,
+  firstRunCard,
+  firstVisit,
   packsPanel,
   pluginPanel,
   pluginRowKind,
@@ -992,6 +994,8 @@ export const makePluginManagerPlugin = (options: {
           sharingStatusItem,
           sharingModeStatusItem,
           pluginRowKind,
+          firstRunCard,
+          firstVisit,
         ],
       })
       const catalog = whenLoaded(exposeTools({ name: 'plugin-manager-catalog', defaults: true, entries: catalogRows }))

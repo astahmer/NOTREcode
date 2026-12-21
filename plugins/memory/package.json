@@ -71,7 +71,10 @@
           "memory.list",
           "memory.search",
           "memory.note",
-          "memory.archive"
+          "memory.archive",
+          "memory.proposals",
+          "memory.apply",
+          "memory.dismiss"
         ]
       }
     ]

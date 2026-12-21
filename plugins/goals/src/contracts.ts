@@ -418,6 +418,21 @@ export const goalsBrief = defineOperation({
   error: GoalsError,
 })
 
+/**
+ * Internal: the staleness sweep. Every active goal whose last round is older than `staleAfterMinutes` and whose thread
+ * runs no turn gets its trigger fired, so an idle lead wakes and continues its goal. Runs on a timer in the plugin and
+ * by hand in tests.
+ */
+export const goalsSweep = defineOperation({
+  id: 'goals.sweep',
+  kind: 'mutation',
+  description:
+    'Internal: fires the trigger of every stale active goal whose thread runs no turn, so an idle lead wakes. Read-only apart from the goal rounds it starts.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ swept: Count, goalIds: Schema.Array(Schema.String) }),
+  error: GoalsError,
+})
+
 export const operations = [
   goalsCreate,
   goalsGet,
@@ -432,4 +447,5 @@ export const operations = [
   goalsContinue,
   goalsProgress,
   goalsBrief,
+  goalsSweep,
 ]

@@ -234,6 +234,49 @@ describe('the in-person code', () => {
   )
 })
 
+/**
+ * Upstream binds a link to the `Host` it was minted for (0de6e812a5); a named link's join and its in-person code are the
+ * same link, so both are refused on another origin without spending it, and the session they lead to is bound there.
+ */
+describe('the origin a guest link was minted for', () => {
+  const linkHost = 'localhost:3000'
+  const redeemOn = (kernel: KernelShape, code: string, host: string, address = '203.0.113.9') =>
+    kernel.invoke(webRedeem, { code, address, userAgent: iphone, host })
+  const hostsOf = (sql: SqlClient.SqlClient) =>
+    Effect.map(sql<{ readonly host: string | null }>`SELECT host FROM web_sessions`, rows => rows.map(row => row.host))
+
+  scenario('a named link on another host is no code and names no sharer; on its own, the approved session is bound to it', (kernel, sql) =>
+    Effect.gen(function* () {
+      const code = codeOf((yield* namedLink(kernel)).link)
+      const foreign = yield* Effect.flip(redeemOn(kernel, code, 'rebound.example'))
+      assert.strictEqual(foreign._tag, 'WebFailure')
+      assert.notInclude(foreign.message, 'Sam', 'a page on another origin learns nothing of the sharer')
+
+      const waiting = yield* Effect.flip(redeemOn(kernel, code, linkHost.toUpperCase(), '198.51.100.7'))
+      if (waiting._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${waiting._tag}`)
+      const used = yield* Effect.flip(redeemOn(kernel, code, 'rebound.example', '198.51.100.8'))
+      assert.strictEqual(used._tag, 'WebFailure')
+      assert.notInclude(used.message, 'Sam', 'nor that the link was already used')
+
+      yield* decide(kernel, waiting.matchCode, 'approve')
+      assert.strictEqual((yield* poll(kernel, waiting.requestId))._tag, 'Approved')
+      assert.deepStrictEqual(yield* hostsOf(sql), [linkHost], 'the approved guest is signed in on the link’s origin only')
+    }),
+  )
+
+  scenario('an in-person code typed on another host matches nothing and stays usable on its own', (kernel, sql) =>
+    Effect.gen(function* () {
+      yield* namedLink(kernel)
+      const minted = yield* kernel.invoke(webGuestCode, { prefix }).pipe(withInvocation(root))
+      assert.strictEqual((yield* Effect.flip(redeemOn(kernel, minted.code, 'rebound.example')))._tag, 'WebFailure')
+
+      const signedIn = yield* redeemOn(kernel, minted.code, linkHost, '198.51.100.7')
+      assert.strictEqual(signedIn.participant.id, `${prefix}:1`, 'the refused try spent nothing')
+      assert.deepStrictEqual(yield* hostsOf(sql), [linkHost])
+    }),
+  )
+})
+
 describe('the device summary', () => {
   it('names the browser and the device, never the raw agent', () => {
     assert.strictEqual(deviceOf(iphone), 'Safari on iPhone')

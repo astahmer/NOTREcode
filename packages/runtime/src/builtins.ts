@@ -18,7 +18,6 @@ import { UsageSettings } from '@notrecode/observability/settings'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
-import { webBuiltin } from './web-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 
@@ -212,7 +211,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   tracingBuiltin(),
   healthBuiltin(),
   builtin(uiHostBuiltin),
-  webBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
 ]
 

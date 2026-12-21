@@ -122,7 +122,8 @@ export const runTask = Effect.fn('cache task run')(function* (input: { readonly 
   const result = yield* Gates.runCommand({ command, args, cwd: input.context.cwd, timeout: '1800 seconds' })
   const millis = (yield* Clock.currentTimeMillis) - ran
   const ok = result.code === 0 && !result.timedOut
-  const log = tail(`${result.stdout}\n${result.stderr}`.trim())
+  const output = `${result.stdout}\n${result.stderr}`.trim()
+  const log = tail(output)
   const after = yield* taskKey({ task: input.task, tree: yield* readTree(input.context.cwd), context: input.context })
   const stable = after.key === key
   if (ok && stable) {
@@ -135,7 +136,7 @@ export const runTask = Effect.fn('cache task run')(function* (input: { readonly 
     ok,
     hit: undefined,
     millis: (yield* Clock.currentTimeMillis) - started,
-    detail: ok ? (stable ? 'stored' : 'not stored: its inputs changed while it ran') : log,
+    detail: ok ? (stable ? 'stored' : 'not stored: its inputs changed while it ran') : output,
   } satisfies TaskOutcome
 })
 
@@ -458,13 +459,13 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   if (!readable && input.plan !== true) {
     const result = yield* Gates.runCommand({ command: 'node', args: ['tooling/typecheck/main.ts'], cwd, timeout: '1800 seconds' })
     const ok = result.code === 0 && !result.timedOut
-    const log = tail(`${result.stdout}\n${result.stderr}`.trim())
+    const output = `${result.stdout}\n${result.stderr}`.trim()
     return {
       task: 'typecheck',
       units: [],
       ok,
       millis: (yield* Clock.currentTimeMillis) - started,
-      detail: ok ? 'no result store on this machine: the affected typecheck ran as before' : log,
+      detail: ok ? 'no result store on this machine: the affected typecheck ran as before' : output,
     }
   }
   const tree = yield* readTree(cwd)
@@ -508,8 +509,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
-  const log = tail(`${result.stdout}\n${result.stderr}`.trim())
-  if (!ok) return { task: 'typecheck', units: outcomes, ok, millis, detail: log }
+  if (!ok) return { task: 'typecheck', units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
   if (input.context.signer !== undefined) {
     const at = new Date().toISOString()
     for (const miss of misses)

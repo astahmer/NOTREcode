@@ -16,8 +16,6 @@ import {
   ConfigMessage,
   EmptyModel,
   IslandHostMessage,
-  OnboardingMessage,
-  OnboardingModel,
   PageLook,
   SettingsDialogMessage,
   SettingsDialogModel,
@@ -35,6 +33,9 @@ import { ThreadAct } from './thread-tab-act.ts'
  * `Shell`, because the page's commands (`shell-actions.ts`), the ui-control snapshot and the WebMCP glue read thread,
  * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
  */
+
+/** The first-run card's state the shell gates on: open while it holds the starter tasks back, and once dismissed. */
+const FirstRunState = Schema.Struct({ open: Schema.Boolean, dismissed: Schema.Boolean })
 
 /**
  * One region's `web.regions` entry: the item ids it hides, the ids it draws first in that order, and the items offered
@@ -254,7 +255,7 @@ export const ShellModel = Schema.Struct({
   threadList: EmptyModel,
   config: EmptyModel,
   settings: SettingsDialogModel,
-  onboarding: OnboardingModel,
+  firstRun: FirstRunState,
   shortcuts: ShortcutsModel,
   theme: ThemeModel,
   look: PageLook,
@@ -454,7 +455,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ThreadLeftList: { threadId: Schema.String },
   GotConfigMessage: { message: ConfigMessage },
   GotSettingsMessage: { message: SettingsDialogMessage },
-  GotOnboardingMessage: { message: OnboardingMessage },
   GotShortcutsMessage: { message: ShortcutsMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotPanelsMessage: { message: LayoutMessage },
