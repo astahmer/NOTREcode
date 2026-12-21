@@ -11,6 +11,8 @@ export type DraftField = HTMLElement & {
   readonly selectionDirection: 'forward' | 'backward' | 'none' | null
   setSelectionRange: (start: number, end: number, direction?: 'forward' | 'backward' | 'none') => void
   readOnly: boolean
+  /** An input method composition is open, when the field tracks its own (the composer's editor does, from its first event). */
+  readonly composing?: boolean
   /** Where the caret would be drawn at an offset, when the field measures it itself (the composer's editor does). */
   caretRect?: (index: number) => DOMRect
 }

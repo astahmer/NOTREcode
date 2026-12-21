@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Context, Effect, Layer, Queue, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 import type { BusLagged } from './contracts.ts'
 
 /** A named, typed feed. The schema encodes values for transports that cross a process boundary. */
@@ -95,15 +95,19 @@ interface TopicLog {
   /** Offset of the newest entry evicted for capacity; a cursor below it lagged. */
   evictedThrough: number
   head: number
-  /** Capacity 1, sliding: a waiting subscriber needs to know that something arrived, not what. */
-  readonly signal: PubSub.PubSub<void>
+  /**
+   * One wake-up per subscriber, capacity 1 and sliding: a waiting subscriber needs to know that something arrived, not
+   * what. Each its own, since a capacity-1 PubSub shared its one slot: a subscriber that was not pulling kept it full,
+   * and one waiting meanwhile slept through every later event (multiplayer M76: a composer missed the other's edit).
+   */
+  readonly wakers: Set<Queue.Queue<void>>
 }
 
 const append = (log: TopicLog, capacity: number, entry: Entry) => {
   log.entries.push(entry)
   if (log.entries.length > capacity) log.evictedThrough = log.entries.shift()?.offset ?? log.evictedThrough
   log.head = entry.offset
-  PubSub.publishUnsafe(log.signal, undefined)
+  for (const waker of log.wakers) Queue.offerUnsafe(waker, undefined)
 }
 
 /** Index of the first entry after `cursor` (entries are in offset order). */
@@ -133,15 +137,14 @@ const read = <A>(log: TopicLog, cursor: number) => {
 const makeLogs = (capacity: number) => {
   const logs = new Map<string, TopicLog>()
   const logFor = <A>(topic: EventTopic<A>) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const existing = logs.get(topic.name)
       if (existing) return existing
-      const signal = yield* PubSub.sliding<void>(1)
 
       const json = Schema.fromJsonString(Schema.toCodecJson(topic.schema))
       const decode = Schema.decodeUnknownEffect(json)
       const encode = Schema.encodeUnknownEffect(json)
-      const created: TopicLog = { name: topic.name, decode, encode, entries: [], evictedThrough: 0, head: 0, signal }
+      const created: TopicLog = { name: topic.name, decode, encode, entries: [], evictedThrough: 0, head: 0, wakers: new Set() }
       const log = logs.get(topic.name) ?? created
       logs.set(topic.name, log)
       return log
@@ -150,13 +153,17 @@ const makeLogs = (capacity: number) => {
   const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>
     Effect.gen(function* () {
       const log = yield* logFor(topic)
-      const signal = yield* PubSub.subscribe(log.signal)
+      const waker = yield* Queue.sliding<void>(1)
+      yield* Effect.acquireRelease(
+        Effect.sync(() => log.wakers.add(waker)),
+        () => Effect.sync(() => log.wakers.delete(waker)),
+      )
 
       let cursor = options?.after ?? log.head
       const next: Effect.Effect<ReadonlyArray<Delivery<A>>> = Effect.suspend(() => {
         const batch = read<A>(log, cursor)
         cursor = batch.cursor
-        return batch.deliveries.length > 0 ? Effect.succeed(batch.deliveries) : Effect.andThen(PubSub.take(signal), next)
+        return batch.deliveries.length > 0 ? Effect.succeed(batch.deliveries) : Effect.andThen(Queue.take(waker), next)
       })
       return Stream.fromEffectRepeat(next).pipe(Stream.flattenIterable)
     })
