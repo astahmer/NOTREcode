@@ -1,5 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
@@ -137,6 +138,13 @@ const goneHint =
   'The push service answers 404/410 for a subscription the browser revoked; the row is deleted, and the user re-enables push in Settings → Notifications.'
 
 /** Any other refusal keeps the row and counts it, so `push.list` shows a device that stopped receiving. */
+/**
+ * How many subscriptions an invitation's guest keeps (M53, D132). A guest of a link for anyone is a stranger the owner
+ * never met, so each subscribe would otherwise add a row to the owner's database without end; a person on a phone, a
+ * tablet and a laptop fits, and the oldest beyond it is dropped. A person's own devices are never trimmed.
+ */
+export const guestSubscriptionLimit = 5
+
 const refusedHint = 'Run push.test to see the failure count, then re-enable push on that device in Settings → Notifications if it is stale.'
 
 const viewOf = (subscription: PushSubscription, endpoint?: string): PushSubscriptionView => {
@@ -413,6 +421,10 @@ export const webPushPlugin = (options: WebPushOptions) =>
                 auth: input.keys.auth,
                 label: input.label ?? null,
               })
+              if (isGuestSubject(invocation.participant.id)) {
+                const others = (yield* store.list(invocation.participant.id)).filter(subscription => subscription.id !== stored.id)
+                yield* Effect.forEach(others.slice(guestSubscriptionLimit - 1), subscription => store.removeById(subscription.id), { discard: true })
+              }
 
               return viewOf(stored, input.endpoint)
             }),
