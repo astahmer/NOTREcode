@@ -16,6 +16,9 @@ export const inboxBuiltin = {
   description: 'Attention inbox: approvals, failures, finished runs, mentions and notifications per participant.',
   enabledByDefault: true,
   config: InboxConfig,
+  // The relay and everyone's address belong to this machine, not to the owner's profile: a profile travels and its
+  // reads (`profiles.get`) do not narrow per-person rows the way `config.get` does.
+  machineSettings: ['email'],
   manifest: {
     tags: ['collaboration'] as const,
     area: 'general' as const,

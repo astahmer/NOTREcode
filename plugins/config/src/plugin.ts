@@ -1,5 +1,6 @@
 import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
 import { contribute } from '@notrecode/kernel/contribution'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -42,6 +43,7 @@ import {
   profilesUse,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
+import { PersonalFields } from './personal.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { PortableSections } from './sections.ts'
@@ -93,6 +95,19 @@ const changeHubOf = (store: ConfigStoreShape) =>
       return hub
     })
   })
+
+/**
+ * The participant whose own rows of a per-person setting a read shows, or `null` for the owner (and the process itself),
+ * who reads every row. Checked per call: one generation serves the owner and every member.
+ */
+const narrowedTo = Effect.gen(function* () {
+  if (yield* callerRootedAtOwner) return null
+  return (yield* CurrentInvocation).participant.id
+})
+
+/** A read's answer as its caller may see it: other people's rows of a per-person setting left out for a non-owner. */
+const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: string) => A) =>
+  Effect.flatMap(narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
 
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
@@ -186,19 +201,58 @@ export const configPlugin = (options: ConfigPluginOptions) =>
       return [
         whenLoaded(exposeTools({ name: 'config-catalog', defaults: true, entries: catalogRows })),
         contribute(configSchema).impl({ name: 'registry', run: input => Effect.flatMap(settingsOf, config => config.schema(input)) }),
-        contribute(configGet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.get(input)) }),
+        contribute(configGet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.get(input)),
+              (answer, me) => ({ ...answer, settings: answer.settings.map(setting => PersonalFields.setting(setting, me)) }),
+            ),
+        }),
         contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
         contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
         contribute(configUndo).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.undo(input)) }),
         contribute(configRevert).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.revert(input)) }),
-        contribute(configHistory).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.history(input)) }),
-        contribute(configDiff).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.diff(input)) }),
-        contribute(configSearch).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.search(input)) }),
+        contribute(configHistory).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.history(input)),
+              (rows, me) => rows.map(row => PersonalFields.history(row, me)),
+            ),
+        }),
+        contribute(configDiff).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.diff(input)),
+              (answer, me) => ({
+                ...answer,
+                groups: answer.groups.map(group => ({ ...group, settings: group.settings.map(entry => PersonalFields.diff(entry, me)) })),
+              }),
+            ),
+        }),
+        contribute(configSearch).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.search(input)),
+              (answer, me) => ({ ...answer, hits: answer.hits.map(hit => ({ ...hit, setting: PersonalFields.setting(hit.setting, me) })) }),
+            ),
+        }),
         contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),
         contribute(configImport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.import(input)) }),
         contribute(configWrite).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.write(input)) }),
         contribute(configLocation).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.location(input)) }),
-        contribute(configChanges).impl({ name: 'pubsub', run: () => Stream.unwrap(Effect.map(settingsOf, config => config.changes)) }),
+        contribute(configChanges).impl({
+          name: 'pubsub',
+          run: () =>
+            Stream.unwrap(
+              Effect.flatMap(narrowedTo, me =>
+                Effect.map(settingsOf, config => (me === null ? config.changes : Stream.map(config.changes, change => PersonalFields.change(change, me)))),
+              ),
+            ),
+        }),
         contribute(profilesList).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.list(input)) }),
         contribute(profilesGet).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.get(input)) }),
         contribute(profilesDiff).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.diff(input)) }),
