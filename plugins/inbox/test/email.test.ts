@@ -12,6 +12,7 @@ import { NotificationKinds, notifyPublish, notifyRoute, type RouteOutcome, type 
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Layer, Redacted, Schema, type Scope } from 'effect'
+import { Socket } from 'effect/socket'
 import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
 import { drainObserversOnClose } from '../src/drain-observers.ts'
 import { EmailText, emailPlugin } from '../src/email/plugin.ts'
@@ -707,6 +708,70 @@ describe('the SMTP client', () => {
         assert.strictEqual(sent.step, 'timeout')
       }),
     ),
+  )
+})
+
+describe('a password travels in the clear to this machine only (PR #82 review)', () => {
+  it('reads loopback strictly: 127.0.0.0/8 and ::1 as addresses, localhost by name, nothing that only looks like one', () => {
+    for (const host of [
+      '127.0.0.1',
+      '127.255.255.254',
+      '127.0.0.2',
+      '::1',
+      '[::1]',
+      '0:0:0:0:0:0:0:1',
+      '0::1',
+      '::ffff:127.0.0.1',
+      'localhost',
+      'LocalHost',
+      'localhost.',
+    ])
+      assert.isTrue(Smtp.loopback(host), host)
+    for (const host of [
+      '127.0.0.1.nip.io',
+      '127.evil.test',
+      '127.0.0.01',
+      '127.0.0.256',
+      '127.1',
+      '10.0.0.1',
+      '128.0.0.1',
+      '::2',
+      '::ffff:10.0.0.1',
+      '[::1',
+      'localhost.evil.test',
+      'evil-localhost',
+      'smtp.example.test',
+    ])
+      assert.isFalse(Smtp.loopback(host), host)
+  })
+
+  it.effect('a password is never sent without TLS to another host, however it is spelled; a loopback relay still dials', () =>
+    Effect.gen(function* () {
+      const dialed: Array<string> = []
+      const connect: SmtpConnect = input =>
+        Effect.suspend(() => {
+          dialed.push(input.host)
+          return Effect.fail(new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: 'Unknown', cause: 'no relay in this test' }) }))
+        })
+      const sendTo = (host: string) =>
+        Effect.flip(
+          Smtp.send({
+            connect,
+            server: { host, port: 25, security: 'none', username: 'notrecode', password: Redacted.make('relay-password') },
+            message: { from: 'bot@notrecode.test', to: 'alice@example.test', subject: 'x', text: 'x' },
+            now: new Date(0),
+            messageId: 'm1@notrecode',
+          }),
+        )
+      for (const host of ['127.0.0.1.nip.io', '127.evil.test', '10.0.0.1']) {
+        const refused = yield* sendTo(host)
+        assert.strictEqual(refused.step, 'auth', host)
+        assert.isTrue(refused.settings, 'the settings, not the mail, are wrong')
+      }
+      assert.deepStrictEqual(dialed, [], 'nothing was dialed, so no password left the machine')
+      for (const host of ['127.0.0.1', '[::1]', 'localhost']) assert.strictEqual((yield* sendTo(host)).step, 'connect', host)
+      assert.deepStrictEqual(dialed, ['127.0.0.1', '::1', 'localhost'], 'a bracketed IPv6 host is dialed as the address')
+    }),
   )
 })
 

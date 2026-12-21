@@ -70,10 +70,58 @@ const encodeSubject = (subject: string) =>
   // oxlint-disable-next-line no-control-regex -- printable ASCII is the test for "needs no encoding"
   /^[\x20-\x7e]*$/.test(subject) ? subject : `=?UTF-8?B?${Base64.encode(subject)}?=`
 
-/** Loopback hosts, where a plain connection never leaves the machine and a password can travel over it. */
-const loopback = (host: string) => host === 'localhost' || host === '::1' || /^127\./.test(host)
+/** One dotted-quad IPv4 address as four octets, or `undefined`: a leading zero is refused, as some resolvers read it as octal. */
+const ipv4Octets = (text: string): ReadonlyArray<number> | undefined => {
+  const parts = text.split('.')
+  if (parts.length !== 4 || !parts.every(part => /^(0|[1-9][0-9]{0,2})$/.test(part))) return undefined
+  const octets = parts.map(Number)
+  return octets.every(octet => octet <= 255) ? octets : undefined
+}
+
+/** One IPv6 address as eight 16-bit groups (`::` expanded, a trailing dotted quad read as two), or `undefined`. */
+const ipv6Groups = (text: string): ReadonlyArray<number> | undefined => {
+  const lastColon = text.lastIndexOf(':')
+  const tail = text.slice(lastColon + 1)
+  const quad = tail.includes('.') ? ipv4Octets(tail) : undefined
+  if (tail.includes('.') && quad === undefined) return undefined
+  const head =
+    quad === undefined
+      ? text
+      : `${text.slice(0, lastColon + 1)}${((quad[0] ?? 0) * 256 + (quad[1] ?? 0)).toString(16)}:${((quad[2] ?? 0) * 256 + (quad[3] ?? 0)).toString(16)}`
+  const halves = head.split('::')
+  if (halves.length > 2) return undefined
+  const groupsOf = (half: string | undefined) => (half === undefined || half === '' ? [] : half.split(':'))
+  const left = groupsOf(halves[0])
+  const right = groupsOf(halves[1])
+  const missing = 8 - left.length - right.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return undefined
+  const groups = [...left, ...Array.from({ length: halves.length === 1 ? 0 : missing }, () => '0'), ...right]
+  return groups.every(group => /^[0-9a-f]{1,4}$/.test(group)) ? groups.map(group => Number.parseInt(group, 16)) : undefined
+}
+
+/**
+ * Whether a relay host is this machine, where a plain connection never leaves it and a password can travel over it
+ * (PR #82 review). Read strictly, so a name never passes for an address: `127.0.0.0/8` as a dotted quad only (a host
+ * named `127.0.0.1.nip.io` resolves anywhere), `::1` in any spelling, bracketed or not, an IPv4-mapped `::ffff:127.x.y.z`,
+ * and `localhost` in any case with an optional trailing dot. Anything else is another host, and a password goes to it
+ * over TLS only.
+ */
+const loopback = (host: string): boolean => {
+  const name = host.trim().toLowerCase()
+  if (name === 'localhost' || name === 'localhost.') return true
+  const v4 = ipv4Octets(name)
+  if (v4 !== undefined) return v4[0] === 127
+  const v6 = ipv6Groups(name.startsWith('[') && name.endsWith(']') ? name.slice(1, -1) : name)
+  if (v6 === undefined) return false
+  const zeroUpTo = (end: number) => v6.slice(0, end).every(group => group === 0)
+  if (zeroUpTo(7) && v6[7] === 1) return true
+  return zeroUpTo(5) && v6[5] === 0xffff && (v6[6] ?? 0) >> 8 === 127
+}
 
 export class Smtp {
+  /** Whether a relay host is this machine, the one place a password may travel without TLS: see `loopback`. */
+  static readonly loopback = loopback
+
   /** What a failure says about the mail and the relay: see `SmtpVerdict`. */
   static readonly verdict = (failure: SmtpFailure): SmtpVerdict => {
     if (failure.step === 'address') return 'mail'
@@ -135,7 +183,9 @@ export class Smtp {
           })
 
         const fail = (step: string) => (error: unknown) => new SmtpFailure({ step, message: error instanceof Error ? error.message : String(error) })
-        const socket = yield* input.connect({ host: server.host, port: server.port, tls: server.security === 'tls' }).pipe(Effect.mapError(fail('connect')))
+        // `[::1]` is how a URL writes an IPv6 host; a socket takes the address without the brackets.
+        const host = /^\[.*\]$/.test(server.host.trim()) ? server.host.trim().slice(1, -1) : server.host
+        const socket = yield* input.connect({ host, port: server.port, tls: server.security === 'tls' }).pipe(Effect.mapError(fail('connect')))
         const reader = yield* socket.reader.pipe(Effect.mapError(fail('connect')))
         const writer = yield* socket.writer
         let buffered = ''
