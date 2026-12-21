@@ -515,6 +515,42 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "phone-requests",
+      "title": "Open a thread to phone requests from Share",
+      "summary": "A person who may manage the thread gets a Phone requests row in Share's General access: Open to phone requests turns on invites.askLink and shows the thread's relay link with its QR code, which a phone with no invitation scans to ask to join; Show link brings it back, Close takes the thread off and the link refuses the next phone. The row reads open again after a reload, as invites.list carries the link, and is absent without the relay. A pending person's Invite a phone (D133) sits beside it. Targets are 44 px on a 390 px phone (multiplayer M63, D152).",
+      "surfaces": ["web"],
+      "operations": ["invites.askLink", "invites.list"],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "Open to phone requests shows the relay link and its QR, Close takes the thread off, and without the relay the row is absent (M63)"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a thread already open to phone requests reads open after a reload, and a refusal says why (M63)"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/phone-requests/desktop-01-open.webp",
+          "phone": "plugins/invites/artifacts/phone-requests/phone-02-link.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/phone-requests/desktop-03-closed.webp",
+          "phone": "plugins/invites/artifacts/phone-requests/phone-04-closed.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-populated", "invites-phone"],
+          "screenshots": ["plugins/invites/artifacts/phone-requests/desktop-01-open.webp", "plugins/invites/artifacts/phone-requests/phone-02-link.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

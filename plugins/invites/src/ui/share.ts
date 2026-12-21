@@ -41,6 +41,7 @@ import {
   invitesApprove,
   invitesCode,
   invitesPhoneLink,
+  invitesAskLink,
   invitesCreate,
   invitesDeny,
   invitesLink,
@@ -205,6 +206,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     open: Schema.optionalKey(Schema.Boolean),
     /** M53 (D133): the relay is loaded, so a pending person's row offers Invite a phone; absent without it. */
     phones: Schema.optionalKey(Schema.Boolean),
+    /** M63: the link phones ask on while the thread is open to phone requests; absent while it is closed. */
+    askLink: Schema.optionalKey(Schema.String),
   },
   /** The waiting browsers, read again every three seconds while the sheet is open. */
   WaitingLoaded: { waiting: Schema.Array(JoinRequest) },
@@ -217,6 +220,14 @@ export const ShareMessage = UiSchema.TaggedEnum({
   ClickedInvitePhone: { id: Schema.String, label: Schema.String },
   PhoneLinkShown: { id: Schema.String, label: Schema.String, link: Schema.String, expiresAt: Schema.Number },
   HiddenPhone: {},
+  /**
+   * M63: General access's Phone requests: Open puts the thread's relay link up (`invites.askLink`), Close takes it down,
+   * Show link and Done bring its QR back or put it away while the thread stays open.
+   */
+  ClickedPhoneRequests: { open: Schema.Boolean },
+  PhoneRequestsSet: { link: Schema.NullOr(Schema.String) },
+  ClickedShowRequests: {},
+  HiddenRequests: {},
   /** Make reachable from the internet, and its Stop. */
   ClickedReach: {},
   ClickedStopReach: {},
@@ -425,6 +436,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 waiting: [...waitingNow],
                 orgs,
                 ...(page.phones === true ? { phones: true } : {}),
+                ...(page.askLink === undefined ? {} : { askLink: page.askLink }),
                 ...((yield* ShareIntent.take(thread)) ? { open: true } : {}),
               })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
@@ -541,6 +553,29 @@ export class ShowPhoneLink extends Command.Service<ShowPhoneLink>()('invites/Sho
         client.invoke(invitesPhoneLink, { id }).pipe(
           Effect.match({
             onSuccess: shown => ShareMessage.PhoneLinkShown({ id, label, link: shown.link, expiresAt: shown.expiresAt }),
+            onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * M63: opens the thread to phones asking through the relay, or closes it (`invites.askLink`). The link holds no secret,
+ * so the sheet may show it again after a reload; each phone that opens it still waits for a manager's Approve.
+ */
+export class SetPhoneRequests extends Command.Service<SetPhoneRequests>()('invites/SetPhoneRequests', {
+  args: { thread: Schema.String, open: Schema.Boolean },
+  success: ShareMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, open }: { readonly thread: string; readonly open: boolean }) =>
+        client.invoke(invitesAskLink, open ? { thread } : { thread, close: true }).pipe(
+          Effect.match({
+            onSuccess: answer => ShareMessage.PhoneRequestsSet({ link: answer.open ? answer.link : null }),
             onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
@@ -830,6 +865,8 @@ const styles = {
   phoneLink: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere', userSelect: 'all' }),
   // A row's text action stands as tall as a finger on a phone.
   rowAction: css.class({ phone: { minHeight: '44px' } }),
+  // Phone requests (M63): its Show link and Close sit together at the row's end, wrapping under the words on a phone.
+  requestActions: css.class({ display: 'flex', gap: 0.5, flex: 'none', alignItems: 'center', phone: { flexWrap: 'wrap' } }),
 }
 
 const Model = Schema.Struct({
@@ -860,7 +897,7 @@ const Model = Schema.Struct({
   copiedLink: Schema.Boolean,
   qr: Schema.NullOr(QrCode),
   qrOpen: Schema.Boolean,
-  qrFrom: Schema.Literals(['link', 'name', 'code', 'phone']),
+  qrFrom: Schema.Literals(['link', 'name', 'code', 'phone', 'ask']),
   /** The links the server keeps (D43), by invitation id, read when the sheet opens. */
   links: Schema.Record(Schema.String, Schema.String),
   /** The pending person whose link was just copied, so their row says Copied. */
@@ -885,6 +922,12 @@ const Model = Schema.Struct({
   phones: Schema.Boolean,
   /** The phone pairing link on show (D133): only in this open sheet, never stored, like the in-person code. */
   phone: Schema.NullOr(Schema.Struct({ id: Schema.String, label: Schema.String, link: Schema.String, expiresAt: Schema.Number })),
+  /** M63: the relay link phones ask on while the thread is open to requests; null while it is closed. */
+  askLink: Schema.NullOr(Schema.String),
+  /** Whether that link's QR is on show; the thread stays open when it is put away. */
+  askShown: Schema.Boolean,
+  /** Open or Close is on its way, so a second tap does not race it. */
+  asking: Schema.Boolean,
 })
 type Model = typeof Model.Type
 
@@ -1038,9 +1081,15 @@ const orgSuggestionList = (h: Html.H<ShareMessage>, model: Model) => {
         )
 }
 
-const qrLabels = { link: 'QR code of the link', name: 'QR code of the link', code: 'QR code of the join page', phone: 'QR code of the phone pairing link' }
+const qrLabels = {
+  link: 'QR code of the link',
+  name: 'QR code of the link',
+  code: 'QR code of the join page',
+  phone: 'QR code of the phone pairing link',
+  ask: 'QR code of the thread’s phone link',
+}
 
-const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name' | 'code' | 'phone') =>
+const qrView = (h: Html.H<ShareMessage>, model: Model, from: keyof typeof qrLabels) =>
   model.qrOpen && model.qr !== null && model.qrFrom === from ? kitQr(h, { code: model.qr, label: qrLabels[from] }).attr('data-share', 'qr-code') : null
 
 /**
@@ -1067,6 +1116,80 @@ const phoneView = (h: Html.H<ShareMessage>, model: Model) =>
             .class(classes(buttonClasses.ghostSm, styles.rowAction))
             .attr('data-share', 'hide-phone')
             .on('click', ShareMessage.HiddenPhone())
+            .children('Done'),
+        )
+
+/**
+ * M63 (D152): General access's Phone requests, once the relay can link to this server. Closed, one Open; open, the
+ * thread's relay link may be shown again and Close takes it down. Each phone that opens the link shows two words and
+ * waits for whoever manages the thread, so the link alone lets nobody in, and a request ends by itself after five minutes.
+ */
+const requestsRow = (h: Html.H<ShareMessage>, model: Model) => {
+  if (!model.phones) return null
+  const open = model.askLink !== null
+  return h.div
+    .class(styles.reach)
+    .attr('data-share', 'phone-requests')
+    .attr('data-requests', open ? 'open' : 'closed')
+    .children(
+      h.span
+        .class(classes(styles.tile, styles.generalIcon))
+        .attr('aria-hidden', 'true')
+        .children(h.span.class(classes(iconMasks.qr, styles.linkTile))),
+      h.span
+        .class(styles.who)
+        .children(
+          h.span.class(styles.name).children(open ? 'Open to phone requests' : 'Phone requests'),
+          h.span
+            .class(styles.wrapFacts)
+            .children(open ? 'A phone that scans the link asks to join; approve it here or in your inbox' : 'Let a phone ask to join by scanning a link'),
+        ),
+      open
+        ? h.span.class(styles.requestActions).children(
+            !model.askShown &&
+              h.button
+                .attr('type', 'button')
+                .class(classes(buttonClasses.ghostSm, styles.rowAction))
+                .attr('data-share', 'show-requests')
+                .attr('data-tip', 'Show the link and its QR again')
+                .on('click', ShareMessage.ClickedShowRequests())
+                .children('Show link'),
+            h.button
+              .attr('type', 'button')
+              .class(classes(buttonClasses.ghostSm, styles.rowAction))
+              .attr('data-share', 'close-requests')
+              .attr('data-tip', 'Phones that open the link are turned away; anyone already let in stays')
+              .disabled(model.asking)
+              .on('click', ShareMessage.ClickedPhoneRequests({ open: false }))
+              .children(model.asking ? 'Closing…' : 'Close'),
+          )
+        : h.button
+            .attr('type', 'button')
+            .class(classes(buttonClasses.secondarySm, styles.rowAction))
+            .attr('data-share', 'open-requests')
+            .disabled(model.asking)
+            .on('click', ShareMessage.ClickedPhoneRequests({ open: true }))
+            .children(model.asking ? 'Opening…' : 'Open to phone requests'),
+    )
+}
+
+/** M63: the thread's relay link on show: the QR a phone scans, the link to send instead, and what happens next. */
+const askView = (h: Html.H<ShareMessage>, model: Model) =>
+  model.askLink === null || !model.askShown
+    ? null
+    : h.div
+        .class(styles.code)
+        .attr('data-share', 'ask-link')
+        .children(
+          h.p.class(styles.phoneTitle).children('Scan with the phone that asks'),
+          qrView(h, model, 'ask'),
+          h.p.class(styles.phoneLink).attr('data-share', 'ask-link-url').children(model.askLink),
+          h.p.class(styles.note).children('The phone shows two words and waits: check they match yours, then Approve. A request ends after five minutes.'),
+          h.button
+            .attr('type', 'button')
+            .class(classes(buttonClasses.ghostSm, styles.rowAction))
+            .attr('data-share', 'hide-ask')
+            .on('click', ShareMessage.HiddenRequests())
             .children('Done'),
         )
 
@@ -1355,6 +1478,8 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
             ),
           ),
         reachRow(h, model, link !== undefined || guests.length > 0),
+        requestsRow(h, model),
+        askView(h, model),
       ),
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('People with access'),
@@ -1601,9 +1726,12 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       code: null,
       phones: false,
       phone: null,
+      askLink: null,
+      askShown: false,
+      asking: false,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open, phones }) =>
+    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, askLink }) =>
       $.evolve({
         ...(open === true ? { open: true } : {}),
         threadId,
@@ -1619,19 +1747,37 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         waiting: [...(waiting ?? [])],
         orgs: [...(orgs ?? $.model.orgs)],
         phones: phones === true,
+        askLink: askLink ?? null,
+        askShown: askLink === undefined ? false : $.model.askShown,
       }),
     WaitingLoaded: ($, { waiting }) => $.evolve({ waiting: [...waiting] }),
     ClickedDecide: ($, { code, label, decision }) =>
       $.model.busy ? $ : $.evolve({ busy: true, error: '', notice: '' }).run(DecideJoin.make({ code, label, decision })),
     ClickedShowCode: ($, { id }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ShowJoinCode.make({ id }))),
     CodeShown: ($, { id, code, joinUrl, expiresAt }) =>
-      $.evolve({ code: { id, code, joinUrl, expiresAt }, phone: null, qrOpen: true, qrFrom: 'code', qr: null }).run(MakeShareQr.make({ link: joinUrl })),
+      $.evolve({ code: { id, code, joinUrl, expiresAt }, phone: null, askShown: false, qrOpen: true, qrFrom: 'code', qr: null }).run(
+        MakeShareQr.make({ link: joinUrl }),
+      ),
     HiddenCode: $ => $.evolve({ code: null, qrOpen: $.model.qrFrom === 'code' ? false : $.model.qrOpen }),
     ClickedInvitePhone: ($, { id, label }) => ($.model.busy ? $ : $.evolve({ error: '' }).run(ShowPhoneLink.make({ id, label }))),
     // One QR on show at a time: the phone's replaces an in-person code's.
     PhoneLinkShown: ($, { id, label, link, expiresAt }) =>
-      $.evolve({ phone: { id, label, link, expiresAt }, code: null, qrOpen: true, qrFrom: 'phone', qr: null }).run(MakeShareQr.make({ link })),
+      $.evolve({ phone: { id, label, link, expiresAt }, code: null, askShown: false, qrOpen: true, qrFrom: 'phone', qr: null }).run(MakeShareQr.make({ link })),
     HiddenPhone: $ => $.evolve({ phone: null, qrOpen: $.model.qrFrom === 'phone' ? false : $.model.qrOpen }),
+    ClickedPhoneRequests: ($, { open }) =>
+      $.model.asking ? $ : $.evolve({ asking: true, error: '' }).run(SetPhoneRequests.make({ thread: $.model.threadId, open })),
+    // One QR on show at a time: the thread's phone link replaces a person's code or phone link.
+    PhoneRequestsSet: ($, { link }) =>
+      link === null
+        ? $.evolve({ asking: false, askLink: null, askShown: false, qrOpen: $.model.qrFrom === 'ask' ? false : $.model.qrOpen })
+        : $.evolve({ asking: false, askLink: link, askShown: true, code: null, phone: null, qrOpen: true, qrFrom: 'ask', qr: null }).run(
+            MakeShareQr.make({ link }),
+          ),
+    ClickedShowRequests: $ =>
+      $.model.askLink === null
+        ? $
+        : $.evolve({ askShown: true, code: null, phone: null, qrOpen: true, qrFrom: 'ask', qr: null }).run(MakeShareQr.make({ link: $.model.askLink })),
+    HiddenRequests: $ => $.evolve({ askShown: false, qrOpen: $.model.qrFrom === 'ask' ? false : $.model.qrOpen }),
     ClickedReach: $ =>
       $.model.reaching ? $ : $.evolve({ reaching: true, reachError: '', reachLink: null }).run(SetReach.make({ on: true, provider: $.model.reach.provider })),
     ClickedStopReach: $ =>
@@ -1666,8 +1812,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         publishFrom: null,
         code: null,
         phone: null,
+        askShown: false,
       }).run(LoadShare.make()),
-    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null, phone: null }),
+    Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null, phone: null, askShown: false }),
     PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
     // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
     ShareAsked: $ => $.evolve({ open: true, tab: 'share', error: '', notice: '' }).run(LoadShare.make()),
@@ -1779,7 +1926,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     Confirmed: ($, { change }) => $.evolve({ busy: true }).run(RunShareChange.make({ change })),
     Cancelled: $ => $.evolve({}),
     Changed: ($, { notice }) => $.evolve({ notice }).run(LoadShare.make()),
-    ChangeFailed: ($, { message, intent }) => $.evolve({ busy: false, error: message, intent: intent ?? $.model.intent }),
+    ChangeFailed: ($, { message, intent }) => $.evolve({ busy: false, asking: false, error: message, intent: intent ?? $.model.intent }),
   },
   // Who waits at the door, read again while the sheet is open and only then: nothing runs while nobody looks.
   subscriptions: ({ model }) => [
@@ -1872,6 +2019,7 @@ export default {
         DecideJoin.layer,
         ShowJoinCode.layer,
         ShowPhoneLink.layer,
+        SetPhoneRequests.layer,
         RunShareChange.layer,
         SetReach.layer,
         AskShareChange.layer.pipe(Layer.provide(PageDialog.layer)),
