@@ -1,2 +1,2 @@
 export { clickedAction, invocationOf } from './backends.ts'
-export { deliverable, type OsNotificationOutcome, osNotificationsPlugin } from './plugin.ts'
+export { deliverable, ownRow, type OsNotificationOutcome, osNotificationsPlugin } from './plugin.ts'

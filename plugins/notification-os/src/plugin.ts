@@ -45,6 +45,14 @@ export const deliverable = (event: NotificationEvent, recipient: Participant, ki
   kinds.has(event.kind) && (event.audience._tag === 'Owner' || (event.audience._tag === 'Participant' && event.audience.participant === recipient.id))
 
 /**
+ * Whether an inbox row is the desktop person's own: the same id, from this installation. Rows of every member (and of
+ * a namesake from a peer installation) go through the delivery hook, and this server's desktop belongs to one person,
+ * so without it another member's mention or approval popped up on the owner's screen (PR #82 review follow-up).
+ */
+export const ownRow = (item: Pick<AttentionItem, 'participant'>, recipient: Participant): boolean =>
+  item.participant.kind === 'human' && item.participant.id === recipient.id && (item.participant.installation ?? null) === (recipient.installation ?? null)
+
+/**
  * OS notifications for the person at this machine, with one-click actions where the platform reports the clicked
  * button: notify-send with `--action` on Linux, terminal-notifier 3+ on macOS; otherwise a plain notification whose
  * click runs nothing (osascript, or notify-send without `--action`). A configured `forward` command replaces all of
@@ -257,7 +265,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           tap: observed => {
             if (observed._tag !== 'Succeeded') return Effect.void
             const { item, notify, route } = observed.input
-            if (!notify || item.participant.kind !== 'human' || !route.channels.includes('desktop')) return Effect.void
+            if (!notify || !ownRow(item, options.recipient) || !route.channels.includes('desktop')) return Effect.void
             // Showing is best effort and never in the recording call's path: the row is already in the inbox.
             return showItem(item, route.sound).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
