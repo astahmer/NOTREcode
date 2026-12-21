@@ -36,8 +36,8 @@ describe('the email outbox after an upgrade from M46', () => {
         [['evt-1', null, null, null]],
       )
 
-      yield* outbox.settle({ participant: 'alice', eventKeys: ['evt-1'], state: 'failed', reason: '550 mailbox unavailable', at: 10 })
-      const failed = yield* outbox.failedFor('alice', 20)
+      yield* outbox.settle({ participant: 'alice', installation: null, eventKeys: ['evt-1'], state: 'failed', reason: '550 mailbox unavailable', at: 10 })
+      const failed = yield* outbox.failedFor({ participant: 'alice', installation: null }, 20)
       assert.deepStrictEqual(
         failed.map(entry => [entry.eventKey, entry.reason, entry.settledAt]),
         [['evt-1', '550 mailbox unavailable', 10]],
@@ -45,7 +45,7 @@ describe('the email outbox after an upgrade from M46', () => {
 
       // Kept as long as a sent row so a late re-publish still finds it, then gone.
       yield* outbox.prune(10 + 30 * 86_400_000 + 1)
-      assert.deepStrictEqual(yield* outbox.failedFor('alice', 20), [])
+      assert.deepStrictEqual(yield* outbox.failedFor({ participant: 'alice', installation: null }, 20), [])
     }).pipe(Effect.provide(database)),
   )
 })

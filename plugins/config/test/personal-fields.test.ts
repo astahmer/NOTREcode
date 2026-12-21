@@ -149,4 +149,36 @@ describe('per-person settings (M51)', () => {
       }),
     ),
   )
+
+  live('alice from another installation reads her own federated row only, never the local namesake’s (PR #82 review)', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const there = 'did:key:z6MkInstallationB'
+        // One row at a time, as `inbox.email.setAddress` writes it: the records on the way are created.
+        for (const [installation, participant, address] of [
+          [there, 'josselin', 'josselin@b.test'],
+          [there, 'carol', 'carol@b.test'],
+          ['did:key:z6MkOther', 'josselin', 'josselin@c.test'],
+        ] as const)
+          yield* asOwner(
+            kernel.invoke(configSet, { key: `inbox.email.federatedRecipients.${installation}.${participant}`, value: address, scope: 'installation' }),
+          )
+        const remote = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            withInvocation({ ...human('josselin'), participant: { id: 'josselin', kind: 'human', installation: there } }),
+            Effect.provideService(CallerGrant, new Set(['config.get', 'config.history'])),
+          )
+        const read = yield* remote(kernel.invoke(configGet, { key: 'inbox.email' }))
+        const value = read.settings[0]?.value as { recipients: unknown; federatedRecipients: unknown }
+        assert.deepStrictEqual(value.recipients, {}, 'the josselin who lives here is another person')
+        assert.deepStrictEqual(value.federatedRecipients, { [there]: { josselin: 'josselin@b.test' } })
+        const history = JSON.stringify(yield* remote(kernel.invoke(configHistory, {})))
+        for (const address of ['josselin@home.test', 'carol@b.test', 'josselin@c.test', 'bob@elsewhere.test']) assert.notInclude(history, address)
+
+        // A member who lives here reads no federated address at all.
+        const local = JSON.stringify(yield* asMember(kernel.invoke(configGet, { key: 'inbox.email' })))
+        for (const address of ['josselin@b.test', 'carol@b.test', 'josselin@c.test']) assert.notInclude(local, address)
+      }),
+    ),
+  )
 })

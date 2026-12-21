@@ -35,8 +35,13 @@ export interface EmailOptions {
   readonly password?: Effect.Effect<Redacted.Redacted<string>, unknown> | undefined
   /** The `From:` header, e.g. `notrecode <bot@example.com>`. */
   readonly from: string
-  /** Who gets mail at which address: a person without an entry gets none, whatever their rules say. */
+  /** Who of this installation gets mail at which address, by participant id: a person without an entry gets none, whatever their rules say. */
   readonly recipients: Readonly<Record<string, string>>
+  /**
+   * People of other installations, by installation id then participant id. `alice` from installation B is not the
+   * `alice` in `recipients`, so she is mailed only at an address given here for her; without one she gets no mail.
+   */
+  readonly federatedRecipients?: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined
   /** `each`: one mail per notification; `digest`: one mail per person gathering what arrived in `digestMillis`. */
   readonly mode: 'each' | 'digest'
   readonly digestMillis: number
@@ -49,10 +54,40 @@ export interface EmailOptions {
   readonly testEveryMillis?: number | undefined
 }
 
-/** The router's answer for one person on the email channel, or `undefined` when it named nobody by that id. */
-const emailDecisionOf = (outcome: RouteOutcome, participant: string) => {
+/**
+ * One person mail is for: a participant id and the installation they live on, null for this one. The id alone names
+ * nobody once installations federate (PR #82 review): `alice` from installation B and the `alice` who lives here are two
+ * people, with two addresses, two outbox rows and two read checks.
+ */
+export interface MailIdentity {
+  readonly participant: string
+  readonly installation: string | null
+}
+
+/** The identity as the outbox groups it: one key per person, never the id alone. */
+const identityKey = (who: MailIdentity) => JSON.stringify([who.participant, who.installation])
+
+/**
+ * The address one person is mailed at, or `undefined` for none. A local person's is their row of `recipients`; a
+ * federated person's is only ever the row the owner gave for them under their installation, never the local namesake's,
+ * so a missing row fails closed: no mail rather than another person's inbox. `Object.hasOwn`, so an id such as
+ * `constructor` reads no inherited value.
+ */
+export const addressOf = (options: Pick<EmailOptions, 'recipients' | 'federatedRecipients'>, who: MailIdentity): string | undefined => {
+  if (who.installation === null) return Object.hasOwn(options.recipients, who.participant) ? options.recipients[who.participant] : undefined
+  const there =
+    options.federatedRecipients !== undefined && Object.hasOwn(options.federatedRecipients, who.installation)
+      ? options.federatedRecipients[who.installation]
+      : undefined
+  return there !== undefined && Object.hasOwn(there, who.participant) ? there[who.participant] : undefined
+}
+
+/** The router's answer for one person on the email channel, or `undefined` when it named nobody by that id and installation. */
+const emailDecisionOf = (outcome: RouteOutcome, who: MailIdentity) => {
   if (outcome._tag !== 'Routed') return undefined
-  return outcome.recipients.find(recipient => recipient.participant.id === participant)?.channels.find(decision => decision.channel === emailChannel)
+  return outcome.recipients
+    .find(recipient => recipient.participant.id === who.participant && (recipient.participant.installation ?? null) === who.installation)
+    ?.channels.find(decision => decision.channel === emailChannel)
 }
 
 /**
@@ -95,6 +130,18 @@ const outboxInvocation: Invocation = { participant: { id: 'email', kind: 'servic
 const reaskInvocation = (installation: string | null): Invocation =>
   installation === null ? outboxInvocation : { ...outboxInvocation, participant: { ...outboxInvocation.participant, installation } }
 
+/**
+ * The person a call is for: the caller's id and installation. A plugin's service acting for someone (`onBehalfOf`) is
+ * not a mailbox; the email operations are a person's own, so the caller itself is who they speak for.
+ */
+const callerIdentity = (invocation: Invocation): MailIdentity => ({
+  participant: invocation.participant.id,
+  installation: invocation.participant.installation ?? null,
+})
+
+/** The setting that holds one person's address: `recipients` here, `federatedRecipients` for someone from elsewhere. */
+const addressKeyOf = (who: MailIdentity) => (who.installation === null ? 'inbox.email.recipients' : 'inbox.email.federatedRecipients')
+
 /** How many refused mails Settings lists: enough to see a pattern, never a scroll of the same answer. */
 const failedShown = 20
 
@@ -129,12 +176,19 @@ interface RelayState {
  * a mail could carry the title of a thread its recipient cannot open. Any failure answers no: a mail is never the
  * fallback for a check that could not run.
  */
-const readable = (input: { readonly participant: string; readonly thread: string | null; readonly invocation: Invocation }) =>
+const readable = (input: { readonly who: MailIdentity; readonly thread: string | null; readonly invocation: Invocation }) =>
   input.thread === null
     ? Effect.succeed(true)
     : invoke(threadsGet, { thread: input.thread }).pipe(
         Effect.as(true),
-        withInvocation({ ...input.invocation, participant: { id: input.participant, kind: 'human' } }),
+        // Asked as the person with their installation: a federated `alice` reads what was shared with her, not with the local one.
+        withInvocation({
+          ...input.invocation,
+          participant:
+            input.who.installation === null
+              ? { id: input.who.participant, kind: 'human' }
+              : { id: input.who.participant, kind: 'human', installation: input.who.installation },
+        }),
         Effect.catchCause(() => Effect.succeed(false)),
       )
 
@@ -199,7 +253,7 @@ export const emailPlugin = (options: EmailOptions) =>
           subject: entry.subject,
           channels: [emailChannel],
         }).pipe(
-          Effect.map(outcome => emailDecisionOf(outcome, entry.participant)),
+          Effect.map(outcome => emailDecisionOf(outcome, { participant: entry.participant, installation: entry.installation })),
           Effect.provideService(CallerGrant, undefined),
           withInvocation(reaskInvocation(entry.installation)),
         )
@@ -214,7 +268,7 @@ export const emailPlugin = (options: EmailOptions) =>
        * mail's problem, retried like a refusal for now, and the pass goes on to everyone else's mail.
        */
       const settleSent = (input: {
-        readonly participant: string
+        readonly who: MailIdentity
         readonly eventKeys: ReadonlyArray<string>
         readonly sent: Exit.Exit<void, unknown>
         readonly at: number
@@ -222,7 +276,7 @@ export const emailPlugin = (options: EmailOptions) =>
         Effect.gen(function* () {
           if (Exit.isSuccess(input.sent)) {
             yield* Ref.set(relay, null)
-            yield* outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
+            yield* outbox.settle({ ...input.who, eventKeys: input.eventKeys, state: 'sent', at: input.at })
             return 'go'
           }
           const failure = Cause.findErrorOption(input.sent.cause)
@@ -233,14 +287,14 @@ export const emailPlugin = (options: EmailOptions) =>
             return 'stop'
           }
           if (verdict === 'mail') {
-            yield* outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at })
+            yield* outbox.settle({ ...input.who, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at })
             yield* Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', {
-              participant: input.participant,
+              participant: input.who.participant,
               reason,
             })
             return 'go'
           }
-          yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason })
+          yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.who.participant, reason })
           return 'go'
         })
 
@@ -254,6 +308,7 @@ export const emailPlugin = (options: EmailOptions) =>
             if (decision?.decision === 'suppress' && decision.reason === 'quiet-hours') continue
             yield* outbox.settle({
               participant: entry.participant,
+              installation: entry.installation,
               eventKeys: [entry.eventKey],
               state: decision?.decision === 'deliver' ? 'queued' : 'dropped',
               at: now,
@@ -262,35 +317,38 @@ export const emailPlugin = (options: EmailOptions) =>
           // Read access is checked again as the mail goes out: a thread unshared while its mail was held mails nobody.
           const queued: Array<OutboxEntry> = []
           for (const entry of yield* outbox.inState('queued')) {
-            const allowed = yield* readable({ participant: entry.participant, thread: entry.thread, invocation: outboxInvocation }).pipe(
-              Effect.provideService(Kernel, kernel),
-            )
+            const who = { participant: entry.participant, installation: entry.installation }
+            const allowed = yield* readable({ who, thread: entry.thread, invocation: outboxInvocation }).pipe(Effect.provideService(Kernel, kernel))
             if (allowed) queued.push(entry)
-            else yield* outbox.settle({ participant: entry.participant, eventKeys: [entry.eventKey], state: 'dropped', at: now })
+            else yield* outbox.settle({ ...who, eventKeys: [entry.eventKey], state: 'dropped', at: now })
           }
-          const byPerson = Map.groupBy(queued, entry => entry.participant)
+          // One group per person, id and installation together: a federated namesake's mail never joins a local digest.
+          const byPerson = Map.groupBy(queued, entry => identityKey({ participant: entry.participant, installation: entry.installation }))
           // A relay that refused the server settings is not asked again before its backoff ends; the mail waits queued.
           const problem = yield* Ref.get(relay)
           let stopped = problem !== null && now < problem.retryAt
-          for (const [participant, entries] of byPerson) {
+          for (const entries of byPerson.values()) {
             if (stopped) break
-            const to = options.recipients[participant]
+            const first = entries[0]
+            if (first === undefined) continue
+            const who = { participant: first.participant, installation: first.installation }
+            const to = addressOf(options, who)
             const keys = entries.map(entry => entry.eventKey)
             if (to === undefined) {
-              yield* outbox.settle({ participant, eventKeys: keys, state: 'dropped', at: now })
+              yield* outbox.settle({ ...who, eventKeys: keys, state: 'dropped', at: now })
               continue
             }
             if (options.mode === 'digest') {
               const oldest = Math.min(...entries.map(entry => entry.createdAt))
               if (oldest + options.digestMillis > now) continue
               const sent = yield* Effect.exit(send(to, EmailText.digest(entries, options.link)))
-              stopped = (yield* settleSent({ participant, eventKeys: keys, sent, at: now })) === 'stop'
+              stopped = (yield* settleSent({ who, eventKeys: keys, sent, at: now })) === 'stop'
               continue
             }
             for (const entry of entries) {
               if (stopped) break
               const sent = yield* Effect.exit(send(to, EmailText.one(entry, options.link)))
-              stopped = (yield* settleSent({ participant, eventKeys: [entry.eventKey], sent, at: now })) === 'stop'
+              stopped = (yield* settleSent({ who, eventKeys: [entry.eventKey], sent, at: now })) === 'stop'
             }
           }
           yield* outbox.prune(now)
@@ -320,18 +378,19 @@ export const emailPlugin = (options: EmailOptions) =>
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const participant = invocation.participant.id
-              const to = options.recipients[participant]
+              const who = callerIdentity(invocation)
+              const participant = who.participant
+              const to = addressOf(options, who)
               if (to === undefined)
                 return yield* new EmailAddressMissing({
                   participant,
-                  hint: `Add your address for "${participant}" under Settings › Notifications › Email (inbox.email.recipients), then send the test again.`,
+                  hint: `Add your address for "${participant}" under Settings › Notifications › Email (${addressKeyOf(who)}), then send the test again.`,
                 })
               const now = yield* Clock.currentTimeMillis
-              // Stamped before the send, so two clicks at once are one test, not two mails.
+              // Stamped before the send, so two clicks at once are one test, not two mails; per person, not per id.
               const previous = yield* Ref.modify(lastTest, sent => {
-                const last = sent.get(participant)
-                return last !== undefined && now - last < testEveryMillis ? [last, sent] : [undefined, new Map(sent).set(participant, now)]
+                const last = sent.get(identityKey(who))
+                return last !== undefined && now - last < testEveryMillis ? [last, sent] : [undefined, new Map(sent).set(identityKey(who), now)]
               })
               if (previous !== undefined) {
                 const retryInSeconds = Math.ceil((previous + testEveryMillis - now) / 1_000)
@@ -348,7 +407,7 @@ export const emailPlugin = (options: EmailOptions) =>
                 subject: { kind: 'test', id: testId },
                 channels: [emailChannel],
               }).pipe(Effect.provideService(CallerGrant, undefined))
-              const decision = emailDecisionOf(outcome, participant)
+              const decision = emailDecisionOf(outcome, who)
               const content = EmailText.test(options.link)
               const sent = yield* Effect.result(send(to, content))
               const reason = Result.isSuccess(sent) ? null : refusalOf(sent.failure)
@@ -366,7 +425,7 @@ export const emailPlugin = (options: EmailOptions) =>
                     severity: 'info',
                     subject: { kind: 'test', id: testId },
                     thread: null,
-                    installation: invocation.participant.installation ?? null,
+                    installation: who.installation,
                     label: null,
                     title: content.subject,
                     state: failure === undefined ? 'sent' : 'failed',
@@ -387,21 +446,25 @@ export const emailPlugin = (options: EmailOptions) =>
          * The caller's own address (M51), the one piece of `inbox.email` a member writes: `config.set` is the owner's,
          * so this writes one row of `recipients`, keyed by the caller's participant id, through the config plugin by id
          * (the inbox imports no config package). The write runs as the caller, so the history names who made it, without
-         * the caller's grant: the grant decided this operation, and the row cannot be anyone else's.
+         * the caller's grant: the grant decided this operation, and the row cannot be anyone else's. A caller from
+         * another installation writes their row of `federatedRecipients` under that installation instead, never the
+         * row of the local person who shares their id (PR #82 review).
          */
         contribute(emailSetAddress).impl({
           name: 'config',
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const participant = (yield* CurrentInvocation).participant.id
-              if (participant.includes('.') || participant.length === 0)
+              const who = callerIdentity(yield* CurrentInvocation)
+              // A dot would name another key, and an empty part the whole record.
+              const parts = who.installation === null ? [who.participant] : [who.installation, who.participant]
+              if (parts.some(part => part.includes('.') || part.length === 0))
                 return yield* new EmailAddressRefused({
-                  message: `"${participant}" cannot be named as one row of inbox.email.recipients`,
+                  message: `"${who.participant}" cannot be named as one row of ${addressKeyOf(who)}`,
                   hint: 'Ask the owner to add your address under Settings › Notifications › Email.',
                 })
               const kernel = yield* Kernel
-              const key = `inbox.email.recipients.${participant}`
+              const key = `${addressKeyOf(who)}.${parts.join('.')}`
               const write =
                 input.address === null ? kernel.invokeEncoded('config.unset', { key }) : kernel.invokeEncoded('config.set', { key, value: input.address })
               yield* write.pipe(
@@ -424,12 +487,12 @@ export const emailPlugin = (options: EmailOptions) =>
           strength: 'default',
           run: () =>
             Effect.gen(function* () {
-              const participant = (yield* CurrentInvocation).participant.id
-              const failed = yield* outbox.failedFor(participant, failedShown).pipe(Effect.mapError(storageFailure))
+              const who = callerIdentity(yield* CurrentInvocation)
+              const failed = yield* outbox.failedFor(who, failedShown).pipe(Effect.mapError(storageFailure))
               const problem = yield* Ref.get(relay)
               const owner = yield* callerRootedAtOwner
               return {
-                address: options.recipients[participant] ?? null,
+                address: addressOf(options, who) ?? null,
                 mode: options.mode,
                 relay: problem === null ? null : { reason: owner ? problem.reason : relayProblemForMembers, at: problem.at, retryAt: problem.retryAt },
                 failed: failed.map(entry => ({
@@ -461,12 +524,15 @@ export const emailPlugin = (options: EmailOptions) =>
               const at = yield* Clock.currentTimeMillis
               let added = false
               for (const recipient of outcome.recipients) {
-                if (options.recipients[recipient.participant.id] === undefined) continue
-                const decision = emailDecisionOf(outcome, recipient.participant.id)
+                // The person the router named, with the installation it named them under: a federated `alice` is mailed
+                // only at the address given for her there, and none means no mail, never the local `alice`'s.
+                const who = { participant: recipient.participant.id, installation: recipient.participant.installation ?? null }
+                if (addressOf(options, who) === undefined) continue
+                const decision = recipient.channels.find(channel => channel.channel === emailChannel)
                 const state =
                   decision?.decision === 'deliver' ? 'queued' : decision?.decision === 'suppress' && decision.reason === 'quiet-hours' ? 'held' : undefined
                 if (state === undefined) continue
-                if (!(yield* readable({ participant: recipient.participant.id, thread, invocation }))) continue
+                if (!(yield* readable({ who, thread, invocation }))) continue
                 added =
                   (yield* outbox.add({
                     participant: recipient.participant.id,
@@ -475,7 +541,7 @@ export const emailPlugin = (options: EmailOptions) =>
                     severity: event.severity,
                     subject: { kind: event.subject.kind, id: event.subject.id },
                     thread,
-                    installation: recipient.participant.installation,
+                    installation: who.installation,
                     label: event.subject.label ?? null,
                     title: event.title,
                     state,

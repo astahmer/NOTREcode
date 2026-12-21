@@ -67,6 +67,8 @@ const fakeRouter = (state: {
   readonly installations: Array<string | undefined>
   /** The installation recipients resolve to, as an audience resolver names one; unset reads the caller's, as for a Participant. */
   recipientInstallation?: string
+  /** People of other installations the router names as well, each with the installation they live on. */
+  readonly remote?: Array<{ readonly id: string; readonly installation: string }>
 }) =>
   definePlugin({
     id: 'fake-router',
@@ -82,16 +84,23 @@ const fakeRouter = (state: {
             state.asked.push(request)
             state.installations.push(installation)
             const channels = request.channels ?? ['in-app', 'email']
+            const decisions = channels.map(channel =>
+              channel !== 'email' || state.email === 'deliver'
+                ? ({ channel, decision: 'deliver', reason: 'preference' } as const)
+                : ({ channel, decision: 'suppress', reason: state.email === 'quiet' ? 'quiet-hours' : 'default' } as const),
+            )
             return {
               _tag: 'Routed',
-              recipients: state.people.map(id => ({
-                participant: { id, kind: 'human', installation: state.recipientInstallation ?? installation ?? null },
-                channels: channels.map(channel =>
-                  channel !== 'email' || state.email === 'deliver'
-                    ? { channel, decision: 'deliver', reason: 'preference' }
-                    : { channel, decision: 'suppress', reason: state.email === 'quiet' ? 'quiet-hours' : 'default' },
-                ),
-              })),
+              recipients: [
+                ...state.people.map(id => ({
+                  participant: { id, kind: 'human', installation: state.recipientInstallation ?? installation ?? null },
+                  channels: decisions,
+                })),
+                ...(state.remote ?? []).map(person => ({
+                  participant: { id: person.id, kind: 'human', installation: person.installation },
+                  channels: decisions,
+                })),
+              ],
             } satisfies RouteOutcome
           }),
       }),
@@ -144,6 +153,9 @@ const setup = (input: {
   readonly connect?: SmtpConnect
   /** How long one caller waits between two test mails; none here unless a test is about the limit. */
   readonly testEveryMillis?: number
+  /** People of other installations the router names too, and the addresses the owner gave for some of them. */
+  readonly remote?: Array<{ readonly id: string; readonly installation: string }>
+  readonly federatedRecipients?: Readonly<Record<string, Readonly<Record<string, string>>>>
 }) =>
   Effect.gen(function* () {
     const relay = yield* makeSmtpStub
@@ -152,6 +164,7 @@ const setup = (input: {
       asked: [],
       people: input.people ?? ['alice'],
       installations: [],
+      ...(input.remote === undefined ? {} : { remote: input.remote }),
     }
     /** Who may not read which thread: the membership check the real installation runs on `threads.get`. */
     const hidden = { from: new Map<string, ReadonlySet<string>>() }
@@ -164,7 +177,9 @@ const setup = (input: {
           name: 'thread-access',
           guard: request =>
             Effect.gen(function* () {
-              const reader = (yield* CurrentInvocation).participant.id
+              // A reader from another installation is named `id@installation`, as membership tells the two apart.
+              const participant = (yield* CurrentInvocation).participant
+              const reader = participant.installation === undefined ? participant.id : `${participant.id}@${participant.installation}`
               return hidden.from.get(request.thread)?.has(reader) === true ? Verdict.deny('not shared with you') : Verdict.allow
             }),
         }),
@@ -184,6 +199,7 @@ const setup = (input: {
           password: Effect.succeed(Redacted.make('relay-password')),
           from: 'notrecode <bot@notrecode.test>',
           recipients: { alice: 'alice@example.test', bob: 'bob@example.test' },
+          federatedRecipients: input.federatedRecipients,
           mode: input.mode,
           digestMillis: input.digestMillis ?? 0,
           link: 'https://notre.example.test/',
@@ -438,8 +454,8 @@ describe('email delivery follow-ups (M51)', () => {
   it.live('a held mail is asked about again under the installation its first answer came from', () =>
     live(
       Effect.gen(function* () {
-        const fixture = yield* setup({ mode: 'each', email: 'quiet' })
-        // The first answer names alice on her laptop (as an audience resolver would); the release must be asked as that.
+        const fixture = yield* setup({ mode: 'each', email: 'quiet', federatedRecipients: { laptop: { alice: 'alice@laptop.test' } } })
+        // The first answer names alice on installation `laptop` (as an audience resolver would); the release must be asked as that.
         fixture.router.recipientInstallation = 'laptop'
         yield* fixture.publish(accessEvent('e1'))
         yield* Effect.sleep('200 millis')
@@ -516,6 +532,121 @@ describe('email delivery follow-ups (M51)', () => {
         const sent = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
         assert.strictEqual(sent.state, 'sent')
         assert.isNull((yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))).relay, 'a test the relay took clears it')
+      }),
+    ),
+  )
+})
+
+/** Installation B's id, as federation names one: `alice` there is not the `alice` who lives here. */
+const installationB = 'did:key:z6MkInstallationB'
+const aliceOfB = { ...alice, participant: { id: 'alice', kind: 'human' as const, installation: installationB } }
+
+describe('email identity is a participant and an installation (PR #82 review)', () => {
+  it.live('an alice from another installation without an address of her own gets no mail, never the local alice’s', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver', people: [], remote: [{ id: 'alice', installation: installationB }] })
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('300 millis')
+        assert.lengthOf(fixture.relay.received, 0, 'alice@B is not alice: no mail to alice@example.test')
+      }),
+    ),
+  )
+
+  it.live('the local alice and alice from another installation each get their own mail, at their own address, once', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({
+          mode: 'each',
+          email: 'deliver',
+          remote: [{ id: 'alice', installation: installationB }],
+          federatedRecipients: { [installationB]: { alice: 'alice@b.test' } },
+        })
+        yield* fixture.publish(accessEvent('e1'))
+        const first = yield* fixture.relay.next
+        const second = yield* fixture.relay.next
+        assert.sameDeepMembers([first.to, second.to], [['alice@example.test'], ['alice@b.test']], 'one row each, not one row for the id')
+        // A re-publish is still deduplicated, per person.
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('200 millis')
+        assert.lengthOf(fixture.relay.received, 2)
+      }),
+    ),
+  )
+
+  it.live('a digest never gathers a federated namesake’s mail into the local person’s', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({
+          mode: 'digest',
+          email: 'deliver',
+          digestMillis: 150,
+          remote: [{ id: 'alice', installation: installationB }],
+          federatedRecipients: { [installationB]: { alice: 'alice@b.test' } },
+        })
+        yield* fixture.publish(accessEvent('e1', 'First request'))
+        yield* fixture.publish(accessEvent('e2', 'Second request'))
+        const first = yield* fixture.relay.next
+        const second = yield* fixture.relay.next
+        assert.sameDeepMembers([first.to, second.to], [['alice@example.test'], ['alice@b.test']])
+        for (const mail of [first, second]) assert.include(mail.data, 'Subject: 2 notifications from notrecode')
+      }),
+    ),
+  )
+
+  it.live('the read check is asked as the person with their installation: a thread hidden from alice@B mails only the local alice', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({
+          mode: 'each',
+          email: 'deliver',
+          remote: [{ id: 'alice', installation: installationB }],
+          federatedRecipients: { [installationB]: { alice: 'alice@b.test' } },
+        })
+        const thread = yield* createThread(fixture.kernel, { title: 'Payroll' })
+        fixture.hidden.from.set(thread.id, new Set([`alice@${installationB}`]))
+        const event = accessEvent('e1')
+        yield* fixture.publish({ ...event, subject: { ...event.subject, thread: thread.id } })
+        const mail = yield* fixture.relay.next
+        assert.deepStrictEqual(mail.to, ['alice@example.test'])
+        yield* Effect.sleep('250 millis')
+        assert.lengthOf(fixture.relay.received, 1, 'alice@B cannot open the thread, so she gets no mail about it')
+      }),
+    ),
+  )
+
+  it.live('alice from another installation saves, reads and tests her own row, never the local alice’s', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'off' })
+        const asRemote = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(withInvocation(aliceOfB), Effect.provideService(CallerGrant, new Set([emailSetAddress.id, emailStatus.id, emailTest.id])))
+        const status = yield* asRemote(fixture.kernel.invoke(emailStatus, {}))
+        assert.isNull(status.address, 'the local alice’s address is not hers')
+        const missing = yield* Effect.flip(asRemote(fixture.kernel.invoke(emailTest, {})))
+        assert.strictEqual(missing._tag, 'EmailAddressMissing', 'a test mail never goes to the local alice')
+        yield* Effect.sleep('100 millis')
+        assert.lengthOf(fixture.relay.received, 0)
+        yield* asRemote(fixture.kernel.invoke(emailSetAddress, { address: 'alice@b.test' }))
+        assert.deepStrictEqual(fixture.writes, [
+          { op: 'set', key: `inbox.email.federatedRecipients.${installationB}.alice`, value: 'alice@b.test', by: 'alice', granted: false },
+        ])
+      }),
+    ),
+  )
+
+  it.live('a refusal for good is listed to the person it was for: the local alice’s is not alice@B’s', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.rcpt = '550 5.1.1 <alice@example.test>: mailbox unavailable'
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('300 millis')
+        assert.lengthOf((yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))).failed, 1)
+        const remote = yield* fixture.kernel
+          .invoke(emailStatus, {})
+          .pipe(withInvocation(aliceOfB), Effect.provideService(CallerGrant, new Set([emailStatus.id])))
+        assert.lengthOf(remote.failed, 0)
       }),
     ),
   )

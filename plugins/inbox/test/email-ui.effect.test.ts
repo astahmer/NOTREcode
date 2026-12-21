@@ -67,6 +67,12 @@ describe('Settings › Notifications › Email', () => {
     assert.deepStrictEqual(Result.isFailure(bad) ? bad.failure.map(issue => issue.field) : [], ['host', 'port'])
   })
 
+  it('an owner’s Save keeps the addresses people of other installations saved for themselves (PR #82 review)', () => {
+    const federated = { ...stored, federatedRecipients: { 'did:key:z6MkInstallationB': { ann: 'ann@b.test' } } }
+    const saved = EmailSettingsForm.toStored({ form: EmailSettingsForm.fromStored(federated, 'ann'), stored: federated, me: 'ann' })
+    assert.deepStrictEqual(Result.isSuccess(saved) ? saved.success.federatedRecipients : undefined, federated.federatedRecipients)
+  })
+
   it.effect('before email is set up it says so, and Send test waits for a saved relay', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})

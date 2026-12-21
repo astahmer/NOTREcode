@@ -40,6 +40,10 @@ const EmailConfig = Schema.Struct({
     description:
       'Participant id → address. Only a person listed here can get mail, and only for the kinds they turn email on for in Settings › Notification rules.',
   }),
+  federatedRecipients: Schema.optionalKey(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String))).annotate({
+    description:
+      'Installation id → participant id → address, for people of another installation. `alice` from there is not the `alice` in `recipients`: she gets mail only at the address given here, and none without one.',
+  }),
   mode: Schema.optionalKey(Schema.Literals(['each', 'digest'])).annotate({
     description: '`each` (default): one mail per notification. `digest`: one mail gathering what arrived in `digestMinutes`.',
     default: 'each',

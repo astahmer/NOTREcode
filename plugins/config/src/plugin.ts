@@ -44,7 +44,7 @@ import {
   ProfileRefused,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
-import { PersonalFields } from './personal.ts'
+import { PersonalFields, type PersonalViewer } from './personal.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { PortableSections } from './sections.ts'
@@ -134,11 +134,13 @@ const changeHubOf = (store: ConfigStoreShape) =>
  */
 const narrowedTo = Effect.gen(function* () {
   if (yield* callerRootedAtOwner) return null
-  return (yield* CurrentInvocation).participant.id
+  const participant = (yield* CurrentInvocation).participant
+  // The installation too: `alice` from another installation is not the `alice` whose row lives here (PR #82 review).
+  return { id: participant.id, installation: participant.installation ?? null } satisfies PersonalViewer
 })
 
 /** A read's answer as its caller may see it: other people's rows of a per-person setting left out for a non-owner. */
-const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: string) => A) =>
+const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: PersonalViewer) => A) =>
   Effect.flatMap(narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
 
 /**
