@@ -77,6 +77,7 @@ const boot = Effect.gen(function* () {
       mentionObservers: Effect.succeed([]),
     }),
   )
+
   return { kernel, sent }
 })
 
