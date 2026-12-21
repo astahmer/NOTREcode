@@ -98,7 +98,8 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         'test mail to {to}: {state}',
-        '[[the relay answered: {reason}]]',
+        // The reason already names who said it (`the relay answered 553 …`, `could not reach …`): quoted bare.
+        '[[{reason}]]',
         // No commas inside a `map` value: they separate its pairs.
         '[[{failure|map:mail=refused for good: check the address,relay=the relay refuses the server settings (login or sender): mail waits until they are fixed,later=not sent for now: send it again in a moment}]]',
         '[[your rules for email now: {routed.decision} ({routed.reason})]]',

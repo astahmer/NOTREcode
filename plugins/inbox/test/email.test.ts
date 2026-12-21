@@ -7,6 +7,7 @@ import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kerne
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { NotificationKinds, notifyPublish, notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsGet } from '@notrecode/threads/contracts'
@@ -17,6 +18,7 @@ import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
 import { emailSetAddress, emailStatus, emailTest } from '../src/email/contracts.ts'
 import { Smtp, type SmtpConnect } from '../src/email/smtp.ts'
+import { entries as exposureEntries } from '../src/exposures.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database } from './harness.ts'
 import { makeSmtpStub } from './smtp-stub.ts'
@@ -599,5 +601,23 @@ describe('the SMTP message', () => {
       'Open notrecode to see the details.',
       'You get this mail because your Notification rules send these notifications to email; change that in Settings › Notification rules.',
     ])
+  })
+})
+
+describe('`notre inbox email test`', () => {
+  it('says what the relay answered once: the reason already names the relay', () => {
+    const entry = exposureEntries.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'inbox.email.test')
+    const spec = entry?._tag === 'Tool' ? entry.render : undefined
+    assert.isDefined(spec)
+    const output = {
+      to: 'ann@example.test',
+      state: 'failed',
+      reason: 'the relay answered 553 5.7.1 sender address rejected',
+      failure: 'relay',
+      routed: { decision: 'suppress', reason: 'default' },
+    }
+    const lines = (renderOutput({ spec: spec!, output, input: {} })?.lines ?? []).map(line => line.text)
+    assert.include(lines, 'the relay answered 553 5.7.1 sender address rejected')
+    assert.notInclude(lines.join('\n'), 'the relay answered: the relay answered')
   })
 })
