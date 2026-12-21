@@ -33,6 +33,7 @@ import {
   chatBridgeLinksPlan,
   chatBridgeLinksVerdict,
   chatBridgeEvents,
+  chatBridgeRelay,
   chatBridgeGuests,
   type ChatGuestRights,
   chatBridgeThread,
@@ -114,6 +115,16 @@ const modelIdOf = (model: { readonly id: string; readonly provider: string }) =>
 
 /** At most this many choices while typing: Discord shows 25. */
 const maxChoices = 25
+
+/**
+ * How much of a moved conversation's past the new server reads (M60): the last 50 messages, each clipped, 12,000
+ * characters in all, enough for the agent to pick the conversation up without one long thread filling its context.
+ */
+const earlierLimit = 50
+const earlierLineChars = 1_500
+const earlierTotalChars = 12_000
+
+const clipText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
 /** Who wrote what the bridge adds from chat: one bot participant, so nothing a chat user writes passes for a person here. */
 const bridgeParticipant = { id: 'chat-bridge', kind: 'bot' } as const
@@ -590,10 +601,40 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           yield* store.insert(binding)
           // A polling listener republishes its watch list: the conversation is listed as this server's own from now on.
           yield* on.admitGuild(inbound.guild)
+          yield* earlierDigest(binding, inbound, on)
           const tracked: Tracking = { _tag: 'None' }
 
           return { binding, tracked }
         })
+
+      /**
+       * What was said in the chat thread before it moved here (M60, D147 PROPOSED): read once, up to the moved message,
+       * and added as one bridge line ahead of it, so this server's agent answers knowing the conversation. Sent as the
+       * bridge, so the mirror never posts it back; a platform without `earlier`, or a failed read, starts from the moved
+       * message, as before.
+       */
+      const earlierDigest = (binding: ChatBinding, inbound: ChatInbound, on: ChatAdapter) =>
+        Effect.gen(function* () {
+          if (on.earlier === undefined) return
+          const earlier = yield* on.earlier({ place: inbound.place, before: inbound.id, limit: earlierLimit })
+          if (earlier.length === 0) return
+          const lines = earlier.map(each => `${each.authorName}${each.bot ? ' (bot)' : ''}: ${clipText(each.text, earlierLineChars)}`)
+          const kept: Array<string> = []
+          let size = 0
+          // The newest lines matter most: past the budget, the oldest go first.
+          for (const line of lines.toReversed()) {
+            if (size + line.length > earlierTotalChars) break
+            kept.unshift(line)
+            size += line.length + 1
+          }
+          const kernel = yield* handle.ready
+          yield* kernel
+            .invoke(messagesSend, {
+              thread: binding.thread,
+              parts: [{ _tag: 'Text', text: [`Earlier in this ${where} thread, before it moved to this server:`, ...kept].join('\n') }],
+            })
+            .pipe(withInvocation(invocationFor(binding, `${inbound.id}:earlier`)))
+        }).pipe(Effect.catch(error => Effect.logWarning(`the earlier ${where} messages were not read`, { error: error._tag })))
 
       /** Write one entry file whole, under the project's `docs/inbox/links/`. */
       const writeEntry = (link: ChatLink) =>
@@ -2047,6 +2088,27 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         },
       })
 
+      /**
+       * A request another NOTREcode server sent this one's relay route (M60, D146 PROPOSED): this server holds the bot's
+       * Gateway for several servers and routes for them; the adapter checks the relay token. Any other installation has no
+       * hub: 404, as an address with nothing behind it.
+       */
+      const relay = contribute(chatBridgeRelay).impl({
+        name: 'chat-bridge',
+        run: input => {
+          const hub = adapterOf('discord').hub
+          if (hub === undefined)
+            return Effect.succeed({
+              status: 404,
+              body: JSON.stringify({
+                message: 'this server routes for no other server: set chat-bridge.routing to routed on the one holding the Discord Gateway',
+              }),
+              contentType: 'application/json' as const,
+            })
+          return hub(input)
+        },
+      })
+
       const threadCard = contributeUi({
         plugin: 'chat-bridge',
         entries: [
@@ -2087,6 +2149,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         linksPlan,
         serve,
         events,
+        relay,
         threadCard,
         whenLoaded(exposures),
       ]

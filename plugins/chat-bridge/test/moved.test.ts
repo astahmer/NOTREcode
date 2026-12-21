@@ -50,6 +50,43 @@ describe('a conversation moved here by failover', () => {
   )
 
   it.live(
+    'reads the chat thread’s earlier messages first (M60): the new server’s agent sees what was said before the move, and none of it is posted back',
+    () =>
+      session({}, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* serving(kernel)
+          yield* chat.offline({ id: 'e1', place: 'held-88', guild: 'guild-1', authorId: owner, authorName: 'ada', text: 'the build is red on main' })
+          yield* chat.offline({
+            id: 'e2',
+            place: 'held-88',
+            guild: 'guild-1',
+            authorId: 'bot',
+            authorName: 'notrebot',
+            text: '**Agent**\nthe lockfile drifted',
+          })
+          const moved = { url: 'https://chat.test/held-88' }
+          yield* chat.say({ id: 'm1', place: 'held-88', guild: 'guild-1', authorId: owner, authorName: owner, text: 'is it fixed?', moved })
+          const answer = yield* chat.nextPost
+          assert.strictEqual(answer.place, 'held-88')
+          assert.deepStrictEqual(chat.earlierReads, ['m1'], 'read once, up to the moved message')
+          const thread = (yield* kernel.invoke(chatBridgeBindings, {})).bindings[0]?.thread ?? ''
+          const bridged = (yield* messagesOf(kernel, thread)).filter(each => each.author.id === 'chat-bridge').map(textOf)
+          assert.lengthOf(bridged, 2)
+          assert.match(bridged[0] ?? '', /^Earlier in this Discord thread/u)
+          assert.include(bridged[0] ?? '', 'ada: the build is red on main')
+          assert.include(bridged[0] ?? '', 'notrebot (bot): **Agent**\nthe lockfile drifted')
+          assert.strictEqual(bridged[1], 'discord-owner (Discord): is it fixed?', 'the moved message comes after the history')
+          assert.isFalse(
+            chat.posts.some(post => post.text.includes('the build is red')),
+            'the history stays in notrecode: it is never mirrored back to the chat',
+          )
+          assert.lengthOf(yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' }), 1, 'one turn, for the moved message')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'is not adopted without the hand-over, nor in a Discord server this one listens in no channel of',
     () =>
       session({}, ({ kernel, chat }) =>

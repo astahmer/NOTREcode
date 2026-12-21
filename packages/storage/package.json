@@ -9,7 +9,8 @@
     "./settings": "./src/settings.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
     "./testing": "./src/testing.ts",
-    "./cold-segments": "./src/cold-segments.ts"
+    "./cold-segments": "./src/cold-segments.ts",
+    "./sync-sqlite": "./src/sync-sqlite.ts"
   },
   "dependencies": {
     "@effect/sql-sqlite-bun": "catalog:",

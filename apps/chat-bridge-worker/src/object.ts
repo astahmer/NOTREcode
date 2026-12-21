@@ -17,6 +17,8 @@ import {
   decodeRelayRequest,
   encodeRelayEvent,
   encodeRelayWelcome,
+  handedOver,
+  placeOfEvent,
   type RelayEvent,
   type RelayRequest,
   type WatchedPlace,
@@ -64,24 +66,6 @@ const waitingLine = 'A message is waiting here: the NOTREcode server that holds 
 /** What the chat reads once when its conversation moves to another server (M50, D127): who answers changed, not where. */
 const movedLine =
   'This conversation moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
-
-/** Where an event happened: its place is what decides who gets it. */
-const placeOf = (event: RelayEvent) =>
-  Match.valueTags(event, { Message: each => each.message.place, Command: each => each.command.place, Component: each => each.component.place })
-
-/**
- * An event in a moved conversation says so: a person's message with the thread's link, so the new server adopts the
- * thread; a slash command or a button press with a flag, so the new server answers why it cannot act yet.
- */
-const handedOver = (event: RelayEvent): RelayEvent =>
-  Match.valueTags(event, {
-    Message: each => ({
-      ...each,
-      message: { ...each.message, moved: { url: `https://discord.com/channels/${each.message.guild}/${each.message.place}` } },
-    }),
-    Command: each => ({ ...each, command: { ...each.command, moved: true } }),
-    Component: each => ({ ...each, component: { ...each.component, moved: true } }),
-  })
 
 const PlaceRow = Schema.Struct({
   place: Schema.String,
@@ -297,7 +281,7 @@ export class ChatBridgeObject {
           to: move.to,
           rewrite: body => {
             const event = decodeRelayEvent(body)
-            return event._tag === 'Some' && placeOf(event.value) === move.place ? encodeRelayEvent(handedOver(event.value)) : undefined
+            return event._tag === 'Some' && placeOfEvent(event.value) === move.place ? encodeRelayEvent(handedOver(event.value)) : undefined
           },
         })
         return move.place

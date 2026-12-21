@@ -1,7 +1,9 @@
+import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
 import type { ChatConnection, ChatInbound } from '@notrecode/chat-bridge/contracts'
-import { Deferred, Effect, Option, Queue, Redacted, Schedule, Scope, Stream } from 'effect'
-import { FetchHttpClient } from 'effect/http'
+import { Deferred, Effect, Layer, Option, Queue, Redacted, Schedule, Scope, Stream } from 'effect'
+import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Socket } from 'effect/socket'
 import { discordAdapter } from '../src/adapter.ts'
 import { fakeRelay } from './fake-relay.ts'
 import { type FakeChannel, fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
@@ -230,6 +232,65 @@ describe('discord adapter over the Cloudflare relay', () => {
         yield* second.relay.welcome
         yield* second.reaches(connection => connection.state === 'ready')
         assert.isEmpty(channel.messages, 'no lock message was written: nobody waits in standby')
+      }),
+    ),
+  )
+
+  it.live('a session that got through starts the reconnect backoff over, so a long-running pull never waits a minute between sessions (M60)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // The hub answers the relay socket 426, so a peer of a routed Gateway pulls over HTTP for good: each pull session
+        // ends after `socketRetryMs` to try the socket again. Every session here gets through; with the backoff kept
+        // from the first drop the waits grow 1 s, 2 s, 4 s and so on (a minute after half an hour at the real 5 min),
+        // while a fresh backoff waits about a second each time.
+        const pulls = { count: 0 }
+        const context = yield* Layer.build(NodeHttpServer.layerTest)
+        const relayUrl = yield* Effect.gen(function* () {
+          yield* HttpServer.serveEffect(
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              const path = new URL(request.url, 'http://fixture').pathname
+              if (path === '/relay/events') pulls.count += 1
+              return HttpServerResponse.jsonUnsafe(path === '/relay/events' ? { events: [] } : { ok: true })
+            }),
+          )
+          return yield* HttpServer.addressFormattedWith(address => Effect.succeed(address))
+        }).pipe(Effect.provideContext(context))
+        const refused = Socket.make({
+          reader: Effect.fail(new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1006 }) })),
+          writer: Effect.succeed({ write: () => Effect.void, writeAll: () => Effect.void }),
+        })
+        const discord = yield* fakeDiscord([], fakeChannel())
+        const adapter = yield* discordAdapter({
+          token: Redacted.make('test-bot-token'),
+          guildId: 'guild-1',
+          channelId: 'channel-1',
+          baseUrl: discord.baseUrl,
+          instance: testInstance('/scratch/a'),
+          lease,
+          relay: {
+            url: relayUrl,
+            token: Redacted.make('relay-secret'),
+            socket: refused,
+            routed: { id: 'a', priority: 0 },
+            pullIntervalMs: 10,
+            socketRetryMs: 30,
+          },
+        }).pipe(Effect.provide(FetchHttpClient.layer))
+        const sessions = { count: 0 }
+        yield* adapter
+          .listen({
+            guilds: [],
+            places: Effect.succeed([]),
+            ready: () => Effect.sync(() => (sessions.count += 1)),
+            message: () => Effect.void,
+            command: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+            press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
+          })
+          .pipe(Scope.provide(yield* Effect.scope))
+        yield* Effect.sleep('4500 millis')
+        assert.isAtLeast(pulls.count, 4, 'the relay was pulled in every session')
+        assert.isAtLeast(sessions.count, 4, 'about one session a second: each reconnect waited a second, not 1, 2, 4 s')
       }),
     ),
   )

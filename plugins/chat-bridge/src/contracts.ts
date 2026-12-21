@@ -99,6 +99,27 @@ export interface ChatDeliveryAnswer {
   readonly contentType: 'application/json' | 'text/plain'
 }
 
+/**
+ * One request another NOTREcode server sent this one's relay route (`/chat-bridge/relay`, M60): this server holds the
+ * bot's Gateway for several servers and answers the relay protocol the Cloudflare Worker speaks. `path` is relative to
+ * the route (`/relay`, `/relay/events`, `/relay/status`); the bearer token is checked by the adapter.
+ */
+export interface ChatHubRequest {
+  readonly method: string
+  readonly path: string
+  readonly query: Readonly<Record<string, string>>
+  readonly authorization?: string | undefined
+  readonly body: string
+}
+
+/** One earlier message of a chat thread (M60): who wrote it, what, and whether it was the bot (a mirrored notrecode line). */
+export interface ChatEarlierMessage {
+  readonly id: string
+  readonly authorName: string
+  readonly text: string
+  readonly bot: boolean
+}
+
 /** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
 export const chatCommandNames = ['model', 'effort', 'profile'] as const
 export type ChatCommandName = (typeof chatCommandNames)[number]
@@ -247,6 +268,21 @@ export interface ChatAdapter {
    * platform that is read over a socket or a relay.
    */
   readonly receive?: (delivery: ChatDelivery) => Effect.Effect<ChatDeliveryAnswer>
+  /**
+   * The relay other servers pull from, when this one holds the bot's Gateway for several servers (M60, D146 PROPOSED):
+   * the same protocol as the Cloudflare Worker's. Absent for every other adapter, and for this one on the lock path.
+   */
+  readonly hub?: (request: ChatHubRequest) => Effect.Effect<ChatDeliveryAnswer>
+  /**
+   * Up to `limit` messages of a chat thread before `before`, oldest first (M60, D147 PROPOSED): what a server that took a
+   * conversation over reads once so its agent knows what was said before. Optional: without it a moved conversation
+   * starts from the moved message, as before.
+   */
+  readonly earlier?: (input: {
+    readonly place: string
+    readonly before: string
+    readonly limit: number
+  }) => Effect.Effect<ReadonlyArray<ChatEarlierMessage>, ChatAdapterFailed>
 }
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
@@ -733,6 +769,25 @@ export const chatBridgeEvents = defineOperation({
 })
 
 /**
+ * One relay request another NOTREcode server sent (M60, D146 PROPOSED): `/chat-bridge/relay/...` hands it here and the
+ * adapter holding the bot's Gateway checks the relay token before anything else. Internal: only the server's route calls it.
+ */
+export const chatBridgeRelay = defineOperation({
+  id: 'chatBridge.relay',
+  kind: 'mutation',
+  description:
+    'Internal: one relay request another NOTREcode server sent to `/chat-bridge/relay` while this one holds the bot’s Discord Gateway for several servers (chat-bridge.routing routed). The relay token is checked first. Runs only when a server called.',
+  input: Schema.Struct({
+    method: Schema.NonEmptyString,
+    path: Schema.String,
+    query: Schema.Record(Schema.String, Schema.String),
+    authorization: Schema.optionalKey(Schema.String),
+    body: Schema.String,
+  }),
+  output: Schema.Struct({ status: Schema.Int, body: Schema.String, contentType: Schema.Literals(['application/json', 'text/plain']) }),
+})
+
+/**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `notre serve` runs it, so a one-shot CLI call never opens a second connection.
  */
@@ -767,6 +822,7 @@ export const operations = [
   chatBridgeLinksPlan,
   chatBridgeGuests,
   chatBridgeEvents,
+  chatBridgeRelay,
   chatBridgeServe,
 ] as const
 

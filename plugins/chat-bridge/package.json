@@ -10,7 +10,8 @@
     "./config": "./src/config.ts",
     "./ui/thread-card": "./src/ui/thread-card.ts",
     "./ui/channels": "./src/ui/channels.ts",
-    "./http-mount": "./src/http-mount.ts"
+    "./http-mount": "./src/http-mount.ts",
+    "./relay-mount": "./src/relay-mount.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -33,6 +34,10 @@
       {
         "prefix": "/chat-bridge/events/",
         "module": "./http-mount"
+      },
+      {
+        "prefix": "/chat-bridge/relay",
+        "module": "./relay-mount"
       }
     ]
   }

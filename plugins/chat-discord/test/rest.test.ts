@@ -130,4 +130,68 @@ describe('discord rest', () => {
       }),
     ),
   )
+
+  it.live('reads a moved thread’s earlier messages with the post that opened it first, which Discord keeps in the parent channel (M60)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const person = { id: '42', username: 'owner' }
+        const { rest, calls } = yield* fakeDiscord([
+          // The thread's own history, newest first: a reply, the bot's answer, and Discord's empty starter line pointing at the post.
+          {
+            status: 200,
+            body: [
+              { id: '304', channel_id: 'message-9', type: 0, content: 'and the upgrade steps', author: person },
+              { id: '303', channel_id: 'message-9', type: 0, content: 'Answered by B.', author: { id: 'bot-1', username: 'notre', bot: true } },
+              {
+                id: '302',
+                channel_id: 'message-9',
+                type: 21,
+                content: '',
+                author: { id: 'bot-1', username: 'notre', bot: true },
+                message_reference: { channel_id: 'channel-1', message_id: 'message-9', guild_id: 'guild-1' },
+              },
+            ],
+          },
+          { status: 200, body: { id: 'message-9', channel_id: 'channel-1', type: 0, content: 'Plan the release notes', author: person } },
+        ])
+        const earlier = yield* rest.earlier({ channelId: 'message-9', before: '305', limit: 50 })
+        assert.deepStrictEqual(
+          earlier.map(each => `${each.authorName}${each.bot ? ' (bot)' : ''}: ${each.text}`),
+          ['owner: Plan the release notes', 'notre (bot): Answered by B.', 'owner: and the upgrade steps'],
+        )
+        assert.include(calls[0]?.path, '/channels/message-9/messages?before=305')
+        assert.strictEqual(calls[1]?.path, '/channels/channel-1/messages/message-9')
+      }),
+    ),
+  )
+
+  it.live('a starter post that cannot be read leaves the rest of the earlier messages (M60)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const person = { id: '42', username: 'owner' }
+        const { rest } = yield* fakeDiscord([
+          {
+            status: 200,
+            body: [
+              { id: '304', channel_id: 'message-9', type: 0, content: 'still here', author: person },
+              {
+                id: '302',
+                channel_id: 'message-9',
+                type: 21,
+                content: '',
+                author: person,
+                message_reference: { channel_id: 'channel-1', message_id: 'message-9' },
+              },
+            ],
+          },
+          { status: 404, body: { code: 10008, message: 'Unknown Message' } },
+        ])
+        const earlier = yield* rest.earlier({ channelId: 'message-9', before: '305', limit: 50 })
+        assert.deepStrictEqual(
+          earlier.map(each => each.text),
+          ['still here'],
+        )
+      }),
+    ),
+  )
 })
