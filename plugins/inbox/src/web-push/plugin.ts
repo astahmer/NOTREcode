@@ -39,7 +39,31 @@ export interface WebPushOptions {
   readonly resolveSecret?: ((ref: string) => Effect.Effect<string, unknown>) | undefined
   /** The HTTP client; default fetch. A test injects its stub here. */
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
+  /**
+   * The installation owner's participant id (the configured `participant`, which the inbox files the owner's rows
+   * under). A phone the owner named their own (`devices.trust --owner`) is pushed that participant's rows too (D132).
+   * Absent: the relay's owner phones are pushed only what is addressed to their own key, as before.
+   */
+  readonly owner?: string | undefined
 }
+
+/**
+ * What web-push reads of `devices.list` to find the owner's own phones (D132): a phone keeps its subscriptions under the
+ * key it calls as, and only its standing today says whether it carries the owner's rows.
+ */
+const OwnerDevices = Schema.Struct({
+  devices: Schema.Array(
+    Schema.Struct({
+      did: Schema.String,
+      owner: Schema.Boolean,
+      confirmedAt: Schema.NullOr(Schema.Number),
+      revokedAt: Schema.NullOr(Schema.Number),
+      expiresAt: Schema.NullOr(Schema.Number),
+      guest: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+})
+const decodeOwnerDevices = Schema.decodeUnknownEffect(OwnerDevices)
 
 /**
  * The payload a push carries: enough for the service worker to show the notification and open the right thread, and
@@ -345,16 +369,23 @@ export const webPushPlugin = (options: WebPushOptions) =>
           ),
         )
 
-      /** Every subscription of one participant the router lets through, outbound, at most four at a time. */
+      /**
+       * Every subscription of one participant the router lets through, outbound, at most four at a time. `alsoUnder` names
+       * other participants whose subscriptions carry this one's rows (the owner's own phones, D132); the router still
+       * decides each of them as a device of `participant`, so the owner's rules and quiet hours hold on the phone too.
+       */
       const pushToParticipant = (input: {
         readonly participant: string
         readonly payload: PushPayload
         readonly urgency: 'high' | 'normal'
         readonly event?: DeliveredEvent | undefined
+        readonly alsoUnder?: ReadonlyArray<string> | undefined
       }) =>
         Effect.gen(function* () {
           const configured = yield* vapid
-          const stored = yield* store.list(input.participant)
+          const own = yield* store.list(input.participant)
+          const borrowed = yield* Effect.forEach(input.alsoUnder ?? [], store.list)
+          const stored = [...own, ...borrowed.flat()]
           const event = input.event
           // Each subscription is one device: its id is the device a per-device rule or quiet window names.
           const subscriptions =
@@ -389,6 +420,39 @@ export const webPushPlugin = (options: WebPushOptions) =>
               ),
             )
 
+      /**
+       * The keys of the owner's own relay phones, for a row addressed to the owner (D132). The relay authenticates such a
+       * phone as its own `did:key` with the owner's standing, so its subscription is filed under that key, and the owner's
+       * rows are filed under the owner. The standing is read at each push rather than copied at subscribe time: a phone
+       * whose standing was withdrawn, or that was revoked or expired, is not in the list, so a lost phone hears nothing
+       * more of the owner's. Nothing for any other participant, and nothing when the relay is not loaded.
+       */
+      const ownerPhones = (participant: string): Effect.Effect<ReadonlyArray<string>> =>
+        options.owner === undefined || participant !== options.owner
+          ? Effect.succeed([])
+          : Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const listed = yield* kernel
+                .invokeEncoded('devices.list', {})
+                .pipe(
+                  withInvocation({ participant: { id: participant, kind: 'human' }, scope: {}, correlationId: 'push:owner-phones' }),
+                  Effect.provideService(CallerGrant, undefined),
+                  Effect.flatMap(decodeOwnerDevices),
+                )
+              const now = yield* Clock.currentTimeMillis
+              return listed.devices
+                .filter(
+                  device =>
+                    device.owner &&
+                    (device.guest ?? null) === null &&
+                    device.confirmedAt !== null &&
+                    device.revokedAt === null &&
+                    (device.expiresAt === null || device.expiresAt > now),
+                )
+                .map(device => device.did)
+                .filter(did => did !== participant)
+            }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
       return [
         contribute(notificationsDeliver).observe({
           name: 'push',
@@ -401,12 +465,15 @@ export const webPushPlugin = (options: WebPushOptions) =>
             return guestReads(item.participant.id, item.thread).pipe(
               Effect.flatMap(reads =>
                 reads
-                  ? pushToParticipant({
-                      participant: item.participant.id,
-                      payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
-                      urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
-                      event: event.input.event,
-                    })
+                  ? Effect.flatMap(ownerPhones(item.participant.id), alsoUnder =>
+                      pushToParticipant({
+                        participant: item.participant.id,
+                        payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
+                        urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
+                        event: event.input.event,
+                        alsoUnder,
+                      }),
+                    )
                   : Effect.void,
               ),
               Effect.asVoid,

@@ -71,7 +71,13 @@ export const inboxBuiltin = {
           operations: pushOperations,
           setup: Effect.gen(function* () {
             const secrets = yield* Secrets
-            const plugin = webPushPlugin({ ...webPush, resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value) })
+            // The owner the inbox files the owner's rows under: their own relay phones carry those rows too (D132).
+            const runtime = yield* RuntimeConfig
+            const plugin = webPushPlugin({
+              ...webPush,
+              owner: runtime.participant.id,
+              resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
+            })
 
             return [...(yield* plugin.setup), contributeUi({ plugin: 'web-push', entries: [pushSettingsSection] })]
           }),

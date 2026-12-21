@@ -22,7 +22,7 @@ import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
 import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe } from '../src/contracts.ts'
+import { devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesTrust, relayServe } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -91,6 +91,7 @@ const installation = Effect.gen(function* () {
     makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50 }),
     makeInboxPlugin({ notificationKinds: invitesNotificationKinds }),
     webPushPlugin({
+      owner: 'root',
       vapidKey: 'secret:VAPID',
       subject: 'mailto:notifications@notrecode.test',
       allowedEndpoints: [stub.origin],
@@ -254,6 +255,43 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
           const narrow = yield* clientOf(yield* pairPhone({ expose: ['@default'] }, 'Old phone'))
           const refused = yield* Effect.flip(narrow.invoke(pushSubscribe, yield* browserKeys('/push/old-phone', 'Old phone')))
           assert.include(JSON.stringify(refused), 'not exposed')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a phone named the owner’s own is pushed what is addressed to the owner, until that standing is withdrawn or it is revoked',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, stub, pairPhone, browserKeys } = yield* installation
+          const credentials = yield* pairPhone({ expose: ['@default', '@ui'] }, 'My phone')
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true }).pipe(asRoot)
+          const phone = yield* clientOf(credentials)
+          yield* phone.invoke(pushSubscribe, yield* browserKeys('/push/my-phone', 'Android · Chrome'))
+          const owner = { id: 'root', kind: 'human' as const, installation: null }
+
+          // The owner's own notification, as a run they started or an approval waiting on them would be addressed.
+          yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Approval waiting in Fix login', body: 'rm -rf build' }).pipe(asRoot)
+          const arrived = yield* stub.next.pipe(Effect.timeoutOption('5 seconds'))
+          if (Option.isNone(arrived)) return assert.fail('the owner’s notification never reached the owner’s phone')
+          const received = arrived.value
+          assert.strictEqual(received.status, 201, received.problem)
+          assert.strictEqual(received.path, '/push/my-phone', 'the owner’s phone carries the owner’s notifications')
+          assert.strictEqual(received.payload?.title, 'Approval waiting in Fix login')
+          assert.notInclude(received.raw ?? '', 'rm -rf build', 'still the title and label only')
+
+          // Withdrawn: the phone is a device again, and the owner's rows stay with the owner.
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: false }).pipe(asRoot)
+          yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Not for a plain device', body: 'x' }).pipe(asRoot)
+          assert.isTrue(Option.isNone(yield* stub.next.pipe(Effect.timeoutOption('1 second'))), 'a withdrawn standing carries nothing of the owner’s')
+
+          // Named again, then revoked: a lost phone hears nothing more.
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true }).pipe(asRoot)
+          yield* kernel.invoke(devicesRevoke, { id: credentials.deviceId, confirm: true }).pipe(asRoot)
+          yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Not for a revoked phone', body: 'x' }).pipe(asRoot)
+          assert.isTrue(Option.isNone(yield* stub.next.pipe(Effect.timeoutOption('1 second'))), 'a revoked owner phone is pushed nothing')
         }),
       ),
     30_000,
