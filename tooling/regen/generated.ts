@@ -8,6 +8,7 @@ import { contractLoadersFile } from '../plugin-contracts/generate.ts'
 import {
   ciCircleciFile,
   cliExposedFile,
+  cliPlacementsFile,
   docsReferenceFiles,
   marketplaceFile,
   pnpmLockFile,
@@ -100,7 +101,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'cli-exposed',
-    paths: [cliExposedFile],
+    paths: [cliExposedFile, cliPlacementsFile],
     inputs: registryInputs,
     regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
     verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],

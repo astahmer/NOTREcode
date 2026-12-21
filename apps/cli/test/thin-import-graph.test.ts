@@ -214,4 +214,37 @@ describe('the thin clients’ import graph', () => {
     // One rolldown build of the guard, its dynamic chunks included.
     60_000,
   )
+
+  /**
+   * PR #82 review, should-fix 4: every command line that names a known command asks this module whether a people plugin
+   * is behind it (`spellsAPeoplePlugin`), and it read the built-in placements out of `builtin-operations.gen.ts`, the
+   * 1.2 MB operation catalogue, so `notre threads list` parsed the whole catalogue to answer a yes/no. The placements and
+   * each built-in's top-level groups now live in `builtin-placements.gen.ts` (about 21 KB). Dynamic chunks count, as above:
+   * the guard awaits them before the command runs.
+   */
+  it.effect(
+    'the off-plugin guard never loads the built-in operation catalogue',
+    () =>
+      Effect.gen(function* () {
+        const modules = yield* Effect.acquireUseRelease(
+          Effect.promise(() =>
+            rolldown({
+              input: `${import.meta.dirname}/../src/exposed/plugin-state.ts`,
+              platform: 'node',
+              logLevel: 'silent',
+              external: [/^bun:sqlite$/u, /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, /exposed\/builtin-condition\.ts$/u],
+            }),
+          ),
+          built => Effect.promise(() => built.generate({ format: 'esm' })),
+          built => Effect.promise(() => built.close()),
+        ).pipe(Effect.map(built => built.output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : []))))
+        const catalogue = modules.filter(id => id.endsWith('exposed/builtin-operations.gen.ts'))
+        assert.deepStrictEqual(catalogue, [], 'the off-plugin guard loads the operation catalogue: read builtin-placements.gen.ts instead')
+        assert.isTrue(
+          modules.some(id => id.endsWith('exposed/builtin-placements.gen.ts')),
+          'plugin-state.ts no longer reads the generated placements',
+        )
+      }),
+    60_000,
+  )
 })

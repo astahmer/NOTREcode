@@ -99,7 +99,7 @@ const installedConfigs = Effect.fn('installed configs')(function* (where: { read
 
 /**
  * One built-in entry of this build as the pre-boot guard reads it, written by `node --run regen` beside the exposed
- * snapshot (`builtinPlacements` in `./builtin-operations.gen.ts`): the runtime's catalogue is about a hundred chunks of
+ * snapshot (`builtinPlacements` in `./builtin-placements.gen.ts`): the runtime's catalogue is about a hundred chunks of
  * contracts and settings, and a guard that only asks "is this word a plugin that is off?" must not load them.
  */
 export interface BuiltinPlacement {
@@ -117,10 +117,29 @@ export interface BuiltinPlacement {
   readonly operations: ReadonlyArray<string>
 }
 
-const builtinPlacements = Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(
-  Effect.map(module => module.builtinPlacements),
-  Effect.orElseSucceed((): ReadonlyArray<BuiltinPlacement> => []),
+/** One command group a built-in's exposed operations fill (`accounts` for `ai-accounts`), as `builtinGroups` lists it. */
+export interface BuiltinGroup {
+  readonly plugin: string
+  /** The first segment of the operation ids, as the operations spell it (`accounts`, `chatBridge`). */
+  readonly group: string
+}
+
+/** What `./builtin-placements.gen.ts` exports; empty when a build ships without it. */
+interface GeneratedPlacements {
+  readonly builtinPlacements: ReadonlyArray<BuiltinPlacement>
+  readonly builtinGroups: ReadonlyArray<BuiltinGroup>
+}
+
+/**
+ * The guard's generated slice (PR #82 review, should-fix 4): a few KiB, where the operations table beside it is 1.2 MB of
+ * schemas. Every typed command that names a known line asks the guard, so only `notre ops` and the help that lists
+ * every operation load the whole table.
+ */
+const generatedPlacements = Effect.promise(() => import('./builtin-placements.gen.ts')).pipe(
+  Effect.orElseSucceed((): GeneratedPlacements => ({ builtinPlacements: [], builtinGroups: [] })),
 )
+
+const builtinPlacements = Effect.map(generatedPlacements, module => module.builtinPlacements)
 
 /** The switches this installation records for one built-in, both config layers and the profile's, project last. */
 const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof InstalledConfig.Type>>): typeof PluginEntry.Type => {
@@ -237,17 +256,15 @@ const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>):
  * plugin's manifest or exposure spells it.
  */
 const placements = Effect.gen(function* () {
-  const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => undefined))
+  const generated = yield* generatedPlacements
 
-  const declared = (exposed?.builtinPlacements ?? []).flatMap(entry =>
+  const declared = generated.builtinPlacements.flatMap(entry =>
     entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix) })),
   ) satisfies ReadonlyArray<Placement>
   // One placement per group an exposed operation names (`accounts.list` → the `accounts` group of `ai-accounts`): the word a
   // person types when the plugin is off is the group, and the operation ids of a default installation are the declaration
-  // that says whose group it is.
-  const exposedBy = (exposed?.builtinOperations ?? []).flatMap(operation =>
-    operation.origin?.kind === 'builtin' ? [{ plugin: operation.origin.plugin, words: operation.operation.split('.').slice(0, 1).map(kebab) }] : [],
-  )
+  // that says whose group it is. The generator lists each pair once, so the operations table itself stays unloaded.
+  const exposedBy = generated.builtinGroups.map(each => ({ plugin: each.plugin, words: [kebab(each.group)] }))
   return [...declared, ...exposedBy] satisfies ReadonlyArray<Placement>
 })
 

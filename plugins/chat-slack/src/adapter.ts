@@ -109,7 +109,11 @@ const pressAnswer = (answer: ChatPressAnswer) =>
     ? { replace_original: true, text: SlackEvents.slackText(answer.text) }
     : { response_type: 'ephemeral', replace_original: false, text: SlackEvents.slackText(answer.text) }
 
+/** The answer to a press or command from a workspace other than the bridged one, or naming none. */
 const elsewhere = 'This Slack workspace is not the one this NOTREcode server bridges; nothing changed.'
+/** The answer while this server cannot confirm its own workspace (its bot token was refused or Slack is unreachable). */
+const unconfirmed =
+  'This NOTREcode server cannot confirm which Slack workspace it bridges right now, so nothing changed; `notre chat-bridge status` on its server says why.'
 
 const refusedBecause = {
   unsigned: 'the request carries no Slack signature',
@@ -187,6 +191,24 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
     }),
   )
   const team = Effect.map(whoami, identity => options.teamId ?? identity.team)
+  /**
+   * The workspace a delivery, press or command must name to count (PR #82 review: the check failed open): the configured
+   * one, else the bot token's own. `None` while neither is known, as when `auth.test` fails; the callers then refuse,
+   * so a request that names no workspace, or any workspace while this one is unknown, never reaches the bridge.
+   */
+  const ours: Effect.Effect<Option.Option<string>> = options.teamId === undefined ? Effect.option(team) : Effect.succeed(Option.some(options.teamId))
+  /**
+   * Whose a request is: this server's workspace, another (or none named), or `unknown` while this server cannot say which
+   * workspace it bridges. Only `ours` is let through.
+   */
+  const workspaceOf = (claimed: string | undefined) =>
+    Effect.map(ours, (known): 'ours' | 'elsewhere' | 'unknown' => {
+      if (claimed === undefined || claimed === '') return 'elsewhere'
+      if (Option.isNone(known)) return 'unknown'
+      return claimed === known.value ? 'ours' : 'elsewhere'
+    })
+  /** The line a refused press or command is answered with. */
+  const refusal = (verdict: 'elsewhere' | 'unknown') => (verdict === 'unknown' ? unconfirmed : elsewhere)
   /** The bot as Slack shows it, for a line that says how to mention it. */
   const botName = whoami.pipe(
     Effect.map(identity => identity.bot),
@@ -297,8 +319,9 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
 
   const deliver = (handlers: ChatHandlers, delivery: { readonly team: string; readonly event: SlackMessageEvent }) =>
     Effect.gen(function* () {
-      const ours = yield* team.pipe(Effect.orElseSucceed(() => delivery.team))
-      if (delivery.team !== ours || !SlackEvents.isPersonPost(delivery.event)) return
+      const whose = yield* workspaceOf(delivery.team)
+      if (whose !== 'ours') return yield* Effect.logWarning(`a Slack message from workspace ${delivery.team || '(none)'} was dropped: ${refusal(whose)}`)
+      if (!SlackEvents.isPersonPost(delivery.event)) return
       const inbound = yield* inboundOf({ team: delivery.team, channel: delivery.event.channel, message: delivery.event })
       yield* hub === undefined ? handlers.message(inbound) : hub.message('slack', inbound, handlers.message)
     }).pipe(Effect.catchCause(cause => Effect.logWarning('a Slack message could not be handed to the bridge', cause)))
@@ -310,7 +333,6 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
    */
   const interact = (handlers: ChatHandlers, item: Interaction) =>
     Effect.gen(function* () {
-      const ours = yield* team.pipe(Effect.orElseSucceed(() => undefined))
       const answered =
         (what: string) =>
         <E>(effect: Effect.Effect<void, E, HttpClient.HttpClient>) =>
@@ -321,7 +343,8 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
       if (item._tag === 'Press') {
         const press = item.press
         const respond = (answer: ChatPressAnswer) => respondToSlack(press.responseUrl, pressAnswer(answer)).pipe(answered('button press'))
-        if (press.team !== undefined && ours !== undefined && press.team !== ours) return yield* respond({ _tag: 'Reply', text: elsewhere })
+        const whose = yield* workspaceOf(press.team)
+        if (whose !== 'ours') return yield* respond({ _tag: 'Reply', text: refusal(whose) })
         const place = `${press.channel}/${press.root}`
         const local = (moved: boolean) =>
           Effect.flatMap(handlers.press({ id: press.id, button: press.button, place, authorId: press.user, ...(moved ? { moved: true } : {}) }), respond)
@@ -342,7 +365,8 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
           if (onTime) return yield* Deferred.succeed(item.answer, text)
           yield* respondToSlack(command.responseUrl, { response_type: 'ephemeral', text: SlackEvents.slackText(text) })
         }).pipe(answered('command'))
-      if (ours !== undefined && command.team !== ours) return yield* settle(elsewhere)
+      const whose = yield* workspaceOf(command.team)
+      if (whose !== 'ours') return yield* settle(refusal(whose))
       if (command.name === undefined) return yield* settle(SlackInteractions.help(command.command))
       const channelCommand = handlers.channelCommand
       if (channelCommand === undefined) return yield* settle('This NOTREcode server takes no channel commands.')

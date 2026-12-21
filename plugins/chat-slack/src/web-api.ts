@@ -15,6 +15,21 @@ export class SlackRequestFailed extends Schema.TaggedError<SlackRequestFailed>()
 /** How many times one call waits out a 429's `Retry-After` before failing to the bridge, which retries the post itself. */
 const maxRateLimitWaits = 2
 
+/**
+ * How long one Slack exchange (the request and its answer's body) may take before it fails (PR #82 review): a connection
+ * Slack never answers would otherwise hold a post, a mirror's catch-up or a button's answer forever. Slack answers in well
+ * under a second; ten leaves room for a slow network without ever looking like a hang.
+ */
+export const slackRequestTimeout = Duration.seconds(10)
+
+/** The failure a call that ran past its time limit ends in: named, with how long it waited, so `chat-bridge status` says why. */
+const timedOut = (what: string, limit: Duration.Duration) =>
+  new SlackRequestFailed({
+    message: `${what}: Slack did not answer within ${Duration.format(limit)}`,
+    hint: hintOf('timeout'),
+    code: 'timeout',
+  })
+
 /** The repair for one Slack error code: the token, the app's scopes, the channel membership, or a moment's wait. */
 export const hintOf = (code: string) => {
   if (code === 'invalid_auth' || code === 'not_authed' || code === 'account_inactive' || code === 'token_revoked')
@@ -22,6 +37,8 @@ export const hintOf = (code: string) => {
   if (code === 'missing_scope')
     return 'Add the bot scopes chat:write, channels:history, groups:history, channels:read, groups:read and users:read to the Slack app, reinstall it, and store the new token.'
   if (code === 'not_in_channel' || code === 'channel_not_found') return 'Invite the bot to the channel in Slack: `/invite @<bot name>` there.'
+  if (code === 'timeout')
+    return 'Slack or the network between here and Slack is slow or down: the bridge tries again on its next post; `notre chat-bridge status` shows whether Slack answers.'
   return 'Retry in a moment; `notre chat-bridge status` shows whether Slack answers.'
 }
 
@@ -84,6 +101,8 @@ export interface SlackWebApiOptions {
   readonly token: Redacted.Redacted<string>
   /** Defaults to {@link slackApi}. */
   readonly baseUrl?: string | undefined
+  /** How long one exchange may take; defaults to {@link slackRequestTimeout}. A test shortens it. */
+  readonly timeout?: Duration.Input | undefined
 }
 
 /**
@@ -92,6 +111,7 @@ export interface SlackWebApiOptions {
  * method; a 429 waits Slack's `Retry-After` and tries again, bounded.
  */
 export const makeSlackWebApi = Effect.fn('slack web api make')(function* (options: SlackWebApiOptions) {
+  const limit = Duration.fromInputUnsafe(options.timeout ?? slackRequestTimeout)
   const client = (yield* HttpClient.HttpClient).pipe(
     HttpClient.mapRequest(HttpClientRequest.prependUrl(options.baseUrl ?? slackApi)),
     HttpClient.mapRequest(HttpClientRequest.setHeader('authorization', `Bearer ${Redacted.value(options.token)}`)),
@@ -101,20 +121,20 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
     Effect.gen(function* () {
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one retry after each 429 wait, in order
       for (let attempt = 0; ; attempt++) {
-        const response = yield* client
-          .execute(request)
-          .pipe(
-            Effect.mapError(
-              error =>
-                new SlackRequestFailed({ message: `${what}: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),
-            ),
-          )
+        // The time limit covers the answer's body too: a server that sends headers and then stalls is as hung as a silent one.
+        const { response, body } = yield* client.execute(request).pipe(
+          Effect.flatMap(response => Effect.map(response.json.pipe(Effect.orElseSucceed(() => ({}))), body => ({ response, body }))),
+          Effect.mapError(
+            error =>
+              new SlackRequestFailed({ message: `${what}: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),
+          ),
+          Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(timedOut(what, limit)) }),
+        )
         if (response.status === 429 && attempt < maxRateLimitWaits) {
           const after = Number(response.headers['retry-after'] ?? '1')
           yield* Effect.sleep(Duration.seconds(Number.isFinite(after) && after > 0 ? Math.min(after, 30) : 1))
           continue
         }
-        const body = yield* response.json.pipe(Effect.orElseSucceed(() => ({})))
         const envelope = yield* decodeEnvelope(body).pipe(Effect.orElseSucceed(() => ({ ok: false, error: `http_${response.status}` })))
         if (!envelope.ok) {
           const code = envelope.error ?? `http_${response.status}`
@@ -265,16 +285,20 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
  * Answer an interaction at the `response_url` Slack handed with it (M59): an ephemeral line to whoever pressed or typed,
  * or the pressed message rewritten for everyone. The URL is its own credential, so the bot token never goes with it.
  */
-export const respondToSlack = Effect.fn('slack respond')(function* (responseUrl: string, body: Readonly<Record<string, unknown>>) {
+export const respondToSlack = Effect.fn('slack respond')(function* (
+  responseUrl: string,
+  body: Readonly<Record<string, unknown>>,
+  timeout: Duration.Input = slackRequestTimeout,
+) {
   const http = yield* HttpClient.HttpClient
-  const response = yield* http
-    .execute(HttpClientRequest.post(responseUrl).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-    .pipe(
-      Effect.mapError(
-        error =>
-          new SlackRequestFailed({ message: `answer in Slack: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),
-      ),
-    )
+  const limit = Duration.fromInputUnsafe(timeout)
+  const response = yield* http.execute(HttpClientRequest.post(responseUrl).pipe(HttpClientRequest.bodyJsonUnsafe(body))).pipe(
+    Effect.mapError(
+      error =>
+        new SlackRequestFailed({ message: `answer in Slack: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),
+    ),
+    Effect.timeoutOrElse({ duration: limit, orElse: () => Effect.fail(timedOut('answer in Slack', limit)) }),
+  )
   if (response.status >= 300)
     return yield* new SlackRequestFailed({
       message: `answer in Slack: Slack answered ${response.status}`,
