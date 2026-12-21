@@ -2,12 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { TestSelectCore } from '@notrecode/project-checks/test-select'
 
 /**
  * `shard-unit.ts` against the fake fleet the shell stubs carry: the queue hands out chunks, a dead host's chunks are
  * retried elsewhere, a selected list and an empty one behave, and a reserve host joins only under the minimum capacity.
  * The `--record` case runs one real local static shard through a fake pnpm and checks the merged record, scaled
- * durations and read traces.
+ * durations, read traces and coverage.
  */
 const timeout = 90_000
 const queueStub = new URL('./queue-stub.sh', import.meta.url).pathname
@@ -88,6 +89,9 @@ const decodeDependencies = Schema.decodeUnknownSync(Schema.fromJsonString(Depend
 const decodeResults = Schema.decodeUnknownSync(Schema.fromJsonString(Results))
 const decodeReads = Schema.decodeUnknownSync(Schema.fromJsonString(Reads))
 
+/** One module record two recorded files observed alike (tooling/vitest/trace-coverage.ts writes one per file). */
+const shared = JSON.stringify({ blob: 'm1', skeleton: 's', called: { '@f:0': 'h' }, bindings: { f: '0:h' }, loads: [] })
+
 const recordFixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -109,7 +113,11 @@ if [ "\${1:-} \${2:-} \${3:-}" = "exec vitest list" ]; then
   exit 0
 fi
 if [ "\${1:-}" = "install" ]; then exit 0; fi
-mkdir -p "${cache}" node_modules/.vitest/reads
+printf '%s\n' "$*" >"${root}/vitest.args"
+printf '%s %s\n' "\${NOTRECODE_TRACE_READS:-}" "\${NOTRECODE_TRACE_COVERAGE:-}" >"${root}/vitest.env"
+mkdir -p "${cache}" node_modules/.vitest/reads node_modules/.vitest/coverage
+printf '{"file":"a.test.ts","passed":true,"modules":{"m1.ts":${shared},"a.ts":{"blob":"a","opaque":"no source map"}}}' >node_modules/.vitest/coverage/a.test.ts.json
+printf '{"file":"b.test.ts","passed":false,"modules":{"m1.ts":${shared}}}' >node_modules/.vitest/coverage/b.test.ts.json
 printf '{"version":2,"projects":{"unit":{"modules":["m1","m2"],"files":{"a.test.ts":{"at":1,"deps":[0,1]},"b.test.ts":{"at":2,"deps":[1]}},"config":{"at":1,"deps":[0]}}}}' >"${cache}/dependencies.json"
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":1000},"b.test.ts":{"duration":2000,"failed":true}}}}}' >"${cache}/results.json"
 printf '{"file":"a.test.ts","read":["data/a.txt"],"listed":["data"],"probed":["data/missing.txt"]}' >node_modules/.vitest/reads/a.test.ts.json
@@ -145,7 +153,7 @@ exit 0
   }
   const read = (file: string) => fs.readFileString(path.join(out, file))
 
-  return { out, read }
+  return { root, out, read }
 })
 
 describe('shard-unit', () => {
@@ -170,11 +178,13 @@ describe('shard-unit', () => {
   )
 
   it.effect(
-    '--record runs a local static shard, merges the modules and durations, and keeps the read traces',
+    '--record runs a local static shard, merges the modules and durations, and keeps the read traces and the coverage',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { read } = yield* recordFixture
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { root, read } = yield* recordFixture
           assert.strictEqual((yield* read('rc')).trim(), '0')
           assert.match(yield* read('tests.log'), /^=== shard local\n/u)
           const dependencies = decodeDependencies(yield* read('dependencies.json'))
@@ -194,6 +204,23 @@ describe('shard-unit', () => {
             listed: ['data'],
             probed: ['data/missing.txt'],
           })
+          // Coverage needs one module graph per test file, so the recording isolates them.
+          assert.match(yield* fs.readFileString(path.join(root, 'vitest.args')), / --isolate /u)
+          assert.strictEqual((yield* fs.readFileString(path.join(root, 'vitest.env'))).trim(), '1 1')
+          // The module record both files observed alike is stored once, and the selector reads the merged file back.
+          const merged = yield* read('coverage.json')
+          assert.strictEqual(merged.split('"blob":"m1"').length - 1, 1)
+          const checkout = path.join(root, 'checkout')
+          yield* fs.makeDirectory(path.join(checkout, 'node_modules/.vitest'), { recursive: true })
+          yield* fs.writeFileString(path.join(checkout, 'node_modules/.vitest/coverage.json'), merged)
+          const coverage = yield* TestSelectCore.coverageOf(checkout)
+          if (coverage._tag === 'None') return assert.fail('the merged coverage.json does not decode')
+          assert.deepStrictEqual(coverage.value.get('a.test.ts'), {
+            file: 'a.test.ts',
+            passed: true,
+            modules: { 'm1.ts': JSON.parse(shared), 'a.ts': { blob: 'a', opaque: 'no source map' } },
+          })
+          assert.strictEqual(coverage.value.get('b.test.ts')?.passed, false)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     timeout,

@@ -168,6 +168,10 @@ MAP=$LANDER_TEST_MAP/dependencies.json
 READS=$LANDER_TEST_MAP/reads.json
 # A slower lander names its own speed in lander.conf (LANDER_SHARD_SPEED; 2026-12-22: cachyos ran 322 files priced 57 s
 # at 12.7 unsharded, the floor alone 218 s).
+# 2026-12-22: main-check's recording also keeps coverage.json (per unit file, the functions and top-level bindings its
+# run executed, tooling/vitest/trace-coverage.ts); the selector drops a file only an import reached when everything it
+# ran is unchanged at the gated tree, and lists it as `carried`.
+COVERAGE=$LANDER_TEST_MAP/coverage.json
 SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-${LANDER_SHARD_SPEED:-12.7}}
 # 2026-12-08 (owner: "a landing (a batch of 4) must take 3–6 minutes at most; we don't need to run all these tests every
 # time"): the selection is cut to LAND_TEST_BUDGET recorded seconds (900, results.json time), nearest files first, and no
@@ -391,6 +395,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   date +%s >"$G/tests.start"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
+  rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
   local budget=()
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \

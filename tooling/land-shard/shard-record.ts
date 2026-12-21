@@ -1,9 +1,11 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
- * `--record`'s merge of every shard's Vitest `dependencies.json`, `results.json` and read traces into the three files
- * beside the merged answer: module lists re-interned, durations scaled by each host's speed so the plan keeps one
- * reference unit, traces keyed by test file and sorted. Same merge as the shell script's inline node program.
+ * `--record`'s merge of every shard's Vitest `dependencies.json`, `results.json`, read traces and coverage into the
+ * files beside the merged answer: module lists re-interned, durations scaled by each host's speed so the plan keeps one
+ * reference unit, traces keyed by test file and sorted, and each test file's coverage (tooling/vitest/trace-coverage.ts)
+ * with every module record it shares with other files stored once (`coverage.json`, read by the selector's
+ * `coverageOf`).
  */
 
 const ModuleRef = Schema.Struct({ at: Schema.optionalKey(Schema.Number), deps: Schema.Array(Schema.Number) })
@@ -37,6 +39,10 @@ const Trace = Schema.Struct({
 const decodeDependencies = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
 const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(Results))
 const decodeTrace = Schema.decodeUnknownOption(Schema.fromJsonString(Trace))
+
+/** One test file's coverage as the recorder writes it; the module records pass through as they are. */
+const Covered = Schema.Struct({ file: Schema.String, passed: Schema.Boolean, modules: Schema.Record(Schema.String, Schema.Unknown) })
+const decodeCovered = Schema.decodeUnknownOption(Schema.fromJsonString(Covered))
 
 interface DependencyProjectOut {
   readonly modules: ReadonlyArray<string>
@@ -77,6 +83,10 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   const projects: Record<string, ProjectBuilder> = {}
   const results: Record<string, { readonly files: Record<string, typeof FileResult.Type> }> = {}
   const traced: Record<string, { readonly read: ReadonlyArray<string>; readonly listed: ReadonlyArray<string>; readonly probed: ReadonlyArray<string> }> = {}
+  // Most files load the same modules unchanged and observe them alike: each distinct (path, record) is kept once.
+  const records: Array<readonly [string, unknown]> = []
+  const recordIndex = new Map<string, number>()
+  const covered: Record<string, { readonly passed: boolean; readonly modules: ReadonlyArray<number> }> = {}
 
   for (const directory of input.directories) {
     const dependencies = yield* decode(decodeDependencies, path.join(directory, 'dependencies.json'))
@@ -119,6 +129,20 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
         probed: trace.value.probed ?? [],
       }
     }
+    const coverage = yield* fs.readDirectory(path.join(directory, 'coverage')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    for (const entry of coverage) {
+      const file = yield* decode(decodeCovered, path.join(directory, 'coverage', entry))
+      if (Option.isNone(file)) continue
+      const modules = Object.entries(file.value.modules).map(([module, record]) => {
+        const key = JSON.stringify([module, record])
+        const known = recordIndex.get(key)
+        if (known !== undefined) return known
+        recordIndex.set(key, records.length)
+        records.push([module, record])
+        return records.length - 1
+      })
+      covered[file.value.file] = { passed: file.value.passed, modules }
+    }
   }
 
   const dependencyProjects: Record<string, DependencyProjectOut> = {}
@@ -145,6 +169,17 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
     }
     yield* fs
       .writeFileString(path.join(input.out, 'reads.json'), JSON.stringify({ version: 1, files }))
+      .pipe(Effect.catchTag('PlatformError', () => Effect.void))
+  }
+  const coveredKeys = Object.keys(covered).sort()
+  if (coveredKeys.length > 0) {
+    const files: Record<string, (typeof covered)[string]> = {}
+    for (const key of coveredKeys) {
+      const file = covered[key]
+      if (file !== undefined) files[key] = file
+    }
+    yield* fs
+      .writeFileString(path.join(input.out, 'coverage.json'), JSON.stringify({ version: 1, modules: records, files }))
       .pipe(Effect.catchTag('PlatformError', () => Effect.void))
   }
 })

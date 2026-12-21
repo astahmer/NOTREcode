@@ -168,15 +168,35 @@ const ModuleRecord = Schema.Union([
   Schema.Struct({ blob: Schema.String, opaque: Schema.String }),
 ])
 const CoveredFile = Schema.Struct({ file: Schema.String, passed: Schema.Boolean, modules: Schema.Record(Schema.String, ModuleRecord) })
-const CoverageFile = Schema.Struct({ version: Schema.Literal(1), files: Schema.Record(Schema.String, CoveredFile) })
+/** The merged form (tooling/land-shard/shard-record.ts): every distinct module record once, each file naming its own by index. */
+const CoverageFile = Schema.Struct({
+  version: Schema.Literal(1),
+  modules: Schema.Array(Schema.Tuple([Schema.String, ModuleRecord])),
+  files: Schema.Record(Schema.String, Schema.Struct({ passed: Schema.Boolean, modules: Schema.Array(Schema.Number) })),
+})
+
+/** Each file of a merged `coverage.json` with its module records looked up; `none` when an index names no record. */
+const unfoldCoverage = (merged: typeof CoverageFile.Type): Option.Option<ReadonlyMap<string, FileCoverage>> => {
+  const files = new Map<string, FileCoverage>()
+  for (const [file, row] of Object.entries(merged.files)) {
+    const modules: Record<string, typeof ModuleRecord.Type> = {}
+    for (const index of row.modules) {
+      const entry = merged.modules[index]
+      if (entry === undefined) return Option.none()
+      modules[entry[0]] = entry[1]
+    }
+    files.set(file, { file, passed: row.passed, modules })
+  }
+  return Option.some(files)
+}
 
 /** Per unit test file, its recorded coverage; `none` when no recording run left any. */
 const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, coverageFile)))
-  const decodedMerged = Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile)))
-  if (Option.isSome(decodedMerged)) return Option.some<ReadonlyMap<string, FileCoverage>>(new Map(Object.entries(decodedMerged.value.files)))
+  const decodedMerged = Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
+  if (Option.isSome(decodedMerged)) return decodedMerged
   const folder = path.join(cwd, cacheDir, coverageFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(CoveredFile))

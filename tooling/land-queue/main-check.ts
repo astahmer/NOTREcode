@@ -8,7 +8,7 @@ import { QueueConfRules } from './conf.ts'
  * `node tooling/land-queue/main-check.ts`: the full unit project on main, off the landing path. `landq.sh` starts it
  * in the background after every push. It runs the whole `unit` project on main's tip, sharded over the fleet hosts from
  * the lander's own main-check worktree with `shard-unit.ts --record`, installs the result as the lander's test map
- * (`dependencies.json`, `reads.json`, `results.json`, `sha`) and main's known reds, and on a NEW red messages the leads
+ * (`dependencies.json`, `reads.json`, `results.json`, `coverage.json`, `sha`) and main's known reds, and on a NEW red messages the leads
  * with the red tests and the landings since the last green run. One run at a time; a push while it runs leaves a
  * `.pending` mark and the loop takes the newest main next.
  *
@@ -237,7 +237,7 @@ const program = Effect.gen(function* () {
       // added just now has no node_modules to run it with, and no leftover to drop either.
       `node plugins/integration-queue/src/lander-main.ts clean-checkout >"$O.clean.log" 2>&1 || git clean -fdq -e node_modules`,
       `mkdir -p "$O"`,
-      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
+      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/coverage.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
       `pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
     ]
     const staticStepsLine = `node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
@@ -555,6 +555,7 @@ const program = Effect.gen(function* () {
         `    || (cd "$W" && node tooling/test-select/merge-record.ts --into "$O" --from "$T" --newer) || true; }`,
         `  && for f in dependencies.json results.json; do cp "$O/$f" "$T/$f.new" && mv "$T/$f.new" "$T/$f"; done`,
         `  && { if [ -s "$O/reads.json" ]; then cp "$O/reads.json" "$T/reads.json.new" && mv "$T/reads.json.new" "$T/reads.json"; else rm -f "$T/reads.json"; fi; }`,
+        `  && { if [ -s "$O/coverage.json" ]; then cp "$O/coverage.json" "$T/coverage.json.new" && mv "$T/coverage.json.new" "$T/coverage.json"; else rm -f "$T/coverage.json"; fi; }`,
         `  && echo ${sha} >"$T/sha"`,
       ].join(' ')
       const installed = yield* onLander(mapScript)

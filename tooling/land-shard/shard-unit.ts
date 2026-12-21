@@ -18,7 +18,9 @@ import { mergeRecordCaches } from './shard-record.ts'
  * under one `mkdir` lock, runs every claimed chunk in one Vitest invocation, measures what it actually did and claims
  * its share of the next round. A host whose batch leaves no Vitest summary stops claiming and the end pass retries
  * every chunk it held on another host. `--record` keeps one run per host (the static split) and merges every shard's
- * dependencies.json, results.json and read traces beside the answer.
+ * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
+ * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
+ * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
  *
  * Ported from `shard-unit.sh`: same config keys, host table, queue files, log/note formats and exit codes.
  */
@@ -49,6 +51,7 @@ const probeCommand =
   '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0)'
 
 const readsDirectory = 'node_modules/.vitest/reads'
+const coverageDirectory = 'node_modules/.vitest/coverage'
 const cacheDirectory = 'node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709'
 
 const secs = (seconds: number) => `${Math.floor(seconds / 60)}m${String(((seconds % 60) + 60) % 60).padStart(2, '0')}s`
@@ -193,6 +196,8 @@ const program = Effect.gen(function* () {
   yield* makeDir(queue)
 
   const trace = record ? yield* envString('SHARD_TRACE', '1') : '0'
+  const coverage = record ? yield* envString('SHARD_COVERAGE', '1') : '0'
+  const coverageFlags = coverage === '1' ? ['--isolate'] : []
   const timeoutSeconds = Number(yield* envString('SHARD_TIMEOUT', '1500'))
   const minCapacity = Number(yield* envString('SHARD_MIN_CAPACITY', '8'))
   const chunkSeconds = Number(yield* envString('SHARD_CHUNK_SECONDS', '20'))
@@ -648,12 +653,23 @@ const program = Effect.gen(function* () {
       let rc = 0
       if (targets[h] === 'local') {
         yield* removePath(path.join(tree, readsDirectory))
+        yield* removePath(path.join(tree, coverageDirectory))
         const files = (yield* readText(listPath)).split(/\s+/u).filter(Boolean)
         rc = yield* Runner.toFile({
           command: 'pnpm',
-          args: ['exec', 'vitest', 'run', '--project', 'unit', `--maxWorkers=${String(w)}`, ...(record ? ['--experimental.recordDependencies'] : []), ...files],
+          args: [
+            'exec',
+            'vitest',
+            'run',
+            '--project',
+            'unit',
+            `--maxWorkers=${String(w)}`,
+            ...(record ? ['--experimental.recordDependencies'] : []),
+            ...coverageFlags,
+            ...files,
+          ],
           cwd: tree,
-          env: { NOTRECODE_TRACE_READS: trace },
+          env: { NOTRECODE_TRACE_READS: trace, NOTRECODE_TRACE_COVERAGE: coverage },
           timeout: { seconds: timeoutSeconds, available: hasTimeout },
           file: log,
         })
@@ -665,7 +681,7 @@ const program = Effect.gen(function* () {
         } else {
           installed = yield* nowSeconds
           const remoteList = `../shard-${tag}.queue/${path.basename(listPath)}`
-          const script = `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} && NOTRECODE_TRACE_READS=${trace} timeout ${String(timeoutSeconds)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} $(cat ${remoteList})`
+          const script = `${rpath}; cd ${remoteDir} && rm -rf ${readsDirectory} ${coverageDirectory} && NOTRECODE_TRACE_READS=${trace} NOTRECODE_TRACE_COVERAGE=${coverage} timeout ${String(timeoutSeconds)} pnpm exec vitest run --project unit --maxWorkers=${String(w)} ${recordFlag} ${coverageFlags.join(' ')} $(cat ${remoteList})`
           rc = yield* Runner.toFile({ command: 'ssh', args: rsshArgs(targets[h] ?? '', ports[h] ?? '', script), file: log })
           if (record) {
             yield* makeDir(`${log}.cache`)
@@ -686,6 +702,11 @@ const program = Effect.gen(function* () {
                 command: 'rsync',
                 args: ['-a', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${readsDirectory}/`, `${log}.cache/reads/`],
               })
+            if (coverage === '1')
+              yield* Runner.ignore({
+                command: 'rsync',
+                args: ['-az', '-e', sshE, `${targets[h] ?? ''}:${remoteDir}/${coverageDirectory}/`, `${log}.cache/coverage/`],
+              })
           }
         }
       }
@@ -695,6 +716,9 @@ const program = Effect.gen(function* () {
         yield* fs.copyFile(path.join(tree, cacheDirectory, 'results.json'), path.join(`${log}.cache`, 'results.json')).pipe(Effect.ignore)
         if (trace === '1' && (yield* exists(path.join(tree, readsDirectory)))) {
           yield* fs.copy(path.join(tree, readsDirectory), path.join(`${log}.cache`, 'reads'), { overwrite: true }).pipe(Effect.ignore)
+        }
+        if (coverage === '1' && (yield* exists(path.join(tree, coverageDirectory)))) {
+          yield* fs.copy(path.join(tree, coverageDirectory), path.join(`${log}.cache`, 'coverage'), { overwrite: true }).pipe(Effect.ignore)
         }
       }
       yield* writeText(`${log}.rc`, `${String(rc)}\n`)
