@@ -136,12 +136,19 @@ describe('the paired-device guard', () => {
           const gated = (explanation: { readonly steps: ReadonlyArray<{ readonly contribution: string }> }) =>
             explanation.steps.some(step => step.contribution.endsWith(pairedDeviceGuard))
 
-          // An operation a device cannot reach keeps compiling to its bare implementation: no row read, no hook.
+          // An operation a device cannot reach gains no relay step: no row read, no hook. (threads.list keeps its own
+          // steps, such as the prepare that reads `@me` in Started by as the caller, M77.)
           const unreachable = yield* kernel.explain(threadsList, device)
-          assert.isTrue(unreachable.direct, 'threads.list is not in the device exposure: nothing wraps it')
+          assert.deepStrictEqual(
+            unreachable.steps.filter(step => step.contribution.startsWith('relay')).map(step => step.contribution),
+            [],
+            'threads.list is not in the device exposure: nothing from relay wraps it',
+          )
           assert.isFalse(gated(unreachable))
           // `devices.self` and the approval operations still check the row and the grant.
-          assert.isTrue(gated(yield* kernel.explain(devicesSelf, device)), 'devices.self is device-reachable')
+          const reachable = yield* kernel.explain(devicesSelf, device)
+          assert.isTrue(gated(reachable), 'devices.self is device-reachable')
+          assert.isNotEmpty(reachable.steps.filter(step => step.contribution.startsWith('relay')), 'relay steps are named for relay')
           assert.isTrue(gated(yield* kernel.explain(runsApprove, device)), 'an approval always checks the grant')
           assert.isTrue(gated(yield* kernel.explain(reviewsAccept, device)), 'accepting a review always checks the grant')
         }),
