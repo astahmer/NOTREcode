@@ -755,6 +755,9 @@ importers:
       '@notrecode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
+      '@notrecode/share-links':
+        specifier: workspace:*
+        version: link:../../plugins/share-links
       '@notrecode/side-chat':
         specifier: workspace:*
         version: link:../../plugins/side-chat
@@ -8609,6 +8612,9 @@ importers:
 
   plugins/share-links:
     dependencies:
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

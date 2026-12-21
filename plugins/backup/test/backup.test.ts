@@ -20,13 +20,17 @@ const titles = Effect.gen(function* () {
   return (yield* kernel.invoke(threadsList, {})).threads.map(thread => thread.title).sort()
 })
 
-/** A home with a thread, a secret reference, a lockfile, trust state, an installed plugin's files and a user profile. */
+/**
+ * A home with a thread, a secret reference, a lockfile, trust state, a team join's record, an installed plugin's files
+ * and a user profile.
+ */
 const seeded = Effect.gen(function* () {
   const dirs = yield* scratch
   const path = yield* Path.Path
   yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, approvals: { mode: 'ask' } })
   yield* dirs.writeJson(path.join(dirs.home, 'plugins.lock.json'), { version: 1, plugins: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'trust.json'), { projects: {} })
+  yield* dirs.writeJson(path.join(dirs.home, 'sharing-joined.json'), { joined: ['federation', 'team'] })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'plugin.json'), '{"id":"greeter"}')
   yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'notrecode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
@@ -125,6 +129,9 @@ describe('installation backup and restore', () => {
           'home/config.json',
           'home/plugins.lock.json',
           'home/trust.json',
+          // Multiplayer M64 (D154): what a team join turned on left config.json for this file; without it a restored
+          // home's way back to solo would keep federation and the team plugin on as if the person had chosen them.
+          'home/sharing-joined.json',
           'home/plugins/greeter/plugin.json',
           // Blind council 2026-12-06 #14: the user's profiles were left out of the backup.
           'home/profiles/work.json',

@@ -2499,6 +2499,18 @@
         ]
       }
     },
+    "share-links/manage": {
+      "tui": {
+        "files": [
+          "apps/tui/test/__screens__/flow-share-links-pages-80x24.txt",
+          "apps/tui/test/__screens__/flow-share-links-pages-140x24.txt"
+        ],
+        "from": [
+          "snapshot:flow-share-links-pages-80x24",
+          "snapshot:flow-share-links-pages-140x24"
+        ]
+      }
+    },
     "side-chat/side-chat": {
       "cli": {
         "files": [

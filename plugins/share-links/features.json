@@ -86,8 +86,8 @@
     {
       "id": "manage",
       "title": "List, reset and revoke links",
-      "summary": "List your links, revoke a link with explicit confirmation, or reset it (M61): a new link with the expiry picked (else Public page expiry) in place of the old one, which answers the same 404 as an unknown token from then on; the page keeps its id, snapshot and views. Share's Publish tab and Settings › Multiplayer offer Reset beside Revoke.",
-      "surfaces": ["cli"],
+      "summary": "List your links, revoke a link with explicit confirmation, or reset it (M61): a new link with the expiry picked (else Public page expiry) in place of the old one, which answers the same 404 as an unknown token from then on; the page keeps its id, snapshot and views. Share's Publish tab and Settings › Multiplayer offer Reset beside Revoke. The terminal's `/pages` lists the same pages with Reset and Revoke (M64), each asked first: Reset names the page and the Public page expiry the new link gets, then shows it once.",
+      "surfaces": ["cli", "tui"],
       "operations": ["shareLinks.list", "shareLinks.revoke", "shareLinks.reset"],
       "proof": [
         {
@@ -104,6 +104,16 @@
           "kind": "unit",
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "reset is refused for a link another participant created, for a revoked link, and for no expiry unless the owner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/tui-pages.test.ts",
+          "test": "Reset and Revoke each ask first, naming the page, and Reset the Public page expiry: 7 days unset, never at 0"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/tui-pages.test.ts",
+          "test": "Reset shows the new link once, when it ends and that the old one no longer opens"
         },
         {
           "kind": "cli",

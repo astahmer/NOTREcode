@@ -8,7 +8,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 79 ────────────────────────────────────────┐
+│                      │┌─ commands 80 ────────────────────────────────────────┐
 │                      ││› /new                New thread: the next message cr…│
 │                      ││  /threads            Threads of this project in the …│
 │                      ││  /search             Search threads by title and ful…│

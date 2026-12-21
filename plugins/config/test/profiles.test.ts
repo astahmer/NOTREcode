@@ -4,11 +4,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
+import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
+import { onboardingStatus, sharingStatus } from '@notrecode/plugin-manager/contracts'
 import { configResolve, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles, distributionBuiltins } from '@notrecode/runtime'
 import type { ResolvedProfile } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
+import { ProfileRefused, profilesUse } from '../src/profile-contracts.ts'
 import { makeProfileService } from '../src/profiles.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -31,6 +34,8 @@ interface Fixture {
   readonly env?: Readonly<Record<string, string>>
   readonly homeProfiles?: ReadonlyArray<UserProfileFile>
   readonly projectProfiles?: ReadonlyArray<UserProfileFile>
+  /** The way back to solo `profiles.use minimal` takes first (M64); the plugin wires `sharing.stop` here. */
+  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
 }
 
 /** A home and a project on disk with their config files and profiles, and the config and profile services over them. */
@@ -58,13 +63,25 @@ const setup = (fixture: Fixture = {}) =>
     }
     const config = yield* makeConfigService({ ...options, secretExists: () => Effect.succeed(false), installedPlugins: Effect.succeed(null) })
 
-    const profiles = makeProfileService({ ...options, config, packs: Effect.succeed(null) })
+    const profiles = makeProfileService({
+      ...options,
+      config,
+      packs: Effect.succeed(null),
+      ...(fixture.backToSolo === undefined ? {} : { backToSolo: fixture.backToSolo }),
+    })
     /** The runtime's own boot merge for this home and project (what `local` loads). */
     const boot = (env: Readonly<Record<string, string>> = {}, options: { readonly safe?: boolean } = {}) =>
       ConfigLayers.load({ project, includeProject: fixture.trusted ?? true, store, ...(options.safe === true ? { safe: true } : {}) }).pipe(
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home, ...fixture.env, ...env } })),
       )
     return { config, profiles, boot, home, project, store }
+  })
+
+/** The installation file as written. */
+const installationOf = (at: { readonly home: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return JSON.parse(yield* fs.readFileString(`${at.home}/config.json`)) as { readonly sharing?: boolean; readonly profile?: { readonly default?: string } }
   })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -500,6 +517,34 @@ describe('user profiles: operations', () => {
     }),
   )
 
+  // M64 (D155): `minimal` is the solo set's name, so choosing it by name goes back to solo first, through the same
+  // `sharing.stop` as Switch back to solo, and only then writes it; a refusal (something still shared) writes nothing.
+  live('use minimal goes back to solo first, then writes the solo set by name; a refused way back writes nothing', () =>
+    Effect.gen(function* () {
+      const calls: Array<string> = []
+      const solo = yield* setup({ installation: { sharing: true }, backToSolo: Effect.sync(() => void calls.push('sharing.stop')) })
+      const used = yield* solo.profiles.use({ name: 'minimal' })
+      assert.deepStrictEqual(calls, ['sharing.stop'])
+      assert.deepInclude(used, { name: 'minimal', previous: null, key: 'profile.default' })
+      assert.include(used.hint, 'solo')
+      assert.strictEqual((yield* installationOf(solo)).profile?.default, 'minimal')
+
+      // Another profile, or minimal for this project only, leaves sharing as it is.
+      yield* solo.profiles.use({ name: 'full' })
+      yield* solo.profiles.use({ name: 'minimal', thisProject: true })
+      assert.deepStrictEqual(calls, ['sharing.stop'])
+
+      const held = yield* setup({
+        installation: { sharing: true },
+        backToSolo: Effect.fail(new ProfileRefused({ name: 'minimal', message: 'this installation still shares: 1 public page', hint: 'Revoke it first.' })),
+      })
+      const refused = yield* Effect.flip(held.profiles.use({ name: 'minimal' }))
+      assert.strictEqual(refused._tag, 'ProfileRefused')
+      assert.include(refused.message, 'still shares')
+      assert.deepStrictEqual(yield* installationOf(held), { sharing: true })
+    }),
+  )
+
   /** Owner round 35 (image 11): the active profile could only be switched away from, never edited. */
   live('update edits a stored profile in place (description, composition, plugin switches) and a rename keeps it the default', () =>
     Effect.gen(function* () {
@@ -893,5 +938,77 @@ describe('profiles.export scrub', () => {
       const builtin = yield* setup({ installation: { profile: { default: 'minimal' } } })
       assert.strictEqual((yield* builtin.config.set({ key: 'backlog.enabled', value: true })).scope, 'installation', 'a built-in profile is never written')
     }),
+  )
+})
+
+/** The distribution's built-ins with this plugin and the plugin manager, as `notre` composes them. */
+const withManager = [...builtins, pluginManagerBuiltin]
+
+const soloOwner = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'profiles-solo' })
+
+/**
+ * `minimal` chosen by name (multiplayer M64, D155): the solo set is `minimal`, so `notre profiles use minimal` on a home
+ * that shares is the way back to solo. It goes through the plugin manager's `sharing.stop`, the same write Switch back to
+ * solo makes, then names the profile; `sharing.status` reads solo on minimal. Kept in this file rather than its own: a
+ * runtime boot loads the transport, and the fan-in guard counts each test file that does.
+ */
+describe('profiles.use minimal in a runtime', () => {
+  it.live(
+    'on a home that shares, profiles.use minimal turns sharing off through sharing.stop, then writes minimal',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-solo-' })
+        const home = path.join(root, 'home')
+        const file = path.join(home, 'config.json')
+        yield* fs.makeDirectory(home, { recursive: true })
+        yield* fs.writeFileString(file, JSON.stringify({ sharing: true }))
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
+        yield* Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.strictEqual((yield* kernel.invoke(sharingStatus, {})).mode, 'shared')
+          const used = yield* kernel.invoke(profilesUse, { name: 'minimal' }).pipe(soloOwner)
+          assert.deepInclude(used, { name: 'minimal', previous: null, key: 'profile.default' })
+          assert.include(used.hint, 'solo set')
+          const solo = yield* kernel.invoke(sharingStatus, {})
+          assert.deepStrictEqual([solo.on, solo.mode, solo.profile], [false, 'solo', 'minimal'])
+          // Already solo: choosing it again writes nothing more and stops nothing.
+          yield* kernel.invoke(profilesUse, { name: 'minimal' }).pipe(soloOwner)
+        }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: false, profile: { default: 'minimal' } })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots a local runtime with every built-in, twice swapped live: seconds on a loaded machine.
+    30_000,
+  )
+
+  // M64 review: setup's Pick a profile step defaults to minimal, and `notre setup --yes` runs it on a home that never chose
+  // one. Since minimal is the way back to solo, that run would turn sharing off unasked (or fail on a home with a team), so
+  // a home that shares has its set already, and setup counts the step settled instead of offering minimal.
+  it.live(
+    'setup never offers minimal to a home that shares: its Pick a profile step is settled by sharing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-setup-' })
+        const home = path.join(root, 'home')
+        const file = path.join(home, 'config.json')
+        yield* fs.makeDirectory(home, { recursive: true })
+        const stepOf = (sharing: boolean) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(file, JSON.stringify({ sharing }))
+            const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
+            return yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const report = yield* kernel.invoke(onboardingStatus, { plugin: 'config' }).pipe(soloOwner)
+              return report.steps.find(step => step.id === 'profile')?.status
+            }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+          })
+        assert.strictEqual(yield* stepOf(true), 'done', 'a shared home is not offered the solo set')
+        assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: true })
+        assert.strictEqual(yield* stepOf(false), 'todo', 'a solo home that never chose a profile is still asked')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })

@@ -35,6 +35,9 @@ export const withConfigBuiltin = (
           title: 'Pick a profile',
           hint: 'minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.',
           check: { operation: 'profiles.list', path: 'chosen', anyOf: [true] },
+          // The default answer is minimal, the solo set, which `profiles.use` now reaches by going back to solo (M64, D155):
+          // `notre setup --yes` on a home that shares would turn sharing off unasked. Sharing already decides its set.
+          settledBy: { operation: 'sharing.status', path: 'on', anyOf: [true] },
           action: {
             operation: 'profiles.use',
             input: { name: '{{profile}}' },

@@ -7,7 +7,9 @@ import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { ChildProcessSpawner } from 'effect/process'
 
-const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json']
+// `sharing-joined.json` is what a team join turned on (plugin-manager, multiplayer M64): kept out of config.json so an
+// older binary still boots, it must still travel with it, or a restored home's back to solo keeps the join's switches.
+const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json', 'sharing-joined.json']
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
 // `archive` holds the cold segments of pruned usage, runs and steps: without it a backup restores their totals but loses their rows.
 const dataDirectories = ['config', 'plugin-history', 'archive']

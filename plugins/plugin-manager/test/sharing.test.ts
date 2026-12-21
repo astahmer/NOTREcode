@@ -4,7 +4,8 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runtimeInfo } from '@notrecode/runtime'
 import { Host } from '@notrecode/host'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { InstallationConfigFile, ProfileName } from '@notrecode/runtime/config'
 import { sharingStart, sharingStatus, sharingStop } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
@@ -130,6 +131,26 @@ describe('sharing: the first Share', () => {
 
 const owner = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'sharing-team' })
 
+/**
+ * The installation file as an M60 binary decoded it (strictly, as `config.ts` does): `profile` held `default` and
+ * `projects` only. Every other key is today's, unchanged since M60 but for `profile.joined` (M61), which this leaves out.
+ */
+const M60InstallationConfigFile = Schema.Struct({
+  ...InstallationConfigFile.fields,
+  profile: Schema.optionalKey(
+    Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
+  ),
+})
+
+/** The file at `file` decodes under the M60 schema: a binary rolled back to M60 boots on it. */
+const m60Accepts = (file: string) =>
+  Effect.flatMap(Effect.service(FileSystem.FileSystem), fs =>
+    Effect.map(fs.readFileString(file), text => {
+      const decoded = Schema.decodeUnknownExit(M60InstallationConfigFile)(JSON.parse(text), { onExcessProperty: 'error' })
+      assert.isTrue(decoded._tag === 'Success', `an M60 binary accepts ${text}`)
+    }),
+  )
+
 const readConfig = (file: string) => Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => Effect.map(fs.readFileString(file), text => JSON.parse(text)))
 
 /**
@@ -203,6 +224,37 @@ describe('sharing: the team profile and back to solo', () => {
             )
           }),
         })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  // M64 (D155): `notre profiles use minimal` writes the solo set's name (the config plugin's test proves the way back it
+  // takes first); the next Share drops that name, so a shared home never claims the solo set. Nothing else is touched.
+  it.live(
+    'a minimal default the person wrote leaves with the next Share, so a shared home never claims the solo set',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, JSON.stringify({ sharing: false, profile: { default: 'minimal' } }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const solo = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([solo.mode, solo.profile], ['solo', 'minimal'])
+            const started = yield* kernel.invoke(sharingStart, {})
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['sharing = true', 'profile.default removed (minimal is the solo set)'],
+            )
+            assert.deepStrictEqual([started.status.mode, started.status.profile], ['shared', null])
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), { sharing: true })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
@@ -301,7 +353,12 @@ describe('sharing: the team profile and back to solo', () => {
             const started = yield* kernel.invoke(sharingStart, { join: true })
             assert.deepStrictEqual(
               started.files.map(each => each.change),
-              ['sharing = true', 'plugins.builtin.federation.enabled = true (for the join)', 'plugins.builtin.team.enabled = true (for the join)'],
+              [
+                'sharing = true',
+                'plugins.builtin.federation.enabled = true (for the join)',
+                'plugins.builtin.team.enabled = true (for the join)',
+                'joined = federation, team',
+              ],
             )
             assert.deepStrictEqual(started.joined, ['federation', 'team'])
             assert.includeMembers([...(yield* loaded)], ['federation', 'team', 'members', 'comments'])
@@ -313,11 +370,14 @@ describe('sharing: the team profile and back to solo', () => {
             assert.deepStrictEqual([again.files, again.generation, again.joined], [[], null, []], 'a second join writes and reloads nothing')
           }),
         })
+        // M64 (D154): the join's record is the plugin manager's own file, never config.json, which an older binary
+        // decodes strictly: rolling the binary back must keep booting on the file a join wrote.
         assert.deepStrictEqual(yield* readConfig(installation), {
           plugins: { builtin: { comments: { enabled: true }, federation: { enabled: true }, team: { enabled: true } } },
           sharing: true,
-          profile: { joined: ['federation', 'team'] },
         })
+        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), { joined: ['federation', 'team'] })
+        yield* m60Accepts(installation)
 
         yield* session({
           home: dirs.home,
@@ -330,6 +390,7 @@ describe('sharing: the team profile and back to solo', () => {
                 'sharing = false',
                 'plugins.builtin.federation.enabled removed (the join turned it on)',
                 'plugins.builtin.team.enabled removed (the join turned it on)',
+                'joined = (none)',
               ],
             )
             assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
@@ -340,6 +401,73 @@ describe('sharing: the team profile and back to solo', () => {
           }),
         })
         assert.deepStrictEqual(yield* readConfig(installation), { plugins: { builtin: { comments: { enabled: true } } }, sharing: false })
+        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), {})
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  // M64 (D154): a home an M61 binary joined holds `profile.joined` in config.json, which an M60 binary refuses. The first
+  // boot moves the record into the plugin manager's own file and drops the key, so the owner can still roll back.
+  it.live(
+    'the first boot moves an M61 profile.joined out of config.json into the plugin manager’s file, and back to solo still turns them off',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const installation = path.join(dirs.home, 'config.json')
+        const written = {
+          sharing: true,
+          plugins: { builtin: { federation: { enabled: true }, team: { enabled: true } } },
+          profile: { default: 'minimal', joined: ['federation', 'team'] },
+        }
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, JSON.stringify(written))
+        const refused = Schema.decodeUnknownExit(M60InstallationConfigFile)(written, { onExcessProperty: 'error' })
+        assert.isTrue(refused._tag === 'Failure', 'an M60 binary refuses the file an M61 join wrote')
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            assert.deepStrictEqual(yield* readConfig(installation), {
+              sharing: true,
+              plugins: { builtin: { federation: { enabled: true }, team: { enabled: true } } },
+              profile: { default: 'minimal' },
+            })
+            assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), { joined: ['federation', 'team'] })
+            yield* m60Accepts(installation)
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual(
+              stopped.files.map(each => each.change),
+              [
+                'sharing = false',
+                'plugins.builtin.federation.enabled removed (the join turned it on)',
+                'plugins.builtin.team.enabled removed (the join turned it on)',
+                'joined = (none)',
+              ],
+            )
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), { sharing: false, profile: { default: 'minimal' } })
+        yield* m60Accepts(installation)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a home whose config.json never held profile.joined boots with its file untouched',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const installation = path.join(dirs.home, 'config.json')
+        const text = '{\n  "sharing": true,\n  "profile": { "default": "team" }\n}\n'
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, text)
+        yield* session({ home: dirs.home, use: Effect.void })
+        assert.strictEqual(yield* fs.readFileString(installation), text, 'not one byte rewritten')
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'sharing-joined.json')))
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
@@ -360,13 +488,14 @@ describe('sharing: the team profile and back to solo', () => {
             const stopped = yield* kernel.invoke(sharingStop, {})
             assert.deepStrictEqual(
               stopped.files.map(each => each.change),
-              ['sharing = false', 'plugins.builtin.team.enabled removed (the join turned it on)'],
+              ['sharing = false', 'plugins.builtin.team.enabled removed (the join turned it on)', 'joined = (none)'],
             )
             assert.include(yield* loaded, 'federation')
             assert.notInclude(yield* loaded, 'team')
           }),
         })
         assert.deepStrictEqual(yield* readConfig(installation), { sharing: false, plugins: { builtin: { federation: { enabled: true } } } })
+        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-joined.json')), {}, 'the person’s switch left the join’s record')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

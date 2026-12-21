@@ -103,22 +103,30 @@ const changeOf = (info: GenerationInfo): GenerationChange => ({ generation: info
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
+/** The strings of a JSON array, anything else read as none. */
+const stringsOf = (value: Schema.Json | undefined): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
+
 /**
- * The built-ins a team join switched on in a config file (`profile.joined`, multiplayer M61, D148): the join's switches,
- * not the person's, so `sharing.stop` turns them off like the team profile's set. Only the installation file carries it.
+ * `profile.joined` as an M61 binary wrote it in the installation file (multiplayer M61, D148): read only to move it into
+ * the plugin manager's own file on the first boot (M64, D154), since an M60 binary refuses a config.json holding it.
  */
-const joinedOf = (file: JsonObject): ReadonlyArray<string> => {
+const legacyJoinedOf = (file: JsonObject): ReadonlyArray<string> => {
   const profile = file['profile']
-  const joined = isJsonObject(profile) ? profile['joined'] : undefined
-  return Array.isArray(joined) ? joined.filter((id): id is string => typeof id === 'string') : []
+  return isJsonObject(profile) ? stringsOf(profile['joined']) : []
 }
 
-/** `file` with `profile.joined` set to `joined`, the key (and an emptied `profile`) dropped when nothing is left. */
-const withJoined = (file: JsonObject, joined: ReadonlyArray<string>): JsonObject => {
+/** `file` without `profile.joined`, an emptied `profile` dropped with it. */
+const withoutLegacyJoined = (file: JsonObject): JsonObject => {
   const { profile, ...rest } = file
   const { joined: _joined, ...others } = isJsonObject(profile) ? profile : {}
-  const next = joined.length === 0 ? others : { ...others, joined: [...joined] }
-  return Object.keys(next).length === 0 ? rest : { ...rest, profile: next }
+  return Object.keys(others).length === 0 ? rest : { ...rest, profile: others }
+}
+
+/** The join's record with `joined` as its list, the key dropped when nothing is left. */
+const withJoinedRecord = (record: JsonObject, joined: ReadonlyArray<string>): JsonObject => {
+  const { joined: _joined, ...rest } = record
+  return joined.length === 0 ? rest : { ...rest, joined: [...joined] }
 }
 
 const matchesOperation = Anatomy.matchesOperation
@@ -169,6 +177,12 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const lockFile = path.join(control.home, 'plugins.lock.json')
   const packsDirectory = path.join(control.home, 'packs')
   const stagingDirectory = path.join(control.home, '.plugin-staging')
+  /**
+   * The built-ins a team join switched on (multiplayer M61, D148; moved here by M64, D154): the join's switches, not the
+   * person's, so `sharing.stop` turns them off like the team profile's set. The plugin manager's own file, never the
+   * installation file: an older binary decodes config.json strictly, and the owner rolls back by restoring the binary.
+   */
+  const joinedFile = path.join(control.home, 'sharing-joined.json')
   /** Operation ids per plugin id, computed once per generation through `explain`. */
   const exposures = yield* Ref.make<
     Option.Option<{
@@ -924,24 +938,27 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   }): Edit => ({
     file: options.file,
     change: `plugins.${options.known.kind === 'builtin' ? 'builtin' : 'installed'}.${options.known.id}.${options.key} ${options.value === undefined ? 'removed' : `= ${JSON.stringify(options.value)}`}`,
-    update: config => {
-      const next = Store.withPluginSetting({
+    update: config =>
+      Store.withPluginSetting({
         config,
         section: options.known.kind === 'builtin' ? 'builtin' : 'installed',
         id: options.known.id,
         key: options.key,
         value: options.value,
-      })
-      // A switch the person sets on a built-in a join turned on is theirs from now on (M61): the way back leaves it.
-      const joined = joinedOf(next)
-      return options.key === 'enabled' && options.file === control.files.installation && joined.includes(options.known.id)
-        ? withJoined(
-            next,
-            joined.filter(id => id !== options.known.id),
-          )
-        : next
-    },
+      }),
   })
+
+  /**
+   * A switch the person sets in the installation file on a built-in a join turned on is theirs from now on (M61): the
+   * join's record lets it go in the same generation, so the way back leaves it.
+   */
+  const releasingJoined = (edits: ReadonlyArray<Edit>, ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      if (!edits.some(edit => edit.file === control.files.installation)) return edits
+      const joined = yield* joinedIds
+      if (!ids.some(id => joined.includes(id))) return edits
+      return [...edits, ...(yield* joinedEdits(joined.filter(id => !ids.includes(id))))]
+    })
 
   const toggleable = (known: Known) =>
     known.kind === 'hot'
@@ -1008,7 +1025,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const regrant = lock !== undefined && !sameTokens(lock.grant, granted)
       const extra = regrant ? yield* place([{ id: known.id, entry: { ...lock, grant: granted } }]) : []
       const target = yield* switchEdit(input.scope)
-      const result = yield* transact({ edits: [target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], extra })
+      const edits = yield* releasingJoined([target(file => settingEdit({ file, known, key: 'enabled', value: input.enabled }))], [known.id])
+      const result = yield* transact({ edits, extra })
 
       const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
       return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
@@ -1025,7 +1043,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const going = [known, ...reach.dependents.turnsOff.flatMap(id => collected.known.filter(each => each.id === id))]
       yield* Effect.forEach(going, toggleable, { discard: true })
       const target = yield* switchEdit(scope)
-      const result = yield* transact({ edits: going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))) })
+      const edits = yield* releasingJoined(
+        going.map(each => target(file => settingEdit({ file, known: each, key: 'enabled', value: false }))),
+        going.map(each => each.id),
+      )
+      const result = yield* transact({ edits })
 
       const nodes = collected.known.map(each => ({
         id: each.id,
@@ -1089,14 +1111,55 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     })
 
   /**
-   * The `enabled` a person wrote for one built-in in the installation or the project file, the project's winning. A
-   * switch a team join wrote (`profile.joined`, M61) is the join's, not theirs.
+   * The `enabled` a person wrote for one built-in in the installation or the project file (`files`, in that order), the
+   * project's winning. A switch a team join wrote in the installation file (`joined`, M61) is the join's, not theirs.
    */
-  const ownSwitch = (files: ReadonlyArray<JsonObject>, id: string): boolean | undefined =>
-    files.reduce<boolean | undefined>((decided, file) => {
+  const ownSwitch = (files: ReadonlyArray<JsonObject>, id: string, joined: ReadonlyArray<string>): boolean | undefined =>
+    files.reduce<boolean | undefined>((decided, file, index) => {
       const enabled = Store.pluginSettings(file, 'builtin', id)['enabled']
-      return typeof enabled === 'boolean' && !joinedOf(file).includes(id) ? enabled : decided
+      return typeof enabled === 'boolean' && !(index === 0 && joined.includes(id)) ? enabled : decided
     }, undefined)
+
+  /** The join's record (M64, D154), with an M61 `profile.joined` the first boot has not moved yet. */
+  const joinedIds = Effect.gen(function* () {
+    const record = yield* readFile(joinedFile)
+    const installation = yield* readFile(control.files.installation)
+    return [...new Set([...stringsOf(record['joined']), ...legacyJoinedOf(installation)])]
+  })
+
+  /**
+   * The edits that leave `joined` as the join's record: its own file, and an M61 `profile.joined` dropped from the
+   * installation file in the same write when one is still there.
+   */
+  const joinedEdits = (joined: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const installation = yield* readFile(control.files.installation)
+      const profile = installation['profile']
+      const legacy = isJsonObject(profile) && Object.hasOwn(profile, 'joined')
+      return [
+        {
+          file: joinedFile,
+          change: `joined = ${joined.length === 0 ? '(none)' : joined.join(', ')}`,
+          update: (record: JsonObject) => withJoinedRecord(record, joined),
+        },
+        ...(legacy ? [{ file: control.files.installation, change: 'profile.joined moved out', update: withoutLegacyJoined }] : []),
+      ] satisfies ReadonlyArray<Edit>
+    })
+
+  /**
+   * The first boot after M61 (M64, D154): a `profile.joined` an M61 binary wrote in config.json moves into the join's
+   * record and leaves config.json, so a binary rolled back to M60, which decodes config.json strictly, still boots. A
+   * file without the key is not touched.
+   */
+  const moveLegacyJoined = Effect.gen(function* () {
+    const installation = yield* readFile(control.files.installation)
+    const profile = installation['profile']
+    if (!isJsonObject(profile) || !Object.hasOwn(profile, 'joined')) return false
+    const record = yield* readFile(joinedFile)
+    yield* Store.writeJson(joinedFile, withJoinedRecord(record, [...new Set([...stringsOf(record['joined']), ...legacyJoinedOf(installation)])]))
+    yield* Store.writeJson(control.files.installation, withoutLegacyJoined(installation))
+    return true
+  })
 
   /**
    * The people built-ins the person switched on themselves (D136), which `sharing.stop` leaves on: each with the file that
@@ -1105,11 +1168,12 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const keptSwitches = Effect.gen(function* () {
     const installation = yield* readFile(control.files.installation)
     const project = yield* readFile(control.files.project)
+    const joined = yield* joinedIds
     return control.catalog
-      .filter(entry => entry.people === true && ownSwitch([installation, project], entry.id) === true)
+      .filter(entry => entry.people === true && ownSwitch([installation, project], entry.id, joined) === true)
       .map(entry => ({
         id: entry.id,
-        label: `${entry.id} stays on: you switched it on in ${ownSwitch([project], entry.id) === true ? 'the project config' : 'config.json'}`,
+        label: `${entry.id} stays on: you switched it on in ${ownSwitch([{}, project], entry.id, joined) === true ? 'the project config' : 'config.json'}`,
       }))
   })
 
@@ -1120,12 +1184,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
    */
   const sharingSets = Effect.gen(function* () {
     const files = [yield* readFile(control.files.installation), yield* readFile(control.files.project)]
+    const joined = yield* joinedIds
     const sets = profileSets(control.catalog)
     const entryOf = (id: string) => control.catalog.find(entry => entry.id === id)
     const row = (id: string, yours: 'on' | 'off' | undefined) => ({ id, name: entryOf(id)?.manifest?.name ?? id, ...(yours === undefined ? {} : { yours }) })
     return [
-      { profile: 'solo', plugins: sets.solo.map(id => row(id, ownSwitch(files, id) === true ? 'on' : undefined)) },
-      { profile: 'team', plugins: sets.team.map(id => row(id, ownSwitch(files, id) === false ? 'off' : undefined)) },
+      { profile: 'solo', plugins: sets.solo.map(id => row(id, ownSwitch(files, id, joined) === true ? 'on' : undefined)) },
+      { profile: 'team', plugins: sets.team.map(id => row(id, ownSwitch(files, id, joined) === false ? 'off' : undefined)) },
     ] satisfies ReadonlyArray<SharingSet>
   })
 
@@ -1162,12 +1227,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const probed = yield* control.sharingHolds
       const installation = yield* readFile(control.files.installation)
       const files = [installation, yield* readFile(control.files.project)]
+      const joined = yield* joinedIds
       const profile = config.profile
       const dropsProfile = profile?.name === 'team' && profile.selectedBy === 'installation' && defaultProfileOf(installation) === 'team'
       const switches = control.catalog
         .filter(entry => entry.people === true && config.plugins.builtin[entry.id]?.enabled === true)
         .flatMap((entry): ReadonlyArray<SharingHold> => {
-          if (ownSwitch(files, entry.id) === true) return []
+          if (ownSwitch(files, entry.id, joined) === true) return []
           if (profile !== undefined && profile.builtinIds.includes(entry.id) && !dropsProfile)
             return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on by the ${profile.name} profile` }]
           return []
@@ -1247,10 +1313,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const previous = defaultProfileOf(installation)
       const config = yield* control.read
       const files = [installation, yield* readFile(control.files.project)]
+      const joined = yield* joinedIds
       const joining = join
         ? joinBuiltins.filter(id => {
             const entry = control.catalog.find(each => each.id === id)
-            return entry !== undefined && ownSwitch(files, id) !== true && !isBuiltinEnabled(entry, { ...config, sharing: true })
+            return entry !== undefined && ownSwitch(files, id, joined) !== true && !isBuiltinEnabled(entry, { ...config, sharing: true })
           })
         : []
       const joinedAnswer = join ? { joined: joining } : {}
@@ -1274,12 +1341,23 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
                 update: (config: JsonObject) => withDefaultProfile(config, 'team'),
               },
             ]),
+        // `minimal` is the solo set's name, and `notre profiles use minimal` writes it as the way back to solo (M64, D155):
+        // a Share leaves it, so a home that shares never says it runs the solo set. It selects nothing, so nothing unloads.
+        ...(team || previous !== 'minimal'
+          ? []
+          : [
+              {
+                file: control.files.installation,
+                change: 'profile.default removed (minimal is the solo set)',
+                update: (config: JsonObject) => withDefaultProfile(config, undefined),
+              },
+            ]),
         ...joining.map((id): Edit => ({
           file: control.files.installation,
           change: `plugins.builtin.${id}.enabled = true (for the join)`,
-          update: config =>
-            withJoined(Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: true }), [...new Set([...joinedOf(config), id])]),
+          update: config => Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: true }),
         })),
+        ...(joining.length === 0 ? [] : yield* joinedEdits([...new Set([...joined, ...joining])])),
       ]
       if (edits.length === 0) return { files: [], generation: null, status: yield* sharingStatus, ...joinedAnswer }
       const result = yield* transact({ edits })
@@ -1307,7 +1385,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       })
     const installation = yield* readFile(control.files.installation)
     const file = control.files.installation
-    const joined = yield* joinedToRemove(installation)
+    const recorded = yield* joinedIds
+    const joined = yield* joinedToRemove(installation, recorded)
     const edits: Array<Edit> = [
       ...(installation['sharing'] === false ? [] : [{ file, change: 'sharing = false', update: (config: JsonObject) => ({ ...config, sharing: false }) }]),
       ...(defaultProfileOf(installation) === 'team'
@@ -1316,12 +1395,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       ...joined.removed.map((id): Edit => ({
         file,
         change: `plugins.builtin.${id}.enabled removed (the join turned it on)`,
-        update: config =>
-          withJoined(
-            Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: undefined }),
-            joinedOf(config).filter(each => each !== id),
-          ),
+        update: config => Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: undefined }),
       })),
+      ...(joined.removed.length === 0 ? [] : yield* joinedEdits(recorded.filter(id => !joined.removed.includes(id)))),
     ]
     const kept = [...(yield* keptSwitches), ...joined.kept]
     if (edits.length === 0) return { files: [], generation: null, status: before, kept }
@@ -1334,13 +1410,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
    * except one a plugin left on requires (a plugin the person installed that signs with federation), which stays on and
    * recorded, listed in `kept` with why.
    */
-  const joinedToRemove = (installation: JsonObject) =>
+  const joinedToRemove = (installation: JsonObject, recorded: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const listed = joinedOf(installation).filter(id => Store.pluginSettings(installation, 'builtin', id)['enabled'] === true)
+      const listed = recorded.filter(id => Store.pluginSettings(installation, 'builtin', id)['enabled'] === true)
       if (listed.length === 0) return { removed: [], kept: [] }
       const collected = yield* collect
       const files = [installation, yield* readFile(control.files.project)]
-      const unloads = control.catalog.filter(entry => entry.people === true && ownSwitch(files, entry.id) !== true).map(entry => entry.id)
+      const unloads = control.catalog.filter(entry => entry.people === true && ownSwitch(files, entry.id, recorded) !== true).map(entry => entry.id)
       const leaving = new Set([...listed, ...unloads])
       const keeperOf = (id: string) =>
         collected.known.find(other => other.configured && !leaving.has(other.id) && requiredPlugins(other.manifest).some(each => each.id === id))
@@ -1906,6 +1982,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     sharingStatus,
     sharingStart,
     sharingStop,
+    moveLegacyJoined,
     ...packs,
     presetsList: presets.list,
     presetsPreview: presets.preview,

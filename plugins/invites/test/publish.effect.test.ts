@@ -4,6 +4,7 @@ import { Locator, Scene } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import type { ShareLink, SharePreview } from '@notrecode/share-links/contracts'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import {
@@ -21,6 +22,12 @@ import {
 } from '../src/ui/publish.ts'
 import { LoadShare, ShareMessage, shareComponent } from '../src/ui/share.ts'
 import { publishFromCommand, publishFromMessage } from '../src/ui-metadata.ts'
+
+// Whether a node's class attribute carries every class of one kit button, so the test names the button it means.
+const wears = (classAttr: string | undefined, button: string) => {
+  const worn = new Set((classAttr ?? '').split(' '))
+  return button.split(' ').every(name => worn.has(name))
+}
 
 /**
  * Share's Publish tab (multiplayer M23): Whole | Range | Summary, the preview exactly as the server would serve it with
@@ -284,6 +291,23 @@ describe('Publish', () => {
       )
       s.expect(at('notice')).toHaveText('Reset and copied: the old link no longer opens.')
       s.expect(Locator.attr('data-publish-page', 'sl_1')).toHaveText(/ends in 30 d/)
+    }),
+  )
+
+  // M64: Reset was a ghost beside a ghost Revoke, so the two read alike. Reset is the neutral bordered button and Revoke
+  // the danger one, each named for the page it acts on; the kit lifts both to 44 px on a phone or a touch screen.
+  it.effect('Reset reads as the neutral button and Revoke as the danger one, each labelled with its page', () =>
+    Effect.gen(function* () {
+      const s = yield* openTab('m2', fromSecond)
+      const reset = s.get(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('reset')))
+      const revoke = s.get(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('revoke')))
+      s.expect(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('reset'))).toHaveText('Reset link')
+      s.expect(Locator.inside(Locator.attr('data-publish-page', 'sl_1'), at('revoke'))).toHaveText('Revoke')
+      assert.isTrue(wears(reset.attrs?.['class'], buttonClasses.secondarySm))
+      assert.isFalse(wears(reset.attrs?.['class'], buttonClasses.ghostSm))
+      assert.isTrue(wears(revoke.attrs?.['class'], buttonClasses.danger))
+      assert.strictEqual(reset.attrs?.['aria-label'], 'Reset the link of the messages 2–4 page')
+      assert.strictEqual(revoke.attrs?.['aria-label'], 'Revoke the messages 2–4 page')
     }),
   )
 

@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
@@ -21,6 +22,12 @@ import SettingsIsland, {
   WriteOption,
 } from '../src/ui/settings.ts'
 import { settingsSection } from '../src/ui-metadata.ts'
+
+// Whether a node's class attribute carries every class of one kit button, so the test names the button it means.
+const wears = (classAttr: string | undefined, button: string) => {
+  const worn = new Set((classAttr ?? '').split(' '))
+  return button.split(' ').every(name => worn.has(name))
+}
 
 /**
  * Settings › Multiplayer: the sharing options of share-links, invites and members in one place, each written to the
@@ -194,6 +201,24 @@ describe('Settings › Multiplayer', () => {
       s.resolve(LoadMultiplayer, loaded({ over: withExpiry, inv: { rows: [page, invitation] } }))
       s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Reset public page on “Release notes”: the old link no longer opens. The new one is copied.')
       assert.strictEqual(s.get(Locator.attr('data-multiplayer-reissued')).props?.['value'], 'https://box.tail1234.ts.net/share/new')
+    }),
+  )
+
+  // M64: Reset was a ghost beside the danger Revoke. It is now the neutral bordered button, labelled with its page like
+  // Revoke, and the kit lifts both to 44 px on a phone or a touch screen.
+  it.effect('a public page’s Reset is the neutral button beside the danger Revoke, both labelled', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [row({ kind: 'public-page', id: 'sl_1', role: 'view' })] } }))
+      const reset = s.get(Locator.attr('data-exposure-reset', 'public-page/sl_1'))
+      const revoke = s.get(Locator.attr('data-exposure-revoke', 'public-page/sl_1'))
+      s.expect(Locator.attr('data-exposure-reset', 'public-page/sl_1')).toHaveText('Reset link')
+      s.expect(Locator.attr('data-exposure-revoke', 'public-page/sl_1')).toHaveText('Revoke')
+      assert.isTrue(wears(reset.attrs?.['class'], buttonClasses.secondarySm))
+      assert.isFalse(wears(reset.attrs?.['class'], buttonClasses.ghost))
+      assert.isTrue(wears(revoke.attrs?.['class'], buttonClasses.danger))
+      assert.strictEqual(reset.attrs?.['aria-label'], 'Reset the link of the public page on “Release notes”')
+      assert.strictEqual(revoke.attrs?.['aria-label'], 'Revoke public page on “Release notes”')
     }),
   )
 

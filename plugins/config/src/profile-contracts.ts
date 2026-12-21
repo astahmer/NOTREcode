@@ -189,7 +189,7 @@ export const profilesUse = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Make a user profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. A profile that changes the approval mode is switched only by a person. Applies live. Runs only when the user asked.',
+    'Make a user profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. `minimal` is the solo set: as the installation default on a home that shares, it first goes back to solo (`sharing.stop`), refused while something is still shared. A profile that changes the approval mode is switched only by a person. Applies live. Runs only when the user asked.',
   input: Schema.Struct({
     name: Schema.optionalKey(ProfileName),
     thisProject: Schema.optionalKey(Schema.Boolean),

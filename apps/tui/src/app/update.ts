@@ -363,7 +363,9 @@ const screenLoad = (spec: ScreenSpec, model: Model): Command => {
   const context = { thread: model.selected, query }
   const load: Command = { _tag: 'LoadScreen', id: spec.id, operation: spec.load.operation, input: spec.load.input(context), query }
   if (spec.filter !== undefined && query !== '') return { ...load, also: { operation: spec.filter.operation, input: spec.filter.input(query, context) } }
-  return spec.also === undefined ? load : { ...load, also: { operation: spec.also.operation, input: spec.also.input(context), when: spec.also.when } }
+  return spec.also === undefined
+    ? load
+    : { ...load, also: { operation: spec.also.operation, input: spec.also.input(context), when: spec.also.when, optional: spec.also.optional } }
 }
 
 /**

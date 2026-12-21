@@ -557,7 +557,14 @@ export type Command =
       readonly id: string
       readonly operation: string
       readonly input: Schema.Json
-      readonly also?: { readonly operation: string; readonly input: Schema.Json; readonly when?: ((primary: Schema.Json) => boolean) | undefined } | undefined
+      readonly also?:
+        | {
+            readonly operation: string
+            readonly input: Schema.Json
+            readonly when?: ((primary: Schema.Json) => boolean) | undefined
+            readonly optional?: true | undefined
+          }
+        | undefined
       /**
        * The filter query this read answers, `''` when the screen shows its own load's rows. Every keystroke starts its own
        * read, so the answer carries the query back: one for a query the line no longer holds is stale and never drawn.

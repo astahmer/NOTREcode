@@ -632,19 +632,24 @@ const pagesList = (h: Html.H<PublishMessage>, model: Model, canReset: boolean) =
                           `${plural(link.views, 'view')} · ${link.expiresAt === null ? 'never expires' : `ends in ${until(model.now, link.expiresAt)}`}${link.protected ? ' · passphrase' : ''}`,
                         ),
                     ),
+                  // Reset is the neutral bordered button and Revoke the danger one (M64): two ghosts side by side read
+                  // alike, though one keeps the page and the other ends it. Each names its page for a screen reader.
                   canReset &&
                     h.button
                       .attr('type', 'button')
-                      .class(classes(buttonClasses.ghostSm, styles.target))
+                      .class(classes(buttonClasses.secondarySm, styles.target))
                       .attr('data-publish', 'reset')
+                      .attr('aria-label', `Reset the link of the ${scopeLabel(link).toLowerCase()} page`)
                       .attr('data-tip', 'A new link with the expiry picked above; the current one stops working')
                       .disabled(model.busy)
                       .on('click', PublishMessage.ClickedReset({ id: link.id }))
-                      .children('Reset'),
+                      .children('Reset link'),
                   h.button
                     .attr('type', 'button')
-                    .class(classes(buttonClasses.ghostSm, styles.target))
+                    .class(classes(buttonClasses.danger, styles.target))
                     .attr('data-publish', 'revoke')
+                    .attr('aria-label', `Revoke the ${scopeLabel(link).toLowerCase()} page`)
+                    .attr('data-tip', 'The page stops opening for everyone, for good')
                     .disabled(model.busy)
                     .on('click', PublishMessage.ClickedRevoke({ id: link.id }))
                     .children('Revoke'),

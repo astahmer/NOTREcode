@@ -30,6 +30,11 @@ export interface ProfileServiceOptions {
   readonly env: (name: string) => string | undefined
   /** `packs.list` through the kernel, when the plugin manager serves it. */
   readonly packs: Effect.Effect<Schema.Json | null>
+  /**
+   * Back to solo before `minimal` becomes the default (multiplayer M64, D155): `sharing.stop` through the kernel when
+   * the plugin manager serves it, refused with what still shares. Absent, choosing minimal only writes its name.
+   */
+  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
 }
 
 const sharePrefix = 'notreprofile1.'
@@ -636,6 +641,11 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       // Switching to a profile that carries an approval mode changes what agents may do: a person decides.
       if (resolved.config.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
     }
+    // `minimal` is the solo set's name (M61, D148): choosing it as the default is the way back to solo by name, so the
+    // switches sharing turned on go first, through the same `sharing.stop` as Switch back to solo (M64, D155). One project's
+    // choice does not decide whether the installation shares.
+    const solo = name === 'minimal' && input.thisProject !== true && options.backToSolo !== undefined
+    if (solo) yield* options.backToSolo
     const path = input.thisProject === true ? ['profile', 'projects', projectPath ?? ''] : ['profile', 'default']
     const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
     const previous = ConfigDocument.getAt(installation, path)
@@ -656,7 +666,9 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           ? `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
           : name === null
             ? 'Back to the defaults (minimal).'
-            : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`,
+            : solo
+              ? 'minimal is the solo set: sharing is off and minimal applies from now on; the next Share turns the people plugins back on.'
+              : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`,
     }
   })
 

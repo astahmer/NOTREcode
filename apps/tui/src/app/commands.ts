@@ -408,6 +408,9 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         if (also.when !== undefined && !also.when(output))
           return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         const second = yield* connection.invokeEncoded(also.operation, also.input).pipe(Effect.result)
+        // An optional second read only words the rows: without it they read the first answer alone.
+        if (second._tag === 'Failure' && also.optional === true)
+          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
         const extra = yield* Schema.decodeUnknownEffect(Schema.Json)(second.success)
         yield* emit(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output, extra })

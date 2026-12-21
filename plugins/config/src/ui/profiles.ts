@@ -79,27 +79,42 @@ type CreateFrom = typeof CreateFrom.Type
 
 const noLook: ProfileLook = { profile: null, theme: null, layout: null }
 
+/** `sharing.status`, the one field this panel reads: whether the home shares. */
+const SharingOn = Schema.Struct({ on: Schema.Boolean })
+
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
 const failed = (error: unknown) => Effect.succeed(ProfilesMessage.Failed({ message: describeError(error) }))
 
-/** `profiles.list`, then the active profile's `theme` and `layout` (`profiles.get`). */
+/**
+ * `profiles.list`, then the active profile's `theme` and `layout` (`profiles.get`), and whether the home shares
+ * (`sharing.status`): minimal is the solo set (M61, D148), so a home that shares and chose no profile is not on it, and
+ * its row offers Use as the way back to solo (M64, D155). A build or caller without `sharing.status` reads as solo.
+ */
 const readProfiles = Effect.fn('profiles read')(function* (client: Kernel) {
   const list = yield* Effect.flatMap(client.invokeById('profiles.list', {}, { readOnly: true }), Schema.decodeUnknownEffect(ProfileList))
+  const shares = yield* client.invokeById('sharing.status', {}, { readOnly: true }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(SharingOn)),
+    Effect.map(status => status.on),
+    Effect.orElseSucceed(() => false),
+  )
   const active = list.active
   // No profile applies (or the chosen one is gone): there is no document to read, and the defaults' look is `minimal`'s.
-  if (active === null || active.source === 'missing') return { list, look: noLook }
+  if (active === null || active.source === 'missing') return { list, look: noLook, shares }
   const detail = yield* Effect.flatMap(client.invokeById('profiles.get', { name: active.name }), Schema.decodeUnknownEffect(ProfileDocument))
 
-  return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null } }
+  return { list, look: { profile: active.name, theme: detail.document.theme ?? null, layout: detail.document.layout ?? null }, shares }
 })
 
+/** Whether the home shares, read with the list (absent: solo, as before M64). */
+const Shares = Schema.optionalKey(Schema.Boolean)
+
 export const ProfilesMessage = UiSchema.TaggedEnum({
-  Loaded: { list: ProfileList, look: ProfileLook },
+  Loaded: { list: ProfileList, look: ProfileLook, shares: Shares },
   /** A switch finished: what the profiles are now, and the notice the operation answered with. */
-  Used: { notice: Schema.String, list: ProfileList, look: ProfileLook },
+  Used: { notice: Schema.String, list: ProfileList, look: ProfileLook, shares: Shares },
   /** A create finished: the new profile is in the list, and the operation's hint says how to try it. */
-  Created: { notice: Schema.String, list: ProfileList, look: ProfileLook },
+  Created: { notice: Schema.String, list: ProfileList, look: ProfileLook, shares: Shares },
   Failed: { message: Schema.String },
   Refresh: {},
   UseAsked: { name: Schema.String },
@@ -109,7 +124,7 @@ export const ProfilesMessage = UiSchema.TaggedEnum({
   FromChosen: { value: CreateFrom },
   CreateAsked: {},
   /** An edit finished: the profiles as they now stand, and the operation's hint. */
-  Saved: { notice: Schema.String, list: ProfileList, look: ProfileLook },
+  Saved: { notice: Schema.String, list: ProfileList, look: ProfileLook, shares: Shares },
   EditAsked: { name: Schema.String },
   EditCancelled: {},
   EditNameTyped: { value: Schema.String },
@@ -164,7 +179,7 @@ export class LoadProfiles extends Command.Service<LoadProfiles>()('profiles-isla
 
       return () =>
         readProfiles(client).pipe(
-          Effect.map(({ list, look }) => ProfilesMessage.Loaded({ list, look })),
+          Effect.map(({ list, look, shares }) => ProfilesMessage.Loaded({ list, look, shares })),
           Effect.catch(error => failed(error)),
         )
     }),
@@ -183,7 +198,9 @@ export class UseProfile extends Command.Service<UseProfile>()('profiles-island/U
       return ({ name }: { readonly name: string | null }) =>
         client.invokeById('profiles.use', name === null ? { clear: true } : { name }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(UseResult)),
-          Effect.flatMap(result => readProfiles(client).pipe(Effect.map(({ list, look }) => ProfilesMessage.Used({ notice: result.hint, list, look })))),
+          Effect.flatMap(result =>
+            readProfiles(client).pipe(Effect.map(({ list, look, shares }) => ProfilesMessage.Used({ notice: result.hint, list, look, shares }))),
+          ),
           Effect.catch(error => failed(error)),
         )
     }),
@@ -207,7 +224,9 @@ export class CreateProfile extends Command.Service<CreateProfile>()('profiles-is
         const named = description === '' ? { name } : { name, description }
         return client.invokeById('profiles.create', fromCurrent ? { ...named, fromCurrent: true } : named).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(CreateResult)),
-          Effect.flatMap(result => readProfiles(client).pipe(Effect.map(({ list, look }) => ProfilesMessage.Created({ notice: result.hint, list, look })))),
+          Effect.flatMap(result =>
+            readProfiles(client).pipe(Effect.map(({ list, look, shares }) => ProfilesMessage.Created({ notice: result.hint, list, look, shares }))),
+          ),
           Effect.catch(error => failed(error)),
         )
       }
@@ -266,7 +285,9 @@ export class SaveProfile extends Command.Service<SaveProfile>()('profiles-island
       }) =>
         client.invokeById('profiles.update', updateRequest(input)).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(UpdateResult)),
-          Effect.flatMap(result => readProfiles(client).pipe(Effect.map(({ list, look }) => ProfilesMessage.Saved({ notice: result.hint, list, look })))),
+          Effect.flatMap(result =>
+            readProfiles(client).pipe(Effect.map(({ list, look, shares }) => ProfilesMessage.Saved({ notice: result.hint, list, look, shares }))),
+          ),
           Effect.catch(error => failed(error)),
         )
     }),
@@ -437,7 +458,7 @@ const summaryOf = (model: ProfilesModel, active: ProfileList['active']) => {
   if (model.list === null) {
     return model.error === '' ? 'Reading profiles…' : 'The active profile could not be read; the profiles are not shown.'
   }
-  if (active === null) return 'The defaults (minimal): no profile applies here.'
+  if (active === null) return model.shares ? 'The defaults, shared: no profile applies here.' : 'The defaults (minimal): no profile applies here.'
   return `${active.name}, ${selectedByText[active.selectedBy] ?? active.selectedBy}${active.source === 'missing' ? ' — that profile is gone; pick another or go back to the defaults' : ''}.`
 }
 
@@ -449,6 +470,8 @@ const lookText = (look: ProfileLook) =>
 const ProfilesModelSchema = Schema.Struct({
   list: Schema.NullOr(ProfileList),
   look: ProfileLook,
+  /** The home shares: it is not on minimal, the solo set, even when no profile applies. */
+  shares: Schema.Boolean,
   /** The profile a switch is on its way to, `''` for none. */
   busy: Schema.String,
   notice: Schema.String,
@@ -480,8 +503,9 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
   // active row, with no badge and no actions of its own (owner round 84).
   if (row.shadowed)
     return h.li.key(`${row.name}:base`).class(styles.shadow).attr('data-profile-base', row.name).children('also in this project, hidden by your home copy')
-  // No profile applies: the defaults are `minimal`'s, so that row is the current one.
-  const current = row.active || (model.list?.active === null && row.name === 'minimal')
+  // No profile applies: the defaults are `minimal`'s, so that row is the current one, unless the home shares: minimal is
+  // also the solo set (M61), and its Use is then the way back to solo (M64, D155).
+  const current = row.active || (model.list?.active === null && row.name === 'minimal' && !model.shares)
   return h.li
     .key(row.name)
     .class(styles.row)
@@ -741,6 +765,7 @@ export const ProfilesNoDeps = ProfilesDef.make({
     $.set({
       list: null,
       look: noLook,
+      shares: false,
       busy: '',
       notice: '',
       error: '',
@@ -754,11 +779,11 @@ export const ProfilesNoDeps = ProfilesDef.make({
     }).run(LoadProfiles.make({})),
   update: {
     Refresh: $ => $.run(LoadProfiles.make({})),
-    Loaded: ($, { list, look }) => $.evolve({ list, look, busy: '', error: '' }).emit(lookAsked(look)),
-    Used: ($, { notice, list, look }) => $.evolve({ list, look, busy: '', notice, error: '' }).emit(lookAsked(look)),
+    Loaded: ($, { list, look, shares }) => $.evolve({ list, look, shares: shares ?? false, busy: '', error: '' }).emit(lookAsked(look)),
+    Used: ($, { notice, list, look, shares }) => $.evolve({ list, look, shares: shares ?? false, busy: '', notice, error: '' }).emit(lookAsked(look)),
     // A created profile is not the active one: the look the page applies does not change, so nothing is emitted.
-    Created: ($, { notice, list, look }) =>
-      $.evolve({ list, look, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
+    Created: ($, { notice, list, look, shares }) =>
+      $.evolve({ list, look, shares: shares ?? false, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
     Failed: ($, { message }) => $.evolve({ busy: '', creating: false, saving: false, error: message }),
     CompareAsked: ($, { name }) =>
       $.model.comparing === name
@@ -770,7 +795,8 @@ export const ProfilesNoDeps = ProfilesDef.make({
             }),
           ),
     Compared: ($, { name, diff }) => ($.model.comparing === name ? $.evolve({ comparison: diff }) : $),
-    Saved: ($, { notice, list, look }) => $.evolve({ list, look, saving: false, editing: '', notice, error: '' }).emit(lookAsked(look)),
+    Saved: ($, { notice, list, look, shares }) =>
+      $.evolve({ list, look, shares: shares ?? false, saving: false, editing: '', notice, error: '' }).emit(lookAsked(look)),
     EditAsked: ($, { name }) => {
       const row = $.model.list?.profiles.find(each => each.name === name)
       if (row === undefined || !editable(row)) return $

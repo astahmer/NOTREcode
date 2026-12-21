@@ -9,9 +9,11 @@
     "./config": "./src/config.ts",
     "./contracts": "./src/contracts.ts",
     "./http-mount": "./src/http-mount.ts",
-    "./page": "./src/page.ts"
+    "./page": "./src/page.ts",
+    "./tui/pages": "./src/tui/pages.ts"
   },
   "dependencies": {
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/participants": "workspace:*",
@@ -34,6 +36,20 @@
       {
         "prefix": "/share/",
         "module": "./http-mount"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "pages",
+        "title": "Public pages",
+        "slash": "pages",
+        "module": "./tui/pages",
+        "operations": [
+          "shareLinks.list",
+          "config.get",
+          "shareLinks.reset",
+          "shareLinks.revoke"
+        ]
       }
     ]
   }

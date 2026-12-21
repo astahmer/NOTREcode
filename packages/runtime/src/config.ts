@@ -282,8 +282,9 @@ export const InstallationConfigFile = Schema.Struct({
       default: Schema.optionalKey(ProfileName),
       projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)),
       /**
-       * The built-ins a team join switched on in this file (`joinBuiltins`, multiplayer M61): kept beside the team default
-       * so `sharing.stop` turns them off with the team profile's set. A switch the person sets afterwards leaves the list.
+       * The built-ins a team join switched on, as an M61 binary recorded them here (`joinBuiltins`, multiplayer M61). Still
+       * accepted so such a file boots, but no longer written: the plugin manager moves it into its own
+       * `sharing-joined.json` on the first boot (M64, D154), since an M60 binary refuses a config.json holding it.
        */
       joined: Schema.optionalKey(Schema.Array(Schema.String)),
     }),

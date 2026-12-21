@@ -202,6 +202,35 @@ describe('Profiles on Effect UI', () => {
     }),
   )
 
+  // M64 review (D155): minimal is the solo set. A home that shares and chose no profile is not on it, so its row is not
+  // marked Active and offers Use, which goes back to solo; a solo home without a choice still reads minimal as Active.
+  it.effect('scene: on a home that shares, minimal is not Active and Use asks for it, the way back to solo by name', () =>
+    Effect.gen(function* () {
+      const defaults = listOf([row('tester'), row('minimal', { source: 'builtin' })], null)
+      const shared = yield* HtmlScene.make(ProfilesNoDeps, {})
+      shared
+        .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: defaults, look: lookOf(null), shares: true }))
+        .emitted(asked(lookOf(null)))
+        .expect(byId('profile-active'))
+        .toHaveText('The defaults, shared: no profile applies here.')
+        .click(byId('profile-use-minimal'))
+        .expectExact(UseProfile.make({ name: 'minimal' }))
+        .resolve(UseProfile, ProfilesMessage.Used({ notice: 'minimal is the solo set: sharing is off.', list: defaults, look: lookOf(null), shares: false }))
+        .emitted(asked(lookOf(null)))
+        .expect(byId('profile-use-minimal'))
+        .toBeAbsent()
+
+      const solo = yield* HtmlScene.make(ProfilesNoDeps, {})
+      solo
+        .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: defaults, look: lookOf(null), shares: false }))
+        .emitted(asked(lookOf(null)))
+        .expect(byId('profile-use-minimal'))
+        .toBeAbsent()
+        .expect(byId('profile-active'))
+        .toHaveText('The defaults (minimal): no profile applies here.')
+    }),
+  )
+
   it.effect('scene: a refused profiles.list says the read failed instead of claiming no profile applies', () =>
     Effect.gen(function* () {
       const reason = 'OperationDenied: the server does not expose profiles.list'
