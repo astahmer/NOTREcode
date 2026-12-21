@@ -41,6 +41,8 @@ export interface BindSharedComposerOptions {
   /** The presence answer that bound this field: its watcher names label the carets until profiles arrive. */
   readonly company: SharedPresence
   readonly session?: string | undefined
+  /** Where the shown states are kept: the browser's storage by default; a test gives each simulated browser its own. */
+  readonly storage?: Storage | undefined
 }
 
 /**
@@ -100,5 +102,6 @@ export const bindSharedComposer = Effect.fn('bind shared composer')(function* (o
     submitForm: options.field.closest('form'),
     // Enter sends without submitting the form (the textarea's keydown handler), so the clear is also reconciled.
     reconcileMillis: 250,
+    storage: options.storage,
   })
 })

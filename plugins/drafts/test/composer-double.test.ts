@@ -53,19 +53,52 @@ const slowSender = (client: SharedComposerClient, sent: Deferred.Deferred<void>)
     operation.id === draftsUpdate.id ? Deferred.await(sent).pipe(Effect.andThen(client.invoke(operation, input))) : client.invoke(operation, input),
 })
 
+/**
+ * A browser whose draft feed goes quiet once `frozen` completes, its binder still mounted: a phone's tab frozen in the
+ * background and then discarded, which runs no `pagehide` and no cleanup.
+ */
+const freezable = (client: SharedComposerClient, frozen: Deferred.Deferred<void>): SharedComposerClient => ({
+  ...client,
+  stream: (operation, input) => {
+    const live = client.stream(operation, input)
+    return operation.id === draftsWatch.id ? live.pipe(Stream.interruptWhen(Deferred.await(frozen)), Stream.concat(Stream.never)) : live
+  },
+})
+
 type Field = HTMLTextAreaElement & { readonly composing: boolean }
 
 interface Composer {
   readonly form: HTMLFormElement
   readonly field: Field
   readonly container: HTMLElement
+  /** The browser's storage: each simulated browser has its own, its tabs and reloads share it. */
+  readonly storage: Storage
+}
+
+/** One browser's `localStorage`. */
+const browserStorage = (): Storage => {
+  const items = new Map<string, string>()
+  return {
+    get length() {
+      return items.size
+    },
+    clear: () => items.clear(),
+    getItem: key => items.get(key) ?? null,
+    key: index => [...items.keys()][index] ?? null,
+    removeItem: key => {
+      items.delete(key)
+    },
+    setItem: (key, value) => {
+      items.set(key, value)
+    },
+  }
 }
 
 /**
  * The composer's field: its own composition listeners come first, as the editor's (registered when it is defined) come
  * before any binder's, and it answers whether a composition is open.
  */
-const composerDom = (): Composer => {
+const composerDom = (storage: Storage = browserStorage()): Composer => {
   const form = document.createElement('form')
   const textarea = document.createElement('textarea')
   let composing = false
@@ -78,7 +111,7 @@ const composerDom = (): Composer => {
   container.dataset.part = 'composer-cursors'
   form.append(field, container)
   document.body.append(form)
-  return { form, field, container }
+  return { form, field, container, storage }
 }
 
 const typeInto = (field: HTMLTextAreaElement, text: string): void => {
@@ -130,6 +163,7 @@ const bind = (options: { readonly client: SharedComposerClient; readonly dom: Co
           },
         },
         presenceOf: () => Stream.make(twoPeople),
+        storage: options.dom.storage,
       }),
     ),
   )
@@ -345,7 +379,7 @@ describe('the shared composer writes each text once', () => {
         const kernel = yield* makeKernelWithBus([draftsPlugin])
         // Alice's two tabs restored the same kept draft (`draft-store.ts` keeps it per thread for the browser).
         const first = composerDom()
-        const second = composerDom()
+        const second = composerDom(first.storage)
         const bob = composerDom()
         typeInto(first.field, 'hello world')
         typeInto(second.field, 'hello world')
@@ -384,7 +418,7 @@ describe('the shared composer writes each text once', () => {
         yield* settled(kernel, 'thread-return', 'hello', [alice, bob])
 
         // A reload: a new page, nothing remembered, the kept draft drawn in a fresh field.
-        const reloaded = composerDom()
+        const reloaded = composerDom(alice.storage)
         typeInto(reloaded.field, 'hello')
         yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: reloaded, thread: 'thread-return' })
         yield* bound(reloaded)
@@ -506,6 +540,104 @@ describe('the shared composer writes each text once', () => {
         yield* roundTrips
         const server = yield* serverText(kernel, 'thread-deleted')
         assert.deepStrictEqual([alice.field.value, bob.field.value, desk.field.value], [server, server, server], 'every page shows the server’s draft')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'a page discarded in the background comes back without writing again what the draft already holds',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        const phone = composerDom()
+        const bob = composerDom()
+        const first = yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: phone, thread: 'thread-discarded' })
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-discarded' })
+        yield* bound(phone, bob)
+        typeInto(bob.field, 'Hi')
+        yield* settled(kernel, 'thread-discarded', 'Hi', [phone, bob])
+        // Alice looks at another thread and comes back: the page remembers what it showed when it left.
+        yield* Fiber.interrupt(first)
+        const frozen = yield* Deferred.make<void>()
+        yield* bind({ client: freezable(browserOf({ kernel, id: 'alice' }), frozen), dom: phone, thread: 'thread-discarded' })
+        yield* bound(phone)
+        typeInto(phone.field, ' there')
+        yield* settled(kernel, 'thread-discarded', 'Hi there', [phone, bob])
+        typeInto(bob.field, ', Bob')
+        yield* settled(kernel, 'thread-discarded', 'Hi there, Bob', [phone, bob])
+
+        // The phone's tab is frozen in the background, then discarded: no cleanup runs. Bob goes on meanwhile.
+        yield* Deferred.succeed(frozen, undefined)
+        yield* roundTrips
+        typeInto(bob.field, ' again')
+        yield* until('the server holds Bob’s words', () => (bob.field.value === 'Hi there, Bob again' ? true : undefined))
+        yield* roundTrips
+
+        // Alice opens the phone again: the page loads anew and draws the draft it kept, the last text it showed.
+        const reloaded = composerDom(phone.storage)
+        typeInto(reloaded.field, phone.field.value)
+        yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: reloaded, thread: 'thread-discarded' })
+        yield* bound(reloaded)
+        yield* roundTrips
+        yield* settled(kernel, 'thread-discarded', 'Hi there, Bob again', [reloaded, bob])
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'a tab comes back to a thread another tab of the browser showed later, without writing its words again',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        const tab = composerDom()
+        const bob = composerDom()
+        const first = yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: tab, thread: 'thread-tabs' })
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-tabs' })
+        yield* bound(tab, bob)
+        typeInto(bob.field, 'Hi')
+        yield* settled(kernel, 'thread-tabs', 'Hi', [tab, bob])
+        yield* Fiber.interrupt(first)
+
+        // Alice's second tab: the same browser storage, its own page (its own copy of the binder's module).
+        // The query makes it another module to the test's loader; the path is a variable so the type checker reads none.
+        const secondTab = '../src/ui/draft-sync.ts?second-tab'
+        const otherPage: typeof import('../src/ui/draft-sync.ts') = yield* Effect.promise(() => import(secondTab))
+        const other = composerDom(tab.storage)
+        typeInto(other.field, 'Hi')
+        const aliceClient = browserOf({ kernel, id: 'alice' })
+        const opened = yield* aliceClient.invoke(draftsOpen, { thread: 'thread-tabs', purpose: 'composer' })
+        const second = yield* Effect.forkScoped(
+          Effect.scoped(
+            otherPage.bindDraft({
+              client: aliceClient,
+              draftId: opened.draft.id,
+              field: other.field,
+              titleField: null,
+              emit: () => undefined,
+              onText: value => {
+                other.field.value = value
+              },
+              onBound: () => {
+                other.field.dataset.shared = 'on'
+              },
+              storage: other.storage,
+            }),
+          ),
+        )
+        yield* bound(other)
+        typeInto(other.field, ' there')
+        yield* settled(kernel, 'thread-tabs', 'Hi there', [other, bob])
+        yield* Fiber.interrupt(second)
+        typeInto(bob.field, ', Bob')
+        yield* until('the server holds Bob’s words', () => (bob.field.value === 'Hi there, Bob' ? true : undefined))
+        yield* roundTrips
+
+        // The first tab comes back to the thread: it draws the draft the browser kept, the second tab's last text.
+        tab.field.value = 'Hi there'
+        yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: tab, thread: 'thread-tabs' })
+        yield* bound(tab)
+        yield* roundTrips
+        yield* settled(kernel, 'thread-tabs', 'Hi there, Bob', [tab, bob])
       }).pipe(Effect.scoped, Effect.provide(database)),
     15_000,
   )

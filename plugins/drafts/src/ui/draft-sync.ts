@@ -39,7 +39,7 @@ const remote = Symbol('remote')
 /** Marks the edit that brings the page's own text into the draft at bind: a local edit, sent like typing. */
 const broughtIn = Symbol('brought in')
 
-/** What the page showed of one draft when its binder left: its document and text. */
+/** What the page last showed of one draft: its document and the text drawn from it. */
 interface Shown {
   readonly state: Uint8Array
   readonly text: string
@@ -49,49 +49,87 @@ interface Shown {
 const shownLimit = 50
 /** A draft whose document outgrew this is not kept in the browser's storage; the page's memory still holds it. */
 const shownStoredLimit = 256 * 1024
+/** The remembered draft ids, oldest first; each draft's own entry sits under the key with `:` and its id. */
 const shownKey = 'notrecode.drafts.shown'
+const shownKeyOf = (draftId: string) => `${shownKey}:${draftId}`
 
-const StoredShown = Schema.Record(Schema.String, Schema.Struct({ state: Schema.String, text: Schema.String }))
+const StoredOrder = Schema.Array(Schema.String)
+const decodeOrder = Schema.decodeUnknownOption(Schema.fromJsonString(StoredOrder))
+const StoredShown = Schema.Struct({ state: Schema.String, text: Schema.String })
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredShown))
 
 /**
- * What each draft held when this page last showed it, by draft id. A thread switch, a remount or a reload binds the same
- * draft again: the page's text is then an edit since that state (words typed alone are added, a sent draft is not put
- * back), not a whole text to write again. The browser's storage keeps it across a reload, as `draft-store.ts` keeps the
- * text; a browser that refuses storage remembers for the page's lifetime.
+ * What each draft held when this page last showed it, by draft id: the browser's storage first, this page's memory when
+ * the storage holds none of it (it refused, or the document outgrew it). A thread switch, a remount or a reload binds
+ * the same draft again: the page's text is then an edit since that state (words typed alone are added, a sent draft is
+ * not put back), not a whole text to write again. It is kept with each text the page shows, as `draft-store.ts` keeps
+ * the text with each draw: a state older than the text would bring back words the draft already holds, which a tab
+ * discarded in the background (no `pagehide`, no cleanup) or another tab of the browser leaves behind.
  */
-const lastShown = new Map<string, Shown>()
+const memories = new WeakMap<object, Map<string, Shown>>()
+/** The memory of a page whose browser gives it no storage. */
+const noStorage = {}
+const memoryOf = (storage: Storage | undefined) => {
+  const key = storage ?? noStorage
+  const known = memories.get(key)
+  if (known !== undefined) return known
+  const created = new Map<string, Shown>()
+  memories.set(key, created)
+  return created
+}
 
-const readStored = (): Record<string, { readonly state: string; readonly text: string }> => {
+/** The browser's storage; reading it throws where the browser blocks it for this page. */
+const browserStorage = (): Storage | undefined => {
   try {
-    const raw = globalThis.localStorage?.getItem(shownKey) ?? null
-    return raw === null ? {} : Option.getOrElse(decodeStored(raw), () => ({}))
+    return globalThis.localStorage ?? undefined
   } catch {
-    return {}
+    return undefined
   }
 }
 
-const shownOf = (draftId: string): Shown | undefined => {
-  const remembered = lastShown.get(draftId)
-  if (remembered !== undefined) return remembered
-  const stored = readStored()[draftId]
-  const state = stored === undefined ? undefined : decodeBytes(stored.state)
-  return stored === undefined || state === undefined ? undefined : { state, text: stored.text }
+const shownOf = (storage: Storage | undefined, draftId: string): Shown | undefined => {
+  try {
+    const raw = storage?.getItem(shownKeyOf(draftId)) ?? null
+    const stored = raw === null ? undefined : Option.getOrUndefined(decodeStored(raw))
+    const state = stored === undefined ? undefined : decodeBytes(stored.state)
+    if (stored !== undefined && state !== undefined) return { state, text: stored.text }
+  } catch {
+    // Storage refused: this page's memory is all there is.
+  }
+  return memoryOf(storage).get(draftId)
 }
 
-const rememberShown = (draftId: string, shown: Shown) => {
-  lastShown.delete(draftId)
-  lastShown.set(draftId, shown)
-  const oldest = lastShown.keys().next()
-  if (lastShown.size > shownLimit && oldest.done !== true) lastShown.delete(oldest.value)
+/** Moves `draftId` to the newest end of the stored order, forgetting the oldest entries past the limit. */
+const touchStored = (storage: Storage, draftId: string) => {
+  const raw = storage.getItem(shownKey)
+  const order = raw === null ? [] : Option.getOrElse(decodeOrder(raw), () => [])
+  if (order[order.length - 1] === draftId) return
+  const next = [...order.filter(id => id !== draftId), draftId]
+  for (const evicted of next.splice(0, Math.max(0, next.length - shownLimit))) storage.removeItem(shownKeyOf(evicted))
+  storage.setItem(shownKey, JSON.stringify(next))
+}
+
+const rememberShown = (storage: Storage | undefined, draftId: string, shown: Shown) => {
+  const memory = memoryOf(storage)
+  memory.delete(draftId)
+  memory.set(draftId, shown)
+  const oldest = memory.keys().next()
+  if (memory.size > shownLimit && oldest.done !== true) memory.delete(oldest.value)
+  if (storage === undefined) return
   const state = Base64.encode(shown.state)
-  const { [draftId]: _previous, ...others } = readStored()
-  const kept = Object.entries(others).slice(-(shownLimit - 1))
-  const next = state.length > shownStoredLimit ? kept : [...kept, [draftId, { state, text: shown.text }] as const]
   try {
-    globalThis.localStorage?.setItem(shownKey, JSON.stringify(Object.fromEntries(next)))
+    if (state.length > shownStoredLimit) storage.removeItem(shownKeyOf(draftId))
+    else {
+      storage.setItem(shownKeyOf(draftId), JSON.stringify({ state, text: shown.text }))
+      touchStored(storage, draftId)
+    }
   } catch {
-    // Storage refused or full: the page's own memory still holds it until a reload.
+    // Storage refused or full: an entry left from before would be older than the page's memory, so it goes.
+    try {
+      storage.removeItem(shownKeyOf(draftId))
+    } catch {
+      // Refused outright: nothing was kept to go stale.
+    }
   }
 }
 
@@ -150,6 +188,8 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   readonly submitForm?: HTMLFormElement | null
   /** Reconciles another write to the field at this interval, for a clear that arrives without a submit (Enter). */
   readonly reconcileMillis?: number
+  /** Where the shown states are kept (rule 6): the browser's storage by default; a test gives each simulated browser its own. */
+  readonly storage?: Storage | undefined
   /** Runs once the draft's snapshot is in the field: the page knows the field is shared, not merely asking to be. */
   readonly onBound?: () => void
   /**
@@ -159,6 +199,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   readonly onRemoteEdit?: ((edit: { readonly participant: string; readonly at: number }) => void) | undefined
 }) {
   const { client, draftId, field, titleField, emit } = options
+  const storage = options.storage ?? browserStorage()
   const doc = new Y.Doc()
   const text = doc.getText(draftTextName)
   const meta = doc.getMap<unknown>(draftMetaName)
@@ -228,6 +269,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
       report(field.value)
       if (field.value.trim() !== '') remoteEdit(WallClock.currentTimeMillis())
     }
+    showsDocument()
     renderCarets()
   }
 
@@ -349,6 +391,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
       if (diff.remove > 0) text.delete(diff.index, diff.remove)
       if (diff.insert !== '') text.insert(diff.index, diff.insert)
     })
+    showsDocument()
   }
 
   /**
@@ -424,7 +467,14 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const onCompositionEnd = () => settle()
   /** The page unloads (a reload): what it showed is remembered as a thread switch remembers it (rule 6). */
   const remember = () => {
-    if (bound) rememberShown(draftId, { state: Y.encodeStateAsUpdate(doc), text: text.toString() })
+    if (bound) rememberShown(storage, draftId, { state: Y.encodeStateAsUpdate(doc), text: text.toString() })
+  }
+  /**
+   * The field shows the document again after an edit: remembered at once, as the page keeps the text it draws, so a page
+   * that goes without cleanup leaves a state as new as its text (rule 6). A word being composed is not shown text yet.
+   */
+  const showsDocument = () => {
+    if (!composingNow() && field.value === text.toString()) remember()
   }
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -468,7 +518,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
    * of it); otherwise both were typed apart, and the page's text joins the draft's as a concurrent edit.
    */
   const baseOf = (local: string, server: string): Shown | undefined => {
-    const kept = shownOf(draftId)
+    const kept = shownOf(storage, draftId)
     const contained =
       kept !== undefined &&
       [...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(kept.state))].every(([client, clock]) => clock <= Y.getState(doc.store, client))
@@ -533,6 +583,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
           bound = true
           options.onBound?.()
         }
+        showsDocument()
         // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
         if (globalThis.document.activeElement === field) {
           focused = true
