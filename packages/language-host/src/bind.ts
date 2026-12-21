@@ -4,7 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { exposeTools, type Exposure, InternalExposure } from '@notrecode/runtime-contracts/exposure'
-import { Codec, matchesOperation } from '@notrecode/plugin-host'
+import { asPluginService, type CallAs, Codec, matchesOperation } from '@notrecode/plugin-host'
 import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Match, Option, Schema, SchemaRepresentation, type Scope } from 'effect'
 import type { CallbackReply, CallExit, ContributionSpec, Hello, InvocationInfo, LanguageGrant, OperationSpec } from './protocol.ts'
 
@@ -101,9 +101,12 @@ const exposuresOf = (specs: ReadonlyArray<OperationSpec>): ReadonlyArray<Exposur
     ]
   })
 
-/** Kernel callbacks for one call: the grant decides, then the kernel runs it, on the runtime the call hands the plugin. */
+/**
+ * Kernel callbacks for one call: the grant decides, then whose call it is (`callAs`, M73: a notification kind the
+ * plugin declared is published as its own service), then the kernel runs it, on the runtime the call hands the plugin.
+ */
 const callbacksFor =
-  (options: { readonly plugin: string; readonly grant: LanguageGrant; readonly kernel: KernelShape }): Callbacks =>
+  (options: { readonly plugin: string; readonly grant: LanguageGrant; readonly kernel: KernelShape; readonly callAs: CallAs | undefined }): Callbacks =>
   request =>
     Effect.gen(function* () {
       if (!options.grant.operations.some(pattern => matchesOperation(pattern, request.operation))) {
@@ -115,7 +118,13 @@ const callbacksFor =
         })
         return { error: yield* Codec.encodeFailure(undefined, denied) } satisfies CallbackReply
       }
-      const exit = yield* Effect.exit(options.kernel.invokeEncoded(request.operation, request.input))
+      const as = options.callAs?.({ operationId: request.operation, input: request.input }) ?? { _tag: 'AsCaller' }
+      if (as._tag === 'Refused') {
+        const denied = new OperationDenied({ operationId: request.operation, reason: as.reason, by: `language-host/${options.plugin}`, hint: as.hint })
+        return { error: yield* Codec.encodeFailure(undefined, denied) } satisfies CallbackReply
+      }
+      const invoked = options.kernel.invokeEncoded(request.operation, request.input)
+      const exit = yield* Effect.exit(as._tag === 'AsPlugin' ? asPluginService(options.plugin)(invoked) : invoked)
       if (Exit.isSuccess(exit)) return { ok: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies CallbackReply
 
       const wire = Cause.findErrorOption(exit.cause)
@@ -176,6 +185,8 @@ const bindHello = (options: {
   readonly transport: Transport
   readonly grant: LanguageGrant
   readonly callTimeout: Duration.Input
+  /** Whose call each kernel callback is; absent, every one is the caller's. */
+  readonly callAs?: CallAs | undefined
 }): ReadonlyArray<Contribution> => {
   const plugin = options.hello.plugin.id
   const own = new Map(options.own.map(operation => [operation.id, operation]))
@@ -198,7 +209,7 @@ const bindHello = (options: {
             participant: { id: invocation.participant.id, kind: invocation.participant.kind },
             correlationId: invocation.correlationId,
           },
-          callbacks: callbacksFor({ plugin, grant: options.grant, kernel }),
+          callbacks: callbacksFor({ plugin, grant: options.grant, kernel, callAs: options.callAs }),
           runtime,
         })
         .pipe(

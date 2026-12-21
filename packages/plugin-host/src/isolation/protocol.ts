@@ -96,6 +96,12 @@ export const AskRequest = Schema.Union([
   Schema.TaggedStruct('Next', { input: Schema.Json }),
   Schema.TaggedStruct('Secret', { ref: Schema.String }),
   Schema.TaggedStruct('Settings', {}),
+  /**
+   * Whether the host serves `operationId` to this plugin, before the plugin calls it: what `Kernel.operation` answers in
+   * the child, so a producer's "is a receiver loaded" check (`NotificationKinds.publish`) reads the host, not the child's
+   * own operations, which never include another plugin's.
+   */
+  Schema.TaggedStruct('Lookup', { operationId: Schema.String }),
 ])
 export type AskRequest = typeof AskRequest.Type
 

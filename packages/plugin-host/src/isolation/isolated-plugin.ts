@@ -1,5 +1,6 @@
 import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
+import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'
@@ -58,6 +59,42 @@ export type NetworkDenial =
   | { readonly _tag: 'Wrapped'; readonly prefix: readonly [string, ...Array<string>] }
   /** No wrapper here; `allowUnenforced` runs the child with the network anyway, otherwise it is refused. */
   | { readonly _tag: 'Unavailable'; readonly reason: string; readonly hint?: string; readonly allowUnenforced: boolean }
+
+/**
+ * Whose call one of an isolated plugin's kernel calls is (M73). `AsCaller`, every call but a few: it runs as whoever
+ * called the plugin's operation, with their grant, as before. `AsPlugin`: it runs as the plugin's own service
+ * (`service:<plugin>`, on behalf of that caller), the identity a producer publishes its notification kinds under, which
+ * the plugin's code cannot claim from its own process. `Refused`: the host says why, as a denied operation.
+ */
+export type BridgedCall =
+  | { readonly _tag: 'AsCaller' }
+  | { readonly _tag: 'AsPlugin' }
+  | { readonly _tag: 'Refused'; readonly reason: string; readonly hint: string }
+
+/** Decides `BridgedCall` for one call the plugin makes, after its grant allowed the operation. */
+export type CallAs = (request: { readonly operationId: string; readonly input: Json }) => BridgedCall
+
+/**
+ * Runs one call as `plugin`'s own service, on behalf of whoever called it (`BridgedCall`'s `AsPlugin`). The caller's
+ * grant, session and owner standing do not carry over, as for a trusted producer publishing from its own process; the
+ * caller stays named in `onBehalfOf`, so an audience that follows it (`Caller`) still reaches that person.
+ */
+export const asPluginService =
+  (plugin: string) =>
+  <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.gen(function* () {
+      const caller = yield* CurrentInvocation
+      return yield* call.pipe(
+        Effect.provideService(CurrentInvocation, {
+          participant: { id: plugin, kind: 'service', onBehalfOf: caller.participant },
+          scope: caller.scope,
+          correlationId: caller.correlationId,
+        }),
+        Effect.provideService(CallerGrant, undefined),
+        Effect.provideService(CallerSession, undefined),
+        Effect.provideService(CallerOwner, false),
+      )
+    })
 
 interface RunContext {
   /** `around`'s `next` or `impl`'s `previous`, encoded in and out. */
@@ -156,6 +193,8 @@ export const makeIsolatedPlugin = (options: {
   readonly settings: IsolationSettings
   /** What the child registers as its plugin API, so the plugin resolves the modules this process runs. */
   readonly api: ReadonlyArray<PluginApiChildModule>
+  /** Whose call each kernel call is; absent, every one is the caller's. */
+  readonly callAs?: CallAs
 }): Plugin<unknown> => {
   const { spec, settings } = options
   const plugin = spec.id
@@ -245,10 +284,14 @@ export const makeIsolatedPlugin = (options: {
                   reason: `${plugin} runs isolated and its grant does not list ${request.operationId}`,
                   hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
                 })
+              const as = options.callAs?.(request) ?? { _tag: 'AsCaller' }
+              if (as._tag === 'Refused') return yield* denied({ operationId: request.operationId, reason: as.reason, hint: as.hint })
               const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
               if (kernel === undefined)
                 return { _tag: 'Defect', message: 'the kernel is not ready yet; invoke from a contribution, not during setup' } satisfies RemoteExit
-              const call = kernel.invokeEncoded(request.operationId, request.input)
+              // The plugin's identity is provided inside the caller's context, which would otherwise set the caller's back.
+              const invoked = kernel.invokeEncoded(request.operationId, request.input)
+              const call = as._tag === 'AsPlugin' ? asPluginService(plugin)(invoked) : invoked
               const exit = yield* Effect.exit(context === undefined ? call : Effect.provideContext(call, context.context))
               if (Exit.isSuccess(exit))
                 return { _tag: 'Success', value: yield* Codec.encodeValue(undefined, exit.value).pipe(Effect.orElseSucceed(() => null)) } satisfies RemoteExit
@@ -279,6 +322,17 @@ export const makeIsolatedPlugin = (options: {
                 })
               const value = yield* Effect.exit(settings.resolveSecret(`secret:${alias}`))
               return yield* remoteOf(value, text => Effect.succeed(text), undefined)
+            }),
+          Lookup: request =>
+            Effect.gen(function* () {
+              const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
+              const found = !allowed(request.operationId) || kernel === undefined ? Option.none() : yield* Effect.option(kernel.operation(request.operationId))
+
+              // An operation the grant does not list reads as absent, the same answer as one no plugin serves.
+              return Option.match(found, {
+                onNone: (): RemoteExit => ({ _tag: 'Failure', error: null }),
+                onSome: (operation): RemoteExit => ({ _tag: 'Success', value: { id: operation.id, kind: operation.kind } }),
+              })
             }),
           Settings: () =>
             Effect.flatMap(Effect.exit(settings.settingsOf(plugin)), exit => remoteOf(exit, value => Codec.encodeValue(undefined, value ?? null), undefined)),

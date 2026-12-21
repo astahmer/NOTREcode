@@ -587,6 +587,8 @@ export class NotificationKinds {
           Effect.catchTag('ResolutionError', error => Effect.succeed(invokeFailed(`${error.kind}: ${error.message}`))),
           Effect.catchTag('InvalidInput', error => Effect.succeed(invokeFailed(`InvalidInput: ${error.message}`))),
           Effect.catchTag('PlanDrift', error => Effect.succeed(invokeFailed(`PlanDrift: ${error.message}`))),
+          // An isolated producer's publish refused by its host (M73) reads why and what to declare, not a stack.
+          Effect.catchTag('OperationDenied', error => Effect.succeed(invokeFailed(`OperationDenied: ${error.reason}. ${error.hint}`))),
           reportsCause,
           Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
         )
@@ -617,6 +619,7 @@ export class NotificationKinds {
         resolvedAt: input.resolvedAt,
       }
       return yield* kernel.invoke(notifyResolve, input.sourceRevision === undefined ? event : { ...event, sourceRevision: input.sourceRevision }).pipe(
+        Effect.catchTag('OperationDenied', error => Effect.succeed(invokeFailed(`OperationDenied: ${error.reason}. ${error.hint}`))),
         reportsCause,
         Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
       )

@@ -1,4 +1,4 @@
-import type { PluginDeclarations } from '@notrecode/plugin-host'
+import type { BridgedCall, PluginDeclarations } from '@notrecode/plugin-host'
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import {
   inAppChannel,
@@ -157,6 +157,68 @@ export const acceptPluginFileKinds = (request: {
   return Effect.succeed([...kept.values()])
 }
 
+/** The producer-scoped fields of a `notify.*` call, as far as `bridgedNotify` reads them; the center validates the rest. */
+const PublishedKind = Schema.Struct({ producer: Schema.String, kind: Schema.String, kindVersion: Schema.optionalKey(Schema.Number) })
+const ReconciledKinds = Schema.Struct({
+  scope: Schema.Struct({ producer: Schema.String, kinds: Schema.Array(Schema.String) }),
+  events: Schema.Array(PublishedKind),
+})
+
+/**
+ * Whose call a `notify.*` call from an isolated plugin is (M73, D172). The plugin's code runs in its own process, so it
+ * cannot publish as itself the way a trusted producer does (`withInvocation` as `service:<plugin>`): its calls cross the
+ * bridge as its caller, whom the center refuses as the producer. The host runs one as the plugin's service only when it
+ * publishes, resolves or reconciles kinds its file declared, under its own id and at a declared version; any other
+ * `notify.*` call is refused with why. Every other operation stays its caller's. The grant must still list the operation.
+ */
+export const bridgedNotify = (request: {
+  readonly plugin: string
+  readonly declared: unknown
+  readonly operationId: string
+  readonly input: Schema.Json
+}): BridgedCall => {
+  if (!request.operationId.startsWith('notify.')) return { _tag: 'AsCaller' }
+  // SAFETY: `declared` is what `accept` below returned for this plugin (`acceptPluginFileKinds`, an array of produced kinds);
+  // the host only carries it back here, so an array is that array.
+  const kinds = Array.isArray(request.declared) ? (request.declared as ReadonlyArray<ProducedNotificationKind>) : []
+  const own = (kind: string, version?: number) =>
+    kinds.some(each => each.kind.id === kind && each.kind.producer === request.plugin && (version === undefined || each.kind.version === version))
+  const refused = (what: string): BridgedCall => ({
+    _tag: 'Refused',
+    reason: `${request.plugin} runs isolated and may raise only the notification kinds it declares, as itself: ${what}`,
+    hint: `Declare the kind in ${request.plugin}'s notrecode.plugin.json "notifications" ({ id: "${request.plugin}.…", title, severity }), reinstall it, and publish it with producer "${request.plugin}".`,
+  })
+  const ownEvent = (event: typeof PublishedKind.Type) =>
+    event.producer !== request.plugin
+      ? refused(`${event.kind} names the producer ${event.producer}`)
+      : own(event.kind, event.kindVersion)
+        ? undefined
+        : refused(`${event.kind}${event.kindVersion === undefined ? '' : `@${event.kindVersion}`} is not among the kinds its manifest declares`)
+  switch (request.operationId) {
+    case 'notify.publish':
+    case 'notify.resolve': {
+      const event = Schema.decodeUnknownOption(PublishedKind)(request.input)
+      if (Option.isNone(event)) return refused(`its ${request.operationId} names no producer and kind`)
+      return ownEvent(event.value) ?? { _tag: 'AsPlugin' }
+    }
+    case 'notify.reconcile': {
+      const snapshot = Schema.decodeUnknownOption(ReconciledKinds)(request.input)
+      if (Option.isNone(snapshot)) return refused('its notify.reconcile names no producer and kinds')
+      const { scope, events } = snapshot.value
+      if (scope.producer !== request.plugin) return refused(`its snapshot names the producer ${scope.producer}`)
+      const stranger = scope.kinds.find(kind => !own(kind))
+      if (stranger !== undefined) return refused(`${stranger} is not among the kinds its manifest declares`)
+      for (const event of events) {
+        const refusal = ownEvent(event)
+        if (refusal !== undefined) return refusal
+      }
+      return { _tag: 'AsPlugin' }
+    }
+    default:
+      return refused(`${request.operationId} is a receiver's operation, not a producer's`)
+  }
+}
+
 /**
  * The kinds the plugin files a generation serves declare, beside the built-in ones (M65): the plugin host hands each
  * file's `notificationKinds` export to `accept` when it imports it, and the set of the files it is about to serve to
@@ -173,6 +235,7 @@ export const makePluginFileKinds = (options: { readonly builtin: Effect.Effect<R
           composed,
           declared.flatMap(each => each as ReadonlyArray<ProducedNotificationKind>),
         ),
+      bridged: bridgedNotify,
     }
     return { kinds: Ref.get(composed), declarations }
   })

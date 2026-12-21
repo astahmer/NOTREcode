@@ -29,7 +29,7 @@ import { importClosure } from './closure.ts'
 import { watchTree } from './watch-tree.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
-import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
+import { type BridgedCall, type CallAs, type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { childFilesFor, isolationNode } from './isolation/child-files.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
@@ -101,6 +101,18 @@ export interface PluginDeclarations {
   readonly accept: (request: { readonly key: string; readonly plugin: string; readonly value: unknown }) => Effect.Effect<unknown, { readonly reason: string }>
   /** The accepted declarations of every plugin the next generation serves, in load order. */
   readonly compose: (declared: ReadonlyArray<unknown>) => Effect.Effect<void>
+  /**
+   * Whose call each kernel call of an isolated plugin is, read against what `accept` kept for it (M73): a call that only
+   * the plugin's own service may make (publishing the kinds it declared) runs as that service, never as its caller.
+   * Absent, or answering `AsCaller`, the call is its caller's, as every call was before.
+   */
+  readonly bridged?: (request: {
+    readonly plugin: string
+    /** What `accept` returned for this plugin's file; `undefined` when it exports nothing. */
+    readonly declared: unknown
+    readonly operationId: string
+    readonly input: Schema.Json
+  }) => BridgedCall
 }
 
 /** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
@@ -114,6 +126,12 @@ export interface ModuleLoader {
     /** Content hash of the file; a loader may use it to stamp what it builds. */
     readonly hash: string
     readonly value: unknown
+    /**
+     * Whose call each kernel call of the plugin it builds is (`PluginDeclarations.bridged`): a loader whose plugin runs
+     * outside this process asks it before each call, and runs an `AsPlugin` one with `asPluginService`. Absent, every
+     * call is its caller's.
+     */
+    readonly callAs?: CallAs
   }) => Effect.Effect<Plugin<unknown>, { readonly reason: string }>
 }
 
@@ -463,6 +481,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
 
       const version = `${spec.version}+${request.identity.slice(0, 12)}`
       const owner = `${spec.id}@${version}`
+      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
+      const bridged = options.declarations?.bridged
       const api = builtApiUrl === undefined ? pluginApiChild : pluginApiChild.map(module => ({ specifier: module.specifier, url: builtApiUrl }))
       const isolated = makeIsolatedPlugin({
         spec: { ...spec, grant },
@@ -471,6 +491,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         root,
         settings: childSettings,
         api,
+        ...(bridged === undefined ? {} : { callAs: call => bridged({ plugin: spec.id, declared, operationId: call.operationId, input: call.input }) }),
       })
       const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = {
@@ -481,7 +502,6 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
 
       return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
@@ -497,8 +517,15 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
+      // Read only once the plugin is loaded: its id comes from what the loader built, and no call runs before then.
+      let bridgedFor: { readonly plugin: string; readonly declared: unknown } | undefined
+      const bridged = options.declarations?.bridged
+      const callAs: CallAs | undefined =
+        bridged === undefined
+          ? undefined
+          : call => (bridgedFor === undefined ? { _tag: 'AsCaller' } : bridged({ ...bridgedFor, operationId: call.operationId, input: call.input }))
       const plugin = yield* request.loader
-        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
+        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value, ...(callAs === undefined ? {} : { callAs }) })
         .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
 
       const version = `${plugin.version}+${request.identity.slice(0, 12)}`
@@ -513,6 +540,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         setup,
       }
       const declared = yield* declaredBy({ key: request.key, plugin: plugin.id, module: request.module })
+      bridgedFor = { plugin: plugin.id, declared }
+
       return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
