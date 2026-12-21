@@ -6,6 +6,7 @@ import {
   makePresencePlugin,
   presenceChanged,
   presenceHere,
+  presenceIdOf,
   presenceList,
   presenceOverview,
   presenceSetStatus,
@@ -38,6 +39,8 @@ const coder = as({ id: 'agent:coder', kind: 'agent', onBehalfOf: { id: 'bea', ki
 const guest = as({ id: 'guest:inv-1:1', kind: 'human' })
 /** Another installation co-editing the thread (federation's peer participant). */
 const peer = as({ id: 'did:key:zPeerB', kind: 'human', installation: 'did:key:zPeerB' })
+/** How presence names it (PR #82 review 2, point 3): by installation and id, never as this installation's person. */
+const peerId = presenceIdOf(peer.participant)
 const readers = [
   ['a person', sam],
   ['an agent working for her', coder],
@@ -190,7 +193,7 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
       const own = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'bob-tab', invisible: true }).pipe(withInvocation(peer))
       assert.deepStrictEqual(
         own.watchers.map(watcher => [watcher.participant, watcher.invisible]),
-        [['did:key:zPeerB', true]],
+        [[peerId, true]],
         'the peer reads its own lease, marked',
       )
       yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'sam-tab' }).pipe(withInvocation(sam))
@@ -200,14 +203,12 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         rows.threads.map(row => ids(row.watchers)),
         [['sam']],
       )
-      const where = yield* Stream.runHead(
-        kernel.stream(presenceWhereabouts, { participant: 'did:key:zPeerB' }).pipe(Stream.provideService(CurrentInvocation, sam)),
-      )
+      const where = yield* Stream.runHead(kernel.stream(presenceWhereabouts, { participant: peerId }).pipe(Stream.provideService(CurrentInvocation, sam)))
       assert.strictEqual(Option.getOrThrow(where).thread, null)
 
       // Its next beat without the mark (the person turned visible) shows it again.
       yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'bob-tab' }).pipe(withInvocation(peer))
-      assert.deepStrictEqual(ids((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(sam))).watchers), ['did:key:zPeerB', 'sam'])
+      assert.deepStrictEqual(ids((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(sam))).watchers), [peerId, 'sam'].sort())
     }).pipe(Effect.provide(database)),
   )
 

@@ -109,6 +109,20 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // Another installation's person is stored under `presenceIdOf` (PR #82 review 2, point 3), no longer under its bare
+    // id, where it shared this installation's same-named person's status, leases and typing. What a bare id held for one
+    // is dropped: `invisible-peer` was only ever a forwarded status, never one chosen here, and a peer's lease and typing
+    // flag come back under the key with its next heartbeat or keystroke, carrying its Invisible again.
+    id: '010-presence-peer-keys',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`UPDATE presence_prefs SET status = 'visible' WHERE status = 'invisible-peer'`
+        yield* sql`DELETE FROM presence_leases WHERE kind = 'peer'`
+        yield* sql`DELETE FROM presence_typing WHERE kind = 'peer'`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -389,7 +403,8 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /**
-   * Remembers what another installation's heartbeat said of its person (M75): Invisible there holds here past the lease,
+   * Remembers what another installation's heartbeat said of its person (M75), under its `presenceIdOf` key, so it never
+   * reads as this installation's same-named person (PR #82 review 2, point 3): Invisible there holds here past the lease,
    * so the thread that person still has open (a hidden tab's live view) never shows them either. Stored as
    * `invisible-peer`, so a heartbeat without the mark turns back only what a heartbeat set, never a status the participant
    * chose here; a person never seen invisible gets no row.

@@ -13,9 +13,11 @@ import { Agents } from './agents.ts'
 import { type Board, type Boards, makeBoards, Reader, readerTrustMillis, type RowsAnswer } from './board.ts'
 import {
   type AgentFace,
+  peerOfPresenceId,
   PresenceDenied,
   PresenceInputInvalid,
   presenceLeave,
+  presenceIdOf,
   presenceList,
   type PresenceView,
   presenceWatch,
@@ -218,8 +220,18 @@ const peopleKinds: ReadonlySet<WatcherKind> = new Set(['human', 'device', 'peer'
 /** The fields of a `participants.resolve` answer this plugin reads: the name to show for a participant. */
 const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
 
-/** The person a caller acts for: itself, or the person whose turn it runs, however many hops away. */
-const personOf = (who: Participant): string => (who.onBehalfOf === undefined ? who.id : personOf(who.onBehalfOf))
+/** The person a caller acts for: itself, or the person whose turn it runs, however many hops away (`presenceIdOf`). */
+const personOf = (who: Participant): string => (who.onBehalfOf === undefined ? presenceIdOf(who) : personOf(who.onBehalfOf))
+
+/**
+ * The id `participants.resolve` names a watcher by: its own, or another installation's person's key (a `did:`), which is
+ * the same person everywhere. Another installation's other ids name nobody here: its `alice` is not ours.
+ */
+const resolvableOf = (participant: string): string | undefined => {
+  const peer = peerOfPresenceId(participant)
+  if (peer === undefined) return participant
+  return peer.id.startsWith('did:') ? peer.id : undefined
+}
 
 /** What an agent's origin needs before its owner can be named: the machine, and the person's participant id. */
 interface OriginFacts {
@@ -497,8 +509,11 @@ const makePresence = (options: {
    */
   const withNames = (watchers: ReadonlyArray<Watcher>, people: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const ids = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
-      const names = yield* profilesOf(ids)
+      const asked = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
+      const resolved = yield* profilesOf([...new Set(asked.flatMap(id => resolvableOf(id) ?? []))])
+      const names = new Map(
+        asked.flatMap(id => Option.toArray(Option.map(Option.fromNullishOr(resolved.get(resolvableOf(id) ?? '')), name => [id, name] as const))),
+      )
 
       return {
         names,
@@ -781,34 +796,38 @@ const makePresence = (options: {
           }),
         { concurrency: 3 },
       )
-      const subscribedIds = new Set(subscribed.map(ref => ref.id))
+      const subscribedIds = new Set(subscribed.map(ref => presenceIdOf(ref)))
       // Only a fresh lease outranks a subscription: a stale one is a view that stopped heartbeating, not a view that left.
       const leased = new Set(leases.filter(lease => !lease.stale).map(lease => lease.participant))
       // A subscriber that also heartbeats is listed once, by its lease (which knows how and since when).
-      const fromSubscriptions = [...new Map(subscribed.filter(ref => !leased.has(ref.id)).map(ref => [ref.id, ref])).values()].map((ref): Watcher => ({
-        participant: ref.id,
-        kind: kindOf(ref),
-        via: 'other',
-        session: 'subscription',
-        name: null,
-        agent: null,
-        runId: null,
-        focus: null,
-        source: 'subscription',
-        since: now,
-        seenAt: now,
-        ageMillis: 0,
-        stale: false,
-        activity: null,
-        following: null,
-        origin: null,
-        presenting: false,
-      }))
+      const fromSubscriptions = [...new Map(subscribed.filter(ref => !leased.has(presenceIdOf(ref))).map(ref => [presenceIdOf(ref), ref])).values()].map(
+        (ref): Watcher => ({
+          participant: presenceIdOf(ref),
+          kind: kindOf(ref),
+          via: 'other',
+          session: 'subscription',
+          name: null,
+          agent: null,
+          runId: null,
+          focus: null,
+          source: 'subscription',
+          since: now,
+          seenAt: now,
+          ageMillis: 0,
+          stale: false,
+          activity: null,
+          following: null,
+          origin: null,
+          presenting: false,
+        }),
+      )
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
       // One resolve names every watcher that has none and every person an agent runs for; presence never prints an id.
       const caller = (yield* CurrentInvocation).participant
       const me = personOf(caller)
+      /** The caller itself, by the strict id: not even an agent she runs is her. */
+      const self = presenceIdOf(caller)
       const { watchers, names } = yield* withNames(
         yield* withAgents([...shownLeases, ...fromSubscriptions, ...fromRuns]),
         [...facts.values()].flatMap(origin => (origin.owner === null ? [] : [origin.owner])),
@@ -828,7 +847,7 @@ const makePresence = (options: {
       // for one, is left out for every reader but that participant itself (the strict id: not even an agent she runs).
       for (const row of rows) if (row.invisible === 1) invisible.add(row.participant)
       const seen = all.flatMap((watcher): ReadonlyArray<Watcher> => {
-        if (watcher.participant === caller.id) return invisible.has(caller.id) ? [{ ...watcher, invisible: true }] : [watcher]
+        if (watcher.participant === self) return invisible.has(self) ? [{ ...watcher, invisible: true }] : [watcher]
         if (invisible.has(watcher.participant)) return []
         // "Don't show when I'm idle": present for others, never faded nor aged (its last beat would give the age back);
         // the person still reads its own age.
@@ -842,7 +861,7 @@ const makePresence = (options: {
           : watcher,
       )
       // Hiding agents (M21) is the caller's own view: whether the thread is attended still counts everyone.
-      const listed = Agents.shown(yield* store.agentsOf(caller.id), masked, caller.id)
+      const listed = Agents.shown(yield* store.agentsOf(self), masked, self)
 
       return {
         thread,
@@ -873,9 +892,9 @@ const makePresence = (options: {
   ) =>
     Effect.gen(function* () {
       if (input.presenting !== true) return input.presenting
-      const id = caller.participant.id
+      const id = presenceIdOf(caller.participant)
       // A guest (`members`' policy: an invitation's or a bridged chat poster's id) may follow a presenter, never present.
-      if (!peopleKinds.has(caller.kind) || isGuestSubject(id) || !(yield* store.sharesWhere(id))) return false
+      if (!peopleKinds.has(caller.kind) || isGuestSubject(caller.participant.id) || !(yield* store.sharesWhere(id))) return false
       const others = yield* store.presentersElse({ thread: caller.thread, participant: id, now: caller.now })
       if (others.length === 0) return true
       if (input.takeOver !== true) return false
@@ -934,10 +953,11 @@ const makePresence = (options: {
       yield* expireThread(thread, now)
       const presenting = yield* presentingOf(input, { thread, participant, kind, now })
       // Another installation's person (M75): its Invisible outlives this lease, for the thread its hidden tab keeps open.
-      if (kind === 'peer') yield* store.rememberForwarded({ participant: participant.id, invisible: input.invisible === true })
+      const id = presenceIdOf(participant)
+      if (kind === 'peer') yield* store.rememberForwarded({ participant: id, invisible: input.invisible === true })
       const joined = yield* store.beat({
         thread,
-        participant: participant.id,
+        participant: id,
         session,
         kind,
         via: input.via ?? (kind === 'agent' ? 'agent' : kind === 'peer' ? 'peer' : 'other'),
@@ -961,7 +981,7 @@ const makePresence = (options: {
 
       const view = yield* read(thread, now, threadsLoaded)
 
-      return { ...view, joined: joined.joined, self: { participant: participant.id, session, presenting: presentsIn(view, participant.id, session) } }
+      return { ...view, joined: joined.joined, self: { participant: id, session, presenting: presentsIn(view, id, session) } }
     })
 
   const leave = (input: typeof presenceLeave.input.Type) =>
@@ -969,7 +989,7 @@ const makePresence = (options: {
       const thread = yield* threadOf(input.thread)
       yield* guard(thread)
       const participant = (yield* CurrentInvocation).participant
-      const left = yield* store.leave({ thread, participant: participant.id, session: input.session ?? defaultSession })
+      const left = yield* store.leave({ thread, participant: presenceIdOf(participant), session: input.session ?? defaultSession })
       if (left) yield* announce(thread)
 
       return { thread, left }
@@ -990,15 +1010,15 @@ const makePresence = (options: {
       if (kind === 'agent') return { ...answer, typing: false }
       const now = yield* Clock.currentTimeMillis
       const changed = input.typing
-        ? yield* store.startTyping({ thread, participant: participant.id, kind, now, until: now + settings.typingMillis })
-        : yield* store.stopTyping({ thread, participant: participant.id, now })
+        ? yield* store.startTyping({ thread, participant: presenceIdOf(participant), kind, now, until: now + settings.typingMillis })
+        : yield* store.stopTyping({ thread, participant: presenceIdOf(participant), now })
       if (changed) yield* announce(thread)
 
       return { ...answer, typing: input.typing }
     })
 
   /** The caller's status, "hide where I am", idle and "Agents" choices, server-side so they hold across tabs and devices. */
-  const visibility = () => Effect.flatMap(CurrentInvocation, invocation => store.prefsOf(invocation.participant.id))
+  const visibility = () => Effect.flatMap(CurrentInvocation, invocation => store.prefsOf(presenceIdOf(invocation.participant)))
 
   /**
    * Announces every thread the caller is on, and the ones it stopped presenting on: a choice about who sees it changes
@@ -1024,9 +1044,10 @@ const makePresence = (options: {
           message: 'only a person can go Invisible',
           hint: 'An agent or a service stays shown where it works; `hide-where` hides where it is, never that it works.',
         })
-      yield* store.setStatus({ participant: participant.id, status: input.status, showIdle: input.showIdle })
-      const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(participant.id) : []
-      yield* announceAll(participant.id, stopped)
+      const id = presenceIdOf(participant)
+      yield* store.setStatus({ participant: id, status: input.status, showIdle: input.showIdle })
+      const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(id) : []
+      yield* announceAll(id, stopped)
 
       return yield* visibility()
     })
@@ -1034,14 +1055,14 @@ const makePresence = (options: {
   /** Sets either preference or both; a field left out keeps its stored value. */
   const setVisibility = (input: { readonly where?: boolean | undefined; readonly agents?: AgentsChoice | undefined }) =>
     Effect.gen(function* () {
-      const participant = (yield* CurrentInvocation).participant
+      const id = presenceIdOf((yield* CurrentInvocation).participant)
       const where = input.where
-      if (where !== undefined) yield* store.setSharesWhere({ participant: participant.id, where })
-      if (input.agents !== undefined) yield* store.setAgents({ participant: participant.id, agents: input.agents })
+      if (where !== undefined) yield* store.setSharesWhere({ participant: id, where })
+      if (input.agents !== undefined) yield* store.setAgents({ participant: id, agents: input.agents })
       // Hiding where ends presenting (M12), so showing where again does not bring a presentation back.
-      const stopped = where === false ? yield* store.stopPresenting(participant.id) : []
+      const stopped = where === false ? yield* store.stopPresenting(id) : []
       // Either choice changes every thread one is on: the rows, headers and "Here now" that show it re-read now.
-      yield* announceAll(participant.id, stopped)
+      yield* announceAll(id, stopped)
 
       return yield* visibility()
     })
@@ -1295,15 +1316,20 @@ const makePresence = (options: {
    * transport audience reaches `presence.get`. A store that cannot say hides everyone but the caller: hiding someone by
    * mistake costs less than showing someone who asked not to be seen.
    */
-  const subscribersForPeer = <A extends { readonly state: string; readonly watchers: ReadonlyArray<{ readonly id: string; readonly kind: string }> }>(
+  const subscribersForPeer = <
+    A extends {
+      readonly state: string
+      readonly watchers: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly installation?: string | null | undefined }>
+    },
+  >(
     thread: string,
     answer: A,
   ) =>
     Effect.gen(function* () {
       const invocation = yield* Effect.serviceOption(CurrentInvocation)
       if (Option.isNone(invocation) || invocation.value.participant.installation === undefined) return answer
-      const caller = invocation.value.participant.id
-      const others = [...new Set(answer.watchers.map(watcher => watcher.id))].filter(id => id !== caller)
+      const caller = presenceIdOf(invocation.value.participant)
+      const others = [...new Set(answer.watchers.map(watcher => presenceIdOf(watcher)))].filter(id => id !== caller)
       if (others.length === 0) return answer
       const now = yield* Clock.currentTimeMillis
       const hidden = yield* Effect.all([store.invisibleAmong(others), store.live({ thread, now, limit: settings.maxWatchers })]).pipe(
@@ -1314,7 +1340,7 @@ const makePresence = (options: {
         ),
         Effect.orElseSucceed(() => (id: string) => id !== caller),
       )
-      const watchers = answer.watchers.filter(watcher => watcher.id === caller || !hidden(watcher.id))
+      const watchers = answer.watchers.filter(watcher => presenceIdOf(watcher) === caller || !hidden(presenceIdOf(watcher)))
       if (watchers.length === answer.watchers.length) return answer
 
       return { ...answer, watchers, state: watchers.some(watcher => watcher.kind === 'human') ? 'attended' : 'unattended' }
@@ -1392,7 +1418,7 @@ const makePresence = (options: {
   const overviewOf = (faceCap: number, reader: Reader<Named>, board: Board) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
-      const caller = (yield* CurrentInvocation).participant.id
+      const caller = presenceIdOf((yield* CurrentInvocation).participant)
       const choice = yield* store.agentsOf(caller)
       const rows = board.rows
       const typed = board.typed.filter(row => row.until > now)
@@ -1503,7 +1529,7 @@ const makePresence = (options: {
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
         const access = yield* bus.subscribe(accessChanges)
-        const caller = (yield* CurrentInvocation).participant.id
+        const caller = presenceIdOf((yield* CurrentInvocation).participant)
         const reader = new Reader<Named>()
         /** The newest presence notice this follower was told of, read or skipped: a re-read covers at least it. */
         let seen = yield* bus.head

@@ -4,7 +4,7 @@
     {
       "id": "who-is-watching",
       "title": "See who has a thread open right now",
-      "summary": "presence.watch renews the caller's lease and returns the whole view: whether someone attends the thread and each watcher by source (a lease, an open messages.watch, an active run), with kind, channel, since, heartbeat age and stale. presence.list is the public read and presence.leave drops a lease at once. Expired leases are left out and deleted, and the thread header shows \"N watching\"; `notre presence list <thread>` prints the same list.",
+      "summary": "presence.watch renews the caller's lease and returns the whole view: whether someone attends the thread and each watcher by source (a lease, an open messages.watch, an active run), with kind, channel, since, heartbeat age and stale. presence.list is the public read and presence.leave drops a lease at once. Expired leases are left out and deleted, and the thread header shows \"N watching\"; `notre presence list <thread>` prints the same list. Another installation's person (federation's forwarded participant) is keyed and named `JSON.stringify([installation, id])`, so its status, lease, focus, follow, last-seen and typing never read as this installation's person of the same id, nor the reverse (PR #82 review 2, point 3).",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["presence.watch", "presence.list", "presence.leave", "presence.get"],
       "settings": ["presence.ttlMillis", "presence.staleAfterMillis", "presence.heartbeatMillis", "presence.includeRuns", "presence.maxWatchers"],
@@ -38,6 +38,21 @@
           "kind": "unit",
           "file": "plugins/presence/test/watching.effect.test.ts",
           "test": "the list names each watcher and where it runs; a row follows, the followed row stops"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/peer-keys.test.ts",
+          "test": "another installation’s Invisible alice never hides this installation’s alice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/peer-keys.test.ts",
+          "test": "this installation’s Invisible alice never hides another installation’s alice"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/peer-keys.test.ts",
+          "test": "two alices on one thread keep their own lease: focus, whom they follow, when they were last seen"
         },
         {
           "kind": "cli",

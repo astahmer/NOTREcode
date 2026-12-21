@@ -4,7 +4,7 @@ import { builtin } from '@notrecode/runtime'
 import { messagesWatch, presenceGet, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 // The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type PresenceView, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
+import { type PresenceView, presenceIdOf, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
 import { presenceChanged, presenceOverview, presenceSetStatus, presenceTyping } from '../../presence/src/contracts/views.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
@@ -54,9 +54,9 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(as(shared.bob))
 
         const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
-        assert.deepStrictEqual(watching(beat), [shared.alice.id, shared.bob.id].sort(), 'bob still sees alice, and himself')
+        assert.deepStrictEqual(watching(beat), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort(), 'bob still sees alice, and himself')
         assert.deepStrictEqual(
-          beat.watchers.filter(watcher => watcher.participant === shared.bob.id).map(watcher => watcher.invisible),
+          beat.watchers.filter(watcher => watcher.participant === presenceIdOf(shared.bob)).map(watcher => watcher.invisible),
           [true],
           'marked, so his page shows "Invisible" and keeps his composer to himself',
         )
@@ -64,11 +64,11 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         assert.isFalse(typing.typing, 'his keystrokes never start a typing flag on A')
 
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(onHost), [shared.alice.id], "alice's header on A shows nobody else")
+        assert.deepStrictEqual(watching(onHost), [presenceIdOf(shared.alice)], "alice's header on A shows nobody else")
         const live = yield* shared.a.kernel
           .stream(presenceChanged, { thread: shared.thread.id })
           .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.alice)), Stream.runHead, Effect.timeout('5 seconds'))
-        assert.deepStrictEqual(Option.map(live, watching), Option.some([shared.alice.id]))
+        assert.deepStrictEqual(Option.map(live, watching), Option.some([presenceIdOf(shared.alice)]))
         const rows = yield* shared.a.kernel
           .stream(presenceOverview, {})
           .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.alice)), Stream.runHead, Effect.timeout('5 seconds'))
@@ -82,7 +82,7 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'visible' }).pipe(as(shared.bob))
         yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
         const back = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(back), [shared.alice.id, shared.bob.id].sort())
+        assert.deepStrictEqual(watching(back), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort())
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
@@ -107,18 +107,18 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
 
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(onHost), [shared.alice.id], 'no "watching" face for him on A while his thread is open')
+        assert.deepStrictEqual(watching(onHost), [presenceIdOf(shared.alice)], 'no "watching" face for him on A while his thread is open')
         const live = yield* shared.a.kernel
           .stream(presenceChanged, { thread: shared.thread.id })
           .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.alice)), Stream.runHead, Effect.timeout('5 seconds'))
-        assert.deepStrictEqual(Option.map(live, watching), Option.some([shared.alice.id]), 'nor in the header alice follows')
+        assert.deepStrictEqual(Option.map(live, watching), Option.some([presenceIdOf(shared.alice)]), 'nor in the header alice follows')
 
         // Visible again: his next heartbeat shows him, and so does his open thread once that tab hides again.
         yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'visible' }).pipe(as(shared.bob))
         yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
         yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
         const back = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(back), [shared.alice.id, shared.bob.id].sort())
+        assert.deepStrictEqual(watching(back), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort())
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
@@ -133,7 +133,7 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         yield* shared.a.kernel.invoke(presenceTyping, { thread: shared.thread.id, typing: true }).pipe(as(shared.alice))
 
         const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
-        assert.deepStrictEqual(watching(beat), [shared.bob.id], 'a peer installation reads no trace of her')
+        assert.deepStrictEqual(watching(beat), [presenceIdOf(shared.bob)], 'a peer installation reads no trace of her')
         const views = yield* Queue.unbounded<PresenceView>()
         yield* shared.b.kernel.stream(presenceChanged, { thread: shared.resource }).pipe(
           Stream.provideService(CurrentInvocation, invocationOf(shared.bob)),
@@ -141,10 +141,10 @@ describe('federation: Invisible holds on the installation hosting a shared threa
           Effect.forkScoped,
         )
         const first = yield* Queue.take(views).pipe(Effect.timeout('5 seconds'))
-        assert.deepStrictEqual(watching(first), [shared.bob.id], "so bob's composer never binds on her account")
+        assert.deepStrictEqual(watching(first), [presenceIdOf(shared.bob)], "so bob's composer never binds on her account")
 
         const own = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(own), [shared.alice.id, shared.bob.id].sort(), 'she still sees bob')
+        assert.deepStrictEqual(watching(own), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort(), 'she still sees bob')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
@@ -172,7 +172,7 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         )
         assert.strictEqual(raw.state, 'unattended', 'nor does she make it attended')
         const listed = yield* shared.b.kernel.invoke(presenceList, { thread: shared.resource }).pipe(as(shared.bob))
-        assert.notInclude(watching(listed), shared.alice.id, "bob's header on B")
+        assert.notInclude(watching(listed), presenceIdOf(shared.alice), "bob's header on B")
 
         // The host's own in-process readers (the inbox's "is she watching") still count her.
         const own = yield* shared.a.kernel.invoke(presenceGet, { thread: shared.thread.id }).pipe(as(shared.alice))

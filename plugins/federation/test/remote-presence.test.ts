@@ -4,7 +4,7 @@ import { builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 // The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type PresenceView, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
+import { type PresenceView, presenceIdOf, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
 import { presenceChanged, presenceOverview, presenceTyping } from '../../presence/src/contracts/views.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure } from '../src/contracts.ts'
@@ -53,11 +53,11 @@ describe('federation: people co-editing a shared thread see each other on its ho
 
         const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
         assert.strictEqual(beat.thread, shared.resource, 'B reads the answer under the resource id it knows the thread by')
-        assert.strictEqual(beat.self.participant, shared.bob.id, "the host names the lease with bob's peer identity")
-        assert.deepStrictEqual(watching(beat), [shared.alice.id, shared.bob.id].sort(), 'bob sees alice, who watches on A')
+        assert.strictEqual(beat.self.participant, presenceIdOf(shared.bob), "the host names the lease with bob's peer identity")
+        assert.deepStrictEqual(watching(beat), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort(), 'bob sees alice, who watches on A')
 
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.include(watching(onHost), shared.bob.id, "alice's page on A sees bob, so her composer binds")
+        assert.include(watching(onHost), presenceIdOf(shared.bob), "alice's page on A sees bob, so her composer binds")
 
         const views = yield* Queue.unbounded<PresenceView>()
         yield* shared.b.kernel.stream(presenceChanged, { thread: shared.resource }).pipe(
@@ -67,13 +67,13 @@ describe('federation: people co-editing a shared thread see each other on its ho
         )
         const first = yield* Queue.take(views).pipe(Effect.timeout('5 seconds'))
         assert.strictEqual(first.thread, shared.resource)
-        assert.deepStrictEqual(watching(first), [shared.alice.id, shared.bob.id].sort(), "bob's composer sees two people, so it binds")
+        assert.deepStrictEqual(watching(first), [presenceIdOf(shared.alice), presenceIdOf(shared.bob)].sort(), "bob's composer sees two people, so it binds")
 
         const left = yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
         assert.isTrue(left.left)
         assert.strictEqual(left.thread, shared.resource)
         const after = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.notInclude(watching(after), shared.bob.id, 'leaving on B ends the lease on A')
+        assert.notInclude(watching(after), presenceIdOf(shared.bob), 'leaving on B ends the lease on A')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )
@@ -104,7 +104,7 @@ describe('federation: people co-editing a shared thread see each other on its ho
             Option.map(typists),
             Option.getOrElse(() => []),
           ),
-          [shared.bob.id],
+          [presenceIdOf(shared.bob)],
           'bob types in the composer alice sees',
         )
 
@@ -145,7 +145,11 @@ describe('federation: people co-editing a shared thread see each other on its ho
         yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'sam-tab' }).pipe(as(sam))
         yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: true }).pipe(as(sam))
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.deepStrictEqual(watching(onHost), [key.did], "sam's lease is on A, under the key B signs his calls with")
+        assert.deepStrictEqual(
+          watching(onHost),
+          [presenceIdOf({ id: key.did, installation: shared.b.did })],
+          "sam's lease is on A, under the key B signs his calls with, as B's (PR #82 review 2, point 3)",
+        )
         const typing = yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: false }).pipe(as(sam))
         assert.strictEqual(typing.thread, shared.resource, 'his typing went to A too, answered under the resource id')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
@@ -173,7 +177,7 @@ describe('federation: people co-editing a shared thread see each other on its ho
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
         assert.deepStrictEqual(
           onHost.watchers.filter(watcher => watcher.presenting).map(watcher => watcher.participant),
-          [shared.alice.id],
+          [presenceIdOf(shared.alice)],
           "alice's presentation goes on",
         )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
@@ -186,9 +190,9 @@ describe('federation: people co-editing a shared thread see each other on its ho
       Effect.gen(function* () {
         const shared = yield* startShared(['messages.list', 'messages.watch'])
         const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
-        assert.deepStrictEqual(watching(beat), [shared.bob.id], "B's own lease, alone")
+        assert.deepStrictEqual(watching(beat), [presenceIdOf(shared.bob)], "B's own lease, alone")
         const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
-        assert.notInclude(watching(onHost), shared.bob.id)
+        assert.notInclude(watching(onHost), presenceIdOf(shared.bob))
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )

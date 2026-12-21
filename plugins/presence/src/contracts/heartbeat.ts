@@ -11,6 +11,25 @@ import { Schema } from 'effect'
  */
 
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+/**
+ * Who presence says a participant is (PR #82 review 2, point 3; D186, PROPOSED): this installation's participant by its
+ * id, another installation's (the kernel's `installation`, set by federation) by `JSON.stringify([installation, id])`,
+ * as the inbox keys a peer's recipient and the kernel a peer's idempotency. Each status, lease (its focus, whom its tab
+ * follows, when it was last seen) and typing flag is stored under it, and each answer names the person by it, so another
+ * installation's `alice` is never this installation's `alice`.
+ */
+export const presenceIdOf = (who: { readonly id: string; readonly installation?: string | null | undefined }): string =>
+  who.installation === undefined || who.installation === null ? who.id : JSON.stringify([who.installation, who.id])
+
+const decodePeerKey = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))
+
+/** The installation and id a `presenceIdOf` key names, or undefined for this installation's participant (or a run). */
+export const peerOfPresenceId = (participant: string): { readonly installation: string; readonly id: string } | undefined => {
+  if (!participant.startsWith('[')) return undefined
+  const decoded = decodePeerKey(participant)
+  return decoded._tag === 'Some' ? { installation: decoded.value[0], id: decoded.value[1] } : undefined
+}
 /** Shared with `views.ts`; the `contracts` barrel does not re-export it. */
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -80,7 +99,10 @@ export const AgentFace = Schema.Struct({
 export type AgentFace = typeof AgentFace.Type
 
 export const Watcher = Schema.Struct({
-  /** The participant id the kernel saw for the heartbeat (never taken from the input), or `run:<id>` for a run. */
+  /**
+   * The participant the kernel saw for the heartbeat (never taken from the input), as `presenceIdOf` names it: another
+   * installation's by `JSON.stringify([installation, id])`. `run:<id>` for a run.
+   */
   participant: Schema.String,
   kind: WatcherKind,
   via: WatchVia,
