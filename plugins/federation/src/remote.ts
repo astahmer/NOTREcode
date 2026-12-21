@@ -76,7 +76,10 @@ const decodeWatchEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesW
  * would name this installation's agent of the same handle: they read as their identity, `agent:<handle>@<host did>`
  * (M54), so their face, name and follow are the host's agent's.
  */
-const localAuthors = Effect.fn('local authors')(function* (deps: FederationDeps, messages: ReadonlyArray<Message>): Effect.fn.Return<ReadonlyArray<Message>> {
+export const localAuthors = Effect.fn('local authors')(function* (
+  deps: FederationDeps,
+  messages: ReadonlyArray<Message>,
+): Effect.fn.Return<ReadonlyArray<Message>> {
   const hosts = new Map<string, string | undefined>()
   const hostOf = (thread: string) =>
     Effect.gen(function* () {

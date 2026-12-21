@@ -5,7 +5,7 @@ import { KeyIdentities } from '@notrecode/federation'
 import { capabilitiesAccept, capabilitiesGrant, Invitation, peersDiscover, sharesList } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsGet, threadsRename } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
@@ -111,6 +111,49 @@ describe('members on federation', () => {
           revoked.filter(share => share.resource === resource).every(share => share.revoked),
           'the share reads back as revoked',
         )
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  )
+  it.live(
+    'the manage right travels with a share to another installation, so its peer may rename the thread at the host (M74)',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-manage-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin()] })
+        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
+        const peer = yield* b.participant('peer')
+        const asPeer = withInvocation({ participant: peer, scope: {}, correlationId: 'peer' })
+
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
+        const resource = `notre://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('plan')] }).pipe(withInvocation(alice))
+
+        // A read share signs no managing: the host refuses the rename and names the right.
+        yield* a.kernel.invoke(threadsShare, { thread: resource, with: peer.id, rights: ['read'] }).pipe(withInvocation(alice))
+        yield* b.kernel.invoke(peersDiscover, { url: a.url, kind: 'thread', accept: true }).pipe(asPeer)
+        const refused = yield* Effect.exit(b.kernel.invoke(threadsRename, { thread: resource, title: 'Renamed by peer' }).pipe(asPeer))
+        assert.isTrue(Exit.isFailure(refused), 'a read share renames nothing')
+        assert.include(JSON.stringify(refused), 'peers.thread.manage')
+        assert.strictEqual((yield* a.kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(alice))).title, 'Release')
+
+        // Sharing with manage signs the managing operation over the wire, next to the read the share already carried.
+        yield* a.kernel.invoke(threadsShare, { thread: resource, with: peer.id, rights: ['read', 'manage'] }).pipe(withInvocation(alice))
+        const live = (yield* a.kernel.invoke(sharesList, {}).pipe(withInvocation(alice))).filter(share => share.resource === resource && !share.revoked)
+        assert.lengthOf(live, 1, 'the wider share replaced the narrower one')
+        assert.isTrue(live[0]?.operations.includes('peers.thread.manage'), 'the manage right is the managing peer operation')
+        assert.isTrue(live[0]?.operations.includes('messages.list'), 'and the read it came with')
+        // The wider share is the host's until the peer accepts it: a retry before that still signs the read one, so the
+        // refusal's hint says to accept the new share first, not merely to retry.
+        const stale = yield* Effect.flip(b.kernel.invoke(threadsRename, { thread: resource, title: 'Renamed by peer' }).pipe(asPeer))
+        assert.strictEqual(stale._tag, 'OperationDenied', JSON.stringify(stale))
+        assert.include(stale._tag === 'OperationDenied' ? (stale.hint ?? '') : '', 'notre peers discover', 'the hint names how to take the new share')
+        yield* b.kernel.invoke(peersDiscover, { url: a.url, kind: 'thread', accept: true }).pipe(asPeer)
+
+        const renamed = yield* b.kernel.invoke(threadsRename, { thread: resource, title: 'Renamed by peer' }).pipe(asPeer)
+        assert.strictEqual(renamed.id, resource, 'the peer reads the resource id it lists')
+        assert.strictEqual((yield* a.kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(alice))).title, 'Renamed by peer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
   )

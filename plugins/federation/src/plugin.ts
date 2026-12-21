@@ -1439,6 +1439,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         ...threadRoutes.contributions.map(whenLoaded),
         ...threadRoutes.drafts,
         ...threadRoutes.presence,
+        ...threadRoutes.marks,
         ...threadRoutes.agents.map(whenLoaded),
         ...threadRoutes.agentsById,
         // A person's own peer key, read back from a thread another installation hosts, names that person here (M54).

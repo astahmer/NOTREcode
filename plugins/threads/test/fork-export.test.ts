@@ -2,7 +2,17 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
-import { messagesList, threadsArchive, threadsExport, threadsFork, threadsGet, threadsImport, threadsList, threadsSearch } from '../src/contracts.ts'
+import {
+  ForkSource,
+  messagesList,
+  threadsArchive,
+  threadsExport,
+  threadsFork,
+  threadsGet,
+  threadsImport,
+  threadsList,
+  threadsSearch,
+} from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database, send, text } from './harness.ts'
 
@@ -10,6 +20,43 @@ const idsOf = (messages: ReadonlyArray<{ readonly id: string }>): ReadonlyArray<
 const seqsOf = (messages: ReadonlyArray<{ readonly seq: number }>): ReadonlyArray<number> => messages.map(message => message.seq)
 
 describe('threads.fork', () => {
+  it.live('copies a thread another plugin read for it into a local fork that points at the shared id (M74, D175)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const local = yield* createThread(kernel, { title: 'Local' })
+      yield* send(kernel, local.id, 'mine')
+      const shared = 'notre://z6MkHost/thread/t1'
+      const message = (seq: number, value: string) => ({
+        id: `m${seq}`,
+        thread: shared,
+        seq,
+        parts: [text(value)],
+        author: { id: 'host-alice', kind: 'human' as const, installation: 'did:key:z6MkHost' },
+        onBehalfOf: null,
+        correlationId: `c${seq}`,
+        at: seq,
+      })
+      const source = {
+        thread: { ...local, id: shared, title: 'Shared plan', project: null, createdBy: { id: 'host-alice', kind: 'human' as const, installation: null } },
+        messages: [message(1, 'one'), message(2, 'two'), message(3, 'three')],
+      }
+      const vouched = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provideService(ForkSource, source))
+
+      const fork = yield* vouched(kernel.invoke(threadsFork, { threadId: shared, atSeq: 2 }).pipe(withInvocation(alice)))
+      assert.deepStrictEqual(fork.forkedFrom, { threadId: shared, seq: 2 })
+      assert.strictEqual(fork.title, 'Shared plan (fork)')
+      assert.strictEqual(fork.createdBy.id, 'alice', "the copy is the caller's")
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(messagesList, { thread: fork.id })).messages.map(each => each.parts),
+        [[text('one')], [text('two')]],
+      )
+
+      // The source is used only for the thread it names: a fork of a local thread copies the local thread.
+      const ownFork = yield* vouched(kernel.invoke(threadsFork, { threadId: local.id }).pipe(withInvocation(alice)))
+      assert.deepStrictEqual(ownFork.forkedFrom, { threadId: local.id, seq: 1 })
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('copies messages up to atSeq into a new thread and records forkedFrom', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])

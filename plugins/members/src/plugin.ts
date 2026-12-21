@@ -394,8 +394,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       /**
        * The peer operations one right carries once a thread is shared with a participant of another installation:
        * `read` lists and watches, `queue` and `steer` send (a thread's peer operations ride on `messages.*`), and
-       * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` is decided
-       * here and never travels over the wire.
+       * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` travels as
+       * the host's own managing operation (M74, D175): a share that lets someone rename and archive the thread here lets
+       * them do it from their installation too, and the host's guards still decide on the peer's own grant.
        */
       const peerOperations = {
         read: ['messages.list', 'messages.watch'],
@@ -403,7 +404,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
-        manage: [],
+        manage: ['peers.thread.manage'],
       } satisfies Readonly<Record<Right, ReadonlyArray<string>>>
       const peerOperationsOf = (granted: ReadonlyArray<Right>): ReadonlyArray<string> => [...new Set(granted.flatMap(right => peerOperations[right]))]
 
