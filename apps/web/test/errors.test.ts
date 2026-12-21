@@ -57,6 +57,37 @@ describe('describeError', () => {
     )
   })
 
+  // Multiplayer M67: an island that calls by id (`invokeById`) gets the operation's error inside `OperationFailed`, whose
+  // own message is empty. Settings › Profiles showed only "Each listed row is shared with someone…" and no row: the
+  // reason (what still shares) was in the wrapped error, which the CLI prints and the page did not.
+  it('says the wrapped error of a call by id, then its hint, as the CLI does', () => {
+    const hint = 'Each listed row is shared with someone: revoke the invitations and share links. Then `notre sharing stop` again.'
+    const refused = {
+      _tag: 'OperationFailed',
+      operationId: 'profiles.use',
+      error: {
+        _tag: 'ProfileRefused',
+        name: 'minimal',
+        message: 'minimal is the solo set, and going back to solo failed: this installation still shares: 9 share links',
+        hint,
+      },
+      hint,
+    }
+    assert.strictEqual(
+      describeError(refused),
+      `minimal is the solo set, and going back to solo failed: this installation still shares: 9 share links — ${hint}`,
+    )
+    assert.strictEqual(
+      describeError({ _tag: 'OperationFailed', operationId: 'x.y', error: { _tag: 'XFailure', message: '', reason: 'storage' }, hint: 'retry' }),
+      'storage — retry',
+    )
+    assert.strictEqual(
+      describeError({ _tag: 'OperationFailed', operationId: 'x.y', error: 'plain', hint: 'retry' }),
+      'retry',
+      'a wrapped value with no words keeps the hint alone',
+    )
+  })
+
   it('keeps the server hint as the next step when the page has no remedy of its own', () => {
     assert.strictEqual(
       describeError(wire({ _tag: 'ProtocolError', message: 'the frame did not decode', hint: 'reload the page' })),
