@@ -1,7 +1,7 @@
 import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import type { OperationDenied } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import type { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { InvalidRecord, UnknownResource } from './errors.ts'
@@ -43,6 +43,8 @@ const decodeDraftKeyed = Schema.decodeUnknownOption(DraftKeyed)
 /** A host answer carrying a draft's summary (`drafts.open`, `.get`, `.update`, `.append`, a watch `Snapshot`), read loosely. */
 const CarriesDraft = Schema.Struct({ draft: Schema.Struct({ id: Schema.String, thread: Schema.NullOr(Schema.String) }) })
 const decodeCarriesDraft = Schema.decodeUnknownOption(CarriesDraft)
+const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
+const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
 
@@ -67,17 +69,59 @@ export interface DraftRouteOptions {
 
 /** The routes for one installation: an around per draft operation, ahead of every local guard's impl. */
 export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyArray<EachContribution> => {
-  /** Draft id → the shared thread resource it belongs to, learned from routed answers. Process-local: a page reopens first. */
+  /**
+   * Draft id → the shared thread resource it belongs to, learned from `drafts.open` answers only. Process-local: a page
+   * reopens first. Every later `drafts.*` naming the id goes to that resource's host, so a mapping is the host's word
+   * about which draft is its thread's composer, and a host must not be able to name any other: one that learned a draft
+   * id of this installation (from a thread this installation shares with it) would otherwise capture every edit and
+   * read of that draft here. `accepted` decides.
+   */
   const hosted = new Map<string, string>()
 
-  const learn = (json: Json, resource: string) => {
-    const id = Option.getOrUndefined(decodeCarriesDraft(json))?.draft.id
-    if (id === undefined || hosted.get(id) === resource) return
+  const remember = (id: string, resource: string) => {
     if (hosted.size >= rememberedDrafts) {
       const oldest = hosted.keys().next()
       if (oldest.done !== true) hosted.delete(oldest.value)
     }
     hosted.set(id, resource)
+  }
+
+  /**
+   * Whether a `drafts.open` answer from the host of `resource` may map its draft id there: the draft must be that
+   * thread's own (the thread this installation forwarded to that host), the id must not already be mapped to another
+   * thread, and it must name no draft this installation holds. The last is asked as the caller, through the local
+   * `drafts.get`: only "not found" proves the id is foreign; a draft the caller may not read, or a failed lookup, is
+   * refused too, since an id that cannot be told apart is never handed to a host.
+   */
+  const accepted = (json: Json, resource: string): Effect.Effect<boolean, never, Kernel> =>
+    Effect.gen(function* () {
+      const draft = Option.getOrUndefined(decodeCarriesDraft(json))?.draft
+      if (draft === undefined || draft.thread !== resource) return false
+      const known = hosted.get(draft.id)
+      if (known !== undefined) return known === resource
+      const kernel = yield* Kernel
+      const foreign = yield* kernel.invokeEncoded('drafts.get', { draftId: draft.id }).pipe(
+        Effect.as(false),
+        Effect.catch(error => Effect.succeed(error._tag === 'OperationFailed' && Option.isSome(decodeDraftNotFound(error.error)))),
+      )
+      if (foreign) remember(draft.id, resource)
+      return foreign
+    })
+
+  /** A host answer that names a draft it may not: the open fails, and the page keeps a composer of its own. */
+  const refusedAnswer = (operation: AnyOperation, input: unknown, resource: string) => {
+    const decode = operation.error === undefined ? undefined : Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))
+    const typed = decode?.({
+      _tag: 'DraftStorageFailure',
+      message: `the installation hosting ${resource} answered ${operation.id} with a draft that is not that thread's composer, or that this installation already knows`,
+      hint: 'the host may be misbehaving; ask its owner, and keep writing in the composer here meanwhile',
+    })
+    return typed === undefined || Option.isNone(typed)
+      ? failureOf(
+          operation,
+          input,
+        )(new InvalidRecord({ reason: `the host answered ${operation.id} with a draft it may not name`, hint: 'ask the owner of the host' }))
+      : typed.value
   }
 
   /** The resource a call routes to, or undefined to run it here. */
@@ -209,7 +253,9 @@ export const remoteDraftContributions = (options: DraftRouteOptions): ReadonlyAr
               if (absent !== undefined) return yield* Effect.fail(absent)
               const answer = yield* options.callPeer(call(resource, input)).pipe(Effect.mapError(failureOf(operation, input)))
               const json = inResourceTerms(answer, resource)
-              learn(json, resource)
+              // Only an open maps a draft id; the other answers are about a draft already mapped and teach nothing.
+              if (operation.id === draftThreadOperation && !(yield* accepted(json, resource)))
+                return yield* Effect.fail(refusedAnswer(operation, input, resource))
               return yield* decodeOutput(operation, input)(json)
             }),
         }
