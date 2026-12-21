@@ -47,6 +47,8 @@ export interface ShareLinksPluginOptions extends ShareLinksOptions {
 }
 
 const tokenPrefix = 'msl_'
+/** Both expiry choices at once: named as the command's flags and as the operation's fields, since either caller reads it. */
+const bothHint = 'Pass either --expires-in-hours or --never-expires (expiresInHours or neverExpires), not both.'
 const dayMillis = 24 * 60 * 60 * 1000
 const excerptChars = 120
 const summaryOutputTokens = 800
@@ -498,7 +500,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
       })
 
       /** Never, the hours asked for, else `defaultExpiryDays` (0: never). The caller's right to never was checked first. */
-      const expiryOf = (input: { readonly neverExpires?: true; readonly expiresInHours?: number }, at: number): number | null => {
+      const expiryOf = (input: { readonly neverExpires?: boolean; readonly expiresInHours?: number }, at: number): number | null => {
         if (input.neverExpires === true) return null
         if (input.expiresInHours !== undefined) return at + input.expiresInHours * 60 * 60 * 1000
         if (settings.defaultExpiryDays === 0) return null
@@ -518,7 +520,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           if (mode === 'live' && (scope.kind !== 'whole' || hidden.length > 0))
             return yield* failure('invalid', 'a live link always shows the whole thread', 'Use mode: snapshot to publish a range, a summary or hide messages.')
           if (input.neverExpires === true && input.expiresInHours !== undefined)
-            return yield* failure('invalid', 'a link cannot both expire and never expire', 'Pass either expiresInHours or neverExpires, not both.')
+            return yield* failure('invalid', 'a link cannot both expire and never expire', bothHint)
           if (input.neverExpires === true && !policyOf(caller).never)
             return yield* failure(
               'forbidden',
@@ -607,7 +609,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
             )
           yield* mayPublish(caller)
           if (input.neverExpires === true && input.expiresInHours !== undefined)
-            return yield* failure('invalid', 'a link cannot both expire and never expire', 'Pass either expiresInHours or neverExpires, not both.')
+            return yield* failure('invalid', 'a link cannot both expire and never expire', bothHint)
           if (input.neverExpires === true && !policyOf(caller).never)
             return yield* failure(
               'forbidden',

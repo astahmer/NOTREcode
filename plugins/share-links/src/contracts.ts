@@ -97,6 +97,20 @@ export class ShareLinksFailure extends Schema.TaggedError<ShareLinksFailure>()('
   hint: Schema.String,
 }) {}
 
+/** Hours until the link stops opening; without it, `defaultExpiryDays`. */
+const ExpiresInHours = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 })).annotate({
+  description: 'Hours until the link stops opening; without it, the Public page expiry (defaultExpiryDays).',
+})
+
+/**
+ * No expiry at all, only when `shareLinks.preview`'s `policy.never` is true. A boolean, not an optional `true`: every
+ * generated command reads an optional `true` as its confirm opt-in, so `--yes` (or a terminal's "yes") set it, and a page
+ * made with `notre share-links create` never expired (multiplayer M67, D160).
+ */
+const NeverExpires = Schema.Boolean.annotate({
+  description: 'The link never expires: the installation owner’s, or anyone’s when defaultExpiryDays is 0. Refused beside --expires-in-hours.',
+})
+
 export const shareLinksCreate = defineOperation({
   id: 'shareLinks.create',
   kind: 'mutation',
@@ -109,9 +123,8 @@ export const shareLinksCreate = defineOperation({
     mode: Schema.optionalKey(ShareLinkMode),
     /** At least 8 characters; hashed with PBKDF2-SHA256 and never stored or logged in the clear. */
     passphrase: Schema.optionalKey(Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(256))),
-    expiresInHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))),
-    /** No expiry at all: only when `shareLinks.preview`'s `policy.never` is true. */
-    neverExpires: Schema.optionalKey(Schema.Literal(true)),
+    expiresInHours: Schema.optionalKey(ExpiresInHours),
+    neverExpires: Schema.optionalKey(NeverExpires),
   }),
   output: Schema.Struct({ share: ShareLink, token: Schema.String, path: Schema.String }),
   error: ShareLinksFailure,
@@ -155,9 +168,8 @@ export const shareLinksReset = defineOperation({
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1)),
     confirm: Schema.Literal(true),
-    expiresInHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))),
-    /** No expiry at all: only when `shareLinks.preview`'s `policy.never` is true. */
-    neverExpires: Schema.optionalKey(Schema.Literal(true)),
+    expiresInHours: Schema.optionalKey(ExpiresInHours),
+    neverExpires: Schema.optionalKey(NeverExpires),
   }),
   output: Schema.Struct({ share: ShareLink, token: Schema.String, path: Schema.String }),
   error: ShareLinksFailure,
