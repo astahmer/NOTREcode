@@ -41,6 +41,7 @@ const setup = Effect.gen(function* () {
   yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_vi:*', rights: ['read'] }).pipe(withInvocation(root))
   yield* send(kernel, thread.id, root, 'retries capped at three')
   yield* send(kernel, thread.id, alice, 'agreed')
+
   return { kernel, thread: thread.id }
 })
 

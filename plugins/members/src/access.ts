@@ -226,6 +226,8 @@ const decodeArtifactMissing = Schema.decodeUnknownOption(ArtifactMissingOnTheWir
 /** One page of `messages.list` as the guest artifact guard pages through it: the messages, kept encoded, and the next cursor. */
 const MessagesPage = Schema.Struct({ messages: Schema.Array(Schema.Unknown), next: Schema.NullOr(Schema.Number) })
 const decodeMessagesPage = Schema.decodeUnknownOption(MessagesPage)
+/** The `messages.list` input that asks for one such page, after `cursor` when it is not the first. */
+type MessagesPageAsk = { readonly thread: string; readonly limit: number; readonly cursor?: number }
 
 /** The people a message names: its author and everyone it acted for (`onBehalfOf`, `chain`). Read loosely, by id alone. */
 const PersonRef = Schema.Struct({ id: Schema.String })
@@ -376,7 +378,7 @@ export const makeAccess = (options: AccessOptions) => {
       const quoted = JSON.stringify(uri)
       let cursor: number | null = null
       for (let page = 0; page < carriedPages; page++) {
-        const input: Record<string, unknown> = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
+        const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
         const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
           asLookup,
           Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
@@ -390,6 +392,7 @@ export const makeAccess = (options: AccessOptions) => {
         if (decoded.next === null) return false
         cursor = decoded.next
       }
+
       return false
     })
   }
@@ -609,36 +612,40 @@ export const makeAccess = (options: AccessOptions) => {
    * of a thread she reads carries it (`carries`), or her own thread's pictures would blank. Anyone but a guest is not
    * this guard's business: their reads are unchanged.
    */
-  const guestArtifact = (operation: string) => (input: unknown) =>
-    Effect.gen(function* () {
-      const invocation = yield* CurrentInvocation
-      if (invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation))) return Verdict.allow
-      const named = Option.getOrUndefined(decodeArtifactNamed(input))
-      if (named === undefined) return Verdict.allow
-      if (!wholeArtifactId.test(named.id.trim()))
-        return Verdict.deny(`a guest opens a file by its whole id, as a message of its thread carries it; ${named.id.trim()} is not one`)
-      const stored = yield* threadOfArtifact(named.id.trim())
-      if (stored === undefined || stored.thread === null) return Verdict.allow
-      const snapshot = yield* current
-      const thread = yield* factsOf(stored.thread)
-      const decision =
-        thread === undefined
-          ? { allowed: false as const, reason: `artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to` }
-          : decide({ snapshot, invocation, operation, right: 'read', thread, project: thread.project })
-      if (decision.allowed) return Verdict.allow
-      // Stored for another thread, the file may still be one her thread shows: the same bytes attached there again, or a
-      // fork's copy. Each thread her invitation lets her read is asked, and only a message she can read there counts.
-      const subject = subjectOf(invocation)
-      for (const [threadId, setting] of snapshot.threads) {
-        if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) continue
-        const facts = yield* factsOf(threadId)
-        if (facts === undefined) continue
-        if (!decide({ snapshot, invocation, operation, right: 'read', thread: facts, project: facts.project }).allowed) continue
-        if (yield* carries(threadId, stored.uri)) return Verdict.allow
-      }
+  const guestArtifact =
+    (operation: string) =>
+    <I>(input: I) =>
+      Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation))) return Verdict.allow
+        const named = Option.getOrUndefined(decodeArtifactNamed(input))
+        if (named === undefined) return Verdict.allow
+        if (!wholeArtifactId.test(named.id.trim()))
+          return Verdict.deny(`a guest opens a file by its whole id, as a message of its thread carries it; ${named.id.trim()} is not one`)
+        const stored = yield* threadOfArtifact(named.id.trim())
+        if (stored === undefined || stored.thread === null) return Verdict.allow
+        const snapshot = yield* current
+        const thread = yield* factsOf(stored.thread)
+        const decision =
+          thread === undefined
+            ? { allowed: false as const, reason: `artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to` }
+            : decide({ snapshot, invocation, operation, right: 'read', thread, project: thread.project })
+        if (decision.allowed) return Verdict.allow
+        // Stored for another thread, the file may still be one her thread shows: the same bytes attached there again, or a
+        // fork's copy. Each thread her invitation lets her read is asked, and only a message she can read there counts.
+        const subject = subjectOf(invocation)
+        for (const [threadId, setting] of snapshot.threads) {
+          if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) continue
+          const facts = yield* factsOf(threadId)
+          if (facts === undefined) continue
+          if (!decide({ snapshot, invocation, operation, right: 'read', thread: facts, project: facts.project }).allowed) continue
+          if (yield* carries(threadId, stored.uri)) return Verdict.allow
+        }
 
-      return Verdict.deny(decision.reason)
-    }).pipe(Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))))
+        return Verdict.deny(decision.reason)
+      }).pipe(
+        Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))),
+      )
 
   /** `<thread> <participant>` pairs a message or a comment of that thread was found to name: a thread's authors only grow. */
   const authored = new Map<string, true>()
@@ -672,31 +679,37 @@ export const makeAccess = (options: AccessOptions) => {
         id: string,
       ) => setting.grants.some(grant => grant.rights.includes('read') && Policy.grantHolds(snapshot, grant.participant, id))
       const readable: Array<string> = []
-      for (const [threadId, setting] of snapshot.threads) {
-        if (missing().length === 0) break
-        if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) continue
-        const facts = yield* factsOf(threadId)
-        if (facts === undefined) continue
-        if (!decide({ snapshot, invocation, operation: 'threads.get', right: 'read', thread: facts, project: facts.project }).allowed) continue
-        readable.push(facts.id)
-        for (const id of missing()) {
-          const member =
-            Policy.enforced(snapshot) &&
-            snapshot.memberships.some(row => row.participant === id && !teams.has(row.org)) &&
-            Policy.decide({
-              snapshot,
-              subject: id,
-              installationOwners: options.installationOwners,
-              operation: 'threads.get',
-              right: 'read',
-              thread: facts,
-              project: facts.project,
-              defaultVisibility: options.defaultVisibility,
-            }).allowed
-          if (id === facts.createdBy || options.installationOwners.has(id) || holdsReadThere(setting, id) || member || authored.has(`${facts.id} ${id}`))
-            seen.add(id)
-        }
-      }
+      // One thread after the other, in the snapshot's order: once every id is found, the threads left are not read.
+      yield* Effect.forEach(
+        snapshot.threads,
+        ([threadId, setting]) =>
+          Effect.gen(function* () {
+            if (missing().length === 0) return
+            if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) return
+            const facts = yield* factsOf(threadId)
+            if (facts === undefined) return
+            if (!decide({ snapshot, invocation, operation: 'threads.get', right: 'read', thread: facts, project: facts.project }).allowed) return
+            readable.push(facts.id)
+            for (const id of missing()) {
+              const member =
+                Policy.enforced(snapshot) &&
+                snapshot.memberships.some(row => row.participant === id && !teams.has(row.org)) &&
+                Policy.decide({
+                  snapshot,
+                  subject: id,
+                  installationOwners: options.installationOwners,
+                  operation: 'threads.get',
+                  right: 'read',
+                  thread: facts,
+                  project: facts.project,
+                  defaultVisibility: options.defaultVisibility,
+                }).allowed
+              if (id === facts.createdBy || options.installationOwners.has(id) || holdsReadThere(setting, id) || member || authored.has(`${facts.id} ${id}`))
+                seen.add(id)
+            }
+          }),
+        { discard: true },
+      )
       const now = yield* Clock.currentTimeMillis
       const kernel = yield* Kernel
       // M54: a person of another installation is in the thread through the share this one signed them (their key is
@@ -717,7 +730,7 @@ export const makeAccess = (options: AccessOptions) => {
       const absentKey = (id: string) => `${subject} ${id}`
       const looked = new Set(missing().filter(id => (absent.get(absentKey(id)) ?? 0) <= now))
       const unfound = () => missing().filter(id => looked.has(id))
-      const people = <A>(operation: string, thread: string, decode: (output: unknown) => Option.Option<A>) =>
+      const people = <A>(operation: string, thread: string, decode: (output: Schema.Json) => Option.Option<A>) =>
         kernel.invokeEncoded(operation, { thread }).pipe(
           asLookup,
           Effect.map(output => Option.getOrUndefined(decode(output))),
@@ -740,7 +753,7 @@ export const makeAccess = (options: AccessOptions) => {
       for (const thread of readable) {
         let cursor: number | null = null
         for (let page = 0; page < carriedPages && unfound().length > 0; page++) {
-          const input: Record<string, unknown> = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
+          const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
           const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
             asLookup,
             Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
@@ -757,6 +770,7 @@ export const makeAccess = (options: AccessOptions) => {
           cursor = decoded.next
         }
       }
+
       for (const id of unfound()) remember(absent, absentKey(id), now + absentMillis)
       return (id: string) => id === subject || seen.has(profileKey(id))
     })
@@ -771,9 +785,10 @@ export const makeAccess = (options: AccessOptions) => {
     Effect.flatMap(current, snapshot => guestSees({ snapshot, invocation, ids })).pipe(Effect.orElseSucceed(() => (id: string) => id === subjectOf(invocation)))
 
   /** `participants.get`: a guest reads itself and the people of its threads; anyone else is refused, as not one of them. */
-  const guestProfile = (input: unknown) =>
+  const guestProfile = <I>(input: I) =>
     Effect.gen(function* () {
       const invocation = yield* guestCall
+
       if (invocation === undefined) return Verdict.allow
       const named = Option.getOrUndefined(decodeProfileNamed(input))?.participant
       if (named === undefined) return Verdict.allow
@@ -789,13 +804,14 @@ export const makeAccess = (options: AccessOptions) => {
    * keeps its order and length and a view never breaks on one unknown id: the name, picture, color and nickname the
    * person chose stay here. An answer the guard cannot read answers no profile.
    */
-  const guestProfiles = <O>(output: O, input: unknown) =>
+  const guestProfiles = <O, I>(output: O, input: I) =>
     Effect.gen(function* () {
       const invocation = yield* guestCall
       if (invocation === undefined) return output
       const answer = Option.getOrUndefined(decodeProfilesAnswer(output))
       if (answer === undefined) return { profiles: [] }
       const sees = yield* guestScope(invocation, Option.getOrUndefined(decodeProfileIds(input))?.ids ?? [])
+
       return {
         profiles: answer.profiles.map(profile =>
           typeof profile['participant'] === 'string' && sees(profile['participant'])
@@ -827,6 +843,7 @@ export const makeAccess = (options: AccessOptions) => {
       const ids = Option.getOrUndefined(decodeProfileIds(input))?.ids
       if (fields === undefined || ids === undefined) return input
       const sees = yield* guestScope(invocation, ids)
+
       return { ...fields, ids: ids.filter(sees) }
     })
 

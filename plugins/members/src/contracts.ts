@@ -162,8 +162,7 @@ export const ProjectRule = Schema.Struct({
 export type ProjectRule = typeof ProjectRule.Type
 
 /** Where one entry of a thread's access comes from (D72). */
-export const AccessSource = Schema.Literals(['owner', 'grant', 'invitation', 'organization', 'project-rule'])
-export type AccessSource = typeof AccessSource.Type
+const AccessSource = Schema.Literals(['owner', 'grant', 'invitation', 'organization', 'project-rule'])
 
 export const AccessEntry = Schema.Struct({
   /** A participant id, an invitation's `guest:<id>:*` pattern, or `org:<id>` for every member of an organization. */

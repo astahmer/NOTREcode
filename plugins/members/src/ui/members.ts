@@ -415,12 +415,12 @@ const isOperationPattern = Schema.is(OperationPattern)
  * reader learns what is wrong while typing instead of from a refusal after Save. Patterns are split on commas, spaces
  * or new lines and deduplicated, the way someone pastes a list.
  */
-export const roleDraft = (input: { readonly name: string; readonly operations: string; readonly roles: ReadonlyArray<Role> }): RoleDraft => {
+const roleDraft = (input: { readonly name: string; readonly operations: string; readonly roles: ReadonlyArray<Role> }): RoleDraft => {
   const name = input.name.trim()
   const operations = [...new Set(input.operations.split(/[\s,]+/u).filter(pattern => pattern !== ''))]
   if (name === '' && input.operations.trim() === '') return { _tag: 'Empty' }
   if (!isRoleName(name)) return { _tag: 'Invalid', problem: 'A role name is 1 to 40 lowercase letters, digits or dashes, starting with a letter.' }
-  const builtin = (builtinRoles as ReadonlyArray<string>).includes(name) || input.roles.some(role => role.builtin && role.name === name)
+  const builtin = builtinRoles.some(role => role === name) || input.roles.some(role => role.builtin && role.name === name)
   if (builtin) return { _tag: 'Invalid', problem: `${name} is a built-in role and cannot be changed: pick another name.` }
   if (operations.length === 0) return { _tag: 'Invalid', problem: 'List at least one operation pattern, such as messages.list or runs.*' }
   const wrong = operations.filter(pattern => !isOperationPattern(pattern))
@@ -552,14 +552,12 @@ const chosenRole = (roles: ReadonlyArray<Role>, wanted: string): string =>
  * What a role may call, in one short phrase: `*` is every operation, a handful of patterns reads as itself, and a long
  * built-in list (a viewer's every read) is counted, since the names would push a phone's table sideways.
  */
-export const operationsLabel = (operations: ReadonlyArray<string>): string =>
-  operations.includes('*')
-    ? 'Every operation'
-    : operations.length === 0
-      ? 'No operation'
-      : operations.length <= 3
-        ? operations.join(', ')
-        : `${operations.length} operations`
+const operationsLabel = (operations: ReadonlyArray<string>): string => {
+  if (operations.includes('*')) return 'Every operation'
+  if (operations.length === 0) return 'No operation'
+  if (operations.length <= 3) return operations.join(', ')
+  return `${operations.length} operations`
+}
 
 /**
  * An invitation someone could still use at `now`: not accepted, not revoked, not past its expiry. The server refuses an
@@ -826,7 +824,14 @@ const createForm = MembersDef.fragment((h, model: MembersModel) =>
 const isTeam = (model: MembersModel) => model.orgs.some(org => org.id === model.org && org.team !== undefined)
 
 /** How an organization reads in the picker: a team says so, since its members are the roster's, not this section's. */
-export const orgLabel = (org: Org) => (org.team === undefined ? org.id : `${org.name === '' ? org.id : org.name} · team`)
+const orgLabel = (org: Org) => (org.team === undefined ? org.id : `${org.name === '' ? org.id : org.name} · team`)
+
+/** The members island's pure readings: the role form's check and the labels its tables and pickers show. */
+export class MembersView {
+  static readonly roleDraft = roleDraft
+  static readonly operationsLabel = operationsLabel
+  static readonly orgLabel = orgLabel
+}
 
 /** A read that never answered: nothing here can say whether membership is on, so the one action asks it again. */
 const checkAgain = MembersDef.fragment(h =>
