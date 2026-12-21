@@ -1,6 +1,6 @@
-import { verifyInteractionSignature } from '@notrecode/chat-discord/signature'
+import { verifyInteractionSignature } from '@notrecode/chat-relay/discord-signature'
 import { Effect, Schema } from 'effect'
-import { RelayCommand, type RelayComponent } from '@notrecode/chat-discord/relay-wire'
+import { RelayCommand, type RelayComponent } from '@notrecode/chat-relay/relay-wire'
 
 /** Discord's interaction types this endpoint answers. */
 const ping = 1

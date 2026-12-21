@@ -1,6 +1,9 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
-import { ChatBridgeConfig, plainHttpRelayProblem, slackUnconfiguredHint, unconfiguredHint } from '@notrecode/chat-bridge/config'
+import { ChatBridgeConfig, slackUnconfiguredHint, unconfiguredHint } from '@notrecode/chat-bridge/config'
 import type { ChatAdapter, ChatDelivery } from '@notrecode/chat-bridge/contracts'
+import type { RelayPeer } from '@notrecode/chat-relay/relay-peer'
+import { plainHttpRelayProblem } from '@notrecode/chat-relay/relay-url'
+import type { RoutedHub } from '@notrecode/chat-relay/routed-hub'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { SyncSqlite } from '@notrecode/storage/sync-sqlite'
@@ -147,6 +150,10 @@ type Loaded = {
   /** Each listed platform's package, loaded with the bridge as before so a broken one fails the load, not a call. */
   readonly slack: Awaited<ReturnType<typeof loadPlugin<'@notrecode/chat-slack'>>> | undefined
   readonly discord: Awaited<ReturnType<typeof loadPlugin<'@notrecode/chat-discord'>>> | undefined
+  /** The shared routing Discord and Slack use together (M70), loaded with Discord, whose adapter already holds it. */
+  readonly routing:
+    | { readonly hub: typeof import('@notrecode/chat-relay/routed-hub'); readonly peer: typeof import('@notrecode/chat-relay/relay-peer') }
+    | undefined
   /** The router's driver (M60), loaded only by a server that holds the Gateway and routes for others. */
   readonly syncSqlite: typeof import('@notrecode/storage/sync-sqlite') | undefined
 }
@@ -171,18 +178,16 @@ const routerOf = Effect.fn('chat-bridge router open')(function* (loaded: Loaded,
     )
 })
 
-type DiscordPlugin = NonNullable<Loaded['discord']>
-
 /**
  * What Discord and Slack share when one installation routes both across servers (M70, D166 PROPOSED): the hub (one
  * router, one loop, one relay route) on the server holding the Gateway and Slack's Request URL, or one pull loop on a
  * server pulling both from that hub.
  */
 type Shared =
-  | { readonly _tag: 'Hub'; readonly hub: Effect.Success<ReturnType<DiscordPlugin['makeRoutedHub']>> }
+  | { readonly _tag: 'Hub'; readonly hub: RoutedHub }
   | {
       readonly _tag: 'Peer'
-      readonly peer: Effect.Success<ReturnType<DiscordPlugin['makeRelayPeer']>>
+      readonly peer: RelayPeer
       readonly relay: { readonly url: string; readonly token: Redacted.Redacted<string>; readonly routed: { readonly id: string; readonly priority: number } }
     }
 
@@ -201,9 +206,9 @@ const isHubRoute = (url: string) => {
  * Discord routed on its own, Slack on this one server.
  */
 const sharedOf = Effect.fn('chat-bridge shared routing')(function* (config: ChatBridgeConfig, loaded: Loaded) {
-  const discord = loaded.discord
+  const routing = loaded.routing
   const both = loaded.slack !== undefined && config.discordGuild !== undefined && config.discordChannel !== undefined && config.slackChannel !== undefined
-  if (discord === undefined || !both || config.routing !== 'routed') return Effect.succeed<Shared | undefined>(undefined)
+  if (routing === undefined || !both || config.routing !== 'routed') return Effect.succeed<Shared | undefined>(undefined)
   const secrets = yield* Secrets
   const instance = yield* instanceOf
   const pulls = config.transport === 'relay'
@@ -217,12 +222,12 @@ const sharedOf = Effect.fn('chat-bridge shared routing')(function* (config: Chat
       const routed = relay.transport.routed
       // A Worker relays Discord only: Slack stays on this server, as before M70.
       if (routed === undefined || !isHubRoute(relay.transport.url)) return Option.some(undefined)
-      const peer = yield* discord.makeRelayPeer({ url: relay.transport.url, token: relay.transport.token, routed, platforms: ['discord', 'slack'] })
+      const peer = yield* routing.peer.makeRelayPeer({ url: relay.transport.url, token: relay.transport.token, routed, platforms: ['discord', 'slack'] })
       return Option.some<Shared>({ _tag: 'Peer', peer, relay: { url: relay.transport.url, token: relay.transport.token, routed } })
     }
     const options = yield* hubOf(config, router, instance)
     if (options === undefined) return Option.some(undefined)
-    return yield* discord.makeRoutedHub({ options, platforms: ['discord', 'slack'] }).pipe(
+    return yield* routing.hub.makeRoutedHub({ options, platforms: ['discord', 'slack'] }).pipe(
       Effect.map(hub => Option.some<Shared>({ _tag: 'Hub', hub })),
       Effect.catchTag('HubStoreFailed', error =>
         Effect.as(
@@ -436,11 +441,14 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       // M60: only a server hearing the platform and routing for other servers keeps a router, so only it loads the driver:
       // Discord's Gateway holder, or (M66) the Slack server its Request URL reaches when Slack is the one platform.
       const routes = (platforms.includes('discord') || platforms.length === 1) && (config.transport ?? 'gateway') === 'gateway' && config.routing === 'routed'
-      const [slack, discord, syncSqlite] = await Promise.all([
+      const [slack, discord, routing, syncSqlite] = await Promise.all([
         platforms.includes('slack') ? loadPlugin('@notrecode/chat-slack') : undefined,
         platforms.includes('discord') ? loadPlugin('@notrecode/chat-discord') : undefined,
+        platforms.includes('discord')
+          ? Promise.all([import('@notrecode/chat-relay/routed-hub'), import('@notrecode/chat-relay/relay-peer')]).then(([hub, peer]) => ({ hub, peer }))
+          : undefined,
         routes ? import('@notrecode/storage/sync-sqlite') : undefined,
       ])
-      return [bridgeOn(platforms, config, { bridge, fetchClient: fetchClient.layer, slack, discord, syncSqlite })]
+      return [bridgeOn(platforms, config, { bridge, fetchClient: fetchClient.layer, slack, discord, routing, syncSqlite })]
     },
   })

@@ -10,7 +10,7 @@
     "dev": "wrangler dev --port 0"
   },
   "dependencies": {
-    "@notrecode/chat-discord": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

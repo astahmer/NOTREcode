@@ -1,4 +1,4 @@
-import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-discord/message'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-relay/discord-message'
 import { Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { BucketState, PolledMessage } from './schedule.ts'

@@ -8,11 +8,11 @@ import {
   type ChatInbound,
   type ChatPressAnswer,
 } from '@notrecode/chat-bridge/contracts'
-import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from '@notrecode/chat-discord/relay'
-import type { RelayPeer } from '@notrecode/chat-discord/relay-peer'
-import type { HubOptions } from '@notrecode/chat-discord/relay-serve'
-import type { WatchedPlace } from '@notrecode/chat-discord/relay-wire'
-import { makeRoutedHub, type RoutedHub } from '@notrecode/chat-discord/routed-hub'
+import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from '@notrecode/chat-relay/relay'
+import type { RelayPeer } from '@notrecode/chat-relay/relay-peer'
+import type { HubOptions } from '@notrecode/chat-relay/relay-serve'
+import type { WatchedPlace } from '@notrecode/chat-relay/relay-wire'
+import { makeRoutedHub, type RoutedHub } from '@notrecode/chat-relay/routed-hub'
 import { Cause, Clock, Deferred, Duration, Effect, Option, Queue, Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SlackEvents, type SlackMessageEvent } from './events.ts'
@@ -57,8 +57,6 @@ export interface SlackRelay {
   /** How long an empty pull waits before the next; two seconds by default. */
   readonly pullIntervalMs?: number | undefined
 }
-
-export type { HubOptions, HubSql } from '@notrecode/chat-discord/relay-serve'
 
 /** How long a person's name and picture are kept before `users.info` is asked again: a rename shows within minutes. */
 const personTtlMs = 10 * 60_000

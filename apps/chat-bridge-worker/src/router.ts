@@ -1,5 +1,5 @@
 /**
- * The router lives in `@notrecode/chat-discord` since M60: the Worker's Durable Object and a NOTREcode server holding the
+ * The router lives in `@notrecode/chat-relay` (in `@notrecode/chat-discord` from M60): the Worker's Durable Object and a NOTREcode server holding the
  * Gateway for several servers (D146 PROPOSED) run the same rules over their own SQLite.
  */
-export { type Route, Router } from '@notrecode/chat-discord/router'
+export { type Route, Router } from '@notrecode/chat-relay/router'

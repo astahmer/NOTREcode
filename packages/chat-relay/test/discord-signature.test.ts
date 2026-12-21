@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
-import { verifyInteractionSignature } from '../src/signature.ts'
+import { verifyInteractionSignature } from '@notrecode/chat-relay/discord-signature'
 
 const crypto = Signature.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
 const utf8 = new TextEncoder()

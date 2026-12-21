@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/chat-relay",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./discord-message": "./src/discord-message.ts",
+    "./discord-signature": "./src/discord-signature.ts",
+    "./relay": "./src/relay.ts",
+    "./relay-peer": "./src/relay-peer.ts",
+    "./relay-serve": "./src/relay-serve.ts",
+    "./relay-url": "./src/relay-url.ts",
+    "./relay-wire": "./src/relay-wire.ts",
+    "./routed-hub": "./src/routed-hub.ts",
+    "./router": "./src/router.ts"
+  },
+  "dependencies": {
+    "@notrecode/runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  }
+}

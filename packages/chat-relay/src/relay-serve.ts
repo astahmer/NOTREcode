@@ -1,4 +1,3 @@
-import type { ChatDeliveryAnswer, ChatHubRequest } from '@notrecode/chat-bridge/contracts'
 import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { Clock, Effect, Redacted, Ref, Schema } from 'effect'
 import type { RoutedIdentity } from './relay.ts'
@@ -11,8 +10,27 @@ import { Router, type RouterSql } from './router.ts'
  * (`apps/chat-bridge-worker/src/object.ts`'s `fetch`) from the same router, so a peer pulls either without knowing which.
  */
 
+/**
+ * One request another server sent the relay route (`HubRequest` of `@notrecode/chat-bridge/contracts`): `path` is
+ * relative to the route (`/relay`, `/relay/events`, `/relay/status`), the bearer token is checked here.
+ */
+interface HubRequest {
+  readonly method: string
+  readonly path: string
+  readonly query: Readonly<Record<string, string>>
+  readonly authorization?: string | undefined
+  readonly body: string
+}
+
+/** What the relay route answers (`HubAnswer` of `@notrecode/chat-bridge/contracts`). */
+interface HubAnswer {
+  readonly status: number
+  readonly body: string
+  readonly contentType: 'application/json' | 'text/plain'
+}
+
 /** The router's SQLite, with a transaction so a route and its enqueue land together (`@notrecode/storage/sync-sqlite`). */
-export type HubSql = RouterSql & { readonly transaction: <A>(body: () => A) => A }
+type HubSql = RouterSql & { readonly transaction: <A>(body: () => A) => A }
 
 export interface HubOptions {
   readonly sql: HubSql
@@ -49,7 +67,7 @@ type RelayAnswer =
       readonly routed: ReturnType<typeof Router.servers>
     }
 
-const json = (status: number, value: RelayAnswer): ChatDeliveryAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
+const json = (status: number, value: RelayAnswer): HubAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
 
 /** One router call in a transaction; a failure carries its repair and leaves the event to be handled locally. */
 const hubStore =
@@ -88,7 +106,7 @@ const serveRelay =
     /** Whether every event names its platform (a hub routing several), or only Slack's (Discord's stay as the Worker sends them). */
     readonly tagAll?: boolean
   }) =>
-  (request: ChatHubRequest): Effect.Effect<ChatDeliveryAnswer> =>
+  (request: HubRequest): Effect.Effect<HubAnswer> =>
     Effect.gen(function* () {
       const { sql } = input.options
       const self = input.options.server.id
@@ -120,7 +138,7 @@ const serveRelay =
           return event._tag === 'None' ? [] : [encodeRelayEvent({ ...tagged(event.value), seq: row.seq })]
         })
         const tail = pulled.moved.length === 0 ? '' : `,"moved":${JSON.stringify(pulled.moved)}`
-        return { status: 200, body: `{"events":[${events.join(',')}]${tail}}`, contentType: 'application/json' } satisfies ChatDeliveryAnswer
+        return { status: 200, body: `{"events":[${events.join(',')}]${tail}}`, contentType: 'application/json' } satisfies HubAnswer
       }
       if (request.path === '/relay/status' && request.method === 'GET') {
         const online = yield* onlineAt({ sql, self, presenceMs: input.options.presenceMs ?? pullPresenceMs })(at)

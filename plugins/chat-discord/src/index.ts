@@ -1,5 +1,3 @@
 export * from './gateway.ts'
 export * from './rest.ts'
 export * from './adapter.ts'
-export * from './routed-hub.ts'
-export * from './relay-peer.ts'

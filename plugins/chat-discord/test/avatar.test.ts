@@ -4,7 +4,7 @@ import type { ChatInbound } from '@notrecode/chat-bridge/contracts'
 import { Effect, Layer, Queue, Redacted } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
-import { DiscordAuthor } from '../src/message.ts'
+import { DiscordAuthor } from '@notrecode/chat-relay/discord-message'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 import { fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 

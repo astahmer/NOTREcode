@@ -352,9 +352,9 @@ importers:
 
   apps/chat-bridge-worker:
     dependencies:
-      '@notrecode/chat-discord':
+      '@notrecode/chat-relay':
         specifier: workspace:*
-        version: link:../../plugins/chat-discord
+        version: link:../../packages/chat-relay
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -389,6 +389,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../../plugins/chat-discord
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../../../packages/chat-relay
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -1331,6 +1334,27 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
 
+  packages/chat-relay:
+    dependencies:
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  packages/chat-relay/test:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   packages/cli-plugin:
     dependencies:
       '@notrecode/kernel':
@@ -1634,6 +1658,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../plugins/chat-discord
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../chat-relay
       '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:../../plugins/chat-slack
@@ -3910,6 +3937,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:..
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../../../packages/chat-relay
       '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:../../chat-slack
@@ -3949,9 +3979,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../chat-bridge
-      '@notrecode/runtime-contracts':
+      '@notrecode/chat-relay':
         specifier: workspace:*
-        version: link:../../packages/runtime-contracts
+        version: link:../../packages/chat-relay
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3970,6 +4000,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:..
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../../../packages/chat-relay
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -3982,9 +4015,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../chat-bridge
-      '@notrecode/chat-discord':
+      '@notrecode/chat-relay':
         specifier: workspace:*
-        version: link:../chat-discord
+        version: link:../../packages/chat-relay
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -4000,6 +4033,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../chat-bridge
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../../../packages/chat-relay
       '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:..

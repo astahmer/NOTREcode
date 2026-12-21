@@ -3,13 +3,13 @@ import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, Subscripti
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { DiscordGateway } from './gateway.ts'
-import { DiscordAuthor } from './message.ts'
+import { DiscordAuthor } from '@notrecode/chat-relay/discord-message'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
-import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
-import type { RelayPeer } from './relay-peer.ts'
-import type { HubOptions } from './relay-serve.ts'
-import { makeRoutedHub, type RoutedHub } from './routed-hub.ts'
-import type { RelayEvent, WatchedPlace } from './relay-wire.ts'
+import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from '@notrecode/chat-relay/relay'
+import type { RelayPeer } from '@notrecode/chat-relay/relay-peer'
+import type { HubOptions } from '@notrecode/chat-relay/relay-serve'
+import { makeRoutedHub, type RoutedHub } from '@notrecode/chat-relay/routed-hub'
+import type { RelayEvent, WatchedPlace } from '@notrecode/chat-relay/relay-wire'
 import { makeDiscordRest, type SlashCommand } from './rest.ts'
 
 /** `chat-bridge.transport: relay`: Discord reaches this server through the Cloudflare object instead of a Gateway socket. */
@@ -99,8 +99,6 @@ const slashCommands: ReadonlyArray<SlashCommand> = [
   type: 1,
   options: [{ name: command.name, description: command.description, type: 3, required: true, autocomplete: true }],
 }))
-
-export type { HubOptions, HubSql } from './relay-serve.ts'
 
 export interface DiscordChatAdapter extends ChatAdapter {
   /** Every connection state from now on, starting with the current one. */

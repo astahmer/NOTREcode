@@ -9,6 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
     "@notrecode/chat-slack": "workspace:*",
     "@notrecode/chat-slack-test": "workspace:*",
     "@notrecode/kernel": "workspace:*",
