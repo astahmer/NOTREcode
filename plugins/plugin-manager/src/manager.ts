@@ -1105,6 +1105,29 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       })
     })
 
+  /**
+   * A built-in's `writeProblems` (M67, D161), as `config set` checks them: this path writes the same
+   * `plugins.builtin.<id>.config` without the config service, so without it `plugins configure chat-bridge` still took a
+   * plain-http relay address. Only a field this write changes is refused, so a value the file already held stays
+   * configurable around.
+   */
+  const refuseWriteProblems = (known: Known, file: string, config: Schema.Json) =>
+    Effect.gen(function* () {
+      const problemsOf = known.builtin?.writeProblems
+      if (problemsOf === undefined) return
+      const previous = Store.pluginSettings(yield* readFile(file), 'builtin', known.id)['config']
+      const before = isJsonObject(previous) ? previous : {}
+      const next = isJsonObject(config) ? config : {}
+      const written = problemsOf(config).find(problem => JSON.stringify(before[problem.field]) !== JSON.stringify(next[problem.field]))
+      if (written === undefined) return
+      return yield* new PluginConfigInvalid({
+        id: known.id,
+        issues: [{ path: written.field, message: written.message }],
+        message: `${known.id}.${written.field} ${written.message}`,
+        hint: written.hint,
+      })
+    })
+
   const configure = (input: { readonly id: string; readonly config: Schema.Json | null; readonly scope?: ConfigScope | undefined }) =>
     Effect.gen(function* () {
       const collected = yield* collect
@@ -1112,6 +1135,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       yield* toggleable(known)
       if (input.config !== null) yield* validateConfig(known, input.config)
       const file = yield* scopeFile(input.scope)
+      if (input.config !== null) yield* refuseWriteProblems(known, file, input.config)
       const result = yield* transact({ edits: [settingEdit({ file, known, key: 'config', value: input.config ?? undefined })] })
 
       return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }

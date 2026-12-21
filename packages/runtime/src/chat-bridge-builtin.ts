@@ -19,10 +19,10 @@ import { Secrets } from './secrets.ts'
  * heard through the Events API on `/chat-bridge/events/slack` and posted to with the bot token; with
  * `chat-bridge.platforms: [discord, slack]` (M59, D145 PROPOSED) both at once.
  */
-/** The repair for a plain-http relay address (D159), given at load and, since M67, when the address is written. */
 /** The one field a write is checked for (D161); the rest of the config is the Schema's to decode. */
 const RelayField = Schema.Struct({ relayUrl: Schema.optionalKey(Schema.String) })
 
+/** The repair for a plain-http relay address (D159), given at load and, since M67, when the address is written. */
 const plainHttpHint =
   'Put https in front of that server, then `notre config set chat-bridge.relayUrl https://<that server>/chat-bridge/relay` and restart `notre serve`.'
 
