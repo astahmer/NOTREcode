@@ -394,6 +394,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const remove = (id: string) =>
     Effect.all([
       sql`DELETE FROM ai_accounts_model_settings WHERE account_id = ${id}`,
+      sql`DELETE FROM ai_accounts_catalogs WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_sticky WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_state WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_aliases WHERE account_id = ${id}`,
@@ -421,6 +422,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       if (yield* hasTable(sql, 'ai_provision_receipts')) yield* sql`UPDATE ai_provision_receipts SET account = ${into} WHERE account = ${from}`
       // An account in use keeps being used: the kept id is enabled when either was.
       yield* sql`UPDATE ai_accounts SET enabled = MAX(enabled, (SELECT enabled FROM ai_accounts WHERE id = ${from})) WHERE id = ${into}`
+      yield* sql`DELETE FROM ai_accounts_catalogs WHERE account_id = ${from}`
       yield* sql`DELETE FROM ai_accounts_state WHERE account_id = ${from}`
       yield* sql`DELETE FROM ai_accounts WHERE id = ${from}`
       yield* sql`UPDATE ai_accounts_aliases SET account_id = ${into} WHERE account_id = ${from}`

@@ -110,6 +110,7 @@ import { homesDoctor, mergeHomes } from './merge-homes.ts'
 import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { SessionCarry } from './session-carry.ts'
 import { makeStore, migrations } from './store.ts'
+import { catalogMigrations, makeCatalogStore } from './catalog-store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
 import { adoptRuntimes } from './adopt-runtimes.ts'
@@ -236,7 +237,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({
         plugin: 'ai-accounts',
-        migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations, ...probeMigrations],
+        migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations, ...probeMigrations, ...catalogMigrations],
       })
       // The probe cache lives in the installation database, so `notre doctor` and `notre harness versions` answer from
       // what an earlier process read instead of spawning every CLI again.
@@ -661,9 +662,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       /**
        * Each CLI profile's model catalog, recorded with the time it was read. Only `agents.list { includeModels: true }`
        * (through `agent.external.models`) starts a read; a turn's lease filter reads this record and never starts a
-       * process, so routing stays off the discovery path and an idle CLI is never spawned behind a turn.
+       * process, so routing stays off the discovery path and an idle CLI is never spawned behind a turn. A discovered
+       * catalog is stored too, so a plugin reload or a restart starts from it (`restored`) instead of the kept ids.
        */
-      const catalogs = yield* Ref.make<Readonly<Record<string, { readonly reading: CatalogReading; readonly at: number }>>>({})
+      const catalogStore = makeCatalogStore(sql)
+      const catalogs = yield* Ref.make<Readonly<Record<string, { readonly reading: CatalogReading; readonly at: number; readonly restored?: boolean }>>>(
+        Object.fromEntries((yield* catalogStore.all).map(({ kind, accountId, reading, at }) => [`${kind}:${accountId}`, { reading, at, restored: true }])),
+      )
       const catalogTtl = decoded.catalogTtlMs ?? 10 * minute
       const catalogTimeout = decoded.catalogTimeoutMs ?? 5_000
       const localRunner = CliRunners.local(yield* ChildProcessSpawner.ChildProcessSpawner)
@@ -741,6 +746,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             timeout: catalogTimeout,
           })
           yield* Ref.update(catalogs, current => ({ ...current, [key]: { reading, at: now } }))
+          yield* catalogStore
+            .put({ accountId: account.id, reading, at: now })
+            .pipe(Effect.catch(cause => Effect.logDebug('the model catalog was read but not stored; a reload reads it again', cause)))
 
           return reading
         })
@@ -933,9 +941,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   : Object.entries(yield* Ref.get(catalogs))
                       // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
                       // the aliases a CLI documents) says what an installation can name, not what a profile cannot run, and
-                      // an alias never matches an exact id (`opus` against `claude-opus-4-1`).
+                      // an alias never matches an exact id (`opus` against `claude-opus-4-1`). A restored reading may predate
+                      // a CLI update, so it fills the picker but drops nobody.
                       .filter(
                         ([key, entry]) =>
+                          entry.restored !== true &&
                           entry.reading.state === 'discovered' &&
                           key.startsWith(`${kind}:`) &&
                           entry.reading.ids.length > 0 &&
