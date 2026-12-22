@@ -4,6 +4,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { ModelPicker } from '@notrecode/models/ui/picker'
+import { IslandEvents } from '@notrecode/web-plugin'
 import type { Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
 import type { EvalRoutes } from '@notrecode/evals/contracts'
 import { ArenaMessage, ArenaNoDeps, EstimateMatch, LoadArena, LoadBoard, OpenMatch, PlayMatch, ReadRoutes, RememberLineup } from '../src/ui/arena.ts'
@@ -108,6 +110,12 @@ const routes: EvalRoutes = {
     { id: 'openai/unset', provider: 'openai', available: false, price: { inputPerMillion: 1, outputPerMillion: 1 } },
   ],
 }
+/** What the composer's picker reports for a pick on an arena row. */
+const applied = (pick: { readonly agent?: string; readonly model: string; readonly account?: string }) =>
+  IslandEvents.RunCommand({
+    command: 'picker.applied',
+    input: { agent: pick.agent ?? '', model: pick.model, effort: '', account: pick.account ?? '', accountName: pick.account ?? '' },
+  })
 const quote = { tasks: ['notes'], runs: 6, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] }
 
 describe('Skill arena on Effect UI', () => {
@@ -311,8 +319,6 @@ describe('Skill arena on Effect UI', () => {
         .toHaveValue('none')
         .expect(Locator.attr('data-arena-repeats', '5'))
         .toHaveAttribute('aria-checked', 'true')
-        .expect(Locator.attr('data-arena-pick', 'agent:opencode-go/deepseek-v4.1-flash'))
-        .toBeAbsent()
         .expect(Locator.attr('data-arena-worst', ''))
         .toHaveText(/^At most \$5\.00 a task \(2 sides × 5 repeats × \$0\.50\), plus up to \$1\.00 for the judge\. Estimate counts the tasks\.$/)
     }),
@@ -401,8 +407,8 @@ describe('Skill arena on Effect UI', () => {
         .click(Locator.attr('data-arena-new', ''))
         .expectExact(ReadRoutes.make())
         .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
-        .expect(Locator.attr('data-arena-route', 'judge'))
-        .toHaveText(/claude-main.*claude-sonnet-5-5/)
+        .expect(Locator.attr('data-arena-seat', 'judge-1'))
+        .toHaveAttribute('data-arena-seat-route', 'claude-sonnet-5-5 · claude-main')
         .expect(Locator.attr('data-arena-route', 'judge'))
         .toHaveText(/^(?!.*go-plan)/)
         .expect(Locator.attr('data-arena-same-family', ''))
@@ -410,7 +416,11 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-estimate', ''))
         .toBeDisabled()
         .type(Locator.attr('data-arena-side-input', 'A'), 'release-notes')
-        .click(Locator.attr('data-arena-pick', 'agent:claude-opus-5-5'))
+      s.childEmit(
+        ModelPicker,
+        'skill-arena-agent-1:subscription:claude-main:claude-sonnet-5-5',
+        applied({ agent: 'claude-code', model: 'claude-code/claude-opus-5-5', account: 'claude-main' }),
+      )
         .click(Locator.attr('data-arena-estimate', ''))
         .expectExact(EstimateMatch.make({ plan }))
         .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: quote }))
@@ -455,12 +465,10 @@ describe('Skill arena on Effect UI', () => {
         .toBeAbsent()
         .click(Locator.attr('data-arena-add', 'agent'))
         .expect(Locator.attr('data-arena-seat', 'agent-2'))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expect(Locator.attr('data-arena-pick', 'agent:go-plan'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .toHaveAttribute('data-arena-seat-route', 'opencode-go/deepseek-v4.1-flash · go-plan')
         .click(Locator.attr('data-arena-add', 'judge'))
-        .expect(Locator.attr('data-arena-pick', 'judge:openrouter/flash'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-arena-seat', 'judge-2'))
+        .toHaveText(/API/)
         .expect(Locator.attr('data-arena-same-family', ''))
         .toBeAbsent()
         .type(Locator.attr('data-arena-side-input', 'A'), 'release-notes')
@@ -473,7 +481,10 @@ describe('Skill arena on Effect UI', () => {
               repeats: 3,
               mode: 'inline',
               budgetMicros: 1_000_000,
-              agents: [{ account: 'claude-main' }, { account: 'go-plan' }],
+              agents: [
+                { model: 'claude-sonnet-5-5', account: 'claude-main' },
+                { model: 'opencode-go/deepseek-v4.1-flash', account: 'go-plan' },
+              ],
               judges: [
                 { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
                 { model: 'openrouter/flash', budgetMicros: 1_000_000 },
@@ -484,10 +495,12 @@ describe('Skill arena on Effect UI', () => {
         .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, runs: 12, pairwiseMicros: 4_000, totalMicros: 4_000 } }))
         .expect(Locator.attr('data-arena-quote', 'ready'))
         .toHaveText(
-          /Agents: CLI default on claude-main, CLI default on go-plan · judges: claude-sonnet-5-5 on claude-main, openrouter\/flash \(API\).*I accept up to \$0\.0040, plus 6 agent runs and about 12 judge calls on claude-main, 6 agent runs on go-plan of subscription quota/,
+          /Agents: claude-sonnet-5-5 on claude-main, opencode-go\/deepseek-v4.1-flash on go-plan · judges: claude-sonnet-5-5 on claude-main, openrouter\/flash \(API\).*I accept up to \$0\.0040, plus 6 agent runs and about 12 judge calls on claude-main, 6 agent runs on go-plan of subscription quota/,
         )
         .click(Locator.attr('data-arena-remove', 'agent-2'))
-        .expect(Locator.attr('data-arena-seat', 'agent-1'))
+        .expect(Locator.attr('data-arena-seat', 'agent-2'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-remove', 'agent-1'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-quote'))
         .toBeAbsent()
@@ -538,17 +551,17 @@ describe('Skill arena on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: New match on the API lists only priced models with a key, and an edit after the estimate asks for a new one', () =>
+  it.effect('scene: an API model picked in the composer’s picker runs the agent per token, and an edit after the estimate asks for a new one', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
         .click(Locator.attr('data-arena-new', ''))
         .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
-        .click(Locator.attr('data-arena-via-agent', 'api'))
+      s.childEmit(ModelPicker, 'skill-arena-agent-1:subscription:claude-main:claude-sonnet-5-5', applied({ model: 'openrouter/flash' }))
+        .expect(Locator.attr('data-arena-seat', 'agent-1'))
+        .toHaveText(/API/)
         .expect(Locator.attr('data-arena-route', 'agent'))
-        .toHaveText(/openrouter\/flash.*\$0\.30 in \/ \$2\.50 out per M tokens/)
-        .expect(Locator.attr('data-arena-pick', 'agent:openai/unset'))
-        .toBeAbsent()
+        .toHaveText(/priced per token/)
         .expect(Locator.attr('data-arena-same-family', ''))
         .toBeAbsent()
         .type(Locator.attr('data-arena-side-input', 'A'), '/home/me/skills/notes')
@@ -576,6 +589,26 @@ describe('Skill arena on Effect UI', () => {
         .toBeAbsent()
         .expect(Locator.attr('data-arena-estimate', ''))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: a picker pick the arena cannot run says why, and what else the picker asks is passed on', () =>
+    Effect.gen(function* () {
+      const asked = IslandEvents.RunCommand({ command: 'settings.open', input: { section: 'accounts' } })
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
+      s.childEmit(
+        ModelPicker,
+        'skill-arena-judge-1:subscription:claude-main:claude-sonnet-5-5',
+        applied({ agent: 'opencode', model: 'opencode/opencode-go/deepseek-v4.1-flash', account: 'go-plan' }),
+      )
+        .expect(Locator.attr('id', 'arena-form-error'))
+        .toHaveText(/go-plan runs opencode, which cannot judge/)
+        .expect(Locator.attr('data-arena-seat', 'judge-1'))
+        .toHaveAttribute('data-arena-seat-route', 'claude-sonnet-5-5 · claude-main')
+      s.childEmit(ModelPicker, 'skill-arena-judge-1:subscription:claude-main:claude-sonnet-5-5', asked).emitted(asked)
     }),
   )
 })

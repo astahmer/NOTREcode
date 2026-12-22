@@ -12,7 +12,8 @@ import { EvalRoutes, evalsRoutes } from '@notrecode/evals/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { Match, MatchEstimate, skillbenchEstimate, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches, skillbenchRun } from '../contracts.ts'
 import { Stats } from '../stats.ts'
-import { Lineup, MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
+import { ModelPicker } from '@notrecode/models/ui/picker'
+import { Lineup, MatchForm, type MatchRoute, NewMatch, PickerPick } from './new-match.ts'
 
 /**
  * The Skill arena: the newest match as a versus card (the two players, the verdict, the score difference with its
@@ -51,11 +52,11 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   ToggledForm: {},
   RoutesRead: { routes: EvalRoutes, kept: Schema.NullOr(Lineup) },
   TypedSide: { side: Schema.Literals(['a', 'b']), value: Schema.String },
-  ChoseVia: { role: Role, index: Schema.Int, via: Schema.Literals(['subscription', 'api']) },
-  ChoseAccount: { role: Role, index: Schema.Int, account: Schema.String },
-  ChoseModel: { role: Role, index: Schema.Int, model: Schema.String },
+  /** The composer's model picker on a row kept a pick (`picker.applied`). */
+  Picked: { role: Role, index: Schema.Int, pick: PickerPick },
+  /** Anything else a row's picker asks of the page (a Settings section), passed on. */
+  PickerAsked: { event: IslandEvents },
   AddedRoute: { role: Role },
-  ChoseSeat: { role: Role, index: Schema.Int },
   ChoseBoard: { agent: Schema.String },
   BoardRead: { agent: Schema.String, standings: Standings },
   RemovedRoute: { role: Role, index: Schema.Int },
@@ -341,32 +342,18 @@ const styles = {
   // The lineup of several agents or judges: rows between hairlines, the chosen one open on its picker.
   roster: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', borderTop: '1px solid var(--notre-color-border)' }),
   // The judge section's own divider closes the agents' lineup, so its last row draws no second line.
-  seat: css.class({ display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--notre-color-border)', '&:last-child': { borderBottom: 'none' } }),
-  seatLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
-  seatPick: css.class({
-    flex: '1',
-    minWidth: 0,
+  seat: css.class({
     display: 'flex',
     alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1,
-    paddingInline: 0.75,
-    border: 'none',
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { outline: '2px solid var(--notre-color-accent)', outlineOffset: '-2px' },
-    '&[aria-pressed="true"]': { color: 'fg', fontWeight: 'medium' },
-    '&[aria-pressed="true"] > span:first-child': { backgroundColor: 'accent-subtle', color: 'accent-ink' },
+    gap: 1,
+    paddingBlock: 0.75,
+    borderBottom: '1px solid var(--notre-color-border)',
+    '&:last-child': { borderBottom: 'none' },
   }),
   seatNumber: css.class({
     display: 'inline-grid',
     placeItems: 'center',
+    flexShrink: 0,
     width: '1.4rem',
     height: '1.4rem',
     borderRadius: 'md',
@@ -375,9 +362,9 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
   }),
-  seatName: css.class({ flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  seatVia: css.class({ color: 'fg-subtle', fontSize: 'xs', fontWeight: 'normal' }),
-  seatBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingTop: 0.5, paddingBottom: 2, paddingLeft: 4, phone: { paddingLeft: 0 } }),
+  // The picker's chip is capped for the composer's crowded row; a lineup row gives it the whole column.
+  seatPicker: css.class({ flex: '1', minWidth: 0, '& [aria-haspopup="dialog"]': { maxWidth: '100%' } }),
+  seatVia: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   boardHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }),
   // Many agents' tabs scroll sideways inside the board instead of running past its edge.
   boardTabs: css.class({ flexBasis: '100%', minWidth: 0, overflowX: 'auto' }),
@@ -470,12 +457,6 @@ const styles = {
   capInput: css.class({ width: '7rem' }),
   judgeBlock: css.class({ borderTop: '1px solid var(--notre-color-border)', paddingTop: 2 }),
   formAction: css.class({ alignSelf: 'flex-start', phone: { alignSelf: 'stretch' } }),
-  picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
-  pick: css.class({
-    maxWidth: '100%',
-    overflowWrap: 'anywhere',
-    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle' },
-  }),
   quote: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -696,7 +677,6 @@ const ArenaModel = Schema.Struct({
   error: Schema.String,
   form: MatchForm,
   /** Which agent and which judge the one picker of each role edits, when there are several. */
-  seat: Schema.Struct({ agent: Schema.Int, judge: Schema.Int }),
   /** The agent the leaderboard is cut to, or empty for every agent pooled. */
   boardAgent: Schema.String,
   /** Where turns can run, read when the form first opens. */
@@ -1684,13 +1664,6 @@ const judgeFacts = (match: MatchValue): ReadonlyArray<string> => {
     : [`Judge: ${match.judgeModel} (subscription)`]
 }
 
-/** Dollars per million tokens, in and out: how an API model is priced in the picker. */
-const perMillion = (price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
-  `$${(price.inputPerMillion / 1_000_000).toFixed(2)} in / $${(price.outputPerMillion / 1_000_000).toFixed(2)} out per M tokens`
-
-/** Picks shown before `More`: a subscription CLI offers a dozen models, an installation lists fifty API ones. */
-const picksShown = 8
-
 /** A route's model family: the subscription account's CLI vendor, else the API model's provider; empty when not picked. */
 const familyOf = (model: ArenaModel, route: MatchRoute) => {
   if (route.via === 'subscription') return model.routes?.accounts.find(each => each.id === route.account)?.kind ?? ''
@@ -1703,174 +1676,68 @@ const familyOf = (model: ArenaModel, route: MatchRoute) => {
 const routeLabel = (route: MatchRoute) =>
   route.via === 'api' ? route.model || 'API model' : `${route.model === '' ? 'CLI default' : route.model} · ${route.account || 'account'}`
 
-/** One role's route: Subscription or API, then the account and its CLI's model, or the priced API model. */
+/** A pick as the composer's picker reports it (`picker.applied`). */
+const decodePick = Schema.decodeUnknownOption(PickerPick)
+
+/** One role's lineup: a numbered row per entry, each picked with the composer's model picker. */
 const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
   const list = role === 'agent' ? model.form.agents : model.form.judges
-  const index = Math.min(model.seat[role], list.length - 1)
-  const route: MatchRoute = list[index] ?? NewMatch.emptyRoute
   const routes = model.routes
-  const accounts = (routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
-  const account = accounts.find(each => each.id === route.account)
-  const apiModels = (routes?.models ?? []).filter(each => each.available && each.price !== null)
-  const pick = (input: {
-    readonly value: string
-    readonly label: string
-    readonly hint: string
-    readonly pressed: boolean
-    readonly on: typeof ArenaMessage.Type
-  }) =>
-    h.button
-      .key(input.value === '' ? '(default)' : input.value)
-      .attr('type', 'button')
-      .attr('aria-pressed', input.pressed ? 'true' : 'false')
-      .attr('data-arena-pick', `${role}:${input.value === '' ? '(default)' : input.value}`)
-      .class(`${buttonClasses.choice} ${styles.pick}`)
-      .on('click', input.on)
-      .children(h.span.children(input.label), input.hint === '' ? [] : h.span.class(buttonClasses.choiceHint).children(input.hint))
-  const shownModels = <A extends { readonly id: string }>(list: ReadonlyArray<A>) => {
-    const chosen = list.filter(each => each.id === route.model)
-    const first = list.slice(0, picksShown)
-    return first.some(each => each.id === route.model) ? first : [...first.slice(0, picksShown - 1), ...chosen]
-  }
-  // The choices under the switch: still loading, none to offer, the accounts and their models, or the priced API models.
-  const choices = () => {
-    if (routes === null) return PanelParts.loading(h, { label: 'Reading accounts and models', rows: 2 })
-    if (route.via === 'api')
-      return apiModels.length === 0
-        ? h.p.class(styles.formNote).children('No priced API model has a key configured: add one in Accounts, or use a subscription.')
-        : h.div
-            .attr('role', 'group')
-            .attr('aria-label', `${role} API model`)
-            .class(styles.picks)
-            .children(
-              ...shownModels(apiModels).map(each =>
-                pick({
-                  value: each.id,
-                  label: each.id,
-                  hint: each.price === null ? each.provider : perMillion(each.price),
-                  pressed: each.id === route.model,
-                  on: ArenaMessage.ChoseModel({ role, index, model: each.id }),
-                }),
-              ),
-            )
-    if (accounts.length === 0)
-      return h.p
-        .class(styles.formNote)
-        .children(
-          role === 'agent'
-            ? 'No subscription account in evals.accounts: add one (notre config search evals.accounts), or use the API.'
-            : 'No claude or codex account in evals.accounts can judge: add one, or use the API.',
-        )
-    const models =
-      account === undefined
-        ? []
-        : [
-            ...(role === 'agent'
-              ? [
-                  pick({
-                    value: '',
-                    label: 'CLI default',
-                    hint: 'what the CLI picks',
-                    pressed: route.model === '',
-                    on: ArenaMessage.ChoseModel({ role, index, model: '' }),
-                  }),
-                ]
-              : []),
-            ...shownModels(account.models.map(id => ({ id }))).map(each =>
-              pick({
-                value: each.id,
-                label: each.id,
-                hint: '',
-                pressed: each.id === route.model,
-                on: ArenaMessage.ChoseModel({ role, index, model: each.id }),
-              }),
-            ),
-          ]
-    // Two labelled rows, so the account chips and the model chips never read as one pick list.
-    return h.div.class(styles.formGroup).children(
-      h.span.class(styles.label).children('Account'),
-      h.div
-        .attr('role', 'group')
-        .attr('aria-label', `${role} account`)
-        .class(styles.picks)
-        .children(
-          ...accounts.map(each =>
-            pick({
-              value: each.id,
-              label: each.id,
-              hint: `${each.kind} · ${each.agent}`,
-              pressed: each.id === route.account,
-              on: ArenaMessage.ChoseAccount({ role, index, account: each.id }),
-            }),
-          ),
-        ),
-      models.length === 0 ? [] : h.span.class(styles.label).children('Model'),
-      models.length === 0
-        ? []
-        : h.div
-            .attr('role', 'group')
-            .attr('aria-label', `${role} model`)
-            .class(styles.picks)
-            .children(...models),
-    )
-  }
   const most = role === 'agent' ? NewMatch.maxAgents : NewMatch.maxJudges
   const several = list.length > 1
   const noun = role === 'agent' ? 'agent' : 'judge'
-  // Where the chosen entry runs, and what that costs: the same body for one entry or the open row of several.
-  const body = () => [
-    PanelParts.segmented(h, {
-      label: `${several ? `${noun === 'agent' ? 'Agent' : 'Judge'} ${index + 1}` : noun === 'agent' ? 'Agent' : 'Judge'} runs on`,
-      value: route.via,
-      choice: true,
-      marker: `data-arena-via-${role}`,
-      options: [
-        { value: 'subscription', label: 'Subscription' },
-        { value: 'api', label: 'API' },
-      ],
-      onPick: via => ArenaMessage.ChoseVia({ role, index, via: via === 'api' ? 'api' : 'subscription' }),
-    }),
-    route.via === 'subscription'
-      ? h.p
-          .class(styles.formNote)
-          .children(
-            role === 'agent'
-              ? 'Spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
-              : 'Spends the account’s quota, no per-token charge.',
-          )
-      : h.p.class(styles.formNote).children('Priced per token from the model’s rate; the estimate below holds a hard cap.'),
-    choices(),
-  ]
-  // Several entries read as a lineup: one numbered row each, the chosen one open on its picker, so the form keeps one picker.
-  const row = (each: MatchRoute, at: number) =>
-    h.li
+  const vias = new Set(list.map(each => each.via))
+  // A row's picker starts on its route, so a row remounts (by key) whenever its route changes from outside.
+  const row = (each: MatchRoute, at: number) => {
+    const anchor = `skill-arena-${role}-${at + 1}`
+    return h.li
       .key(`${role}-${at + 1}`)
+      .attr('id', anchor)
+      .attr('data-arena-seat', `${role}-${at + 1}`)
+      .attr('data-arena-seat-route', routeLabel(each))
       .class(styles.seat)
       .children(
-        h.div.class(styles.seatLine).children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-arena-seat', `${role}-${at + 1}`)
-            .attr('aria-pressed', at === index ? 'true' : 'false')
-            .attr('aria-expanded', at === index ? 'true' : 'false')
-            .class(styles.seatPick)
-            .on('click', ArenaMessage.ChoseSeat({ role, index: at }))
-            .children(
-              h.span.class(styles.seatNumber).children(String(at + 1)),
-              h.span.class(styles.seatName).children(routeLabel(each)),
-              h.span.class(styles.seatVia).children(each.via === 'api' ? 'API' : 'subscription'),
-            ),
-          h.button
-            .attr('type', 'button')
-            .attr('data-arena-remove', `${role}-${at + 1}`)
-            .attr('aria-label', `Remove ${noun} ${at + 1}`)
-            .attr('data-tip', `Remove ${noun} ${at + 1}`)
-            .class(buttonClasses.iconSm)
-            .on('click', ArenaMessage.RemovedRoute({ role, index: at }))
-            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        h.span
+          .class(styles.seatNumber)
+          .attr('aria-hidden', 'true')
+          .children(String(at + 1)),
+        h.div.class(styles.seatPicker).children(
+          routes === null
+            ? h.span.class(styles.seatVia).children(routeLabel(each))
+            : ModelPicker(h, {
+                key: `${anchor}:${each.via}:${each.account}:${each.model}`,
+                props: { target: { anchor, ...NewMatch.pickerStart(each, routes) } },
+                onEmit: event => {
+                  if (event._tag !== 'RunCommand' || event.command !== 'picker.applied') return ArenaMessage.PickerAsked({ event })
+                  const pick = decodePick(event.input)
+                  return pick._tag === 'Some' ? ArenaMessage.Picked({ role, index: at, pick: pick.value }) : undefined
+                },
+              }),
         ),
-        at === index ? h.div.class(styles.seatBody).children(...body()) : [],
+        h.span.class(styles.seatVia).children(each.via === 'api' ? 'API' : 'subscription'),
+        several
+          ? h.button
+              .attr('type', 'button')
+              .attr('data-arena-remove', `${role}-${at + 1}`)
+              .attr('aria-label', `Remove ${noun} ${at + 1}`)
+              .attr('data-tip', `Remove ${noun} ${at + 1}`)
+              .class(buttonClasses.iconSm)
+              .on('click', ArenaMessage.RemovedRoute({ role, index: at }))
+              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true'))
+          : [],
       )
+  }
+  // What the lineup costs: quota on a subscription, per token on an API model.
+  const notes = [
+    ...(vias.has('subscription')
+      ? [
+          role === 'agent'
+            ? 'A subscription spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
+            : 'A subscription spends the account’s quota, no per-token charge.',
+        ]
+      : []),
+    ...(vias.has('api') ? ['An API model is priced per token; the estimate below holds a hard cap.'] : []),
+  ]
   return h.div
     .attr('data-arena-route', role)
     .class(styles.formGroup)
@@ -1887,7 +1754,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
                 ? 'Judges: the majority picks'
                 : 'Judge: compares each pair blind',
           ),
-        model.routes === null || list.length >= most
+        routes === null || list.length >= most
           ? []
           : h.button
               .attr('type', 'button')
@@ -1897,12 +1764,13 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
               .on('click', ArenaMessage.AddedRoute({ role }))
               .children(role === 'agent' ? '+ Add agent' : '+ Add judge'),
       ),
-      several
-        ? h.ol
+      routes === null
+        ? PanelParts.loading(h, { label: 'Reading accounts and models', rows: 2 })
+        : h.ol
             .attr('aria-label', role === 'agent' ? 'Agents' : 'Judges')
             .class(styles.roster)
-            .children(...list.map(row))
-        : body(),
+            .children(...list.map(row)),
+      ...notes.map(note => h.p.class(styles.formNote).children(note)),
     )
 })
 
@@ -2329,7 +2197,6 @@ export const ArenaNoDeps = ArenaDef.make({
       loaded: false,
       error: '',
       form: NewMatch.closed,
-      seat: { agent: 0, judge: 0 },
       boardAgent: '',
       routes: null,
       estimate: null,
@@ -2354,43 +2221,30 @@ export const ArenaNoDeps = ArenaDef.make({
       const opened = $.evolve({ form: { ...$.model.form, open: !$.model.form.open } })
       return !$.model.form.open && $.model.routes === null ? opened.run(ReadRoutes.make()) : opened
     },
-    RoutesRead: ($, { routes, kept }) => $.evolve({ routes, seat: { agent: 0, judge: 0 }, form: NewMatch.withRoutes($.model.form, routes, kept) }),
+    RoutesRead: ($, { routes, kept }) => $.evolve({ routes, form: NewMatch.withRoutes($.model.form, routes, kept) }),
     TypedSide: ($, { side, value }) => $.evolve(edited({ ...$.model.form, [side]: value })),
-    ChoseVia: ($, { role, index, via }) => {
-      const accounts = ($.model.routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
-      const first = accounts[0]
-      const api = ($.model.routes?.models ?? []).find(model => model.available && model.price !== null)?.id ?? ''
-      const route: MatchRoute =
-        via === 'api' ? { via, account: '', model: api } : { via, account: first?.id ?? '', model: role === 'judge' ? (first?.models[0] ?? '') : '' }
-      return $.evolve(edited(withRoute($.model.form, role, index, () => route)))
+    Picked: ($, { role, index, pick }) => {
+      const routes = $.model.routes
+      if (routes === null) return $.evolve({})
+      const route = NewMatch.fromPick(pick, routes, role === 'judge')
+      return typeof route === 'string'
+        ? $.evolve({ form: { ...$.model.form, error: route } })
+        : $.evolve(edited(withRoute($.model.form, role, index, () => route)))
     },
-    ChoseAccount: ($, { role, index, account }) => {
-      const chosen = $.model.routes?.accounts.find(each => each.id === account)
-      return $.evolve(
-        edited(withRoute($.model.form, role, index, () => ({ via: 'subscription', account, model: role === 'judge' ? (chosen?.models[0] ?? '') : '' }))),
-      )
-    },
-    ChoseModel: ($, { role, index, model }) => $.evolve(edited(withRoute($.model.form, role, index, route => ({ ...route, model })))),
+    PickerAsked: ($, { event }) => $.emit(event),
     AddedRoute: ($, { role }) => {
       const routes = $.model.routes
       if (routes === null) return $.evolve({})
       const list = role === 'agent' ? $.model.form.agents : $.model.form.judges
       const added = [...list, NewMatch.firstRoute(routes, role === 'judge', list)]
-      return $.evolve({
-        ...edited(role === 'agent' ? { ...$.model.form, agents: added } : { ...$.model.form, judges: added }),
-        seat: { ...$.model.seat, [role]: added.length - 1 },
-      })
+      return $.evolve(edited(role === 'agent' ? { ...$.model.form, agents: added } : { ...$.model.form, judges: added }))
     },
     RemovedRoute: ($, { role, index }) => {
       const list = role === 'agent' ? $.model.form.agents : $.model.form.judges
       if (list.length <= 1) return $.evolve({})
       const left = list.filter((_, at) => at !== index)
-      return $.evolve({
-        ...edited(role === 'agent' ? { ...$.model.form, agents: left } : { ...$.model.form, judges: left }),
-        seat: { ...$.model.seat, [role]: Math.max(0, index - 1) },
-      })
+      return $.evolve(edited(role === 'agent' ? { ...$.model.form, agents: left } : { ...$.model.form, judges: left }))
     },
-    ChoseSeat: ($, { role, index }) => $.evolve({ seat: { ...$.model.seat, [role]: index } }),
     ToggledJudge: $ => $.evolve(edited({ ...$.model.form, judged: !$.model.form.judged })),
     ChoseRepeats: ($, { repeats }) => $.evolve(edited({ ...$.model.form, repeats })),
     TypedCap: ($, { value }) => $.evolve(edited({ ...$.model.form, capDollars: value })),

@@ -85,7 +85,7 @@ describe('NewMatch.plan', () => {
       ],
     }
     const form = NewMatch.withRoutes(NewMatch.closed, routes)
-    expect(form.agents).toEqual([{ via: 'subscription', account: 'go-plan', model: '' }])
+    expect(form.agents).toEqual([{ via: 'subscription', account: 'go-plan', model: 'go/flash' }])
     expect(form.judges).toEqual([{ via: 'api', account: '', model: 'openrouter/flash' }])
   })
 
@@ -103,11 +103,60 @@ describe('NewMatch.plan', () => {
       judges: [{ via: 'subscription' as const, account: 'claude-main', model: 'claude-sonnet-5-5' }],
     }
     expect(NewMatch.withRoutes(NewMatch.closed, routes, kept)).toMatchObject(kept)
-    // An account gone from evals.accounts drops the whole kept lineup, never half of it.
+    // An account gone from the routes drops the whole kept lineup, never half of it.
     const gone = { ...kept, judges: [{ via: 'subscription' as const, account: 'old', model: 'm' }] }
-    expect(NewMatch.withRoutes(NewMatch.closed, routes, gone).agents).toEqual([{ via: 'subscription', account: 'claude-main', model: '' }])
+    expect(NewMatch.withRoutes(NewMatch.closed, routes, gone).agents).toEqual([{ via: 'subscription', account: 'claude-main', model: 'claude-sonnet-5-5' }])
     // A rematch's routes stay as they are.
     expect(NewMatch.withRoutes(filled, routes, kept).agents).toEqual(filled.agents)
     expect(NewMatch.firstRoute(routes, true, kept.judges)).toEqual({ via: 'subscription', account: 'codex-main', model: 'gpt-6' })
+  })
+})
+
+describe('NewMatch and the composer’s model picker', () => {
+  const routes = {
+    accounts: [
+      { id: 'claude-main', kind: 'claude' as const, agent: 'claude-code', judges: true, models: ['opus'] },
+      { id: 'go-plan', kind: 'opencode' as const, agent: 'opencode', judges: false, models: ['go/flash'] },
+    ],
+    models: [{ id: 'openrouter/flash', provider: 'openrouter', available: true, price: { inputPerMillion: 1, outputPerMillion: 1 } }],
+  }
+  const pick = (input: { agent?: string; model: string; account?: string }) => ({
+    agent: input.agent ?? '',
+    model: input.model,
+    effort: '',
+    account: input.account ?? '',
+    accountName: input.account ?? '',
+  })
+
+  it('starts the picker on a subscription’s CLI model under its runtime, and on an API model as it is', () => {
+    expect(NewMatch.pickerStart({ via: 'subscription', account: 'claude-main', model: 'opus' }, routes)).toEqual(
+      pick({ agent: 'claude-code', model: 'claude-code/opus', account: 'claude-main' }),
+    )
+    expect(NewMatch.pickerStart({ via: 'subscription', account: 'claude-main', model: '' }, routes).model).toBe('')
+    expect(NewMatch.pickerStart({ via: 'api', account: '', model: 'openrouter/flash' }, routes)).toEqual(pick({ model: 'openrouter/flash' }))
+  })
+
+  it('reads a pick on an account evals signs in as that subscription, and any other pick as an API model', () => {
+    expect(NewMatch.fromPick(pick({ agent: 'claude-code', model: 'claude-code/opus', account: 'claude-main' }), routes, true)).toEqual({
+      via: 'subscription',
+      account: 'claude-main',
+      model: 'opus',
+    })
+    // The runtime's own login (no account named) is that runtime's account in evals.
+    expect(NewMatch.fromPick(pick({ agent: 'opencode', model: 'opencode/go/flash' }), routes, false)).toEqual({
+      via: 'subscription',
+      account: 'go-plan',
+      model: 'go/flash',
+    })
+    expect(NewMatch.fromPick(pick({ model: 'openrouter/flash' }), routes, true)).toEqual({ via: 'api', account: '', model: 'openrouter/flash' })
+  })
+
+  it('refuses a judge that cannot judge and a CLI account evals cannot sign in, instead of paying for an API model', () => {
+    expect(NewMatch.fromPick(pick({ agent: 'opencode', model: 'opencode/go/flash', account: 'go-plan' }), routes, true)).toMatch(
+      /go-plan runs opencode, which cannot judge/,
+    )
+    expect(NewMatch.fromPick(pick({ agent: 'codex', model: 'codex/gpt-6', account: 'codex-remote' }), routes, false)).toMatch(
+      /codex-remote is not a local account evals can sign in: pick one of claude-main, go-plan, or an API model/,
+    )
   })
 })

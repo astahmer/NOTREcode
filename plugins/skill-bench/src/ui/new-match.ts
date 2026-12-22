@@ -46,6 +46,19 @@ export type Lineup = typeof Lineup.Type
 
 const emptyRoute: MatchRoute = { via: 'subscription', account: '', model: '' }
 
+/** The runtimes that run a subscription's own CLI: a pick on one of them is never an API model. */
+const cliAgents = new Set(['claude-code', 'codex', 'opencode'])
+
+/** A pick as the composer's model picker reports it (`picker.applied`): the runtime, its model, who pays, `''` when unsaid. */
+export const PickerPick = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+})
+export type PickerPick = typeof PickerPick.Type
+
 /** A subscription run spends quota and is priced at zero: its budget only has to be above nothing. */
 const quotaBudgetMicros = 1_000_000
 /** The judge's budget on an API model: one dollar holds a match of a few dozen pairs judged in both orders. */
@@ -79,8 +92,38 @@ export class NewMatch {
     // A new row prefers an account not yet in the lineup: a second agent or judge is meant to be another one.
     const account = usable.find(each => !taken.has(each.id)) ?? (api === undefined ? usable[0] : undefined)
     if (account === undefined) return { via: 'api', account: '', model: api?.id ?? '' }
-    // A judge needs a named model; an agent may leave its CLI's default.
-    return { via: 'subscription', account: account.id, model: judging ? (account.models[0] ?? '') : '' }
+    // A named model, so the row's picker reads what runs instead of `Choose model`.
+    return { via: 'subscription', account: account.id, model: account.models[0] ?? '' }
+  }
+
+  /**
+   * A route as the composer's picker starts on it: a subscription's model under its CLI's runtime (`claude-code/opus`)
+   * on its account, an API model on whichever key pays for it.
+   */
+  static readonly pickerStart = (route: MatchRoute, routes: EvalRoutes | null): PickerPick => {
+    if (route.via === 'api') return { agent: '', model: route.model, effort: '', account: '', accountName: '' }
+    const agent = routes?.accounts.find(each => each.id === route.account)?.agent ?? ''
+    const model = route.model === '' || agent === '' ? route.model : `${agent}/${route.model}`
+    return { agent, model, effort: '', account: route.account, accountName: route.account }
+  }
+
+  /**
+   * The route a picker's pick names, or why it cannot play: an account evals can sign in runs its CLI on the
+   * subscription, any other pick is an API model the installation's keys pay for. A judge needs a claude or codex
+   * account, or an API model.
+   */
+  static readonly fromPick = (pick: PickerPick, routes: EvalRoutes, judging: boolean): MatchRoute | string => {
+    const named = routes.accounts.find(each => each.id === pick.account)
+    const account = named ?? (pick.account === '' ? routes.accounts.find(each => each.agent === pick.agent) : undefined)
+    const bare = (agent: string) => (pick.model.startsWith(`${agent}/`) ? pick.model.slice(agent.length + 1) : pick.model)
+    if (account !== undefined) {
+      if (judging && !account.judges) return `${account.id} runs ${account.agent}, which cannot judge: pick a claude or codex account, or an API model.`
+      return { via: 'subscription', account: account.id, model: bare(account.agent) }
+    }
+    // A CLI's model on an account evals cannot sign in (another machine's, or turned off) has no API route to fall to.
+    if (cliAgents.has(pick.agent) || routes.accounts.some(each => each.agent === pick.agent))
+      return `${pick.accountName || pick.account || pick.agent} is not a local account evals can sign in: pick one of ${routes.accounts.map(each => each.id).join(', ') || 'your accounts'}, or an API model.`
+    return { via: 'api', account: '', model: pick.model }
   }
 
   /** Whether a kept route still exists here: its account is still in evals.accounts (and can judge), its API model still has a key. */
