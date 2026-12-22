@@ -8,7 +8,8 @@ import { openSession, openThreads, platform, type Viewport } from '@notrecode/we
  * Users reported no difference between Earlier and Done (user report 2026-12-21): Earlier holds finished and done
  * threads alike (owner 2026-12-11), told apart by their check, yet a finished thread wore the same green check as a
  * done one, so it read as done and marking one done changed nothing on screen. The check now means done alone: a
- * finished row wears a hollow ring, and a done row's title is a step quieter.
+ * finished row wears a hollow ring, and a done row's title is a step quieter. Earlier then lists its done rows under a
+ * light grey Done sub-category that folds (owner 2026-12-22).
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 
@@ -40,7 +41,7 @@ const titleColourOf = (page: Page, threadId: string) =>
 describe('a done thread under Earlier', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'wears the check alone, a finished one a ring, and its title is quieter',
+      'wears the check alone under a light grey Done sub-category, a finished one a ring, and its title is quieter',
       () =>
         Effect.gen(function* () {
           const { open } = yield* openSession('[]')
@@ -58,6 +59,22 @@ describe('a done thread under Earlier', () => {
           const ring = yield* Effect.promise(() => glyph(finished.id).evaluate(element => getComputedStyle(element, '::before').borderTopStyle))
           assert.strictEqual(ring, 'solid', 'a finished row wears a hollow ring')
           assert.notStrictEqual(yield* titleColourOf(page, done.id), yield* titleColourOf(page, finished.id), 'the titles differ')
+
+          // Earlier's Done sub-category (owner 2026-12-22): a light grey header between the finished rows and the done ones.
+          const earlier = page.locator('#thread-list [data-section="earlier"]')
+          const header = earlier.locator('[data-subsection="done"] > button')
+          const row = (id: string) => earlier.locator(`[data-thread="${id}"]`).first()
+          const top = (locator: typeof header) => Effect.promise(() => locator.boundingBox().then(box => box?.y ?? Number.NaN))
+          assert.include(yield* Effect.promise(() => header.innerText()), 'Done', 'the sub-category is named Done')
+          const [finishedTop, headerTop, doneTop] = [yield* top(row(finished.id)), yield* top(header), yield* top(row(done.id))]
+          assert.isTrue(finishedTop < headerTop && headerTop < doneTop, 'finished rows, then the Done header, then the done rows')
+          const weightOf = (locator: typeof header) => Effect.promise(() => locator.evaluate(element => Number(getComputedStyle(element).fontWeight)))
+          const groupWeight = yield* weightOf(earlier.locator('#section-earlier > span').first())
+          assert.isBelow(yield* weightOf(header.locator('span').first()), groupWeight, 'the sub-category reads lighter than its group')
+          yield* Effect.promise(() => header.click())
+          yield* Effect.promise(() => row(done.id).waitFor({ state: 'detached', timeout: 10_000 }))
+          assert.strictEqual(yield* Effect.promise(() => header.getAttribute('aria-expanded')), 'false', 'its header folds the done rows')
+          assert.isTrue(yield* Effect.promise(() => row(finished.id).isVisible()), 'the finished rows stay')
         }).pipe(Effect.scoped),
       120_000,
     )

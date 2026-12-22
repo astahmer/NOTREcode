@@ -1851,6 +1851,9 @@ const styles = {
   summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   // A group's count beside its title: a quiet number, never a pill.
   groupCount: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  /** Earlier's Done sub-category header: lighter than a group's (normal weight, a step in), still `fg-subtle` for 4.5:1. */
+  subsectionHeader: css.class({ marginTop: 0.5, paddingLeft: 2 }),
+  subsectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', fontWeight: 'normal' }),
   /** A state group's title (Needs you, Running, Earlier): sentence case like every label, DESIGN.md "Principles" 3. */
   sectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', fontWeight: 'semibold' }),
   /** A group's fold mark: shown while the pointer is on the header, and always once the group is folded. */
@@ -5745,6 +5748,56 @@ const makeThreadList = (compact: boolean) =>
       /** The rows a state group draws, in its own order: Running in the stable order its runs started in. */
       const groupRows = (key: StateGroup, threads: ReadonlyArray<Thread>) => inOrder(threads, key === 'running' ? 'active' : undefined)
 
+      /** Whether Earlier's Done sub-category is folded: it starts open, a press on its header flips it. */
+      const doneCollapsed = () => model.collapsed.includes('section:earlier-done')
+
+      /**
+       * Earlier's two parts (owner 2026-12-22): the finished rows, then a Done sub-category with the rows marked done or
+       * settled, so the one Earlier group (owner 2026-12-11) still tells the two apart at a glance.
+       */
+      const earlierParts = (threads: ReadonlyArray<Thread>) => {
+        const rows = groupRows('earlier', threads)
+        return { finished: rows.filter(thread => sectionOf(thread) !== 'done'), done: rows.filter(thread => sectionOf(thread) === 'done') }
+      }
+
+      /** The rows a state group lets the keyboard walk: Earlier's Done rows only while its sub-category is open. */
+      const walkedRows = (key: StateGroup, threads: ReadonlyArray<Thread>) => {
+        if (key !== 'earlier') return groupRows(key, threads)
+        const { finished, done } = earlierParts(threads)
+        return doneCollapsed() ? finished : [...finished, ...done]
+      }
+
+      /** Earlier's Done sub-category header: a light grey label under the finished rows that folds the done ones. */
+      const doneHeader = (count: number) => {
+        const collapsed = doneCollapsed()
+        return h.li
+          .key('section:earlier-done')
+          .attr('data-subsection', 'done')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'section-earlier-done')
+              .class(classes(rowClass, styles.groupHeader, styles.subsectionHeader))
+              .attr('aria-expanded', collapsed ? 'false' : 'true')
+              .on('click', ThreadListMessage.ToggledProject({ project: 'section:earlier-done' }))
+              .children(
+                h.span.class(classes(styles.subsectionTitle, truncate)).children('Done'),
+                h.span.class(styles.groupCount).attr('data-part', 'subsection-count').children(String(count)),
+                h.span.class(classes(iconMasks.chevron, styles.foldChevron, collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
+              ),
+          )
+      }
+
+      /** A state group's rows as drawn: Earlier's finished rows, then its Done sub-category. */
+      const groupItems = (key: StateGroup, threads: ReadonlyArray<Thread>) => {
+        if (key !== 'earlier') return groupRows(key, threads).flatMap(withChildren)
+        const { finished, done } = earlierParts(threads)
+        return [
+          ...finished.flatMap(withChildren),
+          ...(done.length === 0 ? [] : [doneHeader(done.length), ...(doneCollapsed() ? [] : done.flatMap(withChildren))]),
+        ]
+      }
+
       /** A state group: its title and its count, then its rows; the header folds it. */
       const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, count: number) => {
         const collapsed = groupCollapsed(key)
@@ -5773,7 +5826,7 @@ const makeThreadList = (compact: boolean) =>
                   h.ul
                     .attr('id', `section-rows-${key}`)
                     .class(styles.threads)
-                    .children(...groupRows(key, threads).flatMap(withChildren)),
+                    .children(...groupItems(key, threads)),
                 ]),
           )
       }
@@ -5956,7 +6009,7 @@ const makeThreadList = (compact: boolean) =>
             ...(model.group === 'state'
               ? listed.sections
                   .filter(entry => !groupCollapsed(entry.key))
-                  .flatMap(entry => groupRows(entry.key, entry.inside).flatMap(thread => [thread, ...expandedChildren(thread)]))
+                  .flatMap(entry => walkedRows(entry.key, entry.inside).flatMap(thread => [thread, ...expandedChildren(thread)]))
               : model.group === 'none'
                 ? rowsIn(listed.flat)
                 : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
