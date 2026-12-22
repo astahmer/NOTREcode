@@ -4,13 +4,13 @@ import { Data, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 
 /** What one judge call answered: its text, what it spent, and whether it stopped at the output cap. */
-export interface JudgeAnswer {
+interface JudgeAnswer {
   readonly text: string
   readonly costMicros: number
   readonly cutShort: boolean
 }
 
-export class JudgeCallFailed extends Data.TaggedError('JudgeCallFailed')<{ readonly message: string }> {}
+class JudgeCallFailed extends Data.TaggedError('JudgeCallFailed')<{ readonly message: string }> {}
 
 /** One judge turn: a system prompt and one user message in, the answer's text out. */
 export type JudgeCall = (request: { readonly system: string; readonly content: string }) => Effect.Effect<JudgeAnswer, JudgeCallFailed>

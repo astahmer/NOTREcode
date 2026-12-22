@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/evals": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -23,6 +22,9 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "skill-bench"

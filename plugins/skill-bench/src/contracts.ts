@@ -279,7 +279,6 @@ const AgentResult = Schema.Struct({
   winRateHigh: Schema.NullOr(Schema.Number),
   verdict: Schema.Literals(['a', 'b', 'unclear']),
 })
-export type AgentResult = typeof AgentResult.Type
 
 export const Match = Schema.Struct({
   id: Schema.String,

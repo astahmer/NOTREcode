@@ -6,7 +6,6 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/config": "workspace:*",
@@ -16,7 +15,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/skill-bench": "workspace:*",
-    "@notrecode/storage": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"

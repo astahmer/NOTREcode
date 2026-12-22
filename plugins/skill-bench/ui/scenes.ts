@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Skill arena's scenes (`plugins/skill-bench/src/ui/arena.ts`): stored matches, the latest one whole, and the
@@ -105,6 +105,7 @@ const row = (match: typeof latest | typeof lift) => ({
   judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
   runs: match.a.runs + match.b.runs,
   dry: match.dry,
+  agents: [match.model],
 })
 
 const matches = { ok: true as const, output: [row(latest), row(lift)] }

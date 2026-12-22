@@ -2592,13 +2592,16 @@ export const ArenaNoDeps = ArenaDef.make({
         !model.loaded
           ? PanelParts.loading(h, { label: 'Loading matches', rows: 3 })
           : model.match === null
-            ? h.div.attr('data-arena-empty', '').children(
-                PanelParts.empty(h, {
-                  icon: panelIcons.check,
-                  title: 'No match yet.',
-                  text: 'Press New match to play a skill against no skill or another one. From a shell: notre skill-bench estimate, then notre skill-bench run.',
-                }),
-              )
+            ? // A read that failed says so above: claiming nothing was played would be a second, false answer.
+              model.error !== ''
+              ? []
+              : h.div.attr('data-arena-empty', '').children(
+                  PanelParts.empty(h, {
+                    icon: panelIcons.check,
+                    title: 'No match yet.',
+                    text: 'Press New match to play a skill against no skill or another one. From a shell: notre skill-bench estimate, then notre skill-bench run.',
+                  }),
+                )
             : h.div
                 .class(styles.section)
                 .children(

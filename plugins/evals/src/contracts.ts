@@ -384,7 +384,7 @@ export const evalsRoutes = defineOperation({
 })
 
 /** One run of an eval as it plays: which task and configuration, and once graded, how it did. */
-export const EvalProgressRun = Schema.Struct({
+const EvalProgressRun = Schema.Struct({
   task: Schema.String,
   config: Schema.String,
   attempt: Count,
