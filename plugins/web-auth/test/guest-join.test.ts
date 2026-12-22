@@ -14,6 +14,7 @@ import {
   webGuestCode,
   webGuestDecide,
   webGuestLogin,
+  webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
   webGuestSessions,
@@ -272,6 +273,24 @@ describe('the origin a guest link was minted for', () => {
       const signedIn = yield* redeemOn(kernel, minted.code, 'Tunnel.example')
       assert.strictEqual(signedIn.participant.id, `${prefix}:1`)
       assert.deepStrictEqual(yield* hostsOf(sql), ['tunnel.example'], 'the guest is signed in on the public origin it used')
+    }),
+  )
+
+  scenario('a removed guest’s browser is told who can invite it again on the link’s origin only', kernel =>
+    Effect.gen(function* () {
+      const browser = 'web-0123456789abcdef01234567'
+      const code = codeOf((yield* namedLink(kernel, false)).link)
+      const signIn = (host: string) => kernel.invoke(webRedeem, { code, address: '203.0.113.9', userAgent: iphone, host, browser })
+      const guest = yield* signIn(linkHost)
+      yield* kernel.invoke(webGuestRemove, { prefix, participant: guest.participant.id }).pipe(withInvocation(root))
+
+      const own = yield* Effect.flip(signIn(linkHost))
+      assert.strictEqual(own.message, 'You were removed from this thread')
+      assert.include(own._tag === 'WebFailure' ? own.hint : '', 'Sam')
+
+      const foreign = yield* Effect.flip(signIn('rebound.example'))
+      assert.strictEqual(foreign.message, 'this login link is not valid', 'a page on another origin learns nothing of the removal')
+      assert.notInclude(foreign._tag === 'WebFailure' ? foreign.hint : 'Sam', 'Sam')
     }),
   )
 })
