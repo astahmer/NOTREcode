@@ -764,9 +764,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           operation !== undefined &&
           operation.kind === 'mutation' &&
           AgentPresets.refusal(agent, operation.id, call.input) === undefined
+        const options = { output: ToolOutcome, repeatable: operation === undefined || repeatable(operation) }
         /** Runs the call, unless an earlier drive was cut off inside it and a second run could repeat its effect. */
         const unlessCutOff = <E, R>(cutOff: boolean, run: Effect.Effect<ToolOutcome, E, R>) =>
-          cutOff && operation !== undefined && !repeatable(operation) ? Effect.succeed(cutOffCall(operation.id)) : run
+          cutOff && operation !== undefined ? Effect.succeed(cutOffCall(operation.id)) : run
         const first = yield* activity(
           name,
           ({ cutOff }) =>
@@ -785,7 +786,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
 
               return outcome
             }),
-          { output: ToolOutcome },
+          options,
         )
         yield* slot.ready(first._tag === 'NeedsApproval')
         if (first._tag === 'Done') return first
@@ -827,9 +828,11 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           } satisfies ToolOutcome
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
-        const second = yield* activity(`${name}:approved`, ({ cutOff }) => unlessCutOff(cutOff, runTool(call, as, agent, mode).pipe(withApproval(grant))), {
-          output: ToolOutcome,
-        })
+        const second = yield* activity(
+          `${name}:approved`,
+          ({ cutOff }) => unlessCutOff(cutOff, runTool(call, as, agent, mode).pipe(withApproval(grant))),
+          options,
+        )
 
         return second._tag === 'Done'
           ? second

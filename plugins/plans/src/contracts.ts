@@ -108,7 +108,9 @@ const StepProbe = Schema.Literals(['first', 'never'])
  */
 const StepRollback = Schema.Union([
   Schema.TaggedStruct('Undo', {
-    run: Schema.NonEmptyArray(TriggerAction).annotate({ description: 'The actions that undo this step, run when the plan fails or is cancelled.' }),
+    run: Schema.NonEmptyArray(TriggerAction).annotate({
+      description: 'The actions that undo this step, run in order when the plan is cancelled, or when a person compensates its failed run.',
+    }),
   }),
   Schema.TaggedStruct('None', {
     reason: Statement(1_000).annotate({ description: 'Why this step needs no undo: it reads, or it is the last word on what it changes.' }),
@@ -450,7 +452,7 @@ export const plansExtend = defineOperation({
   id: 'plans.extend',
   kind: 'mutation',
   description:
-    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model) and after a person rejected its gate, which the next round asks again. A person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the user asked or the plan’s last round calls for it.',
+    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model), after a person rejected its gate, which the next round asks again, and when a crash hid whether one of its actions happened, which the next round runs again. A person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the user asked or the plan’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
     rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({ description: 'Number of additional rounds, from 1 to 32.' }),
@@ -534,7 +536,7 @@ const stepOfApprovalKey = (key: string): string | null => {
 
 /**
  * The journal names a plan derives. A step is its own namespace: `step:<key>:round-<n>` is one attempt (the change it
- * makes), `:check-<n>` what its condition said, `:probe-<n>` the check asked before that round, `:receipt-<id>` the checks
+ * makes), `:round-<n>:action-<m>` one action it ran first, `:check-<n>` what its condition said, `:probe-<n>` the check asked before that round, `:receipt-<id>` the checks
  * receipt it produced, `:held-<n>` that the probe proved the step with no turn, `:rejected-<n>` a person's
  * refusal, `:passed` that its condition held, `:after` the work that ran then.
  */
@@ -547,8 +549,10 @@ const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(st
 const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
 const heldActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:held-${round}`
 const passedActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:passed`
+/** A journal key as an id: a correlation and a run id end up in a CLI argument and a URL, and neither may carry `/` or `:`. */
+const idOf = (idempotencyKey: string) => idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')
 /** The agent turn a round starts is named after the round's own journal key, so a retry finds the same turn. */
-const turnRunIdOf = (idempotencyKey: string) => `${idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')}-turn`
+const turnRunIdOf = (idempotencyKey: string) => `${idOf(idempotencyKey)}-turn`
 /** The turn run a round of a plan run started: the run id its usage is metered under. */
 const roundTurnOf = (input: { readonly runId: string; readonly stepKey: string; readonly round: number }) =>
   turnRunIdOf(`${input.runId}/${roundActivityOf(input.stepKey, input.round)}`)
@@ -567,6 +571,7 @@ export class PlanKeys {
   static readonly afterActivityOf = afterActivityOf
   static readonly heldActivityOf = heldActivityOf
   static readonly passedActivityOf = passedActivityOf
+  static readonly idOf = idOf
   static readonly turnRunIdOf = turnRunIdOf
   static readonly roundTurnOf = roundTurnOf
 }

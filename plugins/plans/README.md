@@ -42,6 +42,15 @@ edges runs one step at a time in declaration order, as it always did. An edge na
 a longer cycle are refused before anything spends. The engine plans with `DagLayers` from `@notrecode/task-graph`, the same
 rules a workflow's steps and a swarm's tasks use.
 
+### Declared work is never repeated on a guess
+
+Each action of `run`, `rollback`, `after` and `onComplete` is journaled on its own, so a restart repeats none that
+ended, and a cancel stops between two and undoes the step from what is journaled. One the crash cut off runs again only
+when that was safe when it started and still is (a query, an `idempotent` operation, a run started under its own id).
+Otherwise nobody knows whether it happened, and the plan asks instead of repeating it: a step whose
+condition does not hold then parks on `plan.extend`, a rollback stops as `failed` until `runs.compensate`, which runs that action
+again (check its effect first), and work declared for after a step or the plan says in the thread where it stopped.
+
 ### A step asks its guard before it spends a round
 
 By default a step spends one agent round and _then_ checks its condition, so a plan whose work is already done (a

@@ -155,6 +155,8 @@ const stepsFromTodos = (input: {
 /** How far one step got, read off the journal and the run: nothing is invented for a step the journal does not hold. */
 const stepStateOf = (input: {
   readonly rounds: number
+  /** The step journaled anything: the work of a round that never ended, say. */
+  readonly begun: boolean
   /** The step journaled that its condition held. */
   readonly passed: boolean
   /** The step's newest journaled activity is a person's refusal. */
@@ -166,15 +168,16 @@ const stepStateOf = (input: {
   readonly runState: string
 }): PlanStepView['state'] => {
   if (input.passed) return 'done'
-  if (input.rounds === 0 && !input.rejected) return 'pending'
+  const stopped = input.runState === 'failed' || input.runState === 'cancelled'
+  if (input.rounds === 0 && !input.rejected) return input.begun && stopped ? 'failed' : 'pending'
   // A refusal is the last word on the step until a repair round follows it.
   if (input.rejected) return 'rejected'
-  const settled = input.runState === 'completed' || input.runState === 'failed' || input.runState === 'cancelled'
+  const settled = input.runState === 'completed' || stopped
   // A parked step is waiting whichever layer of the graph it is in, even while a sibling runs beside it.
   if (input.parked && !settled) return 'waiting'
   if (input.runState === 'completed') return 'done'
   if (!input.newest) return 'done'
-  if (input.runState === 'failed' || input.runState === 'cancelled') return 'failed'
+  if (stopped) return 'failed'
   if (input.runState === 'waiting' || input.runState === 'waitingApproval' || input.runState === 'paused') return 'waiting'
   return 'running'
 }
@@ -254,6 +257,7 @@ const stepViews = (input: {
       state: stepStateOf({
         passed: names.includes('passed'),
         rounds: rounds.length,
+        begun: names.length > 0,
         rejected: latestRefusal >= latestRound && latestRefusal >= 0,
         parked: latestPark >= latestRound && latestPark >= 0,
         newest: Math.max(-1, ...indexesOf(step)) === newestIndex,

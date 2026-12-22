@@ -345,8 +345,19 @@ type EngineError = RunNotFound | RunStateConflict | JournalError | StaleEpoch | 
 /** A committed activity's undo, collected by a saga replay. */
 interface Compensation {
   readonly name: string
-  readonly effect: Effect.Effect<void, unknown>
+  readonly repeatable: boolean
+  readonly undo: (context: { readonly cutOff: boolean }) => Effect.Effect<void, unknown>
 }
+
+const startedEvent = (options: { readonly name: string; readonly idempotencyKey: string; readonly attempt: number; readonly repeatable: boolean }) => ({
+  _tag: 'Activity' as const,
+  name: options.name,
+  idempotencyKey: options.idempotencyKey,
+  status: 'started' as const,
+  error: null,
+  attempt: options.attempt,
+  ...(options.repeatable ? { repeatable: true } : {}),
+})
 
 const isParked = (state: RunSummary['state']) => state === 'waitingApproval' || state === 'waiting' || state === 'paused'
 
@@ -604,15 +615,21 @@ const makeEngine = (options: {
       )
       // The attempts earlier drives made of each activity: a drive after a restart numbers its own after them.
       const earlierStarts = new Map<string, { readonly starts: number; readonly cutOff: boolean }>()
-      const earlierOf = (idempotencyKey: string) =>
+      const earlierOf = (idempotencyKey: string, repeatable: boolean) =>
         Effect.suspend(() => {
           const known = earlierStarts.get(idempotencyKey)
           if (known !== undefined) return Effect.succeed(known)
-          return Effect.tap(journal.activityStarts({ runId, idempotencyKey }), earlier => Effect.sync(() => earlierStarts.set(idempotencyKey, earlier)))
+          return Effect.tap(journal.activityStarts({ runId, idempotencyKey, repeatable }), earlier =>
+            Effect.sync(() => earlierStarts.set(idempotencyKey, earlier)),
+          )
         })
-      const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
-        Effect.flatMap(earlierOf(idempotencyKey), earlier =>
-          Effect.as(journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt: earlier.starts + attempt }), earlier.cutOff),
+      const started: RunScopeShape['started'] = (name, idempotencyKey, attempt, repeatable) =>
+        Effect.flatMap(earlierOf(idempotencyKey, repeatable), earlier =>
+          Effect.as(journal.appendEvent(runId, startedEvent({ name, idempotencyKey, attempt: earlier.starts + attempt, repeatable })), earlier.cutOff),
+        )
+      const failed: RunScopeShape['failed'] = (name, idempotencyKey, error, attempt) =>
+        Effect.flatMap(earlierOf(idempotencyKey, false), earlier =>
+          journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error, attempt: earlier.starts + attempt }),
         )
       const stopRequested =
         mode !== 'forward'
@@ -661,12 +678,12 @@ const makeEngine = (options: {
         lookup: name => journal.findActivity(runId, name),
         boundary,
         stopRequested,
-        started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
-        failed: (name, idempotencyKey, error, attempt) => Effect.asVoid(activityEvent(name, idempotencyKey, 'failed', error, attempt)),
+        started,
+        failed,
         commit: (name, idempotencyKey, result, compensable) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result, compensable }),
-        registerCompensation: (name, compensation) =>
+        registerCompensation: (name, undo, repeatable = false) =>
           Effect.sync(() => {
-            if (!compensations.some(entry => entry.name === name)) compensations.push({ name, effect: compensation })
+            if (!compensations.some(entry => entry.name === name)) compensations.push({ name, undo, repeatable })
           }),
         pendingSkip: name =>
           Effect.map(
@@ -677,7 +694,7 @@ const makeEngine = (options: {
           Effect.andThen(
             outcome._tag === 'Accepted'
               ? journal.commitActivity({ runId, epoch, name, idempotencyKey, result: outcome.result, status: 'skipped' })
-              : activityEvent(name, idempotencyKey, 'failed', outcome.error, 1),
+              : failed(name, idempotencyKey, outcome.error, 1),
             journal.consumeSignal({ runId, epoch, signalId }),
           ),
         nextApprovalKey: Effect.sync(() => `approval:${++approvals}`),
@@ -905,7 +922,8 @@ const makeEngine = (options: {
   /**
    * The saga: replays the body in compensate mode (committed activities register their undo, the first step that never
    * committed ends the replay), then runs the undos newest first. Each is journaled as `compensate:<name>`, so a repeat
-   * or a restart continues where the last one stopped; a failing undo stops the saga as `failed`.
+   * or a restart continues where the last one stopped; a failing undo stops the saga as `failed`. An undo that started and
+   * never ended is told so (`cutOff`): one that cannot reconcile on its key fails, and a person decides whether it repeats.
    */
   const runCompensations = (row: RunRow, epoch: number, cursor: ReturnType<typeof makeCursor>) =>
     Effect.gen(function* () {
@@ -934,11 +952,14 @@ const makeEngine = (options: {
         const name = compensationName(step.name)
         if (Option.isSome(yield* journal.findActivity(runId, name))) continue
         const idempotencyKey = `${runId}/${name}`
-        yield* journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'started', error: null, attempt: 1 })
-        const exit = yield* Effect.exit(step.effect.pipe(Effect.withSpan('run compensate', { attributes: { runId, name: step.name } })))
+        const earlier = yield* journal.activityStarts({ runId, idempotencyKey, repeatable: step.repeatable })
+        const attempt = earlier.starts + 1
+        yield* journal.appendEvent(runId, startedEvent({ name, idempotencyKey, attempt, repeatable: step.repeatable }))
+        const undone = step.undo({ cutOff: earlier.cutOff })
+        const exit = yield* Effect.exit(undone.pipe(Effect.withSpan('run compensate', { attributes: { runId, name: step.name } })))
         if (exit._tag === 'Failure') {
           const error = `${name}: ${describe(Cause.squash(exit.cause))}`
-          yield* journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error, attempt: 1 })
+          yield* journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status: 'failed', error, attempt })
           yield* journal.setCompensation({ runId, epoch, state: 'failed', steps: steps.length, error })
           return {}
         }

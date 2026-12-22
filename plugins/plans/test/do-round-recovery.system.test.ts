@@ -10,21 +10,23 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Message, type MessagePart, messagesList, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, type MessagePart, messagesList, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { AgentLoopSettings, agentRun, ThreadSettings, turnRunKind } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
-import { runsList, runsRetry, runsStart } from '@notrecode/runs'
+import { runsCancel, runsCompensate, runsGet, runsList, runsRetry, runsStart } from '@notrecode/runs'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type PlanDefinition, plansStart } from '../src/index.ts'
+import { planRunKind } from '../src/contracts.ts'
+import { type PlanDefinition, plansGet, plansStart } from '../src/index.ts'
 import { plansPlugin } from '../src/index.ts'
 import { alice } from './harness.ts'
 
@@ -58,6 +60,67 @@ const scratchWorkspace = (root: string) =>
     setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'plans-test', strength: 'normal', run: () => Effect.succeed({ root }) })]),
   })
 
+class DeployRefused extends Schema.TaggedError<DeployRefused>()('DeployRefused', { message: Schema.String }) {}
+
+/** Work a step declares: it leaves a message, then does what `next` says; a crash happens to the first such call only. */
+const deploy = defineOperation({
+  id: 'plans-test.deploy',
+  kind: 'mutation',
+  description: 'Publishes once per call.',
+  input: Schema.Struct({ thread: Schema.String, says: Schema.String, next: Schema.Literals(['answer', 'crash', 'refuse', 'cancel']) }),
+  output: Schema.Struct({}),
+  error: DeployRefused,
+})
+type Deploy = typeof deploy.input.Type
+
+/** The same crash in work that says it may run again. */
+const crashOnce = defineOperation({
+  id: 'plans-test.crash-once',
+  kind: 'mutation',
+  idempotent: true,
+  description: 'Loses its first answer.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
+
+const deployer = Effect.map(Ref.make(false), crashed =>
+  definePlugin({
+    id: 'plans-test-deployer',
+    version: '0.0.0',
+    operations: [deploy, crashOnce],
+    setup: Effect.succeed([
+      contribute(deploy).impl({
+        name: 'plans-test',
+        run: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.orDie(kernel.invoke(messagesSend, { thread: input.thread, parts: [{ _tag: 'Text', text: input.says }] }))
+            if (input.next === 'crash' && !(yield* Ref.getAndSet(crashed, true))) return yield* Effect.die('crashed after the deploy, before its answer')
+            if (input.next === 'refuse') return yield* new DeployRefused({ message: `${input.says} was refused` })
+            if (input.next === 'cancel') {
+              const [plan] = yield* Effect.orDie(kernel.invoke(runsList, { kind: planRunKind, threadId: input.thread, limit: 1 }))
+              if (plan !== undefined) yield* Effect.orDie(kernel.invoke(runsCancel, { runId: plan.runId }))
+            }
+
+            return {}
+          }),
+      }),
+      contribute(crashOnce).impl({
+        name: 'plans-test',
+        run: () => Effect.flatMap(Ref.getAndSet(crashed, true), before => (before ? Effect.succeed({}) : Effect.die('crashed before its answer'))),
+      }),
+    ]),
+  }),
+)
+
+/** The deploys a thread saw, oldest first. */
+const deploysIn = (messages: ReadonlyArray<Message>) =>
+  messages.flatMap(message =>
+    message.parts.flatMap(part =>
+      part._tag === 'Text' && 'text' in part && typeof part.text === 'string' && part.text.startsWith('deploy') ? [part.text] : [],
+    ),
+  )
+
 /** What the scripted agent does with one `agent.run` call. Every case leaves the same thing behind: a real turn row. */
 type RoundFault =
   /** Runs the native loop (`agent.run`'s own implementation), so the caller's grant decides. */
@@ -68,6 +131,8 @@ type RoundFault =
   | 'die-after-turn-row'
   /** Starts the turn row and returns: the ordinary case. */
   | 'start'
+  /** The plan is cancelled before the turn row exists, and the turn goes on until it is told to stop. */
+  | 'cancel-before-turn'
 
 /** The turn a scripted start journals: a well-formed `agent.turn` input, encoded as the JSON a run row carries. */
 const turnInputOf = (threadId: string) =>
@@ -81,7 +146,16 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
   definePlugin({
     id: 'plans-scripted-agent',
     version: '0.0.0',
-    setup: Effect.succeed([
+    setup: Effect.map(Effect.all([Deferred.make<void>(), Deferred.make<void>()]), ([tooEarly, stopped]) => [
+      contribute(runsCancel).around({
+        name: 'plans-test',
+        band: 'outermost',
+        wrap: next => call =>
+          next(call).pipe(
+            Effect.tapError(error => (error._tag === 'RunNotFound' ? Deferred.succeed(tooEarly, undefined) : Effect.void)),
+            Effect.tap(() => (call.runId.endsWith('-turn') ? Deferred.succeed(stopped, undefined) : Effect.void)),
+          ),
+      }),
       contribute(agentRun).impl({
         name: 'scripted',
         strength: 'normal',
@@ -99,6 +173,12 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
             if (fault === 'die-before-turn') return yield* Effect.die('crashed after the instruction, before the turn')
             // A round starts its turn under the run id it derived, which is how a retry finds the row again.
             const runId = call.runId
+            if (fault === 'cancel-before-turn') {
+              const [plan] = yield* Effect.orDie(kernel.invoke(runsList, { kind: planRunKind, threadId: call.threadId, limit: 1 }))
+              if (plan === undefined) return yield* Effect.die('no plan runs on this thread')
+              yield* Effect.orDie(kernel.invoke(runsCancel, { runId: plan.runId }))
+              yield* Deferred.await(tooEarly)
+            }
             if (runId === undefined) return yield* Effect.die('the round asked for a turn without naming its run id')
             const started = yield* (
               kernel
@@ -106,6 +186,7 @@ const scriptedAgent = (input: { readonly faults: Ref.Ref<ReadonlyArray<RoundFaul
                 // A fixture's bookkeeping failure is a broken test, not a scenario: it must not read as a turn refusal.
                 .pipe(Effect.orDie)
             )
+            if (fault === 'cancel-before-turn') yield* Deferred.await(stopped)
             if (fault === 'die-after-turn-row') return yield* Effect.die('crashed after the turn row, before the round committed')
 
             return { runId: started.runId, started: true, state: started.state }
@@ -174,7 +255,8 @@ interface Fixture {
 }
 
 const scenario = (title: string, body: (fixture: Fixture) => Effect.Effect<void, unknown, SqlClient.SqlClient>, definitions: ReadonlyArray<CheckDefinition>) =>
-  it.effect(
+  // The wall clock: a cancel that came before its turn is asked again after a real wait.
+  it.live(
     title,
     () =>
       Effect.gen(function* () {
@@ -185,7 +267,7 @@ const scenario = (title: string, body: (fixture: Fixture) => Effect.Effect<void,
           home,
           root,
           definitions,
-          plugins: [scriptedAgent({ faults, calls })],
+          plugins: [scriptedAgent({ faults, calls }), yield* deployer],
           use: Effect.gen(function* () {
             yield* body({ kernel: yield* Kernel, faults, calls })
           }),
@@ -212,12 +294,21 @@ const planOf = (instruction: string, check: string, loop?: PlanDefinition['steps
   return { title: 'Prove the round is retried once', steps: [loop === undefined ? step : { ...step, loop }] }
 }
 
+const deploying = (input: Deploy) => ({ _tag: 'Invoke' as const, operation: deploy.id, input })
+
+/** One step proved by `check`, with whatever else a scenario declares. */
+const stepPlan = (step: Partial<PlanDefinition['steps'][number]>, plan: Partial<PlanDefinition> = {}): PlanDefinition => ({
+  title: 'Deploy, then watch it',
+  ...plan,
+  steps: [{ key: 'fix', run: [{ _tag: 'Invoke', operation: messagesList.id, input: {} }], condition: { _tag: 'Checks', checks: ['green'] }, ...step }],
+})
+
 /** The messages whose step extension names `round`: what one round actually posted, whatever its text. */
 const instructionsOf = (messages: ReadonlyArray<Message>, round: number) =>
   messages.filter(message => message.parts.some(part => Option.exists(stepExtensionOf(part), data => data.round === round)))
 
 const messagesIn = (kernel: KernelShape, threadId: string) =>
-  kernel.invoke(messagesList, { thread: threadId, limit: 100 }).pipe(Effect.map(page => page.messages))
+  kernel.invoke(messagesList, { thread: threadId, limit: 100, order: 'asc' }).pipe(Effect.map(page => page.messages))
 
 /** Every `agent.turn` row the round's turns created on this thread: one round, one turn. */
 const turnsIn = (kernel: KernelShape, threadId: string) => kernel.invoke(runsList, { kind: turnRunKind, threadId, limit: 100 })
@@ -269,6 +360,216 @@ describe('a do round retried after its instruction was posted', () => {
         )
         assert.deepStrictEqual(yield* Ref.get(calls), [first.runId], 'agent.run was called once, with the id the round derived')
         assert.strictEqual(instructionsOf(yield* messagesIn(kernel, thread.id), 1).length, 1, 'and the instruction is still one message')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a crash during the turn does not repeat the work the step ran before it',
+    ({ kernel, faults }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a round that crashes after its deploy')
+        yield* Ref.set(faults, ['die-after-turn-row'])
+        const started = yield* kernel.invoke(plansStart, {
+          threadId: thread.id,
+          plan: stepPlan({ run: [deploying({ thread: thread.id, says: 'deploy', next: 'answer' })], do: 'Watch the deploy.' }),
+        })
+        assert.strictEqual(started.state, 'failed')
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'completed')
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy'])
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'work cut off before it answered is reported, not repeated',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a deploy whose answer was lost')
+        const started = yield* kernel.invoke(plansStart, {
+          threadId: thread.id,
+          plan: stepPlan({ run: [deploying({ thread: thread.id, says: 'deploy', next: 'crash' })], do: 'Watch the deploy.' }),
+        })
+        assert.strictEqual(started.state, 'failed')
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'completed', "the step's own check decides whether the work is there")
+        const messages = yield* messagesIn(kernel, thread.id)
+        assert.deepStrictEqual(deploysIn(messages), ['deploy'])
+        assert.include(JSON.stringify(instructionsOf(messages, 1)), 'may already have happened', 'the agent is told to check before repeating it')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'work cut off before it answered is not repeated by a next round nobody asked for',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a lost deploy whose check fails')
+        const plan = stepPlan({
+          run: [deploying({ thread: thread.id, says: 'deploy', next: 'crash' })],
+          condition: { _tag: 'Checks', checks: ['red'] },
+          loop: { maxRounds: 3 },
+        })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'waiting', 'a person decides whether it runs again')
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy'])
+      }),
+    [{ id: 'red', command: 'sh', args: ['-c', 'exit 1'] }],
+  )
+
+  scenario(
+    'a plan cancelled between two actions of a round stops there and undoes the first',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a cancel in the middle of a round')
+        const act = (says: string, next: Deploy['next'] = 'answer') => deploying({ thread: thread.id, says, next })
+        const plan = stepPlan({
+          run: [act('deploy 1', 'cancel'), act('deploy 2')],
+          do: 'Watch the deploy.',
+          rollback: { _tag: 'Undo', run: [act('deploy undone')] },
+        })
+
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+
+        assert.strictEqual(started.state, 'cancelled')
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy 1', 'deploy undone'])
+        assert.deepStrictEqual(yield* turnsIn(kernel, thread.id), [], 'and the agent is not asked to go on')
+        assert.strictEqual((yield* kernel.invoke(plansGet, { threadId: thread.id })).steps[0]?.state, 'failed', 'its step did not stay pending')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a plan cancelled before its turn exists still stops the turn',
+    ({ kernel, faults }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a cancel just before the turn')
+        yield* Ref.set(faults, ['cancel-before-turn'])
+
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: planOf('Watch the deploy.', 'green') })
+
+        assert.strictEqual(started.state, 'cancelled')
+        assert.strictEqual((yield* turnsIn(kernel, thread.id)).length, 1, 'the turn ended because it was told to')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'work that stopped after a step was proved is journaled when its thread is archived',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a silent announcement')
+        const archive = { _tag: 'Invoke' as const, operation: threadsArchive.id, input: { thread: thread.id } }
+        const plan = stepPlan({ after: [archive, { _tag: 'Invoke', operation: 'plans-test.missing', input: {} }] })
+
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+
+        assert.strictEqual(started.state, 'completed')
+        const sql = yield* SqlClient.SqlClient
+        const journaled = yield* sql`SELECT result FROM run_activities WHERE run_id = ${started.runId} AND name = 'step:fix:after'`
+        assert.include(JSON.stringify(journaled), 'could not be posted')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'work a round finished is undone when the plan is cancelled before the round ends',
+    ({ kernel, faults }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a deploy whose turn never ended')
+        const act = (says: string) => deploying({ thread: thread.id, says, next: 'answer' })
+        const plan = stepPlan({ run: [act('deploy')], do: 'Watch the deploy.', rollback: { _tag: 'Undo', run: [act('deploy undone')] } })
+        yield* Ref.set(faults, ['die-after-turn-row'])
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+        assert.strictEqual(started.state, 'failed')
+
+        yield* kernel.invoke(runsCompensate, { runId: started.runId, confirm: true })
+
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy', 'deploy undone'])
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a group of actions that failed halfway does not repeat the ones that finished',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a crash inside a group')
+        const act = (says: string, next: Deploy['next'] = 'answer') => deploying({ thread: thread.id, says, next })
+        const undo = { _tag: 'Steps' as const, steps: [act('deploy undo 1'), act('deploy undo 2', 'refuse')] as const }
+        const plan = stepPlan({
+          run: [{ _tag: 'Steps', steps: [act('deploy 1'), act('deploy 2', 'cancel')] }],
+          rollback: { _tag: 'Undo', run: [undo] },
+        })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).compensation?.state, 'failed')
+
+        yield* kernel.invoke(runsCompensate, { runId: started.runId, confirm: true })
+
+        const seen = deploysIn(yield* messagesIn(kernel, thread.id))
+        assert.deepStrictEqual(seen, ['deploy 1', 'deploy 2', 'deploy undo 1', 'deploy undo 2', 'deploy undo 2'])
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a rollback that stopped halfway says so, and continues with the action that stopped',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a rollback that is refused')
+        const act = (says: string, next: Deploy['next'] = 'answer') => deploying({ thread: thread.id, says, next })
+        const plan = stepPlan({ run: [act('deploy', 'cancel')], rollback: { _tag: 'Undo', run: [act('deploy undo 1'), act('deploy undo 2', 'refuse')] } })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).compensation?.state, 'failed')
+
+        yield* kernel.invoke(runsCompensate, { runId: started.runId, confirm: true })
+
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy', 'deploy undo 1', 'deploy undo 2', 'deploy undo 2'])
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'work cut off after a step was proved is reported in the thread',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a lost announcement')
+        const act = (says: string, next: Deploy['next'] = 'answer') => deploying({ thread: thread.id, says, next })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: stepPlan({ after: [act('deploy 1', 'crash'), act('deploy 2')] }) })
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'completed')
+        const messages = yield* messagesIn(kernel, thread.id)
+        assert.deepStrictEqual(deploysIn(messages), ['deploy 1'])
+        assert.include(JSON.stringify(messages), 'stopped at action 1 of 2')
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
+    'a run the finished plan starts is started once, however often the action runs',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a plan that starts the next run')
+        const next = { _tag: 'StartRun' as const, kind: turnRunKind, input: turnInputOf(thread.id), threadId: thread.id }
+        const plan = stepPlan({}, { onComplete: [{ _tag: 'Steps', steps: [next, { _tag: 'Invoke', operation: crashOnce.id, input: {} }] }] })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+        assert.strictEqual((yield* turnsIn(kernel, thread.id)).length, 1, 'the crash came after the start')
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'completed')
+        assert.strictEqual((yield* turnsIn(kernel, thread.id)).length, 1)
+        assert.notInclude(JSON.stringify(yield* messagesIn(kernel, thread.id)), 'stopped at action')
       }),
     [{ id: 'green', command: 'echo', args: ['ok'] }],
   )

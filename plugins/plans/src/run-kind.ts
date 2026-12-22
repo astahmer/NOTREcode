@@ -9,7 +9,7 @@ import { runPlan, type PlanSettings, PlanSteps } from './step-runner.ts'
  * than keeping a second copy.
  *
  * `startOperation: 'plans.start'` is what a plan spends: a caller reaching this installation through a server needs the
- * grant, and a local caller carries none. `compensateOn` is the default (a failed or a cancelled plan): a step that
+ * grant, and a local caller carries none. `compensateOn` is the default (a cancelled plan; a failed one can be retried): a step that
  * declared `rollback: { _tag: 'Undo', run }` is undone newest first, which is why a plan can promise a rollback at all.
  */
 export const planRun = (settings: PlanSettings = PlanSteps.settings) =>

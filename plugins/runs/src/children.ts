@@ -31,7 +31,7 @@ export const runChild = <I, O>(
     const committed = yield* scope.lookup(key)
     if (Option.isSome(committed)) {
       const envelope = yield* Effect.orDie(decodeChildEnvelope(committed.value))
-      if (envelope.compensable === true) yield* scope.registerCompensation(key, scope.compensateChild(childRunId))
+      if (envelope.compensable === true) yield* scope.registerCompensation(key, () => scope.compensateChild(childRunId))
       return yield* Effect.orDie(Schema.decodeUnknownEffect(outputCodec)(envelope.value))
     }
     // A saga or debug replay never starts a child that did not commit.
@@ -39,7 +39,8 @@ export const runChild = <I, O>(
     yield* scope.boundary
     const encodedInput = yield* Effect.orDie(Schema.encodeUnknownEffect(Schema.toCodecJson(options.input))(input))
     const json = yield* Effect.orDie(Schema.decodeUnknownEffect(Schema.Json)(encodedInput))
-    yield* scope.started(key, childRunId, 1)
+    // Starting a child run twice reaches the same run: its id is the identity.
+    yield* scope.started(key, childRunId, 1, true)
     while (true) {
       const status = yield* scope.child({ childRunId, kind, input: json })
       if (status.state === 'completed') {

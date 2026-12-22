@@ -33,8 +33,8 @@ describe('run scope: error seams are tagged', () => {
 
   it('a registered undo that fails with a bare string does not compile', () => {
     // @ts-expect-error -- the saga journals the undo's failure as a step, so an untagged string is not an error
-    void (() => undoOf(Effect.fail('undo failed')))
-    void (() => undoOf(Effect.fail(new UndoFailed({ message: 'undo failed' }))))
+    void (() => undoOf(() => Effect.fail('undo failed')))
+    void (() => undoOf(() => Effect.fail(new UndoFailed({ message: 'undo failed' }))))
     assert.ok(true)
   })
 

@@ -57,6 +57,56 @@ const sagaBody = (input: typeof SagaInput.Type) =>
 
 const Done = Schema.Struct({ done: Schema.Number })
 
+/** One activity whose undo is two journaled steps; each writes `:cut-off` when an earlier process may have run it. */
+const undoListBody = (input: { readonly path: string }) =>
+  Effect.gen(function* () {
+    const undo = (line: string) => (_: typeof AppendResult.Type, context: { readonly idempotencyKey: string; readonly cutOff: boolean }) =>
+      invoke(fixtureAppend, { path: input.path, line: context.cutOff ? `${line}:cut-off` : line, idempotencyKey: context.idempotencyKey })
+    yield* activity('work', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'work', idempotencyKey }), {
+      output: AppendResult,
+      compensate: [{ undo: undo('undo:1') }, { undo: undo('undo:2') }],
+    })
+
+    return yield* new StepFailed({ message: 'broke after its work' })
+  })
+
+/** Work whose two undos cannot tell whether they happened: one an earlier process may have run asks a person first. */
+const undoAsksBody = (input: { readonly path: string }) =>
+  Effect.gen(function* () {
+    const undo = (line: string) => ({
+      undo: (_: typeof AppendResult.Type, context: { readonly idempotencyKey: string; readonly cutOff: boolean }) =>
+        context.cutOff
+          ? Effect.fail(new StepFailed({ message: `${line} may already have happened` }))
+          : invoke(fixtureAppend, { path: input.path, line, idempotencyKey: context.idempotencyKey }),
+    })
+    yield* activity('work', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'work', idempotencyKey }), {
+      output: AppendResult,
+      compensate: [undo('undo:1'), undo('undo:2')],
+    })
+
+    return yield* new StepFailed({ message: 'broke after its work' })
+  })
+
+/** One write by a plugin that says whether it may run twice; it writes `asked` when it is told its outcome was lost. */
+const policyPlugin = (repeatable: boolean) =>
+  definePlugin({
+    id: 'fixture-policy',
+    version: '1.0.0',
+    setup: Effect.succeed(
+      runKind({
+        kind: 'fixture.policy',
+        description: 'One append that may or may not run twice.',
+        input: Schema.Struct({ path: Schema.String }),
+        output: AppendResult,
+        run: input =>
+          activity('write', ({ idempotencyKey, cutOff }) => invoke(fixtureAppend, { path: input.path, line: cutOff ? 'asked' : 'write', idempotencyKey }), {
+            output: AppendResult,
+            repeatable,
+          }),
+      }),
+    ),
+  })
+
 const ParentInput = Schema.Struct({ path: Schema.String, lines: Schema.Array(Schema.String), failAfterChild: Schema.optionalKey(Schema.Boolean) })
 
 const FlakyInput = Schema.Struct({ failures: Schema.Number, hangFirst: Schema.optionalKey(Schema.Boolean) })
@@ -81,6 +131,22 @@ const sagaPlugin = (attempts: Ref.Ref<number>) =>
         input: SagaInput,
         output: Done,
         run: sagaBody,
+      }),
+      ...runKind({
+        kind: 'fixture.undo-list',
+        description: 'One append with a two-step undo, then a failure.',
+        input: Schema.Struct({ path: Schema.String }),
+        output: Done,
+        compensateOn: ['failed'],
+        run: undoListBody,
+      }),
+      ...runKind({
+        kind: 'fixture.undo-asks',
+        description: 'One append whose two undos ask a person when they may already have happened.',
+        input: Schema.Struct({ path: Schema.String }),
+        output: Done,
+        compensateOn: ['failed'],
+        run: undoAsksBody,
       }),
       ...runKind({
         kind: 'fixture.parent',
@@ -198,6 +264,91 @@ describe('sagas: compensation of committed activities', () => {
       })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.live('a crash inside a list of undos repeats none that finished, and tells the one it cut off', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const attempts = yield* Ref.make(0)
+      const held = yield* gate('undo:2')
+      yield* restart({
+        db,
+        plugins: [sagaPlugin(attempts), held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, { kind: 'fixture.undo-list', input: { path: file }, runId: 'saga-list' }))
+            yield* held.reached
+            yield* Fiber.interrupt(run)
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [sagaPlugin(attempts), (yield* gate('none')).plugin],
+        use: session => recoverRuns().pipe(Effect.provideService(Kernel, session.kernel)),
+      })
+      assert.deepStrictEqual(yield* linesOf(file), ['work', 'undo:1', 'undo:2:cut-off'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an undo that was cut off asks once: the next runs.compensate runs it and the ones after it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const attempts = yield* Ref.make(0)
+      const held = yield* gate('undo:1')
+      yield* restart({
+        db,
+        plugins: [sagaPlugin(attempts), held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, { kind: 'fixture.undo-asks', input: { path: file }, runId: 'saga-asks' }))
+            yield* held.reached
+            yield* Fiber.interrupt(run)
+          }),
+      })
+      yield* restart({
+        db,
+        plugins: [sagaPlugin(attempts), (yield* gate('none')).plugin],
+        use: session =>
+          Effect.gen(function* () {
+            yield* recoverRuns().pipe(Effect.provideService(Kernel, session.kernel))
+            const asked = yield* session.kernel.invoke(runsGet, { runId: 'saga-asks' })
+            assert.strictEqual(asked.compensation?.state, 'failed')
+            assert.include(asked.compensation?.error ?? '', 'may already have happened')
+
+            const continued = yield* session.kernel.invoke(runsCompensate, { runId: 'saga-asks', confirm: true })
+            assert.strictEqual(continued.compensation?.state, 'done')
+          }),
+      })
+      assert.deepStrictEqual(yield* linesOf(file), ['work', 'undo:1', 'undo:2'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  for (const [before, after, written] of [
+    [true, true, 'write'],
+    [true, false, 'asked'],
+    [false, true, 'asked'],
+  ] as const)
+    it.live(`a write cut off while repeatable: ${before}, resumed while repeatable: ${after}, is told so unless both hold`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const held = yield* gate('write')
+        yield* restart({
+          db,
+          plugins: [policyPlugin(before), held.plugin],
+          use: session =>
+            Effect.gen(function* () {
+              const run = yield* Effect.forkChild(session.kernel.invoke(runsStart, { kind: 'fixture.policy', input: { path: file }, runId: 'policy' }))
+              yield* held.reached
+              yield* Fiber.interrupt(run)
+            }),
+        })
+        yield* restart({
+          db,
+          plugins: [policyPlugin(after), (yield* gate('none')).plugin],
+          use: session => recoverRuns().pipe(Effect.provideService(Kernel, session.kernel)),
+        })
+        assert.deepStrictEqual(yield* linesOf(file), [written])
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
 
   it.live('a crash mid-saga: the next process continues it at boot without undoing a step twice', () =>
     Effect.gen(function* () {

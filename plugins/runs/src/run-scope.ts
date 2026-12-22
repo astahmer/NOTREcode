@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Option, type Schedule, Schema } from 'effect'
+import { Context, Duration, Effect, Option, Predicate, type Schedule, Schema } from 'effect'
 import type { OperationDenied } from '@notrecode/kernel/errors'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
@@ -61,11 +61,15 @@ export interface RunScopeShape {
   /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
   readonly stopRequested: Effect.Effect<void>
   /** Journals the attempt and answers whether an earlier drive left this activity cut off (`ActivityContext.cutOff`). */
-  readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<boolean, JournalError>
+  readonly started: (name: string, idempotencyKey: string, attempt: number, repeatable: boolean) => Effect.Effect<boolean, JournalError>
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>
   /** Compensate mode only: remembers the undo of a committed activity; the engine runs them newest first after the replay. */
-  readonly registerCompensation: (name: string, compensation: Effect.Effect<void, NamedFailure>) => Effect.Effect<void>
+  readonly registerCompensation: (
+    name: string,
+    compensation: (context: { readonly cutOff: boolean }) => Effect.Effect<void, NamedFailure>,
+    repeatable?: boolean,
+  ) => Effect.Effect<void>
   /** The `runs.skip` value waiting for this activity, if any. */
   readonly pendingSkip: (name: string) => Effect.Effect<Option.Option<{ readonly signalId: string; readonly value: typeof Schema.Json.Type }>, JournalError>
   /** Commits a skip value as the activity's result (`skipped`), or consumes a rejected one so the run fails once. */
@@ -133,6 +137,14 @@ const Envelope = Schema.fromJsonString(Schema.Struct({ value: Schema.optionalKey
 const decodeEnvelope = Schema.decodeUnknownEffect(Envelope)
 const encodeEnvelope = Schema.encodeEffect(Envelope)
 
+type Undo<A, RC> = (result: A, context: ActivityContext) => Effect.Effect<unknown, NamedFailure, RC>
+
+/** One journaled step of an undo; `repeatable` as for an activity. */
+interface UndoStep<A, RC> {
+  readonly undo: Undo<A, RC>
+  readonly repeatable?: boolean
+}
+
 export interface ActivityOptions<A, E = never, RC = never> {
   /** Codec of the result: the journal stores it as JSON and a replay decodes it instead of running the effect. */
   readonly output: Schema.Codec<A, unknown>
@@ -149,9 +161,16 @@ export interface ActivityOptions<A, E = never, RC = never> {
   /**
    * The saga step that undoes this activity, given its committed result. A failed or cancelled run (per its kind's
    * `compensateOn`) or `runs.compensate` runs the compensations of committed activities, newest first, each once.
-   * It receives `<idempotencyKey>/compensate` so the undo can reconcile too.
+   * It receives `<idempotencyKey>/compensate` so the undo can reconcile too, and `cutOff` when it cannot. A list is
+   * undone in its order, each entry journaled by itself: a saga that stopped continues with the entry that stopped it.
    */
-  readonly compensate?: (result: A, context: { readonly idempotencyKey: string }) => Effect.Effect<unknown, NamedFailure, RC>
+  readonly compensate?: Undo<A, RC> | ReadonlyArray<UndoStep<A, RC>>
+  /**
+   * The effect may run twice as its plugin declares it now (`repeatable(operation)`). Each start journals it, so an
+   * attempt whose end was lost runs again unasked only when that start and this one both say so; otherwise the effect
+   * reads `cutOff`. Default false.
+   */
+  readonly repeatable?: boolean
   /**
    * `runs.replay` only: recomputes from the committed result what this step depended on (its prompt, tool definitions,
    * model), in the shape the effect stored with `recordStep(name, …)`; only the keys it returns are compared. It must
@@ -163,8 +182,9 @@ export interface ActivityOptions<A, E = never, RC = never> {
 interface ActivityContext {
   readonly idempotencyKey: string
   /**
-   * An earlier drive started this activity and its end was never journaled (a crash, a kill): its effect may have
-   * happened. An effect that cannot reconcile on the key reads this and reports it instead of running again.
+   * An earlier drive started this activity, its end was never journaled (a crash, a kill) and it is not `repeatable`:
+   * its effect may have happened. An effect that cannot reconcile on the key reads this and reports it instead of
+   * running again.
    */
   readonly cutOff: boolean
 }
@@ -187,20 +207,37 @@ export const activity = <A, E, R, RC = never>(
     const scope = yield* RunScope
     const idempotencyKey = options.idempotencyKey ?? `${scope.runId}/${name}`
     const codec = Schema.toCodecJson(options.output)
-    const register = (result: A) =>
-      options.compensate === undefined || scope.mode !== 'compensate'
-        ? Effect.void
-        : Effect.flatMap(Effect.context<RC>(), context =>
+    const register = (result: A) => {
+      const { compensate } = options
+      if (compensate === undefined || scope.mode !== 'compensate') return Effect.void
+      const undos = Predicate.isFunction(compensate)
+        ? [{ name, undo: compensate, repeatable: false, key: `${idempotencyKey}/compensate` }]
+        : compensate.map(({ undo, repeatable = false }, index) => ({
+            name: `${name}:${index + 1}`,
+            undo,
+            repeatable,
+            key: `${idempotencyKey}/compensate-${index + 1}`,
+          }))
+      return Effect.flatMap(Effect.context<RC>(), context =>
+        // The saga runs the newest registration first, so a list goes in backwards to run in its own order.
+        Effect.forEach(
+          undos.toReversed(),
+          each =>
             scope.registerCompensation(
-              name,
-              Effect.asVoid(
-                Effect.provideContext(
-                  Effect.suspend(() => options.compensate?.(result, { idempotencyKey: `${idempotencyKey}/compensate` }) ?? Effect.void),
-                  context,
+              each.name,
+              ({ cutOff }) =>
+                Effect.asVoid(
+                  Effect.provideContext(
+                    Effect.suspend(() => each.undo(result, { idempotencyKey: each.key, cutOff })),
+                    context,
+                  ),
                 ),
-              ),
+              each.repeatable,
             ),
-          )
+          { discard: true },
+        ),
+      )
+    }
     const committed = yield* scope.lookup(name)
     if (Option.isSome(committed)) {
       const envelope = yield* Effect.orDie(decodeEnvelope(committed.value))
@@ -248,7 +285,7 @@ export const activity = <A, E, R, RC = never>(
               },
             })
       // Journaling an attempt is not a failure of the attempt: a journal error here is a defect, so `retry` only sees the effect's errors.
-      return Effect.flatMap(Effect.orDie(scope.started(name, idempotencyKey, current)), cutOff =>
+      return Effect.flatMap(Effect.orDie(scope.started(name, idempotencyKey, current, options.repeatable === true)), cutOff =>
         bounded(Effect.isEffect(effect) ? effect : effect({ idempotencyKey, cutOff })).pipe(
           Effect.tapError(error => (isRunControl(error) ? Effect.void : Effect.orDie(scope.failed(name, idempotencyKey, describe(error), current)))),
         ),

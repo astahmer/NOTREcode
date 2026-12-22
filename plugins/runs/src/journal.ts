@@ -354,7 +354,7 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
-const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number, failures: Schema.Number })))
+const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number, lost: Schema.Number, unsafe: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -615,19 +615,25 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
 
     /**
      * What earlier drives left of this activity: how many times they started it (a drive after a restart goes on from that
-     * attempt), and whether the last start has no recorded end, so nobody knows how far its effect got.
+     * attempt), and whether nobody knows how far its effect got (`cutOff`): a start after its last recorded failure has no
+     * end, and running it again is not safe by both what that start declared and what the plugin declares now.
      */
-    activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string }) =>
+    activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string; readonly repeatable: boolean }) =>
       query('activityStarts')(
         Effect.map(
           Effect.flatMap(
-            sql`SELECT COUNT(*) FILTER (WHERE json_extract(body, '$.status') = 'started') AS starts,
-                COUNT(*) FILTER (WHERE json_extract(body, '$.status') = 'failed') AS failures
-                FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
-                AND json_extract(body, '$.status') IN ('started', 'failed') AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}`,
+            sql`WITH attempts AS (
+                  SELECT seq, json_extract(body, '$.status') AS status, COALESCE(json_extract(body, '$.repeatable'), 0) AS repeatable
+                  FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
+                  AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}
+                ), ended AS (SELECT COALESCE(MAX(seq), 0) AS seq FROM attempts WHERE status = 'failed')
+                SELECT COUNT(*) AS starts,
+                  COUNT(*) FILTER (WHERE attempts.seq > ended.seq) AS lost,
+                  COUNT(*) FILTER (WHERE attempts.seq > ended.seq AND NOT attempts.repeatable) AS unsafe
+                FROM attempts, ended WHERE attempts.status = 'started'`,
             decodeStarts,
           ),
-          ([row]) => ({ starts: row.starts, cutOff: row.starts > row.failures }),
+          ([row]) => ({ starts: row.starts, cutOff: row.lost > 0 && !(options.repeatable && row.unsafe === 0) }),
         ),
       ),
 

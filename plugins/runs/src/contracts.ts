@@ -208,6 +208,8 @@ export const RunEventBody = Schema.Union([
     error: Schema.NullOr(Schema.String),
     /** 1 for the first attempt; a `retry` schedule adds attempts. Absent on events journaled before retries existed. */
     attempt: Schema.optionalKey(Schema.Number),
+    /** On `started`: this attempt's effect could safely run twice, as the plugin declared it then. */
+    repeatable: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('Progress', {
     key: Schema.String,
