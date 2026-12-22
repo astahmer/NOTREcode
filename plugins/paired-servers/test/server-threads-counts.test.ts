@@ -25,7 +25,7 @@ const countsOutput = Schema.encodeEffect(Schema.toCodecJson(ThreadCounts))
 const markInput = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsMarkAllRead.input))
 
 const kernelCounts = (kernel: KernelShape, input: typeof threadsCounts.input.Type) =>
-  (kernel.stream(threadsCountsWatch, input) as Stream.Stream<ThreadCounts, unknown>).pipe(
+  kernel.stream(threadsCountsWatch, input).pipe(
     Stream.provideService(CurrentInvocation, owner),
     Stream.mapEffect(counts => countsOutput(counts)),
   )
@@ -43,8 +43,8 @@ const pairedClient = (box: KernelShape, options: { readonly old?: boolean } = {}
         if (operation === threadsMarkAllRead.id) return yield* box.invoke(threadsMarkAllRead, yield* markInput(input)).pipe(withInvocation(owner))
         return yield* countsOutput(yield* box.invoke(threadsCounts, narrow(yield* countsInput(input))).pipe(withInvocation(owner)))
       }).pipe(Effect.orDie),
-    // The typed output is erased on the wire: a paired server's stream answers encoded JSON, as `invokeById` does.
-    stream: ((_operation: unknown, input: unknown) =>
+    // SAFETY: the caller erases the output type (`encodedOperation`), so this stream answers encoded JSON as a socket does.
+    stream: ((_operation: Parameters<TransportClient['stream']>[0], input: typeof threadsCounts.input.Encoded) =>
       Stream.unwrap(
         Effect.map(countsInput(input), decoded => {
           asked.push(input)
@@ -94,13 +94,14 @@ const answer = (kernel: KernelShape, thread: string) =>
 const watching = (kernel: KernelShape, input: typeof threadsCounts.input.Type = {}) =>
   Effect.gen(function* () {
     const pushed = yield* Queue.unbounded<ThreadCounts>()
-    yield* (kernel.stream(threadsCountsWatch, input) as Stream.Stream<ThreadCounts, unknown>).pipe(
+    yield* kernel.stream(threadsCountsWatch, input).pipe(
       Stream.provideService(CurrentInvocation, owner),
       Stream.runForEach(counts => Queue.offer(pushed, counts)),
       Effect.forkScoped,
     )
     const until = (ready: (counts: ThreadCounts) => boolean): Effect.Effect<ThreadCounts> =>
       Effect.flatMap(Queue.take(pushed), counts => (ready(counts) ? Effect.succeed(counts) : until(ready)))
+
     return { next: Queue.take(pushed), until }
   })
 

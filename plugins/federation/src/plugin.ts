@@ -510,6 +510,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               capacity.capability.operations.includes('messages.list') &&
               capacity.capability.expiresAt > at,
           )
+
           return held.length === 0 ? undefined : { signer, held }
         })
 
