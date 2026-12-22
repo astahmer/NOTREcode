@@ -337,6 +337,25 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
+    'a plugin reload keeps the models a read discovered, and never drops a profile for a model that older list lacks',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, rebuild } = yield* accountsKernel({
+          accounts: { cli: { claude: { binary: process.execPath, args: ['-e', claudeStreamJson, '--'] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const read = yield* kernel.invoke(agentExternalModels, { agent: 'claude-code', read: true })
+        assert.strictEqual(read.state, 'discovered')
+
+        const reloaded = yield* rebuild
+        assert.deepStrictEqual(yield* reloaded.invoke(agentExternalModels, { agent: 'claude-code' }), read, 'the same list, with no new read')
+        const lease = yield* reloaded.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], model: 'claude-opus-10' })
+        assert.strictEqual(lease.account, 'claude-1', 'a model released since that read still reaches the profile')
+      }),
+    20_000,
+  )
+
+  it.live(
     'a disabled profile contributes nothing, and one read per profile is shared by the next ask',
     () =>
       Effect.gen(function* () {

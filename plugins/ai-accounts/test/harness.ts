@@ -130,5 +130,6 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const setup = resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient ?? offlineClient))
     const kernel = yield* setup.pipe(Effect.provideContext(services))
 
-    return { kernel, ...where }
+    /** The same plugins built again over the same database: what a plugin reload or a restarted server starts from. */
+    return { kernel, rebuild: setup.pipe(Effect.provideContext(services)), ...where }
   })
