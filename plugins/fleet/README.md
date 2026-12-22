@@ -142,7 +142,9 @@ closes it (`test/hosted-shared-coordinator.test.ts`).
    started with `--keep-run-directories` keeps every run for debugging.
 5. **Leases decide, not sockets.** A lease is renewed by any message. Socket close is deliberately not trusted (a frozen
    or partitioned worker keeps its socket); a silent worker's lease expires and its pending requests fail. Fencing is
-   implicit: an expired request id is gone, so a late reply is rejected as stale rather than completing new work.
+   implicit: an expired request id is gone, so a late reply is rejected as stale rather than completing new work. Only
+   silence the coordinator was awake to hear counts: after a laptop's sleep or a held event loop, workers that still
+   answer keep their work. One that stopped answering is found within a lease of the wake.
 6. **Explicit placement is never quietly downgraded.** `placement: "local"` runs here; `placement: "remote"` with no
    eligible worker fails with a `PlacementFailed` hint instead of running here; `auto` (the default) picks a worker when
    one is eligible and runs here otherwise, and says so in the placement `reason`.

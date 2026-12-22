@@ -19,6 +19,7 @@ import type { HostReading } from './host-reading.ts'
 import { type CreditGate, makeCreditGate, makeCreditReturn } from './credit.ts'
 import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
 import { HostRoster } from './host-roster.ts'
+import { isSilent, leaseSilence } from './lease-silence.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { makeStagedFile } from './staged-file.ts'
@@ -455,13 +456,6 @@ const nodeListen = Effect.fn('coordinator listen')(function* (input: ListenInput
 })
 
 /**
- * How long a live session may go without a frame before the id behind it is up for replacement. Two heartbeats: one lost
- * beat is a busy event loop or a slow frame, two in a row is a session that is not answering. Not a setting — the lease
- * stays the signal for a socket that is open and frozen, and this only decides who holds an id.
- */
-const silentAfterHeartbeats = 2
-
-/**
  * Why an enrollment is refused, if it is: an unknown or expired token, a token bound to another worker, a live worker id
  * that is still answering. A live session silent for more than two heartbeats is not refused: the worker that restarted
  * under its id replaces the session it left, and `enroll` ends that one.
@@ -477,7 +471,7 @@ const enrollmentRefusal = (options: {
     return 'enrollment token unknown or expired; ask the coordinator for a fresh one (fleet.enroll) and rejoin'
   if (options.issued.workerId !== undefined && options.issued.workerId !== options.workerId)
     return `this enrollment token is bound to worker ${options.issued.workerId}; start the worker with that id or ask for a fresh token`
-  if (options.existing?.status === 'live' && options.now - options.existing.lastHeardAt <= silentAfterHeartbeats * options.heartbeatMs)
+  if (options.existing?.status === 'live' && !isSilent({ silentMs: options.now - options.existing.lastHeardAt, heartbeatMs: options.heartbeatMs }))
     return `worker id ${options.workerId} is already connected; start the worker with a unique id`
   return undefined
 }
@@ -953,15 +947,22 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return session?.status === 'live' ? Effect.succeed(session) : Effect.fail(new WorkerUnavailable({ workerId, message: 'worker is not connected' }))
     })
 
+  /** Fails once `session` has been silent for a lease this process was awake to hear. */
   const watchLease = (session: WorkerSession) =>
     Effect.suspend(() => {
-      const silentForMs = WallClock.currentTimeMillis() - session.lastHeardAt
-      if (silentForMs <= options.leaseTtlMs) return Effect.void
-      return Effect.andThen(
-        markLost(session, `lease expired after ${silentForMs} ms of silence`),
-        Effect.fail(new LeaseExpired({ workerId: session.id, silentForMs })),
-      )
-    }).pipe(Effect.repeat(Schedule.spaced(Math.max(10, Math.floor(options.leaseTtlMs / 5)))), Effect.andThen(Effect.never))
+      const everyMs = Math.max(10, Math.floor(options.leaseTtlMs / 5))
+      const reading = () => ({ now: WallClock.currentTimeMillis(), heardAt: session.lastHeardAt })
+      const silence = leaseSilence({ leaseTtlMs: options.leaseTtlMs, heartbeatMs: options.heartbeatMs, everyMs, ...reading() })
+      return Effect.suspend(() => {
+        const at = reading()
+        if (silence.read(at) <= options.leaseTtlMs) return Effect.void
+        const silentForMs = at.now - at.heardAt
+        return Effect.andThen(
+          markLost(session, `lease expired after ${silentForMs} ms of silence`),
+          Effect.fail(new LeaseExpired({ workerId: session.id, silentForMs })),
+        )
+      }).pipe(Effect.repeat(Schedule.spaced(everyMs)), Effect.andThen(Effect.never))
+    })
 
   /**
    * Whether an admission still names the live session it was taken on. A session that was replaced, lost or drained does
