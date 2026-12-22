@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Option, Path, PubSub } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type PluginHostOptions, type ReloadOutcome } from '../src/index.ts'
@@ -99,10 +100,13 @@ export const workspace = Effect.gen(function* () {
   const remove = (source: 'installation' | 'project', name: string) => fs.remove(fileOf(source, name))
   const history = path.join(root, 'history')
   /** A fresh kernel and host over these directories: what a process start does. */
-  const boot = (options: Partial<Omit<PluginHostOptions, 'kernel' | 'sources' | 'historyDirectory' | 'base'>> = {}) =>
+  const boot = (
+    options: Partial<Omit<PluginHostOptions, 'kernel' | 'sources' | 'historyDirectory' | 'base'>> & { readonly base?: ReadonlyArray<Plugin> } = {},
+  ) =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([basePlugin])
-      const host = yield* makePluginHost({ kernel, sources, historyDirectory: history, base: [basePlugin], ...options })
+      const base = options.base ?? [basePlugin]
+      const kernel = yield* makeKernel(base)
+      const host = yield* makePluginHost({ kernel, sources, historyDirectory: history, ...options, base })
 
       return { kernel, host }
     })

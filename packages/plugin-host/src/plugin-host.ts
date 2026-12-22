@@ -641,10 +641,11 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   /**
    * Every generation the host asks for: the declarations of `plugins` first, so their setups read them, and those of the
    * plugins still serving again when the kernel rejects it, so the next build never starts from a set nobody serves.
+   * Strict: the kernel rejects it before the swap when it would lose a serving plugin, so nobody sees a partial set.
    */
-  const compose = (plugins: ReadonlyArray<LoadedPlugin>, reload?: { readonly strict?: boolean }) =>
+  const compose = (plugins: ReadonlyArray<LoadedPlugin>) =>
     declare(plugins).pipe(
-      Effect.andThen(kernel.reload(everything(plugins), reload)),
+      Effect.andThen(kernel.reload(everything(plugins), { strict: true })),
       Effect.tapError(() => Effect.flatMap(Ref.get(serving), current => declare(Option.isSome(current) ? current.value.plugins : []))),
     )
 
@@ -741,19 +742,13 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         { concurrency: 'unbounded', discard: true },
       )
       const info = yield* compose(plugins).pipe(
-        Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))),
+        Effect.catchTag('GenerationRejected', error => {
+          const failed = new Set(error.errors.flatMap(each => (each.kind === 'SetupFailed' ? each.involved : [])))
+          const files = plugins.filter(loaded => failed.has(loaded.plugin.id)).map(loaded => loaded.key)
+          const reasons = [...(files.length === 0 ? [] : [`setup failed for ${files.join(', ')}`]), ...error.errors.map(each => each.message)]
+          return Effect.fail(new PluginLoadFailed({ reason: reasons.join('; ') }))
+        }),
       )
-      const excluded = plugins.filter(loaded => !info.plugins.some(each => each.id === loaded.plugin.id && each.version === loaded.plugin.version))
-      if (excluded.length > 0) {
-        // The kernel commits a generation without a plugin whose setup failed; an edit must never drop a plugin, so serve the previous set again.
-        const back = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : []))
-        const reasons = [
-          `setup failed for ${excluded.map(loaded => loaded.key).join(', ')}`,
-          ...info.diagnostics,
-          ...(back._tag === 'Failure' ? [`serving the previous plugins again also failed: ${back.failure.message}`] : []),
-        ]
-        return yield* new PluginLoadFailed({ reason: reasons.join('; ') })
-      }
       for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.identity}`, loaded)
       const append = {
         manifest: yield* history.manifestOf(request.files, imports),
@@ -1014,7 +1009,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           if (outcome._tag === 'Kept') yield* restore
           if (outcome._tag !== 'Unchanged') return outcome
           const current = yield* Ref.get(serving)
-          const rebuilt = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : [], { strict: true }))
+          const rebuilt = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : []))
           if (rebuilt._tag === 'Failure') {
             yield* restore
             return {

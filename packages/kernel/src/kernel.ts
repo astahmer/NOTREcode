@@ -635,7 +635,12 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       yield* awaitClosing
       const activated = yield* Deferred.make<KernelShape>()
       const built = yield* build(nextPlugins, current.info, activated)
-      const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
+      const missingFrom = (generation: Generation) => {
+        const served = new Set(generation.info.plugins.map(plugin => plugin.id))
+        return generation.plugins.filter(plugin => !served.has(plugin.id))
+      }
+      const failingBefore = new Set(missingFrom(current).map(plugin => plugin.id))
+      const failedSetups = options?.strict ? missingFrom(built.generation).filter(plugin => !failingBefore.has(plugin.id)) : []
       for (const plugin of failedSetups) {
         built.errors.push(
           resolutionError({

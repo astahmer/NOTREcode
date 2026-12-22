@@ -384,6 +384,24 @@ describe('strict reload', () => {
       assert.match(lenient.diagnostics[0] ?? '', /broken failed to set up/)
     }),
   )
+
+  it.live('a plugin already failing in the serving generation does not block a strict reload; losing a serving one does', () =>
+    Effect.gen(function* () {
+      const broken = definePlugin({ id: 'broken', version: '1', setup: Effect.fail('boom') })
+      const kernel = yield* makeKernel([coreThreads, broken])
+      const added = definePlugin({ id: 'added', version: '1', setup: Effect.succeed([]) })
+      const info = yield* kernel.reload([coreThreads, broken, added], { strict: true })
+      assert.deepStrictEqual(info.changes.added, ['added'])
+      assert.match(info.diagnostics[0] ?? '', /broken failed to set up/)
+      const lost = definePlugin({ id: 'added', version: '2', setup: Effect.fail('boom') })
+      const rejected = yield* Effect.flip(kernel.reload([coreThreads, broken, lost], { strict: true }))
+      assert.deepStrictEqual(
+        rejected.errors.map(error => error.involved),
+        [['added']],
+      )
+      assert.strictEqual((yield* kernel.generation).id, info.id)
+    }),
+  )
 })
 
 describe('pin identity scope', () => {

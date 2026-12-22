@@ -84,7 +84,12 @@ export interface KernelOptions {
 }
 
 export interface ReloadOptions {
-  /** Reject the whole generation when any plugin's setup fails, instead of committing without it. */
+  /**
+   * Reject the whole generation, before the swap, when it would lose a plugin that serves now or miss one it turns on
+   * because the setup failed, instead of committing without it. A plugin whose setup already failed in the serving
+   * generation stays out without a rejection (its failure is in `diagnostics`), so one broken plugin never blocks an
+   * unrelated change.
+   */
   readonly strict?: boolean
   /**
    * Answer only once the generation this reload replaced has closed (each plugin scope bounded by
