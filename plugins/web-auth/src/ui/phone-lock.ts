@@ -295,7 +295,7 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .attr('id', 'phone-lock-none')
             .class(settingsNote)
             .children(
-              'This page is open on the server itself, without a sign-in of its own. Set the phone lock from your phone, or from a browser signed in with `notre web login`.',
+              'This page is open on the server itself, without a sign-in of its own. Set the phone lock from your phone, or from a browser signed in with notre web login.',
             ),
         model.status !== null && !model.status.offered && h.p.attr('id', 'phone-lock-guest').class(settingsNote).children('A guest session has no phone lock.'),
         model.status !== null && model.status.offered && form(h, model, model.status),
@@ -305,7 +305,7 @@ export const PhoneLockSettingsNoDeps = PhoneLockDef.make({
             .attr('id', 'phone-lock-note')
             .class(settingsNote)
             .children(
-              'One PIN covers every phone and tablet you are signed in on. Computers never lock. Forgot the PIN? Change it here from a computer signed in as you, or run `notre web pin remove` on the server.',
+              'One PIN covers every phone and tablet you are signed in on. Computers never lock. Forgot the PIN? Change it here from a computer signed in as you, or run notre web pin remove on the server.',
             ),
       ),
 })
