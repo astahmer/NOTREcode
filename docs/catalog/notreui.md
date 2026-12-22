@@ -14,5 +14,5 @@ An agent answers with an interactive card instead of a wall of text: a hidden `<
 ## Key settings
 
 1. `notreui.instructions`: the paragraph that teaches every thread the card language (default on); off, cards an agent still sends draw as before.
-2. `notreui.componentAdvice`: `decide` lets the judge (Jev or a cheap model) suggest which components suit each answer (default `off`: it spends one to six judge calls per message, and the send waits for them).
+2. `notreui.componentAdvice`: `decide` lets an agent that hesitates ask the judge (Jev or a cheap model) which components suit its data (default `off`; each ask is five judge calls, and a message you send asks nothing).
 3. `notreui.maxSaved`: how many saved cards are kept (default 500); pinning past it is refused with a hint to delete some.

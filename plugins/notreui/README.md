@@ -101,23 +101,18 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 `plugins.builtin.notreui.config`:
 
 - `instructions` (default `true`): the paragraph in every thread's instructions. Off, the cards still draw.
-- `componentAdvice` (default `off`): `decide` asks the installation's judge (`decide.ask`: a rule, Jev when `decide.jev`
-  is on, else a cheap model) which components suit the answer to each message a person sends (`src/component-advice.ts`).
-  First whether a card suits it at all, so an ordinary message costs one call; on a yes, five more, one per kind of
-  data (headline figures, a trend, a split by category, records, stages). The picks reach the agent as one line of its
-  own beside the message (`audience: 'agent'`) and are only a suggestion. The send waits for the judge, at most
-  8 seconds; no judge, a fault or a late answer sends the message as it was. The judge reads the first 2,000 characters
-  of the message, so with Jev on that text goes to its endpoint. It needs Jev or a model account `decide.ask` can call:
-  with CLI subscriptions alone no judge answers, and nothing is suggested.
+- `componentAdvice` (default `off`): `decide` lets an agent that hesitates between components ask the installation's
+  judge (`decide.ask`: a rule, Jev when `decide.jev` is on, else a cheap model) with `notreui.suggest`
+  (`src/component-advice.ts`). Nothing is asked when a person sends a message. The agent describes its data in one
+  sentence, and that sentence is all the judge reads; the ask is five small calls, one per kind of data (headline
+  figures, a trend, a split by category, records, stages), at most 8 seconds. The answer is only a suggestion: with no
+  judge, a fault or a late answer it names no component and says why. It needs Jev or a model account `decide.ask` can
+  call: with CLI subscriptions alone no judge answers.
 
-  Trial, 2026-12-22, Haiku through the Claude CLI on 20 made-up messages labelled beforehand: the card question was
-  right on 19 (one missed card, no needless one on the 9 ordinary messages); the expected kind was among the picks for
-  9 of the 10 it passed, often with one or two extra kinds.
-
-  Same day, same messages, Jev (`jev-latest`): the card question was right on all 20 and the expected kind was always
-  picked, in 0.1 to 0.2 s without a card and 0.3 to 0.4 s with one. At its default 0.5 threshold it also picked 12 extra
-  kinds over the 11 cards; `threshold: 0.8` in `decide.jev` leaves 6 and loses nothing, but it applies to every question
-  Jev answers, not only this one.
+  An earlier version asked about every message a person sent. It was dropped: too many calls, and the person's own words
+  went to the judge. In its trial on 20 made-up messages (2026-12-22) the expected kind was among the picks for 11 of 11
+  with Jev and 9 of 10 with Haiku, often with extra kinds. The questions now read a description of the data, and that
+  wording has not been tried on a real judge.
 
 - `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
 

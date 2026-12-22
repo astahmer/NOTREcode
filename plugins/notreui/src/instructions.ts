@@ -11,7 +11,7 @@ const { names: catalogNames } = Catalog
  * plain text is better, where the full language lives (the `notreui` skill) and how to validate a program first
  * (`notreui.check`). Short on purpose; the syntax and the catalog details stay in the skill.
  */
-export const instructionsText = (): string =>
+export const instructionsText = (options: { readonly advises: boolean } = { advises: false }): string =>
   [
     '## NOTREui cards',
     '',
@@ -19,13 +19,16 @@ export const instructionsText = (): string =>
     'Use one when the answer is structured data (tables, metrics, charts) or when a dashboard summarises state better than prose. A card shows; it does not ask: to have the person choose, confirm or fill something in, call `questions.ask` and wait for the answer. A button or a suggestion chip can send its label back as a follow-up.',
     'Do not use one for ordinary explanations, code, short answers, or anything the person must copy as text; never ask for passwords or secrets in a card.',
     'Read the `notreui` skill for the language and the catalog before writing your first card, and validate a program with the `notreui.check` tool before sending it: it lists unknown components, every line left out and values that would draw wrong (`problems`).',
+    ...(options.advises
+      ? ['When a card helps but you hesitate between components, `notreui.suggest` names some from one sentence describing the data. Not for every card.']
+      : []),
     'Cards follow the app theme, so use no hex colour or `theme`: a tone (`success`, `danger`…) marks a status, and `graph-1` … `graph-6` tell categories apart. Give the same thing the same `graph-N` in every card of the thread.',
     `Components: ${catalogNames().join(', ')}.`,
   ].join('\n')
 
 /** Adds the paragraph to every resolution, as a global document of its own. */
-export const notreuiInstructions = () => {
-  const content = instructionsText()
+export const notreuiInstructions = (options: { readonly advises: boolean }) => {
+  const content = instructionsText(options)
   const document = {
     path: 'notrecode:notreui',
     scope: 'global' as const,

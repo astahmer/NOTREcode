@@ -160,9 +160,9 @@
     {
       "id": "notreui-check",
       "title": "Agents validate a program before they send it",
-      "summary": "notreui.check parses and evaluates a program and answers the components it draws, names outside the catalog, every line left out with why, and values that would draw wrong (text where a chart needs a number, data in no shape the component reads); the notreui skill teaches the language on demand and one paragraph in each thread's instructions says when a card helps (instructions: false turns it off). With componentAdvice: decide, the installation's judge (Jev or a cheap model) also suggests which components suit the answer to each message a person sends.",
+      "summary": "notreui.check parses and evaluates a program and answers the components it draws, names outside the catalog, every line left out with why, and values that would draw wrong (text where a chart needs a number, data in no shape the component reads); the notreui skill teaches the language on demand and one paragraph in each thread's instructions says when a card helps (instructions: false turns it off). With componentAdvice: decide, an agent that hesitates can ask the installation's judge (Jev or a cheap model) which components suit its data with notreui.suggest; nothing is asked when a person sends a message.",
       "surfaces": ["cli", "mcp"],
-      "operations": ["notreui.check"],
+      "operations": ["notreui.check", "notreui.suggest"],
       "settings": ["plugins.builtin.notreui.config"],
       "proof": [
         {
@@ -183,7 +183,7 @@
         {
           "kind": "unit",
           "file": "plugins/notreui/test/component-advice.effect.test.ts",
-          "test": "hands the agent the components the judge picked, out of the person`s bubble"
+          "test": "names the components the judge picked for the data an agent describes"
         },
         {
           "kind": "cli",

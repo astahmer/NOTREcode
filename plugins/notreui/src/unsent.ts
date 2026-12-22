@@ -5,8 +5,16 @@ import { Effect, type Schema } from 'effect'
 import { ProgramCheck } from './check.ts'
 import { openCards } from './closed.ts'
 import { replyPartKind, type ScopeState } from './contracts.ts'
-import { extendParts } from './extend-parts.ts'
 import type { makeStore } from './store.ts'
+
+/** The send with `added` after its own parts. Every other field is named, so the other prepare steps still see theirs. */
+const extendParts = (input: typeof messagesSend.input.Type, added: ReadonlyArray<MessagePart>): typeof messagesSend.input.Type => ({
+  thread: input.thread,
+  parts: [...input.parts, ...added],
+  ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
+  ...(input.watch === undefined ? {} : { watch: input.watch }),
+  ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
+})
 
 /**
  * What a person set on a card and never sent. Their next own message closes every open card, and the agent never saw

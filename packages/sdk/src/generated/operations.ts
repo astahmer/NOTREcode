@@ -307,6 +307,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "notreui.saved.list",
   "notreui.saved.remove",
   "notreui.saved.save",
+  "notreui.suggest",
   "onboarding.explainRepo",
   "onboarding.place",
   "onboarding.skip",
@@ -1393,6 +1394,7 @@ export interface ExposedOperations {
   readonly "notreui.saved.list": { readonly kind: "query"; readonly input: { readonly search?: string; readonly limit?: number }; readonly output: { readonly cards: ReadonlyArray<CardsItem> } }
   readonly "notreui.saved.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: string } }
   readonly "notreui.saved.save": { readonly kind: "mutation"; readonly input: { readonly title?: string; readonly source: string; readonly vars?: { readonly [key: string]: Json }; readonly threadId?: string }; readonly output: CardsItem }
+  readonly "notreui.suggest": { readonly kind: "query"; readonly input: { readonly data: string }; readonly output: { readonly components: ReadonlyArray<string>; readonly note: string } }
   readonly "onboarding.explainRepo": { readonly kind: "mutation"; readonly input: { readonly route?: string; readonly project?: string; readonly wait?: boolean }; readonly output: { readonly id: string; readonly title: string; readonly runId: string } }
   readonly "onboarding.place": { readonly kind: "mutation"; readonly input: { readonly screen: string }; readonly output: { readonly screen: string; readonly savedAt: number | "Infinity" | "-Infinity" | "NaN" | null } }
   readonly "onboarding.skip": { readonly kind: "mutation"; readonly input: { readonly plugin: string; readonly id: string; readonly skipped?: boolean }; readonly output: { readonly plugin: string; readonly id: string; readonly skipped: boolean } }

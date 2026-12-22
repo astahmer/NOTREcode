@@ -9,7 +9,7 @@ export const NotreUiOptions = Schema.Struct({
   }),
   componentAdvice: Schema.optionalKey(Schema.Literals(componentAdviceModes)).annotate({
     description:
-      "Ask the installation's judge (`decide.ask`: Jev when `decide.jev` is on, else a cheap model) which components suit the answer to each message a person sends, and pass them to the agent as a suggestion. `decide` spends one judge call per message, six when a card suits the answer, and the send waits for them up to 8 seconds. It needs Jev or a model account `decide.ask` can call: with CLI subscriptions alone no judge answers and nothing is suggested. Default `off`.",
+      "Let an agent ask the installation's judge (`decide.ask`: Jev when `decide.jev` is on, else a cheap model) which components suit its data, with `notreui.suggest`. Nothing is asked when a person sends a message: `decide` only tells agents they may ask when unsure, and each ask sends one sentence describing the data, in five small judge calls. It needs Jev or a model account `decide.ask` can call. Default `off`.",
   }),
   maxSaved: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000 }))).annotate({
     description: 'Saved (pinned or imported) cards kept; pinning past it is refused with a hint to delete some. Default 500.',

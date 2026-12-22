@@ -9,7 +9,7 @@ import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ProgramCheck } from './check.ts'
-import { attachSuggestion, cardQuestion } from './component-advice.ts'
+import { adviceOff, suggestComponents } from './component-advice.ts'
 import { watchClosed } from './closed.ts'
 import {
   notreuiCheck,
@@ -19,6 +19,7 @@ import {
   notreuiSavedSave,
   notreuiStateGet,
   notreuiStatePut,
+  notreuiSuggest,
   operations,
 } from './contracts.ts'
 import { entries as exposures } from './exposures.ts'
@@ -54,8 +55,8 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
           callers: [
             {
               id: 'components',
-              operation: messagesSend.id,
-              question: cardQuestion,
+              operation: notreuiSuggest.id,
+              question: 'Which kinds of component suit the data an agent describes?',
               setting: 'plugins.builtin.notreui.config.componentAdvice',
               active: advises,
             },
@@ -64,16 +65,16 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
         contributeUi({ plugin: 'notreui', entries: [...uiEntries] }),
         whenLoaded(exposeTools({ name: 'notreui', entries: exposures })),
         contribute(notreuiCheck).impl({ name: 'lang', strength: 'default', run: input => Effect.sync(() => ProgramCheck.check(input.source)) }),
+        contribute(notreuiSuggest).impl({ name: 'judge', strength: 'default', run: input => (advises ? suggestComponents(input) : Effect.succeed(adviceOff)) }),
         contribute(notreuiStateGet).impl({ name: 'sqlite', strength: 'default', run: input => store.getState(input) }),
         contribute(notreuiStatePut).impl({ name: 'sqlite', strength: 'default', run: input => store.putState(input) }),
         contribute(notreuiClosedWatch).impl({ name: 'messages', strength: 'default', run: watchClosed }),
         // What the person set on a card and never sent rides along with their next own message (`unsent.ts`).
         whenLoaded(contribute(messagesSend).prepare({ name: 'notreui-unsent', map: attachUnsent(store) })),
-        ...(advises ? [whenLoaded(contribute(messagesSend).prepare({ name: 'notreui-components', map: attachSuggestion }))] : []),
         contribute(notreuiSavedList).impl({ name: 'sqlite', strength: 'default', run: input => store.listSaved(input) }),
         contribute(notreuiSavedSave).impl({ name: 'sqlite', strength: 'default', run: input => store.save(input) }),
         contribute(notreuiSavedRemove).impl({ name: 'sqlite', strength: 'default', run: input => store.remove(input) }),
-        ...(settings.instructions === false ? [] : [whenLoaded(notreuiInstructions())]),
+        ...(settings.instructions === false ? [] : [whenLoaded(notreuiInstructions({ advises }))]),
       ]
     }),
   })

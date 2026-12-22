@@ -7,6 +7,7 @@ import type { Exposure } from '@notrecode/runtime-contracts/exposure'
  */
 export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'notreui.check', title: 'Check a NOTREui program', audience: 'agents' },
+  { _tag: 'Tool', operation: 'notreui.suggest', title: 'Suggest NOTREui components for some data', audience: 'agents' },
   {
     _tag: 'View',
     operation: 'notreui.state.get',

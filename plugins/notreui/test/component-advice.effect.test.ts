@@ -9,15 +9,17 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { decisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { threadsPlugin } from '@notrecode/threads'
-import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { cardQuestion, kinds, suggestedPartKind, suggestionLine } from '../src/component-advice.ts'
+import { kinds } from '../src/component-advice.ts'
+import { notreuiSuggest } from '../src/contracts.ts'
+import { instructionsText } from '../src/instructions.ts'
 import type { NotreUiOptions } from '../src/options.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 import { Catalog } from '../src/ui/registry.ts'
 
-/** The judge's suggestion of components: what a person's message carries to the agent, and what it costs. */
+/** The judge's suggestion of components: what an agent gets when it asks, and that nothing else asks. */
 
 const alice = human('alice')
 const bot = agent('bot')
@@ -57,17 +59,13 @@ const judge = (asked: Ref.Ref<ReadonlyArray<string>>, answer: (question: string,
     ]),
   })
 
-const texts = (parts: ReadonlyArray<MessagePart>) => parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-
-const chat = (options: NotreUiOptions, answer: ((question: string, evidence: string) => Answer) | null) =>
+const setup = (options: NotreUiOptions, answer: ((question: string, evidence: string) => Answer) | null) =>
   Effect.gen(function* () {
     const asked = yield* Ref.make<ReadonlyArray<string>>([])
     const kernel = yield* makeKernelWithBus([threadsPlugin, notreuiPlugin(options), ...(answer === null ? [] : [judge(asked, answer)])])
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'sales' }).pipe(withInvocation(alice))
-    const send = (text: string, as = alice, extra: ReadonlyArray<MessagePart> = []) =>
-      kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }, ...extra] }).pipe(withInvocation(as))
+    const suggest = (data: string) => kernel.invoke(notreuiSuggest, { data }).pipe(withInvocation(bot))
 
-    return { kernel, send, asked: Ref.get(asked) }
+    return { kernel, suggest, asked: Ref.get(asked) }
   })
 
 const provided = <A, E, R>(body: Effect.Effect<A, E, R>) =>
@@ -76,78 +74,74 @@ const provided = <A, E, R>(body: Effect.Effect<A, E, R>) =>
 const trend = kinds.find(kind => kind.components.includes('LineChart'))
 const table = kinds.find(kind => kind.components.includes('Table'))
 
-/** A card suits a message about sales; its answer holds a trend and a table. */
 const salesJudge = (question: string, evidence: string): Answer =>
-  evidence.includes('sales') && (question === cardQuestion || question === trend?.question || question === table?.question) ? 'pass' : 'fail'
+  evidence.includes('sales') && (question === trend?.question || question === table?.question) ? 'pass' : 'fail'
 
 describe('notreui component advice', () => {
   it('suggests only names the catalog draws', () => {
     for (const name of kinds.flatMap(kind => kind.components)) assert.strictEqual(Catalog.canonicalName(name), name)
   })
 
-  it.effect('hands the agent the components the judge picked, out of the person`s bubble', () =>
+  it('tells agents they may ask only while the setting is on', () => {
+    assert.notInclude(instructionsText(), 'notreui.suggest')
+    assert.include(instructionsText({ advises: true }), 'notreui.suggest')
+  })
+
+  it.effect('names the components the judge picked for the data an agent describes', () =>
     provided(
       Effect.gen(function* () {
-        const { send, asked } = yield* chat({ componentAdvice: 'decide' }, salesJudge)
-        const sent = yield* send('Show me the sales of each shop this month')
-        const line = suggestionLine(['LineChart', 'AreaChart', 'Table', 'Comparison'])
-        assert.deepStrictEqual(texts(sent.parts), ['Show me the sales of each shop this month', line])
-        assert.isTrue(sent.parts.some(part => part._tag === 'Text' && part.text === line && part.audience === 'agent'))
-        assert.strictEqual((yield* asked).length, 1 + kinds.length)
+        const { suggest, asked } = yield* setup({ componentAdvice: 'decide' }, salesJudge)
+        assert.deepStrictEqual((yield* suggest('sales of each shop per month')).components, ['LineChart', 'AreaChart', 'Table', 'Comparison'])
+        assert.strictEqual((yield* asked).length, kinds.length)
+        assert.deepStrictEqual((yield* suggest('a poem')).components, [])
       }),
     ),
   )
 
-  it.effect('an ordinary message costs one question and changes nothing', () =>
+  it.effect('a message a person sends asks the judge nothing and is stored as written', () =>
     provided(
       Effect.gen(function* () {
-        const { send, asked } = yield* chat({ componentAdvice: 'decide' }, salesJudge)
-        assert.deepStrictEqual(texts((yield* send('Rename this function')).parts), ['Rename this function'])
-        assert.deepStrictEqual(yield* asked, [cardQuestion])
+        const { kernel, asked } = yield* setup({ componentAdvice: 'decide' }, () => 'pass')
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'sales' }).pipe(withInvocation(alice))
+        const parts = [{ _tag: 'Text' as const, text: 'Show me the sales of each shop' }]
+        const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(sent.parts, parts)
+        assert.deepStrictEqual(yield* asked, [])
       }),
     ),
   )
 
-  it.effect('asks nothing by default', () =>
+  it.effect('off by default: the judge is not asked and the answer says how to turn it on', () =>
     provided(
       Effect.gen(function* () {
-        const off = yield* chat({}, salesJudge)
-        assert.deepStrictEqual(texts((yield* off.send('sales?')).parts), ['sales?'])
-        assert.deepStrictEqual(yield* off.asked, [])
-        const [caller] = yield* off.kernel.invoke(decisionCallers, {}).pipe(withInvocation(alice))
+        const { kernel, suggest, asked } = yield* setup({}, salesJudge)
+        const answer = yield* suggest('sales per month')
+        assert.deepStrictEqual(answer.components, [])
+        assert.include(answer.note, 'notre config set notreui.componentAdvice decide')
+        assert.deepStrictEqual(yield* asked, [])
+        const [caller] = yield* kernel.invoke(decisionCallers, {}).pipe(withInvocation(alice))
         assert.strictEqual(caller?.active, false, 'Settings › Decide lists it as off')
       }),
     ),
   )
 
-  it.effect('skips an agent and a retried send', () =>
-    provided(
-      Effect.gen(function* () {
-        const on = yield* chat({ componentAdvice: 'decide' }, salesJudge)
-        yield* on.send('sales are up', bot)
-        yield* on.send('sales?', alice, [{ _tag: 'Extension', kind: suggestedPartKind, data: { components: ['Table'] } }])
-        assert.deepStrictEqual(yield* on.asked, [])
-        const [caller] = yield* on.kernel.invoke(decisionCallers, {}).pipe(withInvocation(alice))
-        assert.strictEqual(caller?.active, true)
-      }),
-    ),
-  )
-
   for (const answer of ['abstain', 'fault'] as const)
-    it.effect(`a judge that answers with ${answer} leaves the message as it was`, () =>
+    it.effect(`a judge that answers with ${answer} suggests nothing`, () =>
       provided(
         Effect.gen(function* () {
-          const { send } = yield* chat({ componentAdvice: 'decide' }, () => answer)
-          assert.deepStrictEqual(texts((yield* send('sales?')).parts), ['sales?'])
+          const { suggest } = yield* setup({ componentAdvice: 'decide' }, () => answer)
+          const given = yield* suggest('sales')
+          assert.deepStrictEqual(given.components, [])
+          assert.include(given.note, 'No judge answered')
         }),
       ),
     )
 
-  it.effect('sends without a judge loaded', () =>
+  it.effect('answers without a judge loaded', () =>
     provided(
       Effect.gen(function* () {
-        const { send } = yield* chat({ componentAdvice: 'decide' }, null)
-        assert.deepStrictEqual(texts((yield* send('sales?')).parts), ['sales?'])
+        const { suggest } = yield* setup({ componentAdvice: 'decide' }, null)
+        assert.include((yield* suggest('sales')).note, 'No judge answered')
       }),
     ),
   )
@@ -155,11 +149,11 @@ describe('notreui component advice', () => {
   it.effect('stops waiting for a judge that never answers', () =>
     provided(
       Effect.gen(function* () {
-        const { send, asked } = yield* chat({ componentAdvice: 'decide' }, () => 'silent')
-        const sending = yield* Effect.forkChild(send('sales?'))
+        const { suggest, asked } = yield* setup({ componentAdvice: 'decide' }, () => 'silent')
+        const asking = yield* Effect.forkChild(suggest('sales'))
         while ((yield* asked).length === 0) yield* Effect.yieldNow
         yield* TestClock.adjust('8 seconds')
-        assert.deepStrictEqual(texts((yield* Fiber.join(sending)).parts), ['sales?'])
+        assert.include((yield* Fiber.join(asking)).note, 'No judge answered')
       }),
     ),
   )

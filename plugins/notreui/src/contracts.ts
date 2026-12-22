@@ -5,7 +5,8 @@ import { Schema } from 'effect'
  * NOTREui's operations. The language and the renderer are pure (`./lang`, `./ui/*`); what needs the server is what
  * outlives a page: a card's state and lock per thread, the thread's shared `@` state, the cards a later message closed,
  * and the cards a person pinned.
- * `notreui.check` lets an agent validate a program before it answers with it.
+ * `notreui.check` lets an agent validate a program before it answers with it, and `notreui.suggest` asks the judge which
+ * components suit its data.
  */
 
 const Json = Schema.Json
@@ -57,6 +58,23 @@ export const notreuiCheck = defineOperation({
     'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, values it would draw wrong (text where a chart needs a number), and warnings: the closest real name for a misspelt component, helper or name, and colours the card ignores. Read-only; spends nothing.',
   input: Schema.Struct({ source: Source }),
   output: CheckResult,
+})
+
+export const notreuiSuggest = defineOperation({
+  id: 'notreui.suggest',
+  kind: 'query',
+  description:
+    'Which NOTREui components suit some data, for an agent about to draw a card and unsure which to use. Describe the data in one sentence, with no private values: only that sentence goes to the installation’s judge (`decide.ask`: Jev or a cheap model), five small calls. Not for every answer. Names no component, and says why, when `notreui.componentAdvice` is off or no judge answers. Changes nothing.',
+  input: Schema.Struct({
+    data: Schema.NonEmptyString.check(Schema.isMaxLength(500)).annotate({
+      description: 'The data in one sentence: `revenue per month over a year, for three regions`. No private values.',
+    }),
+  }),
+  output: Schema.Struct({
+    /** Canonical catalog names; empty when nothing is suggested. */
+    components: Schema.Array(Schema.String),
+    note: Schema.String.annotate({ description: 'How to read the answer, or why it names no component.' }),
+  }),
 })
 
 // ---------------------------------------------------------------- card state
@@ -198,4 +216,13 @@ export const notreuiSavedRemove = defineOperation({
   error: Schema.Union([NotreUiStorageFailure, NotreUiNotFound]),
 })
 
-export const operations = [notreuiCheck, notreuiStateGet, notreuiStatePut, notreuiClosedWatch, notreuiSavedList, notreuiSavedSave, notreuiSavedRemove] as const
+export const operations = [
+  notreuiCheck,
+  notreuiSuggest,
+  notreuiStateGet,
+  notreuiStatePut,
+  notreuiClosedWatch,
+  notreuiSavedList,
+  notreuiSavedSave,
+  notreuiSavedRemove,
+] as const
