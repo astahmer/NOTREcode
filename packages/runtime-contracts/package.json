@@ -41,6 +41,7 @@
     "./plugin-needs": "./src/plugin-needs.ts",
     "./plugin-surface": "./src/plugin-surface.ts",
     "./plugin-tag": "./src/plugin-tag.ts",
+    "./presence-key": "./src/presence-key.ts",
     "./profile": "./src/profile.ts",
     "./redacted-string": "./src/redacted-string.ts",
     "./render": "./src/render.ts",
