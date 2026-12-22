@@ -165,6 +165,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "comments list": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "compositions blocks": {
       "spawns": 0,
       "bytes": 0
@@ -321,6 +325,18 @@
       "spawns": 3,
       "bytes": 4261
     },
+    "invites audit": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "invites list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "invites pending": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "keep-awake": {
       "spawns": 0,
       "bytes": 0
@@ -338,6 +354,18 @@
       "bytes": 0
     },
     "mcp list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members candidates": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members me": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members requests": {
       "spawns": 0,
       "bytes": 0
     },
@@ -374,6 +402,14 @@
       "bytes": 0
     },
     "operations options": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "orgs list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "orgs rules list": {
       "spawns": 0,
       "bytes": 0
     },
@@ -557,6 +593,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "threads access": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "skills history": {
       "spawns": 0,
       "bytes": 0
@@ -594,6 +634,10 @@
       "bytes": 0
     },
     "threads replay": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads requests": {
       "spawns": 0,
       "bytes": 0
     },
@@ -819,7 +863,7 @@
     "lkg rollback": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
     "lkg install-shim": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
     "lkg config": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
-    "assist list": "local action (the sessions are credential files under this installation’s own home, so there is nothing for a server to answer): it names no operation, so the fixture counts nothing",
+    "assist list": "local action (the sessions are credential files under this installation\u2019s own home, so there is nothing for a server to answer): it names no operation, so the fixture counts nothing",
     "worker cache clear": "local action (a worker home is a directory on the machine that serves that worker, which no other installation can see or empty): it names no operation, so the fixture counts nothing",
     "disk": "the first read of the disk snapshot starts a background walk of the home, which spends after the read answers",
     "guards eval": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
@@ -1021,17 +1065,8 @@
     "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)",
     "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",
     "skills diff": "the fixture cannot answer name, commit",
-    "comments list": "the fixture cannot answer the comments.list operation (not registered in this boot)",
-    "invites audit": "the fixture cannot answer the invites.audit operation (not registered in this boot)",
-    "invites list": "the fixture cannot answer the invites.list operation (not registered in this boot)",
-    "invites pending": "the fixture cannot answer the invites.pending operation (not registered in this boot)",
-    "members candidates": "the fixture cannot answer the members.candidates operation (not registered in this boot)",
-    "members me": "the fixture cannot answer the members.me operation (not registered in this boot)",
-    "members requests": "the fixture cannot answer the members.requests operation (not registered in this boot)",
-    "orgs list": "the fixture cannot answer the orgs.list operation (not registered in this boot)",
-    "orgs rules list": "the fixture cannot answer the orgs.rules.list operation (not registered in this boot)",
-    "threads access": "the fixture cannot answer the threads.access operation (not registered in this boot)",
-    "threads requests": "the fixture cannot answer the threads.requests operation (not registered in this boot)"
+    "agent-runtimes shell-hook": "cannot tell: shell.guard is not in the shipped exposure snapshot",
+    "headless": "cannot tell: agent.run, agent.events, runs.watch, delegation.settled is not in the shipped exposure snapshot"
   },
   "tolerant": {
     "installation updates": {

@@ -75,8 +75,8 @@ describe('the command budget covers the table', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it('every plugin the fixture turns on is a built-in the shipped profile turns off', () => {
-    const off = builtinPlacements.filter(placement => !placement.enabled).map(placement => placement.id)
+  it('every plugin the fixture turns on is a built-in a fresh home leaves off: switched off, or waiting for the first Share', () => {
+    const off = builtinPlacements.filter(placement => !placement.enabled || placement.people === true).map(placement => placement.id)
     assert.deepStrictEqual(
       fixturePlugins.filter(id => !off.includes(id)),
       [],
