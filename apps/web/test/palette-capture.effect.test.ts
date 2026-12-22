@@ -177,6 +177,7 @@ describe('quick add from the palette', () => {
           menu: false,
           object: null,
           before: null,
+          rowActions: null,
           scopedQuery: 'new backlog',
           pageTitle: '',
           loading: false,

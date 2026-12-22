@@ -18,6 +18,8 @@ import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-mode
 import { ShellRead } from './shell/shell-read.ts'
 import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
+import { QuickAction, canonicalQuickAction, isCommandQuickAction, isQuickActionId, quickActionAddPlan } from './shell/quick-actions.ts'
+import { QuickActionBinding } from './views/quick-action-binding.ts'
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
 import { FollowsFocus } from '@notrecode/web-plugin/thread-launchers'
 import { ThreadPanelMessage, type ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
@@ -1112,6 +1114,61 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       ]
     },
     palette: () => (viewer.guest() ? [] : [{ label: 'New thread', icon: 'pen', keywords: 'create compose conversation', input: empty }]),
+  }),
+  action({
+    name: 'quickactions.run',
+    affects: [WebPaths.overlays],
+    webmcpLocal: true,
+    paletteless: 'the phone corner button; the palette lists each action itself',
+    title: 'Run a quick action',
+    description:
+      "Runs one of the phone corner button's quick actions (`action`: `new-thread`, `search`, `inbox`, `threads`, `settings`, or any palette command's id `page.<name>` such as `page.backlog.compose`), as picking it in the fan does, and remembers it on this device for the next tap. Run only when the user asked.",
+    input: Schema.Struct({ action: QuickAction }),
+    run: call => [call.m.RanQuickAction({ action: call.input.action })],
+  }),
+  action({
+    name: 'quickactions.open',
+    affects: [WebPaths.overlays],
+    webmcpLocal: true,
+    paletteless: 'the phone corner button’s press and hold, or ArrowUp on it, opens the fan',
+    title: 'Open the quick actions fan',
+    description:
+      "Opens the phone corner button's fan of bound quick actions, as pressing and holding the button (or ArrowUp on it) does. Needs two or more quick actions bound in Settings › General › Phone.",
+    input: noInput,
+    run: call =>
+      call.model.quickActions.bound.length < 2
+        ? 'Bind two or more quick actions in Settings › General › Phone first.'
+        : [call.m.OpenedQuickActions({ from: 'key' })],
+  }),
+  action({
+    name: 'quickactions.add',
+    affects: ['kernel', WebPaths.overlays],
+    paletteless: 'it needs a command: each palette command row’s actions page offers Add to quick actions',
+    webmcpLocal: true,
+    title: 'Add to quick actions',
+    description:
+      "Adds one action to the phone corner button's quick actions (`web.quickActions`): `command` is a built-in id (`new-thread`, `search`, `inbox`, `threads`, `settings`) or a palette command id (`page.<name>`, whose input asks nothing). Already bound changes nothing; fewer than four appends it; four opens the replace sheet with the least recently used pre-selected. Run only when the user asked.",
+    input: Schema.Struct({
+      command: Schema.String.annotate({
+        description: 'A built-in quick action id (new-thread, search, inbox, threads, settings) or a palette command id (page.backlog.compose).',
+      }),
+    }),
+    run: call => {
+      const command = call.input.command
+      if (!isQuickActionId(command))
+        return `"${command}" is not a quick action: pass a built-in id (new-thread, search, inbox, threads, settings) or a palette command id such as page.backlog.compose.`
+      if (isCommandQuickAction(command)) {
+        const found = pageActions().find(action => action.name === command.slice('page.'.length))
+        if (found === undefined)
+          return `No command ${command} is on the page now: add a quick action from the palette, or turn its plugin on in Settings › Plugins.`
+        if (!QuickActionBinding.actionOf(found))
+          return `${found.title} asks for input, so it cannot be a quick action: pick a palette command that runs with nothing asked.`
+      }
+      const plan = quickActionAddPlan(call.model.quickActions.bound, command)
+      if (plan.kind === 'bound') return [call.m.NoticedQuickAction({ message: 'Already a quick action' })]
+      if (plan.kind === 'full') return [call.m.AskedQuickActionReplace({ command: canonicalQuickAction(command) })]
+      return [call.m.AddedQuickAction({ bound: plan.bound }), call.m.NoticedQuickAction({ message: 'Added to quick actions' })]
+    },
   }),
   action({
     name: 'tab.new',

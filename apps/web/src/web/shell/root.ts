@@ -38,7 +38,7 @@ export const makeShellRoot = (options: ShellRootOptions) => {
     dialogs: pageDialogs,
     pageAgent: options.pageAgent,
   })
-  const shellView = makeShellView({ registry: options.registry, layoutView: makeLayoutView(options.registry) })
+  const shellView = makeShellView({ registry: options.registry, shellActions, layoutView: makeLayoutView(options.registry) })
   const Shell = Html.component({ name: 'Shell', model: ShellModel, message: ShellMessage }).make({
     init: $ => {
       const started = shell.init(PageUrl.search())

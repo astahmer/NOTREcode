@@ -1,3 +1,4 @@
+import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { Effect, Schema } from 'effect'
 import type { PageActions, ShellAction } from '../shell-actions.ts'
 import { RowObject } from './row-object.ts'
@@ -131,10 +132,23 @@ export const PaletteContext = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Whether `plugins.list` has answered; before it has, no row is hidden. */
   pluginsLoaded: Schema.Boolean,
+  /** How many phone quick actions are bound (`web.quickActions`); a row action names the slots taken before it runs. */
+  boundQuickActions: Schema.optionalKey(Schema.Number),
   /** The views removed from a rail's strip, each offered as Show <view>; absent or empty when there is none. */
   hiddenViews: Schema.optionalKey(Schema.Array(Schema.Struct({ panel: Schema.String, title: Schema.String }))),
 })
 export type PaletteContext = typeof PaletteContext.Type
+
+/** One command a palette row offers beyond its own press (Raycast's action panel), listed on the row's actions page. */
+export const PaletteRowAction = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String,
+  icon: Schema.optionalKey(Schema.String),
+  /** A trailing note in the subtle ink (`3 of 4`): what the row's command will do before it runs. */
+  hint: Schema.optionalKey(Schema.String),
+  command: PaletteCommand,
+})
+export type PaletteRowAction = typeof PaletteRowAction.Type
 
 export interface PaletteRow {
   readonly key: string
@@ -162,6 +176,12 @@ export interface PaletteRow {
   readonly fills?: string
   /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */
   readonly keys?: ReadonlyArray<string>
+  /** The commands this row offers beyond its own press (`Add to quick actions`): ⌘K / Actions opens its actions page. */
+  readonly actions?: ReadonlyArray<PaletteRowAction>
+  /** A trailing note in the subtle ink (`3 of 4`), drawn at the right of the row. */
+  readonly hint?: string
+  /** Draw the row's glyph bare in its icon column, with no tile behind it (a row action inside a highlighted row). */
+  readonly bareIcon?: boolean
   /** A verb that takes something away: its label and plate wear the danger ink, on the actions page (council 2026-12-14). */
   readonly danger?: boolean
   /** A hairline above this row, splitting the page's reversible verbs from the one that takes something away. */

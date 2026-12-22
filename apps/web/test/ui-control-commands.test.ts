@@ -189,6 +189,10 @@ describe('the web command catalog', () => {
       // Follow mode (M2): navigation an agent may drive too; it never changes the layout.
       'presence.follow',
       'presence.unfollow',
+      // The phone corner button: what a pick, a press and hold and the palette's Add to quick actions run.
+      'quickactions.add',
+      'quickactions.open',
+      'quickactions.run',
       // The rail's folders, its + and Organize rail (owner round 11): what a drop, a click or Organize rail runs.
       'rail.add',
       'rail.folder.add',

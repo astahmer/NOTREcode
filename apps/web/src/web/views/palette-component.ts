@@ -12,8 +12,8 @@ import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
-import { commandsOnly, everything, objectPage, capturePage, PaletteRows } from './palette-rows.ts'
+import { loadedShellActions, loadShellActions, PaletteContext, PaletteRowAction } from './palette.ts'
+import { commandsOnly, everything, objectPage, rowActionsPage, capturePage, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
 import { RowObject } from './row-object.ts'
 import { rowActions } from './row-actions.ts'
@@ -74,6 +74,10 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   Retried: {},
   /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
   PageOpened: { page: Schema.String, title: Schema.String },
+  /** A command row's own actions page (`PaletteRow.actions`): its actions alone, under the row's name. */
+  RowActionsOpened: { key: Schema.String, title: Schema.String, icon: Schema.String, actions: Schema.Array(PaletteRowAction) },
+  /** Back from a command row's actions page to the list it came from (Escape or Back), query and highlight kept. */
+  RowActionsBack: {},
   /** ⌘K on a row that stands for an object: its curated actions, under a header that keeps the row's identity. */
   ObjectOpened: { object: RowObject },
   /** Back from a row's actions to the list it came from (Escape or the header's Back), query and highlight kept. */
@@ -453,6 +457,10 @@ const styles = {
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
   }),
+  /** A bare glyph in the same 28 px column, for an action listed inside a row that is already tinted (no box in a box). */
+  plateBare: css.class({ borderColor: 'transparent', backgroundColor: 'transparent' }),
+  /** Pulled left by the gap after Back so the header plate starts on the rows' icon column (14 + 28 + 10 − 10 = 42). */
+  headPlate: css.class({ marginInlineStart: '-10px' }),
   /** The glyph keeps its size inside the bigger plate: the tint must never outweigh the symbol. */
   plateGlyph: css.class({ width: '16px', height: '16px' }),
   /** A read in flight: a 2 px accent strip in the field's own hairline, so a cached list never looks frozen. */
@@ -549,6 +557,14 @@ const styles = {
   /** The noun at the row's right edge: a fixed column, so every row's word lands under the one above it. */
   // On the active row's wash `fg-subtle` reads 3.95:1 in dark mode; `fg-muted` keeps 4.5:1.
   kind: css.class({ flex: 'none', minWidth: '72px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right', '[data-active="true"] &': { color: 'fg-muted' } }),
+  /** A trailing note in the subtle ink (`3 of 4`), at the row's right before its chevron slot. */
+  rowHint: css.class({
+    flex: 'none',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    '[data-active="true"] &': { color: 'fg-muted' },
+  }),
   /** The mark's own column, reserved on every row: a waiting row must not indent its plate or its title. */
   stateSlot: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: '14px', height: '14px' }),
   // DSH's thread marks: a ring while it works, a dot while it waits on someone, × when it failed, ✓ when done.
@@ -763,6 +779,8 @@ const PaletteModel = Schema.Struct({
   scopedQuery: Schema.String,
   /** The open nested page's title, while `scope` is one (`page:<action>`). */
   pageTitle: Schema.String,
+  /** The command row whose own actions page is open (`PaletteRow.actions`), or null. */
+  rowActions: Schema.NullOr(Schema.Struct({ key: Schema.String, title: Schema.String, icon: Schema.String, actions: Schema.Array(PaletteRowAction) })),
   /** The row's object, while its actions page is open (⌘K on a row); the prop's object otherwise. */
   object: Schema.NullOr(RowObject),
   /** Where Escape returns when the actions page closes: the query and the highlighted row it opened from. */
@@ -850,6 +868,7 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext, object
             },
       scope: model.scope,
       object: objectRowsOf(model, object),
+      rowActions: model.rowActions?.actions ?? [],
       loading: model.loading,
       ...(model.captured === null ? {} : { captured: model.captured }),
     }),
@@ -890,6 +909,7 @@ export const PaletteNoDeps = PaletteDef.make({
       active: '',
       scope: onObject ? objectPage : everything,
       menu: false,
+      rowActions: null,
       object: $.props.object,
       before: null,
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '', failures: {} },
@@ -959,6 +979,30 @@ export const PaletteNoDeps = PaletteDef.make({
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
+    RowActionsOpened: ($, { key, title, icon, actions }) =>
+      $.evolve({
+        scope: rowActionsPage,
+        pageTitle: title,
+        rowActions: { key, title, icon, actions },
+        before: { query: $.model.query, active: $.model.active },
+        query: '',
+        active: '',
+        menu: false,
+      }).run(ReadScopes.make({ query: '', threadId: $.props.context.threadId })),
+    RowActionsBack: $ => {
+      const before = $.model.before
+      return $.evolve({
+        scope: everything,
+        pageTitle: '',
+        rowActions: null,
+        before: null,
+        query: before?.query ?? $.model.query,
+        active: before?.active ?? '',
+      }).run(
+        ReadScopes.make({ query: before?.query.trim() ?? '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      )
+    },
     // VS Code's theme picker paints the editor as the arrows move: a row that previews what it would run tells the shell
     // which one the highlight is on, and which one it left.
     ObjectOpened: ($, { object }) =>
@@ -1149,6 +1193,7 @@ export const PaletteNoDeps = PaletteDef.make({
       return row === undefined ? undefined : chose(row)
     }
     const onObject = model.scope === objectPage
+    const onRowActions = model.scope === rowActionsPage
 
     const apple = isApple()
     const typed = model.query.trim()
@@ -1257,7 +1302,7 @@ export const PaletteNoDeps = PaletteDef.make({
             .attr('data-mark', marked ? 'on' : 'off')
             .children(marked ? stateView(row.state ?? '') : ''),
           h.span
-            .class(classes(styles.plate, plateClass(row.tone), row.danger === true && styles.dangerPlate))
+            .class(classes(styles.plate, plateClass(row.tone), row.danger === true && styles.dangerPlate, row.bareIcon === true && styles.plateBare))
             .attr('data-tone', row.tone === '' ? 'neutral' : row.tone)
             .attr('aria-hidden', 'true')
             .children(h.span.class(classes(styles.plateGlyph, iconMasks[glyphNameOf(row.icon)])).attr('data-icon', glyphNameOf(row.icon))),
@@ -1268,6 +1313,7 @@ export const PaletteNoDeps = PaletteDef.make({
             ...(row.description === '' && (row.kind === '' || !h.props.sheet || row.kind === 'Command') ? [] : [metaView(row, row.key === active)]),
           ),
           ...(row.fills === undefined ? keysView(shortcut) : [h.kbd.class(styles.key).children(row.fills)]),
+          ...(row.hint === undefined ? [] : [h.span.class(styles.rowHint).children(row.hint)]),
           ...(showKind && row.kind !== ''
             ? [
                 h.span
@@ -1458,7 +1504,7 @@ export const PaletteNoDeps = PaletteDef.make({
               .on('click', PaletteMessage.ObjectBack())
               .children('‹'),
             h.span
-              .class(classes(styles.plate, plateClass(kind.tone ?? '')))
+              .class(classes(styles.plate, styles.headPlate, plateClass(kind.tone ?? '')))
               .attr('data-tone', kind.tone ?? 'neutral')
               .attr('aria-hidden', 'true')
               .children(h.span.class(classes(styles.plateGlyph, icon))),
@@ -1492,9 +1538,43 @@ export const PaletteNoDeps = PaletteDef.make({
       return PaletteMessage.ScopeChosen({ scope: offerings[index] ?? everything })
     }
 
-    /** The first row's object the footer can act on: only a row that stands for an object has an actions page. */
+    /** The open command row's actions page header: Back, the row's plate and its name, as the object page draws its own. */
+    const rowActionsHeader = () => {
+      const row = model.rowActions
+      if (row === null) return []
+      const icon = row.icon !== '' && isMask(row.icon) ? iconMasks[row.icon] : iconMasks.command
+      return [
+        h.div
+          .attr('id', 'palette-row-actions-head')
+          .class(styles.objectHead)
+          .children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'palette-back')
+              .class(styles.back)
+              .attr('aria-label', 'Back to the list')
+              .on('click', PaletteMessage.RowActionsBack())
+              .children('‹'),
+            h.span
+              .class(classes(styles.plate, styles.headPlate))
+              .attr('data-tone', 'neutral')
+              .attr('aria-hidden', 'true')
+              .children(h.span.class(classes(styles.plateGlyph, icon))),
+            h.span.class(styles.lines).children(h.span.class(styles.label).children(row.title), h.span.class(styles.objectMeta).children('Actions')),
+          ),
+      ]
+    }
+
+    /** The first row's actions the footer can open: an object's curated page or a command row's own actions. */
     const actionRow = rows.find(candidate => candidate.key === active)
-    const hasActions = actionRow?.object !== undefined
+    const actionsOf = (row: BoundPaletteRow | undefined) => {
+      if (row === undefined) return undefined
+      if (row.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
+      if (row.actions === undefined || row.actions.length === 0) return undefined
+      return PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
+    }
+    const actionMessage = actionsOf(actionRow)
+    const hasActions = actionMessage !== undefined
     // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
     // (council r4), never a disabled Actions a finger cannot press.
     const selectable = model.answered && rows.length > 0
@@ -1510,15 +1590,8 @@ export const PaletteNoDeps = PaletteDef.make({
             ? [
                 h.button.attr('type', 'button').attr('id', 'palette-cancel').class(styles.action).on('click', PaletteMessage.Closed()).children('Cancel'),
                 h.span.class(styles.footerGap),
-                ...(selectable && actionRow?.object !== undefined
-                  ? [
-                      h.button
-                        .attr('type', 'button')
-                        .attr('id', 'palette-actions')
-                        .class(styles.action)
-                        .on('click', PaletteMessage.ObjectOpened({ object: actionRow.object }))
-                        .children('Actions'),
-                    ]
+                ...(selectable && actionMessage !== undefined
+                  ? [h.button.attr('type', 'button').attr('id', 'palette-actions').class(styles.action).on('click', actionMessage).children('Actions')]
                   : []),
                 // The sheet's own Escape: one level back to the list, as the header's chevron is.
                 ...(onObject
@@ -1712,7 +1785,7 @@ export const PaletteNoDeps = PaletteDef.make({
             if (key !== 'Escape' || model.form !== null) return undefined
             // The chip's menu is one level: Escape closes it before the palette; the actions page one below that.
             if (model.menu) return PaletteMessage.MenuToggled()
-            return onObject ? PaletteMessage.ObjectBack() : PaletteMessage.Closed()
+            return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
           },
           { preventDefault: true },
         )
@@ -1747,7 +1820,10 @@ export const PaletteNoDeps = PaletteDef.make({
                   // ⌘K (and Mod+.) opens the highlighted row's own actions page when it stands for an object.
                   if ((key === 'k' || key === '.') && (meta || ctrl)) {
                     const row = rows.find(candidate => candidate.key === active)
-                    return row?.object === undefined ? undefined : PaletteMessage.ObjectOpened({ object: row.object })
+                    if (row?.object !== undefined) return PaletteMessage.ObjectOpened({ object: row.object })
+                    return row?.actions === undefined || row.actions.length === 0
+                      ? undefined
+                      : PaletteMessage.RowActionsOpened({ key: row.key, title: row.label, icon: row.icon, actions: row.actions })
                   }
                   // A row's own secondary key runs from anywhere in the list (Raycast's ⌘↵): Mod+Enter is the row that
                   // declares it, never the highlight.
@@ -1759,7 +1835,7 @@ export const PaletteNoDeps = PaletteDef.make({
                   // The chip's menu closes first; then a row's actions go back to their list; then the palette closes.
                   if (key === 'Escape') {
                     if (model.menu) return PaletteMessage.MenuToggled()
-                    return onObject ? PaletteMessage.ObjectBack() : PaletteMessage.Closed()
+                    return onObject ? PaletteMessage.ObjectBack() : onRowActions ? PaletteMessage.RowActionsBack() : PaletteMessage.Closed()
                   }
                   // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
                   if (key === 'Tab' && typed !== '') return ask
@@ -1785,7 +1861,7 @@ export const PaletteNoDeps = PaletteDef.make({
           ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
           ...(model.form !== null && chosen !== undefined
             ? [formView(model.form, chosen)]
-            : [...(model.menu ? [menuView()] : []), ...(onObject ? objectHeader() : []), listView()]),
+            : [...(model.menu ? [menuView()] : []), ...(onObject ? objectHeader() : []), ...(onRowActions ? rowActionsHeader() : []), listView()]),
           model.error === ''
             ? h.p.attr('id', 'palette-error').children('')
             : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),

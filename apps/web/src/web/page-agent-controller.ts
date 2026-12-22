@@ -19,7 +19,13 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
     renderRevision,
     connection: model.status,
     thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
-    overlays: { palette: model.palette.open, picker: model.seatPopover !== '', settings: model.settings.isOpen, sidebar: model.sidebarOpen },
+    overlays: {
+      palette: model.palette.open,
+      picker: model.seatPopover !== '',
+      settings: model.settings.isOpen,
+      sidebar: model.sidebarOpen,
+      quickActions: model.quickActions.open,
+    },
     layout: {
       focusedGroup: layout.active,
       // Which menu is open (`menu:<group>`, `tabs:<group>`, `tabs:phone`) and whether the phone layout is the one showing.

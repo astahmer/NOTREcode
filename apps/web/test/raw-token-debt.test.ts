@@ -441,6 +441,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(12px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The quick actions' replace sheet sits on the home bar too: Cancel keeps clear of it (no token spells an env() inset).
+  {
+    file: 'src/web/shell/quick-actions-replace-view.ts',
+    recipe: 'styles.sheet.phone',
+    property: 'paddingBottom',
+    value: 'max(24px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   // The page dialog's phone sheet sits on the home bar: its answers keep clear of it.
   {
     file: 'src/web/shell/page-dialog-view.ts',

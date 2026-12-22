@@ -114,6 +114,7 @@ first label ships; `apps/web/test/vocabulary.test.ts` fails on any word in backt
 | The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
 | A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
+| The phone corner button's bound shortcuts               | quick actions | `fast actions`, `speed dial`                  |
 
 ## Decision test
 

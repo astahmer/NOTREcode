@@ -429,6 +429,8 @@ export const notrecodePreset = define.preset(
       shimmer: { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '0% 0' } },
       /** A toast rising from the list's bottom edge: it moves sideways, so it cannot land on a control above it. */
       rise: { from: { opacity: 0, transform: 'translateX(8px)' } },
+      /** The phone's quick actions button opening its fan: the close mark turns into place from a plus. */
+      unturn: { from: { transform: 'rotate(-45deg)' }, to: { transform: 'rotate(0deg)' } },
     },
   },
 )

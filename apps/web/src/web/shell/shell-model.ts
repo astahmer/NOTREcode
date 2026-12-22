@@ -27,6 +27,7 @@ import { SettingsSectionsMessage, SettingsSectionsModel } from '@notrecode/web-p
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
 import { ThreadPanelMessage, ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadAct } from './thread-tab-act.ts'
+import { QuickAction } from './quick-actions.ts'
 
 /**
  * The Effect UI shell root's Model (`plans/30-effect-ui.md` §6): the same composed Model as `main.ts`'s Foldkit
@@ -73,6 +74,10 @@ const SettingsIndexSchema = Schema.Struct({
   ),
   modified: Schema.Array(Schema.String),
 })
+
+/** The replace sheet `page.quickactions.add` opens when four quick actions are bound: the command to bind and the slot pre-selected (least recently used). */
+const QuickActionReplace = Schema.Struct({ command: QuickAction, selected: Schema.Number })
+type QuickActionReplace = typeof QuickActionReplace.Type
 
 export const ShellModel = Schema.Struct({
   status: Schema.String,
@@ -121,6 +126,13 @@ export const ShellModel = Schema.Struct({
   webmcpMenuOpen: Schema.Boolean,
   /** The app menu drawer on a phone. */
   sidebarOpen: Schema.Boolean,
+  /**
+   * `web.quickActions` and the phone corner button's fan: the bound built-in actions or `page.<name>` commands, the one
+   * this device picked last, whether the fan is open, and the bubble it hovers (`-1`: none).
+   */
+  quickActions: Schema.Struct({ bound: Schema.Array(QuickAction), last: QuickAction, open: Schema.Boolean, hovered: Schema.Number }),
+  /** The replace sheet `page.quickactions.add` opened with four actions bound; `null` while closed. */
+  quickActionReplace: Schema.NullOr(QuickActionReplace),
   settingsTab: Schema.String,
   /** `web.regions`: the region items a person hid or moved first, by region. */
   regionLayout: RegionLayout,
@@ -314,6 +326,27 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RanHint: { action: HintActions.HintAction },
   ToggledSidebar: {},
   ClosedSidebar: {},
+  /** `web.quickActions`, followed live: the actions the phone corner button holds. */
+  ReceivedQuickActions: { bound: Schema.Array(QuickAction) },
+  /** The phone corner button's fan opened from a press-and-hold or from the keyboard. */
+  OpenedQuickActions: { from: Schema.Literals(['press', 'key']) },
+  /** The fan's hovered bubble, `-1` for none. */
+  HoveredQuickAction: { index: Schema.Number },
+  /** The keyboard moved the fan's focus to `index` (the bubbles, then the Edit item). */
+  MovedQuickFocus: { index: Schema.Number },
+  ClosedQuickActions: {},
+  /** One of the phone corner button's quick actions ran: it becomes the action a tap repeats on this device. */
+  RanQuickAction: { action: QuickAction },
+  /** `page.quickactions.add`: a short notice for the person (`Already a quick action`), shown as the page's toast. */
+  NoticedQuickAction: { message: Schema.String },
+  /** `page.quickactions.add`: fewer than four were bound, so `command` joined them (`bound` is the new `web.quickActions`). */
+  AddedQuickAction: { bound: Schema.Array(QuickAction) },
+  /** `page.quickactions.add`: four are bound already; the replace sheet asks which one gives way to `command`. */
+  AskedQuickActionReplace: { command: QuickAction },
+  /** The replace sheet picked the slot (`index` in the bound list) to replace with the asked command. */
+  ChoseQuickActionReplace: { index: Schema.Number },
+  /** The replace sheet closed without a change. */
+  ClosedQuickActionReplace: {},
   OpenedSettings: {},
   ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
   ReceivedRegionLayout: { layout: RegionLayout },

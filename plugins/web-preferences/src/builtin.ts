@@ -1,6 +1,12 @@
-import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
+import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { pageRegions } from './regions-page.ts'
+
+/** A quick action's id: a built-in action, or a palette command (`page.*`). */
+const QuickActionId = Schema.String.check(Schema.isPattern(/^(?:new-thread|search|inbox|threads|settings|page\.[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*)$/u))
+
+/** One action the phone's corner button holds: a built-in one, or a palette command by its id. */
+const WebQuickAction = QuickActionId.annotate({ [settingKindKey]: 'command' })
 
 /** The color scheme the web UI paints: the operating system's, or one picked. */
 const webThemeModes = ['system', 'light', 'dark'] as const
@@ -90,6 +96,15 @@ const WebConfig = Schema.Struct({
       description: 'How many more subagent threads each Show more under an opened thread reads and draws. Every open page follows a change.',
       default: 20,
     }),
+  ),
+  quickActions: Schema.optionalKey(
+    Schema.Array(WebQuickAction)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(4))
+      .annotate({
+        description:
+          "The actions the phone's corner button holds, west to north on its arc: a built-in action, or any palette command by its id (`page.backlog.compose`, New backlog item). A tap runs the one picked last on this device; press and hold to pick another. With one action the button just runs it. Every open page follows a change.",
+        default: ['new-thread', 'search', 'inbox', 'settings'],
+      }),
   ),
   setupOpens: Schema.optionalKey(
     Schema.Literals(['first-visit', 'never']).annotate({

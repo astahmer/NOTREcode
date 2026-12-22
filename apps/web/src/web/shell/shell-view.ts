@@ -41,6 +41,8 @@ import { threadLaunchers } from '@notrecode/web-plugin/thread-launchers'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
 import { PhoneNav } from './phone-nav.ts'
+import { quickActionItems } from './quick-actions.ts'
+import type { ShellActions } from './shell-update.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -71,6 +73,9 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('@notrecode/
  * shell's content (the `sections` slot), so the frame can move out of the page without them.
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
+const QuickActionsReplaceChild = Component.lazy('QuickActionsReplace', () =>
+  import('./quick-actions-replace-view.ts').then(module => module.QuickActionsReplaceView),
+)
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 import { contextCardsRegion } from '../views/context-arrangement.ts'
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
@@ -117,6 +122,8 @@ const styles = {
 export interface ShellViewOptions {
   readonly registry: ShellRegistry
   readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>>
+  /** The shell actions' chunk: the phone's fan resolves its `page.<name>` quick actions against it. */
+  readonly shellActions: ShellActions
 }
 
 export const makeShellView = (options: ShellViewOptions) => {
@@ -602,6 +609,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
       enabledPlugins: model.enabledPlugins,
       pluginsLoaded: model.pluginsLoaded,
+      boundQuickActions: model.quickActions.bound.length,
       hiddenViews: hiddenViews(model),
     }
   }
@@ -949,6 +957,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                       known: kind => registry.kind(kind) !== undefined,
                       badge: kind => badgeOf(model, kind),
                       active: Layouts.activePanel(model.panels.layout)?.kind,
+                      shellActions: options.shellActions,
                     })
                   : null,
             },
@@ -1023,6 +1032,30 @@ export const makeShellView = (options: ShellViewOptions) => {
                     choices: drawn.request.choices,
                   },
                   onEmit: event => (open === null ? undefined : ShellMessage.AnsweredDialog({ id: open.id, choice: event.choice, by: 'human' })),
+                })
+              },
+              // The replace sheet `page.quickactions.add` opens with four actions bound: one tap swaps a slot, Cancel
+              // leaves the four as they were.
+              'core:quick-actions-replace': () => {
+                const replace = model.quickActionReplace
+                if (replace === null) return null
+                const commands = options.shellActions.loaded()?.actions()
+                const items = quickActionItems(model.quickActions.bound, commands)
+                const asked = quickActionItems([replace.command], commands)[0]
+                return QuickActionsReplaceChild(h, {
+                  key: `quick-actions-replace:${replace.command}`,
+                  props: {
+                    commandLabel: asked?.label ?? replace.command,
+                    selected: replace.selected,
+                    items: items.map(item => ({
+                      id: item.id,
+                      label: item.label,
+                      monogram: item.monogram,
+                      ...(item.icon === undefined ? {} : { icon: item.icon }),
+                    })),
+                  },
+                  onEmit: event =>
+                    event._tag === 'Chosen' ? ShellMessage.ChoseQuickActionReplace({ index: event.index }) : ShellMessage.ClosedQuickActionReplace(),
                 })
               },
             },

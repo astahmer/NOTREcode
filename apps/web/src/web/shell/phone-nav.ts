@@ -2,9 +2,11 @@ import type { Html } from '@effect/ui/html'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { viewer } from '@notrecode/web-plugin/viewer'
+import { classes, srOnly } from '@notrecode/web-plugin/design'
 import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import { css } from '@notrecode/design/css'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { anglesFor, offsetsFor, quickActionItems, repeatActionOf, type QuickActionCommand } from './quick-actions.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 
 /**
@@ -72,6 +74,10 @@ const styles = {
     right: '16px',
     bottom: '100%',
     marginBottom: 2,
+    zIndex: 11,
+    // The hold-and-slide fan owns the finger: no pan and no text selection while it is held.
+    touchAction: 'none',
+    userSelect: 'none',
     display: 'grid',
     placeItems: 'center',
     width: '56px',
@@ -83,16 +89,129 @@ const styles = {
     color: 'bg',
     boxShadow: 'popover',
     cursor: 'pointer',
-    touchAction: 'manipulation',
     transitionProperty: 'transform',
     transitionDuration: 'fast',
     transitionTimingFunction: 'out',
-    '& > span': { width: '24px', height: '24px' },
+    '& > span:first-child': { width: '24px', height: '24px' },
     '&:active': { transform: 'scale(0.94)' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
     // A panel with its own bar of keys along the bottom (`data-panel-bottom-bar`, the code viewer's) owns that corner:
     // New would cover its last keys (visual council, code viewer round 1), and the bar's Threads place still opens one.
     'body:has([data-panel-bottom-bar]) &': { display: 'none' },
+  }),
+  monogram: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 'md',
+    fontWeight: 'semibold',
+    lineHeight: 1,
+  }),
+  scrim: css.class({ position: 'fixed', inset: 0, zIndex: 10, backgroundColor: 'backdrop' }),
+  menu: css.class({
+    position: 'absolute',
+    right: '16px',
+    bottom: '100%',
+    marginBottom: 2,
+    zIndex: 11,
+    width: '56px',
+    height: '56px',
+    padding: 0,
+    listStyle: 'none',
+    visibility: 'hidden',
+    pointerEvents: 'none',
+    transition: 'visibility 0s linear 120ms',
+    '&[data-open="true"]': { visibility: 'visible', pointerEvents: 'auto', transition: 'visibility 0s linear 0s' },
+  }),
+  bubble: css.class({
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    display: 'grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '44px',
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    boxShadow: 'popover',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    opacity: 0,
+    pointerEvents: 'none',
+    transform: 'translate(-50%, -50%) scale(0.6)',
+    transition: 'transform 120ms var(--notre-ease-out), opacity 120ms var(--notre-ease-out)',
+    '& > span:first-child': { width: 'var(--qi, 20px)', height: 'var(--qi, 20px)' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    '&[data-hovered="true"]': { backgroundColor: 'accent', borderColor: 'accent', color: 'accent-fg' },
+    '&[aria-disabled="true"]': { cursor: 'default' },
+    '[data-open="true"] &': {
+      opacity: 'var(--qo, 1)',
+      pointerEvents: 'auto',
+      transform: 'translate(calc(-50% + var(--qx, 0px)), calc(-50% + var(--qy, 0px))) scale(var(--qs, 1))',
+      transition: 'transform 150ms var(--notre-ease-out) var(--qd, 0ms), opacity 150ms var(--notre-ease-out) var(--qd, 0ms)',
+    },
+    // Once the finger moves over the fan, the open stagger is over: the hovered bubble grows at once.
+    '[data-open="true"][data-hovering="true"] &': {
+      opacity: 'var(--qo, 1)',
+      transition: 'transform 100ms var(--notre-ease-out), opacity 100ms var(--notre-ease-out)',
+    },
+    '@media (prefers-reduced-motion: reduce)': {
+      transform: 'translate(calc(-50% + var(--qx, 0px)), calc(-50% + var(--qy, 0px))) scale(var(--qs, 1))',
+      transition: 'opacity 120ms var(--notre-ease-out)',
+    },
+  }),
+  bubbleLabel: css.class({
+    borderRadius: 'sm',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    paddingInline: 1.25,
+    paddingBlock: 0.75,
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+    '[data-label-side="left"] &': { right: 'calc(100% + 8px)', top: '50%', transform: 'translateY(-50%)' },
+    '[data-label-side="top"] &': { bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)' },
+    '[data-hovered="true"] > &, button:focus-visible > &': { width: 'auto', height: 'auto', overflow: 'visible', clipPath: 'none' },
+  }),
+  fabClose: css.class({
+    animation: 'unturn 150ms var(--notre-ease-out)',
+    '@media (prefers-reduced-motion: reduce)': { animation: 'none', transform: 'none' },
+  }),
+  edit: css.class({
+    left: '50%',
+    bottom: '100%',
+    transform: 'translateX(-50%)',
+    marginBottom: 1,
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    border: 'none',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    '&:focus': {
+      width: 'auto',
+      height: 'auto',
+      overflow: 'visible',
+      clipPath: 'none',
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: 'focus',
+      outlineOffset: '2px',
+    },
   }),
 }
 
@@ -101,6 +220,122 @@ const kinds = { threads: 'threads', inbox: 'notification-inbox' } as const
 const threadKind = 'thread'
 
 const openPanel = (kind: string) => ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind } } })
+
+/** The arrows walk the fan's items (its bubbles, then the Edit item), and Escape closes it. */
+const menuKeys =
+  (index: number) =>
+  ({ key }: Html.KeyPayload): ShellMessage | undefined => {
+    if (key === 'ArrowRight' || key === 'ArrowDown') return ShellMessage.MovedQuickFocus({ index: index + 1 })
+    if (key === 'ArrowLeft' || key === 'ArrowUp') return ShellMessage.MovedQuickFocus({ index: index - 1 })
+    if (key === 'Escape') return ShellMessage.ClosedQuickActions()
+    return undefined
+  }
+
+/**
+ * The corner button: the action this device picked last, a press-and-hold fan of the bound actions (up to four, west
+ * to north), and the keyboard menu that opens it (`ArrowUp`, the menu key, Shift+F10). With one bound action it is a
+ * plain button.
+ */
+const quick = (
+  h: Html.H<ShellMessage>,
+  model: ShellModel,
+  shellActions: { readonly loaded: () => { readonly actions: () => ReadonlyArray<QuickActionCommand> } | undefined },
+) => {
+  const { bound, last, open, hovered } = model.quickActions
+  const commands = shellActions.loaded()?.actions()
+  const items = quickActionItems(bound, commands)
+  if (items.length === 0) return null
+  const count = items.length
+  const more = count >= 2
+  const repeated = repeatActionOf(bound, last, commands)
+  const shown = items.find(item => item.id === (repeated ?? last)) ?? items.find(item => item.id === last) ?? items[0]
+  if (shown === undefined) return null
+  const offsets = offsetsFor(count)
+  const angles = anglesFor(count)
+  return h.div.style({ display: 'contents' }).children(
+    more && open && h.div.key('phone-quick-scrim').class(styles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedQuickActions()),
+    h.button
+      .key('phone-nav-new')
+      .attr('type', 'button')
+      .attr('id', 'phone-nav-new')
+      .attr('aria-label', more ? `${shown.label}, hold for more` : shown.label)
+      .attr('aria-haspopup', more ? 'menu' : undefined)
+      .attr('aria-expanded', more ? String(open) : undefined)
+      .attr('aria-disabled', repeated === undefined ? 'true' : undefined)
+      .attr('data-quick-count', String(count))
+      .attr('data-quick-actions', bound.join(' '))
+      .attr('data-quick-last', last)
+      .class(styles.fab)
+      .on('click', () => (open ? ShellMessage.ClosedQuickActions() : repeated === undefined ? undefined : ShellMessage.RanQuickAction({ action: repeated })))
+      .on(
+        'keydown',
+        ({ key, shift }) =>
+          more && (key === 'ArrowUp' || key === 'ContextMenu' || (key === 'F10' && shift)) ? ShellMessage.OpenedQuickActions({ from: 'key' }) : undefined,
+        { preventDefault: true },
+      )
+      .on('contextmenu', () => undefined, { preventDefault: 'always' })
+      .children(
+        open
+          ? h.span.attr('aria-hidden', 'true').class(classes(styles.fabClose, iconMasks.close))
+          : shown.icon !== undefined
+            ? h.span.attr('aria-hidden', 'true').class(iconMasks[shown.icon])
+            : h.span.attr('aria-hidden', 'true').class(styles.monogram).children(shown.monogram),
+      ),
+    more &&
+      h.div
+        .key('phone-quick-menu')
+        .attr('id', 'phone-quick-menu')
+        .attr('role', 'menu')
+        .attr('aria-label', 'Quick actions')
+        .attr('data-open', String(open))
+        .attr('data-hovering', String(hovered >= 0))
+        .class(styles.menu)
+        .children(
+          ...items.map((item, index) => {
+            const offset = offsets[index] ?? { x: 0, y: 0 }
+            const side = (angles[index] ?? 90) >= 135 ? 'left' : 'top'
+            const disabled = !item.enabled
+            const hot = hovered === index && !disabled
+            return h.button
+              .key(`phone-quick-${item.id}`)
+              .attr('type', 'button')
+              .attr('id', `phone-quick-${item.id}`)
+              .attr('role', 'menuitem')
+              .attr('data-quick-action', item.id)
+              .attr('data-quick-index', String(index))
+              .attr('data-hovered', String(hot))
+              .attr('data-label-side', side)
+              .attr('aria-disabled', disabled ? 'true' : undefined)
+              .class(styles.bubble)
+              .style({
+                '--qx': `${offset.x}px`,
+                '--qy': `${offset.y}px`,
+                '--qd': `${index * 15}ms`,
+                '--qs': hot ? '1.18' : '1',
+                '--qi': hot ? '22px' : '20px',
+                '--qo': disabled ? '0.4' : hovered >= 0 && hovered !== index ? '0.6' : '1',
+              })
+              .on('click', () => (disabled ? undefined : ShellMessage.RanQuickAction({ action: item.id })))
+              .on('keydown', menuKeys(index), { preventDefault: true })
+              .children(
+                item.icon !== undefined
+                  ? h.span.class(iconMasks[item.icon]).attr('aria-hidden', 'true')
+                  : h.span.class(styles.monogram).attr('aria-hidden', 'true').children(item.monogram),
+                h.span.class(classes(srOnly, styles.bubbleLabel)).children(item.label),
+              )
+          }),
+          h.button
+            .key('phone-quick-edit')
+            .attr('type', 'button')
+            .attr('role', 'menuitem')
+            .attr('data-quick-index', String(count))
+            .class(classes(srOnly, styles.edit))
+            .on('click', ShellMessage.OpenedSettings())
+            .on('keydown', menuKeys(count), { preventDefault: true })
+            .children('Edit quick actions…'),
+        ),
+  )
+}
 
 const item = (
   h: Html.H<ShellMessage>,
@@ -143,6 +378,8 @@ const view = (
     readonly badge: (kind: string) => BadgeCount | undefined
     /** The kind of the panel on screen, which the shell reads from its layout. */
     readonly active: string | undefined
+    /** The shell actions' chunk: a `page.<name>` quick action resolves against the actions it holds. */
+    readonly shellActions: { readonly loaded: () => { readonly actions: () => ReadonlyArray<QuickActionCommand> } | undefined }
   },
 ) => {
   // More stands for the sheet while it is open, so the place under it is not marked too.
@@ -164,17 +401,7 @@ const view = (
           badge: options.badge(kinds.inbox),
         }),
       // A thread's page has its own composer: New floats over the lists and views only.
-      !viewer.guest() &&
-        options.active !== threadKind &&
-        h.button
-          .key('phone-nav-new')
-          .attr('type', 'button')
-          .attr('id', 'phone-nav-new')
-          .attr('aria-label', 'New thread')
-          .attr('data-tip', 'New thread')
-          .class(styles.fab)
-          .on('click', ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }))
-          .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+      !viewer.guest() && options.active !== threadKind && quick(h, model, options.shellActions),
       item(h, { id: 'phone-nav-search', label: 'Search', icon: 'search', onClick: ShellMessage.OpenedPalette({ from: '' }) }),
       // `open-sidebar`: the control the sheet gives the focus back to when it closes (`ClosedSidebar`).
       item(h, { id: 'open-sidebar', label: 'More', icon: 'dots', onClick: ShellMessage.ToggledSidebar() })

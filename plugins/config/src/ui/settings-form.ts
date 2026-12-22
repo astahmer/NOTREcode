@@ -741,6 +741,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.subagentsMore', label: 'Subagents per Show more' },
     ],
   },
+  { title: 'Phone', keys: [{ key: 'web.quickActions', label: 'Quick actions' }] },
 ]
 const generalPlugin = 'web'
 
