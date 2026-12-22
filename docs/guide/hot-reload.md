@@ -5,6 +5,11 @@ surface follows it without a restart and keeps its own state. Architecture rule 
 generation is built and validated while the old one serves, then swapped, then the old one drains; a generation that
 throws defects during probation is reverted, and `plugins.revert` restores any earlier version by content hash.
 
+A generation that would lose a plugin that serves now, because the edited plugin or another one failed to set up, is
+rejected before the swap: no caller ever sees the plugin missing. A plugin that was already failing blocks nothing; it
+joins again on the first generation where its setup works. An isolated plugin keeps its process through a reload that
+does not change it (its content, grant and settings).
+
 ## Three kinds of reload
 
 1. **Data reload**: a plugin generation changes and a surface re-derives what it shows from it, keeping drafts, scroll,

@@ -27,7 +27,7 @@ const scratchHome = Effect.gen(function* () {
   return root
 })
 
-// A runtime boot plus one isolated `node --permission` child per generation (install, configure): seconds.
+// A runtime boot plus an isolated `node --permission` child for the install and another for the new settings: seconds.
 const boots = 45_000
 
 describe('the guide’s hello plugin, installed', () => {

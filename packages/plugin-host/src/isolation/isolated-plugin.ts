@@ -178,9 +178,29 @@ const operationOf = (meta: OperationMeta): AnyOperation =>
     ...(meta.version === undefined ? {} : { version: meta.version }),
   })
 
+/** A child that answered `ready`. */
+interface Started {
+  readonly operations: ReadonlyArray<AnyOperation>
+  /** The proxies of one generation. */
+  readonly contributions: Effect.Effect<ReadonlyArray<Contribution | EachContribution>, IsolatedPluginFault>
+  /** Whether another generation may use it: not after a crash, nor when its setup read more of the host than its settings. */
+  readonly reusable: () => boolean
+}
+
+/** One child and the generations that hold it: the last one to close stops it. */
+interface Running {
+  readonly scope: Scope.Closeable
+  /** The plugin's settings when it started, encoded; its setup may have read them. */
+  readonly settings: Option.Option<string>
+  users: number
+  started: Started | undefined
+}
+
 /**
- * A plugin whose code runs in its own `node --permission` child. Its setup starts the child (scoped to the generation),
- * waits for the contributions the plugin declares and registers a proxy for each; every phase call crosses the bridge.
+ * A plugin whose code runs in its own `node --permission` child. Its setup starts the child, waits for the contributions
+ * the plugin declares and registers a proxy for each; every phase call crosses the bridge. A later generation with this
+ * same plugin (its code, version and grant are fixed here) keeps the child instead of starting another, unless what its
+ * setup read may have changed: its settings differ, or it asked the host for a secret or an operation.
  */
 export const makeIsolatedPlugin = (options: {
   readonly spec: IsolatedSpec
@@ -245,6 +265,8 @@ export const makeIsolatedPlugin = (options: {
     const pending = new Map<number, Deferred.Deferred<RemoteExit, IsolatedPluginFault>>()
     const runs = new Map<number, RunContext>()
     let runCount = 0
+    let isReady = false
+    let setupReadHost = false
     const handleRef = yield* KernelHandle
 
     const allowed = (operationId: string) => grant.operations.some(pattern => matchesOperation(pattern, operationId))
@@ -275,6 +297,7 @@ export const makeIsolatedPlugin = (options: {
     const answer = (run: number, request: AskRequest): Effect.Effect<RemoteExit> =>
       Effect.gen(function* () {
         const context = runs.get(run)
+        if (!isReady && request._tag !== 'Settings') setupReadHost = true
         return yield* Match.valueTags(request, {
           Invoke: request =>
             Effect.gen(function* () {
@@ -342,6 +365,7 @@ export const makeIsolatedPlugin = (options: {
     const onFrame = (frame: ChildFrame): Effect.Effect<void, never, Scope.Scope> => {
       switch (frame.t) {
         case 'ready':
+          isReady = true
           return Effect.asVoid(Deferred.succeed(ready, frame))
         case 'setup-failed': {
           // The child's own stderr names what a JSON frame cannot (an import error, a denied path): without it the person
@@ -470,13 +494,15 @@ export const makeIsolatedPlugin = (options: {
       Effect.flatMap(definitionOf(meta.operationId), run)
 
     const own = new Map(declared.operations.map(meta => [meta.id, meta]))
-    const kernelNow = Option.getOrUndefined(yield* Effect.option(handleRef.current))
     const kindOf = (operationId: string) =>
       Effect.gen(function* () {
         const mine = own.get(operationId)
         if (mine !== undefined) return mine.kind
+        const kernelNow = Option.getOrUndefined(yield* Effect.option(handleRef.current))
         if (kernelNow === undefined) return 'query'
-        return Option.match(yield* Effect.option(kernelNow.operation(operationId)), { onNone: () => 'query', onSome: operation => operation.kind })
+        const known = yield* Effect.option(kernelNow.operation(operationId))
+
+        return Option.match(known, { onNone: () => 'query', onSome: operation => operation.kind })
       })
 
     const proxy = (meta: ContributionMeta): Effect.Effect<Contribution, IsolatedPluginFault> =>
@@ -589,24 +615,56 @@ export const makeIsolatedPlugin = (options: {
         }
       })
 
-    const contributions: ReadonlyArray<Contribution | EachContribution> = yield* Effect.forEach(declared.contributions, meta =>
+    /** Per generation: whether an operation streams is asked of the kernel serving now. */
+    const contributions = Effect.forEach(declared.contributions, meta =>
       Effect.map(proxy(meta), contribution => (meta.conditional === true ? whenLoaded(contribution) : contribution)),
     )
 
-    operations = declared.operations.map(operationOf)
-    return contributions
-  })
+    return {
+      operations: declared.operations.map(operationOf),
+      contributions,
+      reusable: () => !setupReadHost && Option.isNone(Ref.getUnsafe(crashed)),
+    } satisfies Started
+  }).pipe(Effect.withSpan('isolated plugin start', { attributes: { plugin } }))
+
+  /** Every ready child some generation still uses; more than one only while a change of settings swaps in. */
+  const children = new Set<Running>()
 
   /**
-   * The child and its fibers live in their own scope, closed in the background when the generation closes: a kernel
+   * The child and its fibers live in their own scope, closed in the background when its last generation closes: a kernel
    * swap closes the previous generation inline, and stopping a child (SIGTERM, up to a second, SIGKILL) must not hold
    * a reload. A child whose host died exits on its own: its stdin ends.
    */
+  const release = (running: Running) =>
+    Effect.suspend(() => {
+      running.users--
+      if (running.users > 0) return Effect.void
+      children.delete(running)
+      return Effect.asVoid(Effect.forkDetach(Scope.close(running.scope, Exit.void)))
+    })
+
   const setup = Effect.gen(function* () {
-    const child = yield* Scope.make()
-    yield* Effect.addFinalizer(() => Effect.asVoid(Effect.forkDetach(Scope.close(child, Exit.void))))
-    return yield* Scope.provide(start, child)
-  }).pipe(Effect.withSpan('isolated plugin start', { attributes: { plugin } }))
+    const config = yield* settings.settingsOf(plugin).pipe(
+      Effect.map(value => JSON.stringify(value ?? null)),
+      Effect.option,
+    )
+    // Chosen and counted in one step, so a child is never picked while its last generation lets go of it. Settings that
+    // cannot be read match no child, so the plugin starts again.
+    const running = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const kept = [...children].find(each => each.started?.reusable() === true && Option.isSome(config) && Option.contains(each.settings, config.value))
+        const chosen: Running = kept ?? { scope: Scope.makeUnsafe(), settings: config, users: 0, started: undefined }
+        chosen.users++
+        return chosen
+      }),
+      release,
+    )
+    const started = running.started ?? (yield* Scope.provide(start, running.scope))
+    running.started = started
+    children.add(running)
+    operations = started.operations
+    return yield* started.contributions
+  })
 
   return {
     id: plugin,

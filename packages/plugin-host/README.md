@@ -90,7 +90,7 @@ export default definePlugin({
 
 Why: a plugin manifest declared permissions and nothing enforced them; every installed plugin ran in-process with full access. Threat model (what this stops and what it does not, network included): [plans/08-security.md](../../plans/08-security.md) floor item 7.
 
-1. **Tiers.** Base plugins (built-ins), user-authored `*.plugin.ts` files in trusted sources and installed plugins the user granted `trusted` run in-process. Every other installed plugin runs **isolated**: one `node --permission` child per plugin per generation, started by the proxy plugin's setup and stopped when its generation closes.
+1. **Tiers.** Base plugins (built-ins), user-authored `*.plugin.ts` files in trusted sources and installed plugins the user granted `trusted` run in-process. Every other installed plugin runs **isolated**: one `node --permission` child per plugin version, started by the proxy plugin's setup, kept by every later generation that holds the same version and stopped when the last of them closes. A generation starts a new child instead when the plugin's content, grant or settings changed, when the child crashed, and when its setup asked the host for a secret or an operation (the answer may have changed). State an isolated plugin keeps in memory therefore survives a reload of another plugin.
 2. **How the host tells them apart.** The plugin manager writes each installed plugin's shim. A trusted shim re-exports the entry (in-process, as before). An isolated shim holds no plugin code: it exports `isolated = { id, version, entry, grant }` with the resolved grant. Importing it is harmless, and because the grant is part of the shim's content, a grant change is a new plugin version with history and revert.
 3. **The bridge.** JSON lines on the child's stdin/stdout, every frame a Schema (`src/isolation/protocol.ts`), like the codemode sandbox. The child imports the entry, runs `setup` and answers `ready` with its operations and contribution metadata (name, phase, band, before/after, strength, overrides, scope, match). The host registers a proxy contribution for each; `admit`/`prepare`/`around`/`impl`/`finalize`/`observe` run in the child. `around`'s `next` and `impl`'s `previous` call back into the host.
 4. **Capability-scoped kernel.** The child gets a `Kernel` whose `invoke` asks the host; the host refuses an operation the grant does not list with `OperationDenied` (hint: add it to `access.operations` in `notrecode.plugin.json`, then grant `operation:<id>`). `Secrets.resolve` works only for granted aliases, resolved host-side. `PluginControl.settingsOf` answers the plugin's own config only.
@@ -115,7 +115,15 @@ Why: a plugin manifest declared permissions and nothing enforced them; every ins
 | isolated impl reading a (denied) file                      | 162         |
 | generation with one isolated plugin (spawn, import, setup) | 532 ms      |
 
-About 0.1 ms per crossing: fine for tools and guards an agent calls a few times per turn, too much for a hot per-token path; a plugin on such a path is a candidate for `trusted`. Every generation restarts each isolated child (~0.5 s, in parallel), because setup runs per generation.
+About 0.1 ms per crossing: fine for tools and guards an agent calls a few times per turn, too much for a hot per-token path; a plugin on such a path is a candidate for `trusted`. A reload that leaves the plugin alone keeps its child.
+
+`node packages/plugin-host/bench/bridge.ts 300` on an AMD Ryzen 7 5800X (Node 24.22.3), 2026-12-22, load average 56–63 on 16
+threads, three interleaved pairs of 15 reloads that change only another plugin, one isolated plugin loaded:
+
+| Reload of another plugin              | Median per run | Range        |
+| ------------------------------------- | -------------- | ------------ |
+| a child started per generation before | 1 040–1 228 ms | 737–2 041 ms |
+| the child kept                        | 2.7–5.7 ms     | 1.3–50 ms    |
 
 #### Rerun on the fleet's Linux box (plans/17 PI2)
 
@@ -139,8 +147,8 @@ Median, range, and the ratio to the in-process floor of the same box:
    adds less than one (1.2×, since the two calls share a frame) — and the rule to keep is the relative one: anything a
    plugin runs per token belongs in-process or `trusted`.
 2. **A generation still costs about half a second to a second** (610–783 ms for spawn, import and setup of one child),
-   unchanged in kind from the M4's 532 ms, so the reason to avoid one child per plugin is the generation restart, not
-   the per-call bridge.
+   unchanged in kind from the M4's 532 ms, so the cost to avoid was the restart on every generation,
+   which a kept child no longer pays, not the per-call bridge.
 3. **The seven runs' transcript and the 100-generation reload measurement** are reproduced by
    `verification/bench/reload-rss.ts` (plans/17 LH4).
 
@@ -153,7 +161,7 @@ Median, range, and the ratio to the in-process floor of the same box:
 1. **Network denial is all-or-nothing and proven on macOS only.** No per-host allow list (see Isolation 12); the Linux `unshare` path has no test on this machine (plans/17 PI5).
 2. **Streaming contributions** (`impl`/`around` of stream and subscription operations) are refused when an isolated plugin loads, with a hint to grant `trusted`; `Kernel.stream` from the child is not carried. `contributeEach` covers only the operations the child knows (Isolation 11).
 3. **Foreign operation definitions.** The child decodes only the operations it knows; a contract with non-JSON types (dates, bigints) owned by another plugin reaches it in encoded form unless the plugin exports it in `contracts`.
-4. **One child per plugin per generation.** A reload of any plugin restarts every isolated child; keeping a child across generations when its shim did not change would remove that cost.
+4. **A kept child does not see a package replaced under it.** Its content directory is immutable, but a dependency reinstalled in the plugin's `node_modules` at the same plugin version is read by the next child, not the running one: disable and enable the plugin to start it again.
 5. **Isolated plugins defining operations** register them host-side with JSON contracts (`Schema.Json`), so `notre` flags, MCP schemas and the palette see untyped input for them.
 
 ## Relation to the CLI's last known good build
@@ -165,14 +173,14 @@ compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 
 ## Tests
 
-`pnpm exec vitest run packages/plugin-host`: 16 in-process tests. The watcher test re-applies its edit until an outcome arrives (skipping `Unchanged`), because `fs.watch` gives no ready signal; its ticker fixture is a live subscription (one element plus a never-ending tail), since the kernel completes a restart subscription whose stream ends. Mutation checks done while porting: removing the history lock, the version stamp, the transactional write-back, the module cache, the foreign marking, the claim deduplication, or restricting probation to changed plugins each makes at least one test fail. `test/trust.test.ts` covers an untrusted source never loading or watching, a grant loading and watching it live, a revoke dropping it, and a failing trust predicate counting as untrusted.
+`pnpm exec vitest run packages/plugin-host`: the in-process tests. `test/reload-atomic.test.ts` holds that no generation without a failing plugin is ever published. The watcher test re-applies its edit until an outcome arrives (skipping `Unchanged`), because `fs.watch` gives no ready signal; its ticker fixture is a live subscription (one element plus a never-ending tail), since the kernel completes a restart subscription whose stream ends. Mutation checks done while porting: removing the history lock, the version stamp, the transactional write-back, the module cache, the foreign marking, the claim deduplication, or restricting probation to changed plugins each makes at least one test fail. `test/trust.test.ts` covers an untrusted source never loading or watching, a grant loading and watching it live, a revoke dropping it, and a failing trust predicate counting as untrusted.
 
-`pnpm exec vitest run --project system packages/plugin-host` runs the files that spawn a child process: the isolation ones, and `test/generation-collect.system.test.ts`. That child is the only process with `--expose-gc`: it boots a kernel and this host, hot-swaps one trusted in-process plugin 50 times while both stay live, and asks a `FinalizationRegistry` what became of the token each setup allocated (`test/fixtures/generation-collect`). It reports 49 of the 50 collected and only the serving generation's token retained; a named mutation that keeps a retired generation in the kernel's `retained` map makes the same child report all 50 retained, so the test measures a holder rather than the collector.
+`pnpm exec vitest run --project system packages/plugin-host` runs the files that spawn a child process: the isolation ones (`test/isolation-retained.system.test.ts` holds which reloads keep a child and which start a new one), and `test/generation-collect.system.test.ts`. That child is the only process with `--expose-gc`: it boots a kernel and this host, hot-swaps one trusted in-process plugin 50 times while both stay live, and asks a `FinalizationRegistry` what became of the token each setup allocated (`test/fixtures/generation-collect`). It reports 49 of the 50 collected and only the serving generation's token retained; a named mutation that keeps a retired generation in the kernel's `retained` map makes the same child report all 50 retained, so the test measures a holder rather than the collector.
 
 ## Open
 
 1. **Node never unloads ES modules, so a trusted in-process plugin version cannot be unloaded: nothing else about a retired generation survives.** The module record and everything its module scope holds stay for the life of the process — that is the language's spec, not a holder in NOTREcode — which is also what makes an in-process revert free. What a generation allocates for itself is released when it drains: each setup's state, its contributions and their scopes. `test/generation-collect.system.test.ts` proves it up to that limit with the kernel and the host still serving: 50 swaps, 49 collected, the serving one kept. The host's plugin-object cache (`key@identity`) is not a generation holder, because it keeps each version's module-derived plugin object (which the module record already keeps) and never its contributions. Measured cost: 474 KiB retained per reload of a file with a 256 KiB payload (`packages/language-host/bench/reload-rss.ts ts`). Plugins outside the process do not have this cost: an isolated child and a polyglot process, WASM module or Lua VM belong to their generation's scope and are released when it drains (29–144 KiB per reload, an isolated child 72 KiB, history bookkeeping included; `packages/language-host/README.md`; re-measured over 100 generations, isolated 33–34 KiB; `test/isolation.system.test.ts` "a reloaded isolated plugin" sees the retired child exit). Unloading trusted in-process modules would need each generation's hot modules in a worker terminated when the generation retires; that changes how contributions are called and stays open.
-2. **Setup failures are detected after the swap.** The kernel commits a generation that excluded a failing plugin, then the host swaps back: for that moment the plugin is missing. A kernel option to reject a generation when a listed plugin fails its setup would remove the window.
+2. **An edit that does not fix an already failing plugin applies.** A reload is refused only for a failure it causes (a plugin that serves now, or one the change turns on), so a plugin that was already failing stays out with its error in the diagnostics and does not block other changes.
 3. **Attribution limits.** A defect thrown by an unmetered (base) contribution that is reached through `Kernel.invoke` from inside a hot contribution, rather than through `next`, is charged to the calling hot plugin. Defects in a stream after its first element are charged when the stream fails, not per element. Contribution ids on failures (a kernel change) would make attribution exact.
 4. **Source precedence.** Two sources defining the same plugin id are rejected; an override rule (project shadows installation) is undecided.
 5. **Probation passing is not recorded.** An entry is `good` once superseded without condemnation; a separate "survived probation" mark and outcome could be added if a UI needs it.

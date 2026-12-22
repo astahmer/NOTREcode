@@ -158,7 +158,7 @@ dispersion as the honest part). Median of the three runs, the range across them,
 | Kind                | Retained per reload | Why                                                      |
 | ------------------- | ------------------- | -------------------------------------------------------- |
 | hot TypeScript file | 474 KiB             | Node never unloads an ES module (plugin-host Open 1)     |
-| isolated TypeScript | 72 KiB (30 reloads) | Node child per generation, stopped on drain              |
+| isolated TypeScript | 72 KiB (30 reloads) | Node child per plugin version, stopped on drain          |
 | Lua                 | 144 KiB             | VM closed; wasmoon keeps part of each instance (open)    |
 | stdio (Python)      | 42 KiB              | process stopped on drain; host keeps history bookkeeping |
 | WASM                | 29 KiB              | module closed on drain                                   |

@@ -1,7 +1,7 @@
 // K14: does the host's memory come back after many reloads? A hot TypeScript plugin file is an ES module, which Node
 // never unloads; a polyglot plugin (stdio process, WASM module, Lua VM) lives in its generation's scope and is released
 // when the generation drains. Each reload edits the plugin file (a new version with a 256 KiB payload) and reloads.
-// An isolated TypeScript plugin (a Node child per generation) is released the same way.
+// An isolated TypeScript plugin (a Node child per version) is released the same way.
 // Run: node --expose-gc packages/language-host/bench/reload-rss.ts <ts|isolated|lua|wasm|stdio> [reloads]
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
