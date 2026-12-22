@@ -533,7 +533,9 @@ export const makeRunner = (services: RunnerServices) => {
     services.spawner.spawn(
       ChildProcess.make(cli.command, [...cli.args, ...args], {
         cwd: place.cwd,
-        env: { NOTRECODE_HOME: place.home, NOTRECODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
+        // The run's workspace is its project: an inherited one (the server's unit, an agent turn's shell) would have the
+        // agent under test write into the person's own project, and leave the workspace its scorers read empty.
+        env: { NOTRECODE_HOME: place.home, NOTRECODE_PROJECT: place.cwd, NOTRECODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
         extendEnv: true,
         stdout: 'pipe',
         stderr: 'pipe',

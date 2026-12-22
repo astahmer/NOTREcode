@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, it, vi } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
 import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRoutes, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
@@ -142,6 +142,40 @@ describe('evals', () => {
             const stored = yield* kernel.invoke(evalsResults, {})
             assert.strictEqual(stored.evalId, ran.evalId)
             assert.deepStrictEqual(stored.results, ran.results, 'the table reads back what the run stored')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a run works in its own workspace, never the project the server or the calling agent’s shell names',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const dirs = yield* scratch
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-evals-project-' })
+        // What an installed `notre serve` unit and an agent turn's shell export to everything they start.
+        yield* Effect.acquireRelease(
+          Effect.sync(() => vi.stubEnv('NOTRECODE_PROJECT', project).stubEnv('NOTRE_PROJECT', project)),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        )
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [twoCalls] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, {
+              tasks: ['two-calls'],
+              configs: [{ label: 'default' }],
+              dry: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
+            assert.deepStrictEqual(yield* fs.readDirectory(project), [], 'the open project is untouched')
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.pass, row.detail]),
+              [[true, '']],
+            )
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
