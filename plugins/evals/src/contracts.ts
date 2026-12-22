@@ -77,7 +77,7 @@ export const EvalConfig = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude`, `codex` or `opencode` account of `evals.accounts`: every run of this configuration signs in only that account and runs its CLI (`claude-code`, `codex` or `opencode`, unless `agent` names it), `model` being the CLI’s model. It spends subscription quota, not tokens: no price needed.',
+        'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts: every run of this configuration signs in only that account and runs its CLI (`claude-code`, `codex` or `opencode`, unless `agent` names it), `model` being the CLI’s model. It spends subscription quota, not tokens: no price needed.',
     }),
   ),
   plugins: Schema.optionalKey(
@@ -107,7 +107,7 @@ const EvalJudge = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude` or `codex` account of `evals.accounts`: the judge runs as one turn of that CLI on the subscription, `model` being the CLI’s model. No price needed, and it bills no tokens.',
+        'A `claude` or `codex` account of `evals.accounts` or AI accounts: the judge runs as one turn of that CLI on the subscription, `model` being the CLI’s model. No price needed, and it bills no tokens.',
     }),
   ),
 })
@@ -341,7 +341,7 @@ export const evalsAsk = defineOperation({
   id: 'evals.ask',
   kind: 'mutation',
   description:
-    'One judge turn on an eval judge (an API model, or a claude or codex subscription account of `evals.accounts`): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota.',
+    'One judge turn on an eval judge (an API model, or a claude or codex subscription account of `evals.accounts` or AI accounts): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota.',
   input: Schema.Struct({
     judge: EvalJudge.mapFields(fields => ({ model: fields.model, account: fields.account })),
     system: Schema.String,
@@ -351,7 +351,7 @@ export const evalsAsk = defineOperation({
   error: Schema.Union([EvalRefused, EvalFailure]),
 })
 
-/** Where an eval's turns can run: the subscription accounts of `evals.accounts` and the priced API models. */
+/** Where an eval's turns can run: the subscription accounts of `evals.accounts` and AI accounts, and the priced API models. */
 export const EvalRoutes = Schema.Struct({
   accounts: Schema.Array(
     Schema.Struct({
@@ -374,7 +374,7 @@ export const evalsRoutes = defineOperation({
   id: 'evals.routes',
   kind: 'query',
   description:
-    'Where an eval’s turns and judge can run: each subscription account of `evals.accounts` (id, CLI and the models it takes; never its credentials) and each API model with its price. What a form picking “subscription or API, then a model” reads. Spends nothing. Read-only.',
+    'Where an eval’s turns and judge can run: each subscription account of `evals.accounts` or AI accounts (id, CLI and the models it takes; never its credentials) and each API model with its price. What a form picking “subscription or API, then a model” reads. Spends nothing. Read-only.',
   input: Schema.Struct({}),
   output: EvalRoutes,
   error: EvalFailure,

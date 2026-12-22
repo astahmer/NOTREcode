@@ -95,7 +95,7 @@ export const skillbenchDraft = defineOperation({
     account: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'A `claude` or `codex` account of `evals.accounts`: the draft runs as one turn of that CLI on the subscription, `model` being its model. No price needed, and the budget holds nothing.',
+          'A `claude` or `codex` account of `evals.accounts` or AI accounts: the draft runs as one turn of that CLI on the subscription, `model` being its model. No price needed, and the budget holds nothing.',
       }),
     ),
     tasks: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({ description: 'Tasks to draft. Default 3.' })),
@@ -131,7 +131,7 @@ const Judge = Schema.Struct({
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude` or `codex` account of `evals.accounts`: the judge runs as that CLI on the subscription, with `model` as its model. No price needed.',
+        'A `claude` or `codex` account of `evals.accounts` or AI accounts: the judge runs as that CLI on the subscription, with `model` as its model. No price needed.',
     }),
   ),
 })
@@ -144,7 +144,7 @@ const AgentRoute = Schema.Struct({
   preset: Schema.optionalKey(Schema.NonEmptyString),
   agent: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent it runs with; omitted: the default agent, or the account’s CLI.' })),
   price: Schema.optionalKey(Price),
-  account: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'A `claude`, `codex` or `opencode` account of `evals.accounts`.' })),
+  account: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts.' })),
 })
 
 const Plan = {
@@ -168,7 +168,7 @@ const Plan = {
   account: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
       description:
-        'A `claude`, `codex` or `opencode` account of `evals.accounts`: both sides run that CLI on the subscription, `model` being its model. No price needed; the CLI reads its own skills folder, so use mode `inline`.',
+        'A `claude`, `codex` or `opencode` account of `evals.accounts` or AI accounts: both sides run that CLI on the subscription, `model` being its model. No price needed; the CLI reads its own skills folder, so use mode `inline`.',
     }),
   ),
   agents: Schema.optionalKey(

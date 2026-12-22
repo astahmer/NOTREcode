@@ -338,7 +338,7 @@ describe('evals', () => {
               ],
               budgetMicros: 1,
             })
-            assert.include(refused.refusals.join('\n'), 'no account of evals.accounts is called nobody')
+            assert.include(refused.refusals.join('\n'), 'no account of evals.accounts or AI accounts is called nobody')
             assert.include(refused.refusals.join('\n'), 'names the API account go-eval')
             assert.include(refused.refusals.join('\n'), 'runs the codex agent on the claude account claude-eval')
             const ran = yield* kernel.invoke(evalsRun, {

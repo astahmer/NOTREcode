@@ -311,7 +311,7 @@ export const makeBench = (services: BenchServices) => {
         const perCall = seat.price === null ? 0 : pairwiseGuessMicros(seat.price)
         if (seat.judge.account !== undefined && !judging(seat.judge.account))
           refusals.push(
-            `the judge account ${seat.judge.account} is not a claude or codex account of evals.accounts: \`notre evals routes\` lists the ones that can judge`,
+            `the judge account ${seat.judge.account} is not a claude or codex account of evals.accounts or AI accounts: \`notre evals routes\` lists the ones that can judge`,
           )
         if (seat.price === null && comparisons > 0)
           refusals.push(`the judge ${label} has no known price, so its pairwise budget cannot be held: give the judge a \`price\``)

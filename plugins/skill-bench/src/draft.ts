@@ -94,7 +94,7 @@ const draftOnAccount = (kernel: KernelShape, model: string, account: string, con
       error =>
         new SkillBenchFailure({
           message: `the draft on ${account} failed: ${error.message}`,
-          hint: 'Check the account is a claude or codex account of evals.accounts (`notre evals routes`), then retry.',
+          hint: 'Check the account is a claude or codex account of evals.accounts or AI accounts (`notre evals routes`), then retry.',
         }),
     ),
   )
