@@ -94,10 +94,101 @@ const pluginConfig = (plugin: string, config: Json, me: PersonalViewer): Json =>
       : narrowed
   }, config)
 
+/** What a write by someone who is not the owner stores: the value with the rows it left out put back, or a refusal. */
+type KeptRows = { readonly _tag: 'Kept'; readonly value: Json | undefined } | { readonly _tag: 'Refused' }
+
+const refusedRows: KeptRows = { _tag: 'Refused' }
+
+/** Where a path below a per-person setting leads: a record of rows, one person's row (or below it), or anything else. */
+const placeOf = (
+  fields: ReadonlyArray<{ readonly field: string; readonly keyed: 'local' | 'federated' }>,
+  path: ReadonlyArray<string>,
+  me: PersonalViewer,
+): 'rows' | 'mine' | 'theirs' | 'free' => {
+  const [head, ...row] = path
+  if (head === undefined) return 'rows'
+  const keyed = fields.find(each => each.field === head)?.keyed
+  if (keyed === undefined) return 'free'
+  const own = keyed === 'local' ? (me.installation === null ? [me.id] : null) : me.installation === null ? null : [me.installation, me.id]
+  if (row.length < (keyed === 'local' ? 1 : 2)) return 'rows'
+  return own !== null && own.every((part, index) => part === row[index]) ? 'mine' : 'theirs'
+}
+
+/**
+ * What to store when someone who is not the owner writes `next` over `stored` at `key` (`undefined` unsets it). Their
+ * reads leave other people's rows out (`value` above), so what they send back lacks them: storing it as sent would
+ * delete every address they could not see (PR #82 review of 2026-12-22). A row the write leaves out stays as stored.
+ *
+ * Refused: a write that names another person's row, whatever it holds (accepting the stored address alone would tell a
+ * guess from the truth), and an unset, or a value that is no record, over rows of other people. `replay` is an undo or a
+ * revert, whose value comes from the history rather than the caller: it may carry their rows, unchanged only.
+ */
+const kept = (options: {
+  readonly key: string
+  readonly stored: Json | undefined
+  readonly next: Json | undefined
+  readonly me: PersonalViewer
+  readonly replay: boolean
+}): KeptRows => {
+  const found = Object.entries(personalFields).find(([setting]) => options.key === setting || options.key.startsWith(`${setting}.`))
+  if (found === undefined) return { _tag: 'Kept', value: options.next }
+  const [setting, fields] = found
+  const place = (path: ReadonlyArray<string>) => placeOf(fields, path, options.me)
+
+  /** Whether a stored value holds a row of someone else at or below `path`. */
+  const holdsTheirs = (path: ReadonlyArray<string>, stored: Json | undefined): boolean => {
+    if (stored === undefined) return false
+    const at = place(path)
+    return at === 'theirs' || (at === 'rows' && isRecord(stored) && Object.entries(stored).some(([name, below]) => holdsTheirs([...path, name], below)))
+  }
+  /** Only other people's rows of a stored value: what is left of a record the write left out whole. */
+  const onlyTheirs = (path: ReadonlyArray<string>, stored: Json): Json | undefined => {
+    if (!holdsTheirs(path, stored)) return undefined
+    if (place(path) === 'theirs' || !isRecord(stored)) return stored
+    const rows: Array<readonly [string, Json]> = []
+    for (const [name, below] of Object.entries(stored)) {
+      const left = onlyTheirs([...path, name], below)
+      if (left !== undefined) rows.push([name, left])
+    }
+
+    return Object.fromEntries(rows)
+  }
+  const merged = (path: ReadonlyArray<string>, stored: Json | undefined, next: Json | undefined): KeptRows => {
+    const at = place(path)
+    if (at === 'free' || at === 'mine') return { _tag: 'Kept', value: next }
+    if (at === 'theirs') return options.replay && JSON.stringify(stored) === JSON.stringify(next) ? { _tag: 'Kept', value: next } : refusedRows
+    if (!isRecord(next)) return holdsTheirs(path, stored) ? refusedRows : { _tag: 'Kept', value: next }
+    const before = isRecord(stored) ? stored : {}
+    const rows: Array<readonly [string, Json]> = []
+    // The stored order first: a save that changed nothing must compare equal to what was there.
+    for (const name of new Set([...Object.keys(before), ...Object.keys(next)])) {
+      const was = Object.hasOwn(before, name) ? before[name] : undefined
+      if (!Object.hasOwn(next, name)) {
+        if (options.replay && holdsTheirs([...path, name], was)) return refusedRows
+        const left = was === undefined ? undefined : onlyTheirs([...path, name], was)
+        if (left !== undefined) rows.push([name, left])
+        continue
+      }
+      const below = merged([...path, name], was, next[name])
+      if (below._tag === 'Refused') return below
+      if (below.value !== undefined) rows.push([name, below.value])
+    }
+    return { _tag: 'Kept', value: Object.fromEntries(rows) }
+  }
+  const path = options.key === setting ? [] : options.key.slice(setting.length + 1).split('.')
+  return merged(path, options.stored, options.next)
+}
+
+/** What a refused write answers: whose rows they are, and the operation that writes the caller's own. */
+const refusal = (key: string) => ({
+  message: `${key} holds other people's rows, and only the owner writes those`,
+  hint: 'Leave their rows out: a save keeps them as they are. Change your own address with `notre inbox email set-address <you@example.com>` (`inbox.email.setAddress`), or ask the owner.',
+})
+
 /** The viewer an invocation's participant reads as: their id and installation, null for someone who lives here. */
 const viewerOf = (participant: { readonly id: string; readonly installation?: string | null | undefined }): PersonalViewer => ({
   id: participant.id,
   installation: participant.installation ?? null,
 })
 
-export const PersonalFields = { value, covers, pluginConfig, viewerOf } as const
+export const PersonalFields = { value, covers, pluginConfig, kept, refusal, viewerOf } as const

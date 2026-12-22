@@ -1,6 +1,5 @@
 import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
 import { contribute } from '@notrecode/kernel/contribution'
-import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -49,7 +48,7 @@ import { PersonalFields, type PersonalViewer } from './personal.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { PortableSections } from './sections.ts'
-import { makeConfigService } from './service.ts'
+import { ConfigAccess, makeConfigService } from './service.ts'
 import { ConfigStores } from './store.ts'
 
 export interface ConfigPluginOptions {
@@ -133,21 +132,9 @@ const changeHubOf = (store: ConfigStoreShape) =>
     })
   })
 
-/**
- * The participant whose own rows of a per-person setting a read shows, or `null` for the owner (and the process itself),
- * who reads every row. Checked per call: one generation serves the owner and every member.
- */
-const narrowedTo = Effect.gen(function* () {
-  if (yield* callerRootedAtOwner) return null
-  const participant = (yield* CurrentInvocation).participant
-
-  // The installation too: `alice` from another installation is not the `alice` whose row lives here (PR #82 review).
-  return { id: participant.id, installation: participant.installation ?? null } satisfies PersonalViewer
-})
-
 /** A read's answer as its caller may see it: other people's rows of a per-person setting left out for a non-owner. */
 const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: PersonalViewer) => A) =>
-  Effect.flatMap(narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
+  Effect.flatMap(ConfigAccess.narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
 
 /** A profile `profiles.create` or `profiles.update` wrote, as a non-owner may read it back: the document and its diff narrowed. */
 const profileWritten = (written: ProfileWritten, me: PersonalViewer): ProfileWritten => ({
@@ -324,7 +311,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(configExport).impl({
           name: 'store',
           run: input =>
-            Effect.flatMap(narrowedTo, me =>
+            Effect.flatMap(ConfigAccess.narrowedTo, me =>
               Effect.flatMap(settingsOf, config =>
                 me === null ? config.export(input) : config.export(input, setting => PersonalFields.exported(setting, me)),
               ),
@@ -358,7 +345,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
           name: 'pubsub',
           run: () =>
             Stream.unwrap(
-              Effect.flatMap(narrowedTo, me =>
+              Effect.flatMap(ConfigAccess.narrowedTo, me =>
                 Effect.map(settingsOf, config => (me === null ? config.changes : Stream.map(config.changes, change => PersonalFields.change(change, me)))),
               ),
             ),
@@ -398,7 +385,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(profilesExport).impl({
           name: 'store',
           run: input =>
-            Effect.flatMap(narrowedTo, me =>
+            Effect.flatMap(ConfigAccess.narrowedTo, me =>
               Effect.flatMap(profiles, each =>
                 me === null ? each.export(input) : each.export(input, document => PersonalFields.profileDocument(document, me)),
               ),

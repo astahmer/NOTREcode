@@ -220,7 +220,8 @@ describe('per-person settings (M51)', () => {
         keep('config.export share', share === null ? null : yield* ConfigShare.decode(share))
         keep('config.location', yield* member(kernel.invoke(configLocation, { scope: 'installation' })))
         const installation = yield* asOwner(kernel.invoke(configLocation, { scope: 'installation' }))
-        keep('config.write', yield* member(kernel.invoke(configWrite, { scope: 'installation', document: {}, dryRun: true })))
+        const relayMoved = { plugins: { builtin: { inbox: { config: { email: { ...email, from: 'moved@home.test', recipients: {} } } } } } }
+        keep('config.write', yield* member(kernel.invoke(configWrite, { scope: 'installation', document: relayMoved, dryRun: true })))
         keep(
           'config.import',
           yield* member(
@@ -295,6 +296,88 @@ describe('per-person settings (M51)', () => {
         // A member who lives here reads no federated address at all.
         const local = JSON.stringify(yield* asMember(kernel.invoke(configGet, { key: 'inbox.email' })))
         for (const address of ['josselin@b.test', 'carol@b.test', 'josselin@c.test']) assert.notInclude(local, address)
+      }),
+    ),
+  )
+
+  /**
+   * PR #82 review of 2026-12-22: a member reads the setting without the other people's rows, so what they send back
+   * lacks them. Storing it as sent lost everyone else's address.
+   */
+  const addresses = (kernel: Parameters<Parameters<typeof withConfig>[0]>[0]) =>
+    Effect.map(asOwner(kernel.invoke(configGet, { key: 'inbox.email' })), answer => decodeEmailSetting(answer.settings[0]?.value))
+  const everyone = { owner: 'owner@home.test', josselin: 'josselin@home.test', bob: 'bob@elsewhere.test' }
+  const asAdmin = asMemberWith(['@admin', ...[configGet, configSet, configUnset, configUndo, configRevert, configHistory].map(each => each.id)])
+  const asEditor = asMemberWith([configLocation, configWrite, configExport, configImport, configGet].map(each => each.id))
+  const asRecord = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))
+
+  live('a member who saves the setting they read keeps every row they could not see', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const read = yield* asAdmin(kernel.invoke(configGet, { key: 'inbox.email' }))
+        const mine = asRecord(read.settings[0]?.value)
+        const saved = yield* asAdmin(kernel.invoke(configSet, { key: 'inbox.email', value: { ...mine, from: 'relay@home.test' }, scope: 'installation' }))
+        assert.notInclude(JSON.stringify(saved), 'bob@elsewhere.test', 'the answer still leaves the kept rows out')
+        assert.deepStrictEqual(yield* addresses(kernel), { from: 'relay@home.test', recipients: everyone })
+
+        yield* asAdmin(kernel.invoke(configSet, { key: 'inbox.email.recipients', value: { josselin: 'new@home.test' }, scope: 'installation' }))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, { ...everyone, josselin: 'new@home.test' }, 'a write of the record alone too')
+
+        yield* asAdmin(kernel.invoke(configSet, { key: 'inbox.email', value: { ...mine, recipients: {} }, scope: 'installation' }))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, { owner: everyone.owner, bob: everyone.bob }, 'leaving their own row out removes it')
+
+        yield* asAdmin(kernel.invoke(configUndo, {}))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, { ...everyone, josselin: 'new@home.test' }, 'their own save undoes')
+      }),
+    ),
+  )
+
+  live('config.write and config.import keep the rows the document left out', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const { document } = yield* asEditor(kernel.invoke(configLocation, { scope: 'installation' }))
+        assert.notInclude(JSON.stringify(document), 'bob@')
+        yield* asEditor(kernel.invoke(configWrite, { document: { ...asRecord(document), sharing: true }, scope: 'installation' }))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, everyone)
+
+        const exported = yield* asEditor(kernel.invoke(configExport, {}))
+        yield* asEditor(kernel.invoke(configImport, { document: exported.document, apply: true, confirm: true }))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, everyone)
+      }),
+    ),
+  )
+
+  live("a member's write that names or would drop another person's row is refused, and says how to save their own", () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const set = (key: string, value: Schema.Json) => asAdmin(kernel.invoke(configSet, { key, value, scope: 'installation' }))
+        const { document } = yield* asEditor(kernel.invoke(configLocation, { scope: 'installation' }))
+        const refusal = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.map(Effect.flip(write), error => JSON.stringify(error))
+        const attempts = [
+          refusal(set('inbox.email.recipients.bob', 'mallory@home.test')),
+          // The very address stored: an answer that differed would tell a guess from the truth.
+          refusal(set('inbox.email.recipients.bob', 'bob@elsewhere.test')),
+          refusal(set('inbox.email', { ...email, recipients: { bob: 'mallory@home.test' } })),
+          refusal(set('inbox.email.federatedRecipients.elsewhere.bob', 'mallory@home.test')),
+          refusal(asAdmin(kernel.invoke(configUnset, { key: 'inbox.email.recipients.bob', scope: 'installation' }))),
+          refusal(asAdmin(kernel.invoke(configUnset, { key: 'inbox.email.recipients', scope: 'installation' }))),
+          refusal(asAdmin(kernel.invoke(configUnset, { key: 'inbox.email', scope: 'installation' }))),
+          // A project's own value would hide every address the installation holds from that project's runs.
+          refusal(asAdmin(kernel.invoke(configSet, { key: 'inbox.email', value: { ...email, recipients: {} }, scope: 'project', project: '/tmp/elsewhere' }))),
+          // The owner's own change of bob's row, the newest one here.
+          refusal(asAdmin(kernel.invoke(configUndo, {}))),
+          refusal(asEditor(kernel.invoke(configWrite, { document: { ...asRecord(document), plugins: {} }, scope: 'installation' }))),
+        ]
+        for (const [index, attempt] of attempts.entries()) {
+          const refused = yield* attempt
+          assert.include(refused, 'ConfigValueInvalid', `attempt ${index}`)
+          assert.include(refused, 'inbox.email.setAddress', `attempt ${index}`)
+          assert.notInclude(refused, 'bob@', `attempt ${index}`)
+        }
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, everyone, 'nothing was written')
+
+        yield* asOwner(kernel.invoke(configUnset, { key: 'inbox.email.recipients.bob', scope: 'installation' }))
+        assert.deepStrictEqual((yield* addresses(kernel)).recipients, { owner: everyone.owner, josselin: everyone.josselin }, 'the owner writes any row')
       }),
     ),
   )

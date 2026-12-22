@@ -1,5 +1,5 @@
 import { principalOf } from '@notrecode/kernel/delegation'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
@@ -32,6 +32,7 @@ import { ConfigShare, SecretReferences } from './portable.ts'
 import { PortableSections, type SectionKernel } from './sections.ts'
 import type { ConfigHistoryShape } from './history.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
+import { PersonalFields } from '@notrecode/runtime-contracts/personal-fields'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -91,6 +92,44 @@ const ensureHuman = Effect.fn('human ensure')(function* (key: string, scope: Con
     message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
     hint: `Only a person changes approval and trust settings. Ask the user to run \`notre config set ${key} …\` themselves.`,
   })
+})
+
+/**
+ * The participant whose own rows of a per-person setting a call reads and writes, or `null` for the owner (and the
+ * process itself), who has every row. Checked per call: one generation serves the owner and every member.
+ */
+const narrowedTo = Effect.gen(function* () {
+  if (yield* callerRootedAtOwner) return null
+  // The installation too: `alice` from another installation is not the `alice` whose row lives here (PR #82 review).
+  const { participant } = yield* CurrentInvocation
+
+  return PersonalFields.viewerOf(participant)
+})
+
+/**
+ * The value a write stores: as sent, except that a caller who is not the owner cannot see other people's rows of a
+ * per-person setting (`inbox.email`), so the ones they left out stay, and a write of someone else's is refused. Every
+ * `config.*` write goes through it, because each could otherwise store the narrowed value the caller read.
+ */
+const keepRows = Effect.fn('config rows keep')(function* (options: {
+  readonly key: string
+  readonly stored: Schema.Json | undefined
+  readonly next: Schema.Json | undefined
+  readonly replay?: boolean
+  /** The value in effect, when the write starts a layer above it: a new layer would hide the rows it holds. */
+  readonly covering?: Schema.Json | undefined
+}) {
+  if (!PersonalFields.covers(options.key)) return options.next
+  const me = yield* narrowedTo
+  if (me === null) return options.next
+  const kept = PersonalFields.kept({ key: options.key, stored: options.stored, next: options.next, me, replay: options.replay ?? false })
+  const hides =
+    options.covering !== undefined &&
+    options.stored === undefined &&
+    PersonalFields.kept({ key: options.key, stored: options.covering, next: undefined, me, replay: false })._tag === 'Refused'
+  if (kept._tag === 'Refused' || hides) return yield* new ConfigValueInvalid({ key: options.key, ...PersonalFields.refusal(options.key) })
+
+  return kept.value
 })
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
@@ -270,6 +309,7 @@ const revertedHint = (key: string, value: Schema.Json | undefined, scope: WriteS
  */
 export class ConfigAccess {
   static readonly ensureHuman = ensureHuman
+  static readonly narrowedTo = narrowedTo
   static readonly readProfileLayer = readProfileLayer
   static readonly revertedHint = revertedHint
 }
@@ -532,6 +572,10 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     return definition.info.saves
   })
 
+  /** The value of a per-person setting in effect now; any other setting reads nothing. */
+  const inEffect = (definition: SettingDefinition, where: Where) =>
+    PersonalFields.covers(definition.info.key) ? Effect.map(readLayers(where), layers => resolveSetting(definition, layers).value) : Effect.succeed(undefined)
+
   const change = Effect.fn('config change')(function* (
     input: Where & {
       readonly key: string
@@ -561,6 +605,14 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     const previous = ConfigDocument.getAt(before, path)
     // A field is written into the value in effect (this layer's, else the one that wins, else the default).
     const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
+    if (scope !== 'installation' && previous === undefined)
+      yield* keepRows({ key: definition.info.key, stored: undefined, next: undefined, covering: yield* inEffect(definition, input) })
+    const next = yield* keepRows({
+      key: input.key,
+      stored: located.field.length === 0 ? previous : ConfigDocument.getAt(isObject(holding) ? holding : {}, located.field),
+      next: input.value,
+      replay: input.via !== undefined,
+    })
     const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
       if (located.field.length === 0) return value
       const base = isObject(holding) ? holding : {}
@@ -572,9 +624,9 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     }
     // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
     // refuses the string: `server.port 8080` stays a port.
-    const asNumber = isDigitString(input.value) ? Number(input.value) : undefined
-    const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(input.value), before).pipe(
-      Effect.as(settingValue(input.value)),
+    const asNumber = isDigitString(next) ? Number(next) : undefined
+    const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
+      Effect.as(settingValue(next)),
       Effect.catchTag('ConfigValueInvalid', error =>
         asNumber === undefined || !Number.isSafeInteger(asNumber)
           ? Effect.fail(error)
@@ -1012,7 +1064,14 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       const target = yield* targetOf(item.definition, item.entry.scope, where)
       const slot = yield* documentFor(target)
       const from = ConfigDocument.getAt(slot.before, item.definition.info.path)
-      const value = pathKeys.has(item.entry.key) ? localPaths(item.entry.value, options.home) : item.entry.value
+      const brought = pathKeys.has(item.entry.key) ? localPaths(item.entry.value, options.home) : item.entry.value
+      const value =
+        (yield* keepRows({
+          key: item.definition.info.key,
+          stored: from,
+          next: brought,
+          covering: item.entry.scope === 'installation' ? undefined : yield* inEffect(item.definition, where),
+        })) ?? brought
       slot.after = ConfigDocument.setAt(slot.after, item.definition.info.path, value)
       changesList.push({
         key: item.entry.key,
@@ -1079,6 +1138,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           const slot = yield* documentFor(target)
           const from = ConfigDocument.getAt(slot.before, definition.info.path)
           if (from === undefined) continue
+          yield* keepRows({ key: definition.info.key, stored: from, next: undefined })
           slot.after = ConfigDocument.unsetAt(slot.after, definition.info.path)
           changesList.push({ key: definition.info.key, plugin: definition.info.plugin, scope, action: 'unset', from, to: null, apply: definition.info.apply })
         }
@@ -1196,7 +1256,20 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     if (!isObject(input.document))
       return yield* new ConfigValueInvalid({ key: null, message: 'a config document is one JSON object', hint: 'Wrap the settings in { … }.' })
     const before = yield* readTarget(target)
-    const after = input.document
+    let after: JsonObject = input.document
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each setting applies to the document the previous one produced
+    for (const definition of registry.settings) {
+      const info = definition.info
+      if (!PersonalFields.covers(info.key)) continue
+      const sent = ConfigDocument.getAt(after, info.path)
+      const kept = yield* keepRows({
+        key: info.key,
+        stored: ConfigDocument.getAt(before, info.path),
+        next: sent,
+        covering: sent === undefined || scope === 'installation' ? undefined : yield* inEffect(definition, input),
+      })
+      if (kept !== undefined && kept !== sent) after = ConfigDocument.setAt(after, info.path, kept)
+    }
     yield* validateDocument({ registry, scope, document: after, before })
     yield* Effect.forEach(
       registry.settings.filter(
