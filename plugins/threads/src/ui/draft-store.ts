@@ -40,6 +40,19 @@ const readDraft = (threadId: string): Saved | null => {
   }
 }
 
+/**
+ * More than any browser keeps for a page (5 to 10 million characters): files past it are not even encoded, because the
+ * draft is written on each key press and encoding a 200 MB file takes far longer than the press.
+ */
+const storableChars = 10 * 1024 * 1024
+const storable = (saved: Saved) => saved.pending.reduce((total, file) => total + file.dataUrl.length, 0) <= storableChars
+
+/** The words alone, without the names of the files that are not kept with them. */
+const wordsOf = (saved: Saved): Saved => ({
+  draft: saved.pending.reduce((text, file) => ImageDraft.remove({ draft: text, imageRef: file.imageRef }), saved.draft),
+  pending: [],
+})
+
 /** Keeps `saved` for `threadId`, or forgets it when it holds nothing. */
 const writeDraft = (threadId: string, saved: Saved) => {
   const key = keyOf(threadId)
@@ -48,12 +61,11 @@ const writeDraft = (threadId: string, saved: Saved) => {
       globalThis.localStorage?.removeItem(key)
       return
     }
-    globalThis.localStorage?.setItem(key, encode(saved))
+    globalThis.localStorage?.setItem(key, encode(storable(saved) ? saved : wordsOf(saved)))
   } catch {
     // Over the browser's quota: the text alone still fits.
     try {
-      const draft = saved.pending.reduce((text, file) => ImageDraft.remove({ draft: text, imageRef: file.imageRef }), saved.draft)
-      globalThis.localStorage?.setItem(key, encode({ draft, pending: [] }))
+      globalThis.localStorage?.setItem(key, encode(wordsOf(saved)))
     } catch {
       // Storage refused outright: the draft lives as long as this page.
     }

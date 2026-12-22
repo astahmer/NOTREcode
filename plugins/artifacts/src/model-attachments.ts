@@ -28,6 +28,8 @@ const manyImages = 20
 const manyImageSide = 2000
 const maxImageChars = 5 * 1024 * 1024
 const maxRequestImageChars = 20 * 1024 * 1024
+/** A larger file is never read for a model request: nothing in it could be sent whole, and every step would read it again. */
+export const maxResolvedBytes = 45 * 1024 * 1024
 /** Base64 characters decoded to find an image's pixel size: a JPEG's frame header can sit behind 64 KB of EXIF. */
 const headerChars = 256 * 1024
 
@@ -208,6 +210,12 @@ export const modelsAttachments = (options: {
           if (sight.blindWithLook && artifact.mediaType.startsWith('image/')) {
             notes.push(
               `[image ${label} (${artifact.mediaType}, ${sizeLabel(artifact.size)}) not shown: ${request.model} cannot read images; call vision_look with image "${artifact.id}" and your question to have a model with vision describe it]`,
+            )
+            continue
+          }
+          if (artifact.size > maxResolvedBytes) {
+            notes.push(
+              `[attachment ${label} (${artifact.mediaType}, ${sizeLabel(artifact.size)}) is too large to send to a model; read it with a tool: artifacts.get ${artifact.id} with include "text" reads a text file part by part]`,
             )
             continue
           }

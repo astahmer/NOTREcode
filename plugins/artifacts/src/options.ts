@@ -108,13 +108,13 @@ export const ArtifactsOptions = Schema.Struct({
     description:
       "The bucket `store: 'r2'` writes to: the same block as `s3`, with `region: 'auto'` and `https://<accountId>.r2.cloudflarestorage.com` defaulted.",
   }),
-  /** Largest single artifact in bytes. Default 20 MiB. */
+  /** Largest single artifact in bytes. Default 200 MiB. */
   maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))).annotate({
-    description: 'Largest single artifact in bytes. Default 20 MiB.',
+    description: 'Largest single artifact in bytes. Default 200 MiB.',
   }),
-  /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB. */
+  /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB. */
   maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))).annotate({
-    description: 'Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 2 GiB.',
+    description: 'Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB.',
   }),
   /** Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30. */
   retentionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }))).annotate({
@@ -195,8 +195,8 @@ export const ArtifactsOptions = Schema.Struct({
 export type ArtifactsOptions = typeof ArtifactsOptions.Type
 
 const defaults = {
-  maxBytes: 20 * MiB,
-  maxTotalBytes: 2048 * MiB,
+  maxBytes: 200 * MiB,
+  maxTotalBytes: 10 * 1024 * MiB,
   retentionDays: 30,
   handleTtlSeconds: 300,
   maxInlineTextChars: 400_000,

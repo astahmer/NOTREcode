@@ -17,8 +17,8 @@ export const PickedFile = Schema.declare(
   (value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File,
 )
 
-/** The artifact store's default limit; the server enforces its configured one. */
-export const maxBytes = 20 * 1024 * 1024
+/** The artifact store's default limit; the composer reads the configured one (`attachment-limit.ts`) and the server enforces it. */
+export const maxBytes = 200 * 1024 * 1024
 export const maxPending = maxAttachmentsPerMessage
 
 /**

@@ -94,12 +94,16 @@ const ArtifactAddress = Schema.String.annotate({
   description: 'The full artifact id, or any unique prefix of at least 8 characters that `notre artifacts list` prints.',
 })
 
-/** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), or text. */
+/** Names one file sent in parts: chosen by the sender, and held for that sender only. */
+const UploadId = Schema.String.check(Schema.isPattern(/^[\w-]{8,64}$/))
+
+/** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), text, or an upload sent in parts. */
 export const ArtifactPutInput = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyString),
   url: Schema.optionalKey(Schema.NonEmptyString),
   base64: Schema.optionalKey(Schema.NonEmptyString),
   text: Schema.optionalKey(Schema.String),
+  upload: Schema.optionalKey(UploadId).annotate({ description: 'The id of a file the same caller just sent with `artifacts.putPart`; not for agents.' }),
   name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
   /** Used when the bytes carry no known signature. */
   mediaType: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.+-]+\/[\w.+-]+$/))),
@@ -125,6 +129,23 @@ export const artifactsPut = defineOperation({
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
+})
+
+export const artifactsPutPart = defineOperation({
+  id: 'artifacts.putPart',
+  kind: 'mutation',
+  exposure: ['default'],
+  // A part sent again after a dropped connection changes nothing.
+  idempotent: true,
+  description:
+    'Send one part of a file too large for one request, in order from byte 0; `artifacts.put { upload }` then stores the whole. The server holds the parts in memory for the caller that sent them, and drops an upload left waiting for two minutes.',
+  input: Schema.Struct({
+    upload: UploadId,
+    offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'The byte this part starts at: how many bytes were sent before it.' }),
+    base64: Schema.NonEmptyString,
+  }),
+  output: Schema.Struct({ upload: UploadId, received: Bytes }),
+  error: ArtifactRejected,
 })
 
 export const artifactsGet = defineOperation({
@@ -343,6 +364,7 @@ export const artifactsCopyNamed = defineOperation({
 
 export const operations = [
   artifactsPut,
+  artifactsPutPart,
   artifactsGet,
   artifactsMaterialize,
   artifactsList,

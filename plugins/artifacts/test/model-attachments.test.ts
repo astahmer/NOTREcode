@@ -96,6 +96,22 @@ describe('attachments reach the model', () => {
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a file too large for any model is named with how to read it, not inlined', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      const kernel = yield* artifactsKernel({ scratch: yield* scratch, providers: [scripted({ vision: true, prompts })] })
+      const log = yield* kernel.invoke(artifactsPut, { text: 'a'.repeat(46 * 1024 * 1024), name: 'year.log' })
+      yield* run(kernel, {
+        model: 'scripted/default',
+        messages: [{ role: 'user', content: 'why?', attachments: [{ _tag: 'Ref', uri: log.uri, mediaType: log.mediaType, name: 'year.log' }] }],
+      })
+      const [text] = userParts(prompts[0]!)
+      assert.include(text, 'year.log (text/plain, 46.0 MB) is too large to send to a model')
+      assert.include(text, `artifacts.get ${log.id}`)
+      assert.notInclude(text, 'aaaa')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('an image a tool stored is shown to the model right after that tool result', () =>
     Effect.gen(function* () {
       const dir = yield* scratch

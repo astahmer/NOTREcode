@@ -1608,7 +1608,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
     title: 'Attach files with their content',
     description:
-      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, 20 MB each). Nothing is sent.",
+      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, `artifacts.maxBytes` each, 200 MB by default). Nothing is sent.",
     input: Schema.Struct({ files: Schema.Array(AttachedFile).check(Schema.isMinLength(1), Schema.isMaxLength(16)) }),
     run: call => {
       const thread = currentThread(call.model)

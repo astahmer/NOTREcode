@@ -15,4 +15,4 @@ Files and images as content-addressed artifacts: message attachments, tool scree
 ## Key settings
 
 1. `artifacts.retentionDays`: days an unreferenced artifact is kept before pruning.
-2. `artifacts.maxBytes`: largest single file accepted.
+2. `artifacts.maxBytes`: largest single file accepted, 200 MiB by default and 1 GiB at most (`notre config set artifacts.maxBytes 314572800` for 300 MiB). The web composer follows it up to 380 MiB, the most a page can hold.

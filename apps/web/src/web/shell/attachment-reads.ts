@@ -16,6 +16,7 @@ const fileTools = () => Effect.promise(() => import('@notrecode/tools-core/contr
 const views: AttachmentReads = {
   get: (client, input) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsGet, input)),
   put: (client, input, options) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsPut, input, options)),
+  putPart: (client, input, options) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsPutPart, input, options)),
   reveal: (client, id) => Effect.flatMap(artifacts(), contracts => Effect.asVoid(client.invoke(contracts.artifactsReveal, { id }))),
   readImage: (client, input) => Effect.flatMap(fileTools(), contracts => client.invoke(contracts.fsReadImage, input)),
   checkImages: (client, input) => Effect.flatMap(fileTools(), contracts => client.invoke(contracts.fsCheckImages, input)),

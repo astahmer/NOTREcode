@@ -2,10 +2,11 @@ import { HtmlFiles } from '@effect/ui/html'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
-import type { KernelClient } from '@notrecode/web-plugin/client'
+import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
-import { maxBytes, type Pending } from './attachments.ts'
+import { attachmentLimit } from './attachment-limit.ts'
+import type { Pending } from './attachments.ts'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries
@@ -21,9 +22,10 @@ type AttachmentRefPart = Extract<MessagePart, { readonly _tag: 'AttachmentRef' }
  * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
  * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach.
  */
-export const readFiles = Effect.fn('files read')(function* (files: ReadonlyArray<globalThis.File>) {
-  const fitting = files.filter(file => file.size <= maxBytes)
-  const tooLarge = files.filter(file => file.size > maxBytes).map(file => file.name)
+export const readFiles = Effect.fn('files read')(function* (client: KernelClient['Service'], files: ReadonlyArray<globalThis.File>) {
+  const limit = yield* attachmentLimit(client)
+  const fitting = files.filter(file => file.size <= limit)
+  const tooLarge = files.filter(file => file.size > limit).map(file => file.name)
   const read = yield* Effect.forEach(fitting, file =>
     HtmlFiles.readAsDataUrl(file).pipe(
       Effect.match({
@@ -39,6 +41,7 @@ export const readFiles = Effect.fn('files read')(function* (files: ReadonlyArray
   return {
     items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
     tooLarge,
+    limit,
     unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),
   }
 })
@@ -127,27 +130,52 @@ export const checkImages = Effect.fn('images check')(function* (
 })
 
 /**
- * Stores each pending file in its own request, pinned to the thread like `messages.send` attachments, and returns the
- * parts that reference them: thirty screenshots then never travel in one frame, whatever their total size.
+ * The most of one file a request carries, in bytes; a larger file goes in parts. One long frame holds back the pings
+ * behind it, and a ping unanswered for 10 s drops the connection: at this size an uplink of about 1.5 Mbit/s keeps up.
+ */
+export const partBytes = 1024 * 1024
+/** The same in base64 characters. Whole groups of four, so each part decodes on its own. */
+const partChars = Math.floor(partBytes / 3) * 4
+
+/** What `artifacts.put` accepts as a media type; a browser may name a type with parameters, or none. */
+const plainMediaType = /^[\w.+-]+\/[\w.+-]+$/u
+
+/** Sends a file's bytes in parts, one after another, and answers the upload `artifacts.put` then stores. */
+const sendParts = Effect.fn('attachment parts send')(function* (
+  client: KernelClient['Service'],
+  input: { readonly base64: string; readonly options: { readonly correlationId: string } | undefined },
+) {
+  const upload = Intent.fresh()
+  for (let from = 0; from < input.base64.length; from += partChars)
+    yield* attachmentReads.of().putPart(client, { upload, offset: (from / 4) * 3, base64: input.base64.slice(from, from + partChars) }, input.options)
+
+  return upload
+})
+
+/**
+ * Stores each pending file in its own request, or in parts when it is large, pinned to the thread like `messages.send`
+ * attachments, and returns the parts that reference them: no frame grows with the files, whatever their size.
  */
 export const uploadAttachments = Effect.fn('attachments upload')(function* (
   client: KernelClient['Service'],
   input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
 ) {
+  const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
+  const kept = { thread: input.threadId, pinned: true }
+  const store = (file: Pending) => {
+    const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
+    if (base64.length <= partChars) return attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options)
+    const mediaType = file.mediaType.split(';')[0] ?? ''
+    const named = { ...kept, name: file.name, ...(plainMediaType.test(mediaType) ? { mediaType } : {}) }
+    return sendParts(client, { base64, options }).pipe(Effect.flatMap(upload => attachmentReads.of().put(client, { ...named, upload }, options)))
+  }
   return yield* Effect.forEach(input.files, file =>
-    attachmentReads
-      .of()
-      .put(
-        client,
-        { base64: file.dataUrl, name: file.name, thread: input.threadId, pinned: true },
-        input.correlationId === '' ? undefined : { correlationId: input.correlationId },
-      )
-      .pipe(
-        Effect.map((artifact): AttachmentRefPart => {
-          const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
-          const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
-          return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
-        }),
-      ),
+    store(file).pipe(
+      Effect.map((artifact): AttachmentRefPart => {
+        const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
+        const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
+        return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
+      }),
+    ),
   )
 })

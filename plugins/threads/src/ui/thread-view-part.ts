@@ -56,7 +56,7 @@ import {
 } from '@notrecode/threads/timeline'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
-import { Attachments, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { Attachments, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -907,6 +907,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   AddedFiles: {
     items: Schema.Array(Pending),
     tooLarge: Schema.Array(Schema.String),
+    /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
+    limit: Schema.optionalKey(Schema.Number),
     unreadable: Schema.Array(Schema.String),
     selection: Schema.optionalKey(DraftSelection),
     /** The files came back from a copied message rather than from a pick or a paste: a missing one has another fix. */
@@ -1252,11 +1254,16 @@ const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.Strin
  */
 const addedFilesNotice = (read: {
   readonly tooLarge: ReadonlyArray<string>
+  readonly limit?: number | undefined
   readonly unreadable: ReadonlyArray<string>
   readonly restored?: boolean | undefined
 }): string | undefined => {
   const parts = [
-    ...(read.tooLarge.length === 0 ? [] : [`Too large to attach (over 20 MB): ${read.tooLarge.join(', ')}. Attach a smaller file.`]),
+    ...(read.tooLarge.length === 0
+      ? []
+      : [
+          `Too large to attach (over ${Attachments.sizeLabel(read.limit ?? maxBytes)}): ${read.tooLarge.join(', ')}. Attach a smaller file, or raise artifacts.maxBytes in Settings.`,
+        ]),
     ...(read.unreadable.length === 0
       ? []
       : [
@@ -1301,15 +1308,25 @@ class RestoreCopied extends Command.Service<RestoreCopied>()('RestoreCopied', {
   )
 }
 
-const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile), threadId: Schema.String } }, ({ files, threadId }) =>
-  Effect.gen(function* () {
-    const selection = composerSelection(threadId)
-    const io = yield* attachmentIo
-    const read = yield* io.readFiles(files)
+class ReadFiles extends Command.Service<ReadFiles>()('ReadFiles', {
+  args: { files: Schema.Array(PickedFile), threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
 
-    return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
-  }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}` })))),
-)
+      return ({ files, threadId }) =>
+        Effect.gen(function* () {
+          const selection = composerSelection(threadId)
+          const io = yield* attachmentIo
+          const read = yield* io.readFiles(client, files)
+
+          return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}` }))))
+    }),
+  )
+}
 
 /**
  * One image as a data URL: a sent attachment's thumbnail or an image a message names, read with `artifacts.get` or, for a
@@ -2003,6 +2020,7 @@ const layer = Layer.mergeAll(
   LoadThumb.layer,
   CheckNamedImages.layer,
   RestoreCopied.layer,
+  ReadFiles.layer,
   RefreshImage.layer,
   LoadFull.layer,
   CreateThread.layer,
@@ -2036,6 +2054,7 @@ type ThreadViewServices =
   | LoadThumb
   | SteerQueued
   | RestoreCopied
+  | ReadFiles
   | RefreshImage
   | LoadFull
   | CreateThread

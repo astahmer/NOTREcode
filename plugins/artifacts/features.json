@@ -53,11 +53,21 @@
     {
       "id": "attachments",
       "title": "Attach a screenshot and the vision model sees it",
-      "summary": "messages.send turns each attachment into a pinned artifact tagged with its thread and writes an `AttachmentRef` part; a rejected file fails the send with the store's hint and nothing is posted. In a model call an `artifact:` image becomes a file part for a vision model, a text file is inlined up to the bound, and anything else becomes a one-line description with what to do. The web composer takes paste, drop and the attach button; `notre chat --attach` and `@image.png` do the same.",
+      "summary": "messages.send turns each attachment into a pinned artifact tagged with its thread and writes an `AttachmentRef` part; a rejected file fails the send with the store's hint and nothing is posted. In a model call an `artifact:` image becomes a file part for a vision model, a text file is inlined up to the bound, and anything else becomes a one-line description with what to do. The web composer takes paste, drop and the attach button; A file over 1 MiB leaves the page in parts (artifacts.putPart), up to 200 MiB by default. `notre chat --attach` and `@image.png` attach too.",
       "surfaces": ["web", "agent"],
-      "operations": ["artifacts.put"],
-      "settings": ["artifacts.maxInlineTextChars", "artifacts.maxImagesPerRequest"],
+      "operations": ["artifacts.put", "artifacts.putPart"],
+      "settings": ["artifacts.maxBytes", "artifacts.maxInlineTextChars", "artifacts.maxImagesPerRequest"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/web/test/attachment-io.test.ts",
+          "test": "the limit is the one the installation sets, lower or higher than the default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/upload-parts.test.ts",
+          "test": "is stored whole, and the upload is forgotten once stored"
+        },
         {
           "kind": "unit",
           "file": "plugins/artifacts/test/artifacts.test.ts",

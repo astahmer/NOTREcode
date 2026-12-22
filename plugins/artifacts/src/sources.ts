@@ -15,6 +15,7 @@ interface SourceInput {
   readonly url?: string | undefined
   readonly base64?: string | undefined
   readonly text?: string | undefined
+  readonly upload?: string | undefined
   readonly name?: string | undefined
   readonly mediaType?: string | undefined
 }
@@ -56,18 +57,20 @@ export const loadSource = Effect.fn('source load')(function* <R>(options: {
         }) => Effect.Effect<{ readonly bytes: Uint8Array; readonly name: string }, ArtifactRejected, R>
       }
     | undefined
+  /** The bytes of a file the caller sent in parts (`artifacts.putPart`). */
+  readonly takeUpload: (upload: string) => Effect.Effect<Uint8Array, ArtifactRejected>
   readonly guardUrl: (url: URL) => Effect.Effect<void, ArtifactRejected>
   readonly http: HttpClient.HttpClient
   readonly maxRedirects: number
   readonly fetchTimeoutSeconds: number
 }): Effect.fn.Return<Loaded, ArtifactRejected, R> {
   const input = options.input
-  const given = [input.path, input.url, input.base64, input.text].filter(value => value !== undefined)
+  const given = [input.path, input.url, input.base64, input.text, input.upload].filter(value => value !== undefined)
   if (given.length !== 1)
     return yield* reject(
       'invalid-source',
       given.length === 0 ? 'no source was given' : `${given.length} sources were given`,
-      'Pass exactly one of path, url, base64 or text.',
+      'Pass exactly one of path, url, base64, text or upload.',
     )
   if (input.text !== undefined) {
     const bytes = new TextEncoder().encode(input.text)
@@ -79,6 +82,7 @@ export const loadSource = Effect.fn('source load')(function* <R>(options: {
     if (decoded.bytes.length > options.maxBytes) return yield* tooLarge(decoded.bytes.length, options.maxBytes)
     return { bytes: decoded.bytes, name: input.name, declared: input.mediaType ?? decoded.declared }
   }
+  if (input.upload !== undefined) return { bytes: yield* options.takeUpload(input.upload), name: input.name, declared: input.mediaType }
   if (input.path !== undefined) {
     if (options.localSource === undefined)
       return yield* reject(

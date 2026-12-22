@@ -343,7 +343,7 @@ need it. Two opt-outs of that default, both `plugins.builtin.runs.config` fields
    still point a trigger at `runs.prune`.
 2. **`storageWarning: { maxRuns?, maxHeldBytes?, checkEvery?, warnEvery? } | false`**, on by default (one `COUNT` and
    one indexed `SUM` a day). The fiber calls `runs.storage` a minute after boot, then every `checkEvery` (1 day); past
-   `maxRuns` (10 000 rows) or `maxHeldBytes` (512 MiB, half the artifacts store's default 2 GiB total), it reports
+   `maxRuns` (10 000 rows) or `maxHeldBytes` (512 MiB, a twentieth of the artifacts store's default 10 GiB total), it reports
    `health.report { source: 'runs.storage', notifyEveryMillis: warnEvery (7 days) }`: the first report notifies the
    inbox at once and a storage still past the threshold notifies again once a window, while `notre health list` shows
    the latest measurement every day. The hint carries the exact command, `notre runs prune --older-than-days 30

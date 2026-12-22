@@ -21,6 +21,7 @@
     "artifacts.list",
     "artifacts.media",
     "artifacts.put",
+    "artifacts.putPart",
     "backlog.capture",
     "backlog.claim",
     "backlog.comment",
