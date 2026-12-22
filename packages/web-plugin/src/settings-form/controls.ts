@@ -309,11 +309,17 @@ const control = <Msg>(
 
 /**
  * The kinds a field declares, most specific first: its `x-kind` word (`names`), its JSON Schema `format` (`secret-ref`), then
- * the shape it is (`string`, `list`): the keys a `SettingControl` may be contributed for. An optional value looks into
- * what it wraps, so an optional model is still a model.
+ * the shape it is (`string`, `list`): the keys a `SettingControl` may be contributed for. A list of strings whose item
+ * declares a kind inherits it, so the control edits the whole list (a setting whose values are ids of one kind). An
+ * optional value looks into what it wraps, so an optional model is still a model.
  */
 const kindsOf = (shape: Shape): ReadonlyArray<string> => {
   if (shape.kind === 'nullable') return kindsOf(shape.inner)
+  if (shape.kind === 'list') {
+    const item = shape.item.kind === 'nullable' ? shape.item.inner : shape.item
+    const inherited = item.kind === 'string' ? [item.names, item.format].flatMap(kind => (kind === undefined ? [] : [kind])) : []
+    return [...new Set([...inherited, shape.kind])]
+  }
   const named = shape.kind === 'string' ? shape.names : undefined
   return [...new Set([named, shape.format, shape.kind].flatMap(kind => (kind === undefined ? [] : [kind])))]
 }
@@ -335,7 +341,7 @@ const controlOf = (shape: Shape): { readonly kind: string; readonly id: string }
     if (drawable !== undefined) return { kind, id: drawable.id }
     // Nothing of this kind can draw: the field's own fallback overrides the one the kind's first control declares, and
     // before the other kinds it declares. Its shape's control is the last resort, not a declaration.
-    const fallback = (shape.kind === 'string' ? shape.fallback : undefined) ?? declared[0]?.fallback
+    const fallback = shape.fallback ?? declared[0]?.fallback
     if (fallback !== undefined && !visited.has(fallback)) pending.unshift(fallback)
   }
   return undefined
@@ -359,7 +365,8 @@ const contributedControl = <Msg>(
 ): Control<Msg> | undefined => {
   const chosen = controlOf(shape)
   if (chosen === undefined) return undefined
-  const requires = shape.kind === 'string' ? (shape.requires ?? []) : []
+  const item = shape.kind === 'nullable' ? shape.inner : shape
+  const requires = item.kind === 'string' ? (item.requires ?? []) : item.kind === 'list' && item.item.kind === 'string' ? (item.item.requires ?? []) : []
   return context.h.div
     .class(styles.grow)
     .attr('data-setting-control', [context.key, ...path].join('/'))

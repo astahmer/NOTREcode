@@ -286,6 +286,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         statusTtlMs: decoded.statusTtlMs ?? 5 * minute,
         keyStatusTtlMs: decoded.keyStatusTtlMs ?? 6 * 60 * minute,
         quotaTtlMs: decoded.quotaTtlMs ?? 5 * minute,
+        exhaustedQuotaTtlMs: decoded.exhaustedQuotaTtlMs ?? 60 * minute,
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
         probeOnSelect: decoded.probeOnSelect ?? true,
         probeDeadline: decoded.probeDeadlineMs ?? 2_000,

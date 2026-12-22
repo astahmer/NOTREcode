@@ -4,10 +4,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { envSecrets, type Secrets } from '@notrecode/models'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Tracer } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, PubSub, Tracer } from 'effect'
 import { HttpClient } from 'effect/http'
-import type { SqlClient } from 'effect/sql'
+import { SqlClient } from 'effect/sql'
 import { type DeclaredAccount, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
+import type { AccountChange } from '../src/contracts.ts'
+import { makeStore, type Store } from '../src/store.ts'
 import { aiAccountsPlugin, type AiAccountsOptions } from '../src/plugin.ts'
 
 /** A value no output, error or span may contain: the test's stand-in for an API key. */
@@ -115,6 +117,17 @@ export interface KernelOptions {
 
 /** A test that hands no client must not dial out: any request is a defect naming the URL. */
 const offlineClient = HttpClient.make(request => Effect.die(new Error(`an accounts test dialed ${request.url}`)))
+
+/**
+ * The store of a scratch database `accountsKernel` built, for the readings no operation can produce any more: one an
+ * earlier version stored (a Mistral reading before its buckets named lanes), which an existing home still holds.
+ */
+export const withStore = <A, E, R>(database: string, use: (store: Store) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const changed = yield* PubSub.unbounded<AccountChange>()
+    return yield* use(makeStore({ sql, changed }))
+  }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })), Effect.scoped)
 
 /** A kernel with ai-accounts over a fresh SQLite file, real platform services and `envSecrets` reading `env`. */
 export const accountsKernel = (options: KernelOptions = {}) =>

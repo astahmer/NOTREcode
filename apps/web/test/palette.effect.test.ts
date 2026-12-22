@@ -225,6 +225,7 @@ const restingRows = () =>
       pageTitle: '',
       object: null,
       before: null,
+      rowActions: null,
       loading: false,
       error: '',
       tools: [notesAdd],
@@ -347,10 +348,12 @@ describe('the palette lists and runs', () => {
   it.effect('a phone sheet hides Actions when no row is selectable, rather than disabling it', () =>
     Effect.gen(function* () {
       yield* loadShellActions
-      const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true }))
+      // A query nothing matches leaves the sheet with no row to act on (command rows would offer Actions).
+      const query = 'zzz no match'
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true, query }))
       // A sheet runs no FocusInput, so the reads resolve without one.
       s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
-      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query: '', read: { scopes: [], rows: {}, error: '', failures: {} } }))
+      s.resolve(ReadScopes, PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '', failures: {} } }))
       s.expect(Locator.attr('id', 'palette-cancel')).toHaveText('Cancel')
       s.expect(Locator.attr('id', 'palette-actions')).toBeAbsent()
       s.expect(Locator.attr('id', 'palette-footer')).toHaveText('Cancel')

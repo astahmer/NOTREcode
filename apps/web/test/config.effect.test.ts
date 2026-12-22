@@ -18,6 +18,7 @@ import { pageOperations, pageSlots } from '@notrecode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import type { PluginDetail } from '@notrecode/plugin-manager/contracts'
 import { pageSlotSource } from '../src/web/shell/page-registry.ts'
+import { registerQuickActionsControl } from '../src/web/shell/quick-actions-setting.ts'
 import { registerSettingPickers } from '@notrecode/config/web/setting-pickers'
 import type { ShellBodyRequirements, ShellRegistry } from '../src/web/shell/shell-layout.ts'
 import {
@@ -1234,6 +1235,22 @@ describe('Settings › Config on Effect UI', () => {
       })
     }
 
+    /** A list setting whose item declares what it holds, as `web.quickActions` annotates its items (`x-kind: 'command'`). */
+    const namedList = (kind: string) =>
+      info({
+        key: `x.${kind}List`,
+        jsonSchema: Schema.decodeUnknownSync(Schema.Json)(
+          JSON.parse(
+            JSON.stringify(
+              Schema.toJsonSchemaDocument(Schema.Array(Schema.String.annotate({ [settingKindKey]: kind })), {
+                includeAnnotationKey: key => key === settingKindKey,
+              }).schema,
+            ),
+          ),
+        ),
+        hasDefault: false,
+      })
+
     /** A control a test plugin contributes: a marker, so the form's draw decision reads in the DOM. */
     const fixtureControl = (id: string): Body<ShellBodyRequirements> => ({
       component: Html.component({ name: `FixtureControl:${id}`, model: Schema.Null, message: UiSchema.TaggedEnum({}) }).make({
@@ -1265,9 +1282,11 @@ describe('Settings › Config on Effect UI', () => {
     const shellRegistry = (operations: ReadonlyArray<string> | null = ['models.list', 'accounts.list', 'secrets.list']) => {
       const registry = createRegistry<ShellBodyRequirements>()
       const unregister = registerSettingPickers(registry)
+      const unregisterQuickActions = registerQuickActionsControl(registry)
       serve(registry, operations)
       const reset = () => {
         unregister()
+        unregisterQuickActions()
         pageOperations.provide(null)
         pageSlots.provide(emptySlotSource)
       }
@@ -1290,6 +1309,21 @@ describe('Settings › Config on Effect UI', () => {
           .toExist()
           // The picker, not a text box: an id is chosen, never typed.
           .expect(Locator.attr('id', 'setting-x-model'))
+          .toBeAbsent()
+      }).pipe(Effect.ensuring(Effect.sync(reset)))
+    })
+
+    it.effect('scene: a list whose item names a kind draws that kind’s control for the whole list', () => {
+      const { reset } = shellRegistry()
+      return Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(LoadConfig, loaded({ infos: [namedList('command')], values: [setting({ key: 'x.commandList', value: ['new-thread'] })] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-kind', 'command'))
+          .toHaveCount(1)
+          .expect(Locator.attr('data-slot-item', settingControls.pickerId('command')))
+          .toExist()
+          .expect(Locator.attr('id', 'setting-x-commandList'))
           .toBeAbsent()
       }).pipe(Effect.ensuring(Effect.sync(reset)))
     })

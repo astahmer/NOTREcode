@@ -2,7 +2,8 @@ import type { PaletteFallback, PaletteScope, RowKind } from '@notrecode/runtime-
 import { Record, type Schema } from 'effect'
 import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
-import type { PaletteContext, PaletteRow } from './palette.ts'
+import type { PaletteContext, PaletteRow, PaletteRowAction } from './palette.ts'
+import { QuickActionBinding } from './quick-action-binding.ts'
 import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
 import type { ScopeRow } from './palette-scopes.ts'
 import { ToolCatalog } from './palette-tool-catalog.ts'
@@ -150,6 +151,7 @@ const actionRows = (input: {
     const listedEntries = [...action.palette(input.query), ...(action.rows?.listed(input.query, input.queried[action.name]) ?? [])]
     // Two rows of one action with no key of their own would share one, and the list cannot draw two siblings alike.
     const entries = listedEntries.map((entry, index) => (entry.key !== undefined || listedEntries.length === 1 ? entry : { ...entry, key: String(index) }))
+    const bindable = QuickActionBinding.actionOf(action)
     const row = (entry: PaletteEntry<Schema.Json>, group: string): PaletteRow => {
       const built: PaletteRow = {
         key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
@@ -163,6 +165,8 @@ const actionRows = (input: {
         kind: entry.kind ?? groups.commandKind,
         icon: entry.icon ?? 'command',
         tone: entry.tone ?? '',
+        // A command that runs with nothing asked is a phone quick action: its row's actions page offers to bind it.
+        ...(bindable && entry.pageParent !== true ? { actions: [QuickActionBinding.addToQuickActions(action.name, input.query.boundQuickActions)] } : {}),
       }
       return entry.previews === true ? { ...built, previews: true } : built
     }
@@ -180,19 +184,41 @@ const actionRows = (input: {
     const aliases = pages.filter(entry => entry.pageParent === true)
     const ways = aliases.length > 0 ? aliases : pages.slice(0, 1)
     const named = ways.filter(entry => typed === '' || wordsStart(typed, `${entry.label} ${entry.keywords}`))
-    const parents: ReadonlyArray<PaletteRow> = named.map((entry, index) => ({
-      ...row(entry, groups.actions),
-      // One way in keeps the page's own key; several name themselves (`Change theme…`, `Appearance`).
-      key: `action:${action.name}:page${aliases.length > 1 ? `:${entry.key ?? String(index)}` : ''}`,
-      label: entry.pageParent === true ? entry.label : (entry.page ?? entry.label),
-      description: '',
-      opens: pageOf(action.name),
-    }))
+    const parents: ReadonlyArray<PaletteRow> = named.map((entry, index) => {
+      const { actions: _actions, ...listed } = row(entry, groups.actions)
+      return {
+        ...listed,
+        // One way in keeps the page's own key; several name themselves (`Change theme…`, `Appearance`).
+        key: `action:${action.name}:page${aliases.length > 1 ? `:${entry.key ?? String(index)}` : ''}`,
+        label: entry.pageParent === true ? entry.label : (entry.page ?? entry.label),
+        description: '',
+        opens: pageOf(action.name),
+      }
+    })
     return [...parents, ...listed]
   })
 
 /** The nested page of one action's rows. */
 const pageOf = (action: string) => `page:${action}`
+
+/** The nested page of one command row's own actions (`PaletteRow.actions`). */
+export const rowActionsPage = 'page:row-actions'
+
+/** A command row's own actions as the rows of its actions page. */
+const rowActionRows = (actions: ReadonlyArray<PaletteRowAction>): ReadonlyArray<PaletteRow> =>
+  actions.map(action => ({
+    key: `row-action:${action.key}`,
+    label: action.label,
+    description: '',
+    keywords: '',
+    action: { _tag: 'Page', name: action.command.id.replace(/^page\./u, ''), input: action.command.input },
+    group: '',
+    kind: 'Command',
+    icon: action.icon ?? 'command',
+    tone: '',
+    ...(action.hint === undefined ? {} : { hint: action.hint }),
+    bareIcon: true,
+  }))
 
 const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
 
@@ -618,6 +644,8 @@ export class PaletteRows {
     readonly scope?: string
     /** The focused row's actions (`objectRows`), when the palette opened on one. */
     readonly object?: ReadonlyArray<PaletteRow>
+    /** The command row's own actions (`PaletteRow.actions`), when its actions page is open. */
+    readonly rowActions?: ReadonlyArray<PaletteRowAction>
     /** A read is in flight: no fallback block yet (its rows are drawn after the read settles). */
     readonly loading?: boolean
     /** What a scope's create made at this open (`PaletteAction.Capture`): its rows confirm and open each item. */
@@ -643,6 +671,7 @@ export class PaletteRows {
       rankRows(actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }), query)
     const object = input.object ?? []
     if (tab === objectPage) return fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
+    if (tab === rowActionsPage) return fuzzyRank(rowActionRows(input.rowActions ?? []), query, row => `${row.label} ${row.keywords}`)
     if (tab.startsWith('page:')) return actionsOf(tab)
     // ⌘K on a row: its curated actions (eight at most) lead Everything, as This thread leads, the query ranking them too.
     const leading = query === '' ? object : fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)

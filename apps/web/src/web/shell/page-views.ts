@@ -8,6 +8,8 @@ import type { ThreadViews } from '@notrecode/web-plugin/thread-views'
 import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { Effect, Stream } from 'effect'
 import { loadSettingsPart } from './children.ts'
+import { pageRegistry } from './page-registry.ts'
+import { registerQuickActionsControl } from './quick-actions-setting.ts'
 
 /**
  * The page's views of the plugins that depend on `threads` itself, for the panel that now lives in `plugins/threads`: the
@@ -72,6 +74,7 @@ export const providePageViews = (): void => {
   pageAddFlow.provide(addFlow)
   pageThreadViews.provide(threadViews)
   presenceReads.provide(presence)
+  registerQuickActionsControl(pageRegistry)
 }
 
 /** Loads the Settings part from the config plugin's own chunk; a failed load logs once and leaves the seam's unavailable Settings. */

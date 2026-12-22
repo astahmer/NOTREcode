@@ -28,14 +28,20 @@ const resetOrder = (resetsAt: number | null) => resetsAt ?? Number.POSITIVE_INFI
  * account stays blocked until then; otherwise the lowest percent left, the sooner reset breaking a tie. A model's own
  * allowance (`kind: 'model'`, a weekly Opus window) never blocks the account, so it counts only when it is all there is.
  * A window whose reset passed never binds.
+ *
+ * A spent window binds only once every lane a reading names is spent: while another lane has room, the chip draws that
+ * one (a Mistral account whose API credit is gone shows what is left of its Vibe & Studio allowance, not that lane's 0%).
  */
 const bindingWindow = (windows: ReadonlyArray<QuotaWindow>, now: number): QuotaWindow | undefined => {
   const running = windows.filter(window => !isOver(window, now))
   const plan = running.filter(window => window.kind !== 'model')
   const candidates = plan.length === 0 ? running : plan
   const spent = candidates.filter(window => isSpent(window, now))
-  if (spent.length > 0) return spent.toSorted((left, right) => resetOrder(right.resetsAt) - resetOrder(left.resetsAt))[0]
-  return candidates.toSorted((left, right) => percentLeft(left) - percentLeft(right) || resetOrder(left.resetsAt) - resetOrder(right.resetsAt))[0]
+  const free = candidates.filter(window => !isSpent(window, now))
+  // Every lane spent, or nothing left that a spend is measured against (`other` windows report a spend, they never block).
+  if (spent.length > 0 && (free.length === 0 || QuotaLanes.spentEverywhere({ windows }, now)))
+    return spent.toSorted((left, right) => resetOrder(right.resetsAt) - resetOrder(left.resetsAt))[0]
+  return free.toSorted((left, right) => percentLeft(left) - percentLeft(right) || resetOrder(left.resetsAt) - resetOrder(right.resetsAt))[0]
 }
 
 /** DSH's `formatResetShort`: "4d 12h", "1h 11m", "9m", "now", or null without a known reset. */

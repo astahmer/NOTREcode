@@ -31,6 +31,26 @@ const lanesOf = (window: QuotaWindow): ReadonlyArray<string> =>
 /** Whether a reading says which lanes it counts: the authority on which of them is spent, over any recorded hold. */
 const namesLanes = (quota: Pick<Quota, 'windows'>): boolean => quota.windows.some(window => (window.gates?.length ?? 0) > 0)
 
+/**
+ * Whether the reading itself reports a spend right now: what a fresh reading can lift, against a hold a provider's refusal
+ * recorded, which no reading speaks for.
+ */
+const reportsSpend = (quota: Pick<Quota, 'windows' | 'exhausted'>, now: number): boolean =>
+  quota.exhausted || quota.windows.some(window => isSpent(window, now))
+
+/**
+ * The lanes each provider bills on one account, as the reading that names them declares them (`mistral-billing.ts`: API
+ * credit funds `mistral/*`, the Vibe & Studio allowance is the `vibe` lane). A stored reading that names none of them was
+ * taken before this rule, so it is due at once: an existing home corrects itself after the update with no hand edit.
+ */
+const declaredLaneSets: ReadonlyArray<{ readonly provider: string; readonly lanes: ReadonlyArray<string> }> = [
+  { provider: 'mistral', lanes: ['mistral/*', 'vibe'] },
+]
+
+/** The lanes this account's provider bills on it: empty for a provider that bills one lane, which a plan window holds. */
+const declaredLanes = (account: { readonly kind: AccountKind; readonly provider?: string | null | undefined }): ReadonlyArray<string> =>
+  declaredLaneSets.find(entry => entry.provider === account.provider)?.lanes ?? []
+
 /** `*` covers every route, `<provider>/*` its models, and anything else exactly the route it names. */
 const covers = (gate: string, route: string): boolean => gate === everyRoute || gate === route || (gate.endsWith('/*') && route.startsWith(gate.slice(0, -1)))
 
@@ -109,6 +129,8 @@ export class QuotaLanes {
   static readonly isSpent = isSpent
   static readonly lanesOf = lanesOf
   static readonly namesLanes = namesLanes
+  static readonly reportsSpend = reportsSpend
+  static readonly declaredLanes = declaredLanes
   static readonly covers = covers
   static readonly routeOf = routeOf
   static readonly spentOf = spentOf

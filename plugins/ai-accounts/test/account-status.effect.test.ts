@@ -26,6 +26,7 @@ import {
  */
 
 const hour = 3_600_000
+const day = 24 * hour
 const now = 1_765_000_000_000
 
 const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
@@ -200,6 +201,59 @@ describe('the status bar account chips', () => {
         )
         .expect(Locator.attr('data-part', 'account-words'))
         .toHaveText('88%')
+    }),
+  )
+
+  // Owner 2026-12-22 (bt4f6st0): the popover read both lanes while the bar's chip said "M1 0% · 9d 12h" — the spent
+  // lane's percent, because a spent window outranked the lane that still had room. The bar shows what the Vibe & Studio
+  // allowance has left, with its own reset, and says `limit` only once every lane the reading names is spent.
+  it.effect('scene: a chip whose API credit is spent shows the Vibe allowance and its reset, and limit once both are spent', () =>
+    Effect.gen(function* () {
+      const resetsAt = now + 9 * day + 12 * hour
+      const api = { id: 'api-credit', label: 'API credit', kind: 'monthly' as const, usedPercent: 100, resetsAt, windowMinutes: null, gates: ['mistral/*'] }
+      const vibe = {
+        id: 'vibe-studio',
+        label: 'Vibe & Studio allowance',
+        kind: 'other' as const,
+        usedPercent: 40.88,
+        resetsAt,
+        windowMinutes: null,
+        gates: ['vibe'],
+      }
+      const mistral = (windows: ReadonlyArray<QuotaChip['windows'][number]>) =>
+        chip({ id: 'mistral-1', name: 'Mistral 1', kind: 'api', provider: 'mistral', plan: null, windows, checkedAt: now - hour })
+      /** A fresh mount, whose one pending read answers with `chips`: each resolve needs its own running read. */
+      const shown = (chips: ReadonlyArray<QuotaChip>) => Effect.map(mounted(), s => s.resolve(RefreshAccounts, loaded(chips)))
+
+      // 59 % of the Vibe & Studio allowance is left: the chip says that, with the window's own reset, not `0%`.
+      const oneLaneSpent = yield* shown([mistral([api, vibe])])
+      oneLaneSpent
+        .expect(Locator.attr('data-part', 'account-words'))
+        .toHaveText('59%')
+        .expect(Locator.attr('data-part', 'account-reset'))
+        .toHaveText('· 9d 12h')
+        .expect(Locator.attr('data-part', 'account-meter'))
+        .toExist()
+        .expect(Locator.attr('data-account-chip', 'mistral-1'))
+        .toHaveAttribute('data-tone', 'ok')
+        // The cards keep both lanes: the spent one is named there, the bar carries the usable one.
+        .click(Locator.attr('data-account-chip', 'mistral-1'))
+        .expectHas(RefreshAccounts.make({ edits: 0 }))
+        .resolve(RefreshAccounts, loaded([mistral([api, vibe])]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .expect(Locator.attr('data-account-window', 'api-credit'))
+        .toExist()
+        .expect(Locator.attr('data-account-window', 'vibe-studio'))
+        .toExist()
+
+      // Every lane spent: the account itself is out, and only then does the bar say `limit`.
+      const bothSpent = yield* shown([mistral([api, { ...vibe, usedPercent: 100 }])])
+      bothSpent
+        .expect(Locator.attr('data-part', 'account-words'))
+        .toHaveText('limit')
+        .expect(Locator.attr('data-account-chip', 'mistral-1'))
+        .toHaveAttribute('data-tone', 'critical')
     }),
   )
 

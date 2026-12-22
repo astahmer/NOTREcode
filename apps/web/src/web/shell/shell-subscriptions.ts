@@ -46,6 +46,7 @@ import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
+import { boundOf, isCommandQuickAction } from './quick-actions.ts'
 
 /** The setting a route lives in (`models.route.set` writes a thread's, or what new threads start on). */
 const routeSetting = 'agent-loop.modelRoute'
@@ -387,6 +388,9 @@ const hotUpdates = Stream.unwrap(KernelClient.use(client => Effect.succeed(clien
 /** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
 const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
 
+/** `web.quickActions`, followed live: the actions the phone corner button holds. */
+const quickActions = followWebSettings(['web.quickActions']).pipe(Stream.map(([value]) => ShellMessage.ReceivedQuickActions({ bound: boundOf(value) })))
+
 /** The main area's tab cap (`web.maxTabs`), followed live. */
 const maxTabs = followWebSettings(['web.maxTabs']).pipe(
   Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
@@ -611,6 +615,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('reload-on-update', connected, on => (on ? reloadOnUpdate : Stream.empty)),
+      Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
       Subscription.make('hot', connected, on => (on ? hotUpdates : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
@@ -634,6 +639,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       Subscription.make('key-sequences', sequences(options.registry)),
       Subscription.make('long-press', longPress(options.registry)),
+      // The phone corner button's press-and-hold fan (`quick-actions-press.ts`), loaded with the phone layout and while open.
+      Subscription.make('quick-press', connected && model.panels.phone, on =>
+        on ? Stream.unwrap(Effect.promise(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickPress))) : Stream.empty,
+      ),
+      Subscription.make('quick-dismiss', model.quickActions.open, on =>
+        on ? Stream.unwrap(Effect.promise(() => import('./quick-actions-press.ts')).pipe(Effect.map(chunk => chunk.quickDismiss))) : Stream.empty,
+      ),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off). A
       // generation after the first may come with a new web build (`notre serve --hot`): the page checks it, as after a
       // reconnect, and swaps the views that changed.
@@ -716,21 +728,25 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
         )
       }),
-      // The shell actions' chunk and the palette's body load with the first open (⌘K, its button, a command), never at
-      // boot: most loads never open the palette. Until they are in, the frame draws the body's loading shapes. They are
-      // fetched together, the tools body too, which the body would otherwise ask for only once it runs.
-      Subscription.make('shell-actions', model.palette.open, open =>
-        open
-          ? Stream.fromEffect(
-              Effect.all([options.shellActions.load, Effect.promise(() => PaletteChild.preload()), loadPaletteTools], {
-                concurrency: 'unbounded',
-                discard: true,
-              }).pipe(
-                Effect.as(ShellMessage.LoadedShellActions()),
-                Effect.catchTag('ChunkLoadFailed', error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
-              ),
-            )
-          : Stream.empty,
+      // The shell actions' chunk and the palette's body load with the first open (⌘K, its button, a command), or on a
+      // phone whose fan binds a command, never at boot: most loads never open the palette. Until they are in, the frame
+      // draws the body's loading shapes. They are fetched together, the tools body too, which the body would otherwise
+      // ask for only once it runs.
+      Subscription.make(
+        'shell-actions',
+        model.palette.open || model.quickActionReplace !== null || (model.panels.phone && model.quickActions.bound.some(isCommandQuickAction)),
+        needed =>
+          needed
+            ? Stream.fromEffect(
+                Effect.all([options.shellActions.load, Effect.promise(() => PaletteChild.preload()), loadPaletteTools], {
+                  concurrency: 'unbounded',
+                  discard: true,
+                }).pipe(
+                  Effect.as(ShellMessage.LoadedShellActions()),
+                  Effect.catchTag('ChunkLoadFailed', error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
+                ),
+              )
+            : Stream.empty,
       ),
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>

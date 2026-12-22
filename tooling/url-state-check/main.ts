@@ -61,6 +61,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     'plugins/threads/src/ui/start-bar-component.ts',
     "the start bar's query filters its own where-to-start popover; it is cleared when the popover opens or closes",
   ],
+  [
+    'apps/web/src/web/views/quick-actions-control.ts',
+    "the quick actions setting's Add query is a combobox popover over a pending pick; it goes when the list closes",
+  ],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
   [
     'apps/web/src/web/views/sync-inspector.ts',

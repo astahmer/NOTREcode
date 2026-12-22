@@ -63,6 +63,8 @@ export interface AccountsSettings {
   /** A key that resolved is re-read after this, so one removed from the store shows within a day's few reads. */
   readonly keyStatusTtlMs: number
   readonly quotaTtlMs: number
+  /** A reading that holds its account spent is read again after this: slower than `quotaTtlMs`, since only a top-up or a reset lifts it. */
+  readonly exhaustedQuotaTtlMs: number
   readonly exhaustedCooldownMs: number
   readonly probeOnSelect: boolean
   /** How long `accounts.select` waits for its stale readings; past it, routing uses the recorded ones and the reads land later. */
@@ -1346,29 +1348,43 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
   })
 
-  /** When a reading goes stale: past the TTL, or when a plan window resets since it was read (the period it describes is over). */
-  const quotaStaleAt = (quota: Quota | null) =>
+  /**
+   * When a reading goes stale: past the interval, or when a plan window resets since it was read (the period it describes
+   * is over). An account held as exhausted is read on the slower interval, so a hold a reading proves cannot outlive it.
+   */
+  const quotaStaleAt = (quota: Quota | null, interval: number = deps.settings.quotaTtlMs) =>
     quota === null
       ? 0
       : Math.min(
-          quota.checkedAt + deps.settings.quotaTtlMs,
+          quota.checkedAt + interval,
           ...quota.windows.flatMap(window =>
             planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt ? [window.resetsAt] : [],
           ),
         )
-  const quotaStale = (quota: Quota | null, now: number) => quotaStaleAt(quota) <= now
+  const quotaStale = (quota: Quota | null, now: number, interval?: number) => quotaStaleAt(quota, interval) <= now
 
   /**
-   * Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. A driver's quota
-   * probe runs wherever its profile lives (`fleet.run`/`fleet.exec` on the account's worker), so a remote account is read
-   * like a local one; Mistral billing is an HTTP read of this machine's key, so it stays local.
+   * Which CLI reads would bring an account up to date. A driver's quota probe runs wherever its profile lives
+   * (`fleet.run`/`fleet.exec` on the account's worker), so a remote account is read like a local one; Mistral billing is an
+   * HTTP read of this machine's key, so it stays local.
+   *
+   * A spent account is read again on the slower `exhaustedQuotaTtlMs`, because its own reading is what holds it: a wrong
+   * verdict (an API credit that read as the whole account) used to keep itself alive until the reset, nine days away. A
+   * hold a provider's refusal recorded is not a reading's, so it keeps waiting for its own end as it always did.
    */
   const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
     const effective = effectiveQuota(state, now)
-    // A reading that names lanes keeps being read while any of them may still move: a spent API credit would otherwise
-    // freeze the Vibe & Studio allowance beside it for the whole reset window.
-    const laned = state.quota !== null && QuotaLanes.namesLanes(state.quota)
-    const exhausted = !laned && (effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now))
+    const quota = state.quota
+    // A reading that names lanes keeps being read at the healthy interval: a spent API credit must not freeze the Vibe &
+    // Studio allowance beside it for the whole reset window.
+    const laned = quota !== null && QuotaLanes.namesLanes(quota)
+    // A reading that predates the lanes its provider now declares is read at once: the update corrects an existing home.
+    const behindLanes = !laned && quota !== null && quota.windows.length > 0 && QuotaLanes.declaredLanes(stored.account).length > 0
+    const held = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
+    const heldByReading = held && quota !== null && QuotaLanes.reportsSpend(quota, now)
+    // A hold no reading speaks for (a provider's refusal) waits for its own end, as it always did.
+    const waitsForHold = held && !heldByReading && !behindLanes
+    const interval = heldByReading ? deps.settings.exhaustedQuotaTtlMs : deps.settings.quotaTtlMs
     // A key that resolved keeps resolving until someone changes the store: its status is read again when asked
     // (`accounts.status`), after a provider refused it, or after the long key TTL, instead of a keychain read per account
     // every status TTL.
@@ -1384,16 +1400,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
       driver === null
         ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
-    const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
-    // Nothing is read while the account is spent: the next read waits for the spend to lift (null: no known end).
-    const heldUntil = exhausted
+    const quotaDue = readable && !signedOut && (behindLanes || (!waitsForHold && quotaStale(quota, now, interval)))
+    // A hold no reading speaks for freezes the reads: the next one waits for the hold to lift (null: no known end).
+    const heldUntil = waitsForHold
       ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
       : undefined
-    const dueAt =
-      heldUntil !== undefined
-        ? heldUntil
-        : Math.max(now, Math.min(statusDueAt, readable && state.auth?.state !== 'unauthenticated' ? quotaStaleAt(state.quota) : Number.POSITIVE_INFINITY))
-    return { status: statusDue && !exhausted, quota: quotaDue, dueAt }
+    // A spent account reads its quota on the slow interval and nothing else: no status check is what lifts a spend.
+    const frozen = held && !behindLanes && !laned
+    const quotaAt = readable && state.auth?.state !== 'unauthenticated' ? quotaStaleAt(quota, interval) : Number.POSITIVE_INFINITY
+    const dueAt = waitsForHold ? (heldUntil ?? now) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
+    return { status: statusDue && !frozen, quota: quotaDue, dueAt }
   }
 
   const permits = Semaphore.makeUnsafe(refreshConcurrency)

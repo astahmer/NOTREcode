@@ -58,6 +58,14 @@ export const AiAccountsOptions = Schema.Struct({
     description: 'A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes.',
   }),
   /**
+   * A reading that holds its account spent is read again after this: slower than `quotaTtlMs`, because only a top-up, a
+   * plan change or a reset lifts a spend, and a wrong verdict would otherwise keep itself alive until the reset.
+   */
+  exhaustedQuotaTtlMs: Schema.optionalKey(Millis).annotate({
+    description:
+      'A reading that holds its account spent is read again after this, or as soon as one of its plan windows resets. Default 1 hour: one read an hour per spent account, instead of none for the days left on its reset, so a top-up or a corrected verdict shows within the hour.',
+  }),
+  /**
    * Also refresh stale local accounts in the background every this many milliseconds (`accounts.refresh`), so selects
    * rarely wait. Off by default: it spends process starts while nobody routes.
    */

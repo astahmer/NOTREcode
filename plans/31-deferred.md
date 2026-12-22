@@ -1074,3 +1074,9 @@ The pack `packs/notrecode-skills` is read in place by `plugins/skills` (an insta
 | Skill history: forge API source, clone cache               | DEFERRED | Each remote read is a fresh throwaway partial clone; plans/work/skill-history.md decision 6.                                                                                                                          |
 | Skill history for installed or imported skills             | DEFERRED | They carry no repository; a snapshot at install would give them a baseline.                                                                                                                                           |
 | `packs.update` lists the commits touching each skill       | DEFERRED | Needs the update preview; the history read it would call is in place.                                                                                                                                                 |
+
+## Phone quick actions (2026-12-21)
+
+| Item                                               | Status   | Why                                                                             |
+| -------------------------------------------------- | -------- | ------------------------------------------------------------------------------- |
+| Quick actions flick without holding (marking menu) | DEFERRED | Hold-to-pick ships first; a flick needs measured mis-pick rates on real phones. |

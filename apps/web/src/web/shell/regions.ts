@@ -150,12 +150,14 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.overlays, 'core:shortcuts', 300),
   // A tab's own menu (`tab-menu.ts`), drawn against the tab it is open for.
   coreItem(ShellRegions.overlays, 'core:tab-menu', 400),
+  // The sheet a fifth phone quick action opens (`quick-actions-replace-view.ts`): which bound action gives way.
+  coreItem(ShellRegions.overlays, 'core:quick-actions-replace', 500),
   // The page dialog last: a question stacks over every other overlay until it is answered.
-  coreItem(ShellRegions.overlays, 'core:dialog', 500),
+  coreItem(ShellRegions.overlays, 'core:dialog', 600),
   // DSH's tooltips: one bubble for the page's icon-only controls (`tips.ts`).
-  coreItem(ShellRegions.overlays, 'core:tips', 600),
+  coreItem(ShellRegions.overlays, 'core:tips', 700),
   // The first visit's hand-over to the setup page, drawn by its island and nothing on screen.
-  coreItem(ShellRegions.overlays, 'core:first-visit', 700),
+  coreItem(ShellRegions.overlays, 'core:first-visit', 800),
 ]
 
 const styles = {

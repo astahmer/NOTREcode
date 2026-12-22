@@ -30,6 +30,21 @@ import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
+import {
+  type QuickAction,
+  builtinQuickActionOf,
+  defaultQuickActions,
+  quickActionAddPlan,
+  quickActionItems,
+  readQuickActionUsage,
+  readRememberedQuickAction,
+  rememberedOf,
+  RememberQuickAction,
+  replaceSlotOf,
+  replacedQuickAction,
+  repeatActionOf,
+} from './quick-actions.ts'
+import { SaveQuickActions } from './quick-actions-store.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
@@ -115,6 +130,7 @@ export const shellCommands = Layer.mergeAll(
   ThemePart.layer,
   TabMenu.layer,
   StatusItems.save.layer,
+  SaveQuickActions.layer,
   layoutCommands,
   RetryConnection.layer,
   ReadInstallationRoute.layer,
@@ -262,6 +278,11 @@ const ReloadOntoUpdate = Command.make('ReloadOntoUpdate', { args: {} }, () =>
 /** Back after a drop: the server may have restarted on a new build while it was down, and this page reloads onto it. */
 const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterOutage.pipe(Effect.as(Component.noop)))
 
+/** A short notice the page shows as a toast (`Already a quick action`). */
+const QuickActionNotice = Command.make('QuickActionNotice', { args: { message: Schema.String } }, ({ message }) =>
+  Effect.sync(() => toasts.show({ message })).pipe(Effect.as(Component.noop)),
+)
+
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 
 /** Closes one tab (its group keeps its other tabs, and the layout's own rule picks the next one). */
@@ -377,6 +398,19 @@ const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } 
   }),
 )
 
+/** Gives the phone corner button its focus back when the fan closed from inside its menu. */
+const ReturnQuickFocus = Command.make('ReturnQuickFocus', { args: {} }, () =>
+  Effect.sync(() => {
+    const active = document.activeElement
+    const menu = document.getElementById('phone-quick-menu')
+    if (active instanceof Element && menu !== null && menu.contains(active)) {
+      const button = document.getElementById('phone-nav-new')
+      if (button instanceof HTMLElement) button.focus()
+    }
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 /** The first visible field matching `selector` takes the focus: a page's own search (Settings, Discover, the thread list). */
 const FocusPageSearch = Command.make('FocusPageSearch', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
@@ -467,6 +501,24 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string, prev
  * keyboard would rise unasked over the thread just picked or the sheet just closed (dogfood 2026-12-05 d-phone #5).
  */
 const composerFallback = (model: ShellModel) => (model.panels.phone ? '' : ShellRead.inCurrent(model, '#message-draft'))
+
+/** What a quick action runs: the message a click on the same control sends; a `page.<name>` command runs as a palette row does. */
+const quickActionRan = (action: QuickAction): ShellMessage => {
+  switch (builtinQuickActionOf(action)) {
+    case 'new-thread':
+      return ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })
+    case 'search':
+      return ShellMessage.OpenedPalette({ from: 'phone-nav-new' })
+    case 'inbox':
+      return ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: 'notification-inbox' } } })
+    case 'threads':
+      return ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: 'threads' } } })
+    case 'settings':
+      return ShellMessage.OpenedSettings()
+    default:
+      return ShellMessage.PressedCommand({ command: { id: action, input: {} } })
+  }
+}
 const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
 /** Where the caret goes as the composer popover closes: back to the draft. */
 const closedPopoverFocus = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.composerPopover === '' ? [] : focusComposer(model))
@@ -977,6 +1029,84 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ToggledSidebar: (): ShellStep => sheetToggled(model),
       ClosedSidebar: (): ShellStep =>
         model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
+      ReceivedQuickActions: (message): ShellStep => {
+        const bound = message.bound
+        const last = rememberedOf(bound, model.quickActions.last)
+        const quickActions = { ...model.quickActions, bound, last, ...(bound.length < 2 ? { open: false, hovered: -1 } : {}) }
+        return step({ ...model, quickActions })
+      },
+      OpenedQuickActions: (message): ShellStep => {
+        if (model.quickActions.bound.length < 2) return step(model)
+        const quickActions = { ...model.quickActions, open: true, hovered: -1 }
+        return message.from === 'key'
+          ? step({ ...model, quickActions }, [MoveFocus.make({ selector: '[data-quick-index="0"]' })])
+          : step({ ...model, quickActions })
+      },
+      HoveredQuickAction: (message): ShellStep =>
+        model.quickActions.open && model.quickActions.hovered !== message.index
+          ? step({ ...model, quickActions: { ...model.quickActions, hovered: message.index } })
+          : step(model),
+      MovedQuickFocus: (message): ShellStep => {
+        if (!model.quickActions.open) return step(model)
+        const count = model.quickActions.bound.length + 1
+        const index = ((message.index % count) + count) % count
+        return step(model, [MoveFocus.make({ selector: `[data-quick-index="${index}"]` })])
+      },
+      ClosedQuickActions: (): ShellStep =>
+        step({ ...model, quickActions: { ...model.quickActions, open: false, hovered: -1 } }, model.quickActions.open ? [ReturnQuickFocus.make({})] : []),
+      NoticedQuickAction: (message): ShellStep => step(model, [QuickActionNotice.make({ message: message.message })]),
+      AddedQuickAction: (message): ShellStep => {
+        const bound = message.bound
+        const quickActions = { ...model.quickActions, bound, last: rememberedOf(bound, model.quickActions.last), open: false, hovered: -1 }
+        return step({ ...model, quickActions }, [SaveQuickActions.make({ actions: bound })])
+      },
+      AskedQuickActionReplace: (message): ShellStep => {
+        const bound = model.quickActions.bound
+        const plan = quickActionAddPlan(bound, message.command)
+        if (plan.kind === 'bound') return step(model, [QuickActionNotice.make({ message: 'Already a quick action' })])
+        if (plan.kind === 'added') {
+          const quickActions = { ...model.quickActions, bound: plan.bound, last: rememberedOf(plan.bound, model.quickActions.last), open: false, hovered: -1 }
+          return step({ ...model, quickActions }, [SaveQuickActions.make({ actions: plan.bound })])
+        }
+        const selected = replaceSlotOf(bound, model.quickActions.last, readQuickActionUsage())
+        return step({
+          ...model,
+          quickActions: { ...model.quickActions, open: false, hovered: -1 },
+          quickActionReplace: { command: message.command, selected },
+        })
+      },
+      ChoseQuickActionReplace: (message): ShellStep => {
+        const open = model.quickActionReplace
+        const bound = model.quickActions.bound
+        if (open === null || message.index < 0 || message.index >= bound.length) return step(model)
+        const next = replacedQuickAction(bound, message.index, open.command)
+        return step(
+          {
+            ...model,
+            quickActionReplace: null,
+            quickActions: { ...model.quickActions, bound: next, last: rememberedOf(next, model.quickActions.last) },
+          },
+          [SaveQuickActions.make({ actions: next })],
+        )
+      },
+      ClosedQuickActionReplace: (): ShellStep => (model.quickActionReplace === null ? step(model) : step({ ...model, quickActionReplace: null })),
+      RanQuickAction: (message): ShellStep => {
+        const commands = options.shellActions.loaded()?.actions()
+        const { bound, last } = model.quickActions
+        const items = quickActionItems(bound, commands)
+        const asked = items.find(item => item.id === message.action)
+        const close = { ...model, quickActions: { ...model.quickActions, open: false, hovered: -1 } }
+        // A pick of a disabled bubble runs nothing; a tap repeats the remembered action, skipping one that is disabled
+        // or no longer bound for the first enabled bound one.
+        let action: QuickAction | undefined
+        if (asked?.enabled === true) action = asked.id
+        else if (message.action === last) action = repeatActionOf(bound, last, commands)
+        else if (asked === undefined) action = message.action
+        if (action === undefined) return step(close)
+        const closed = { ...close, quickActions: { ...close.quickActions, last: action } }
+        const next = update(closed, quickActionRan(action))
+        return step(next.model, [RememberQuickAction.make({ action }), ...next.commands])
+      },
       MovedFocus: (): ShellStep => step(model),
       ReceivedBadge: (message): ShellStep => {
         const known = model.badges[message.kind]
@@ -1011,7 +1141,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ChangedInstall: (message): ShellStep => step({ ...model, installable: message.event === 'available' }),
       PressedInstall: (): ShellStep => step({ ...model, installable: false }, [PromptInstall.make({})]),
       AnsweredInstall: (message): ShellStep => step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable }),
-      OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false }),
+      OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false, quickActions: { ...model.quickActions, open: false, hovered: -1 } }),
       ReceivedSettingsPlacement: (message): ShellStep => {
         const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
         return model.settingsRestoring ? openSettings(placed) : step(placed)
@@ -1463,6 +1593,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpHidden: false,
       webmcpMenuOpen: false,
       sidebarOpen: false,
+      quickActions: { bound: defaultQuickActions, last: rememberedOf(defaultQuickActions, readRememberedQuickAction()), open: false, hovered: -1 },
+      quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       palette: paletteInitial,
       paletteFocus: '',

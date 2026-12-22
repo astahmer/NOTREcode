@@ -111,6 +111,34 @@ describe('the phone bottom bar', () => {
           yield* Effect.promise(() => page.locator('#message-draft').blur())
           yield* Effect.promise(() => page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 5_000 }))
 
+          // Quick actions: hold the corner button to fan out the bound actions, pick Search, and a tap repeats it.
+          yield* Effect.promise(async () => {
+            await page.locator('#phone-nav-threads').click()
+            await page.locator('#thread-list li', { hasText: title }).first().waitFor({ state: 'visible', timeout: 10_000 })
+            const button = await page.locator('#phone-nav-new').boundingBox()
+            if (button === null) throw new Error('the corner button has no box')
+            await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2)
+            await page.mouse.down()
+            await page.locator('#phone-quick-menu').waitFor({ state: 'visible', timeout: 5_000 })
+          })
+          yield* paths.shoot(page, 'phone-quick-00-open.png')
+          yield* Effect.promise(async () => {
+            const bubble = await page.locator('#phone-quick-search').boundingBox()
+            if (bubble === null) throw new Error('the Search bubble has no box')
+            await page.mouse.move(bubble.x + bubble.width / 2, bubble.y + bubble.height / 2)
+            await page.mouse.up()
+            await page.locator('#palette-list').waitFor({ state: 'visible', timeout: 5_000 })
+            await page.keyboard.press('Escape')
+            await page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 })
+            await page.locator('#phone-nav-new').click()
+            await page.locator('#palette-list').waitFor({ state: 'visible', timeout: 5_000 })
+          })
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#phone-nav-new').getAttribute('data-quick-last')), 'search')
+          yield* Effect.promise(async () => {
+            await page.keyboard.press('Escape')
+            await page.locator('#palette-list').waitFor({ state: 'hidden', timeout: 5_000 })
+          })
+
           // Search: the palette, which searches threads, views and commands in one field.
           yield* Effect.promise(async () => {
             await page.locator('#phone-nav-search').click()

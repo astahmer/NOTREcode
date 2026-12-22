@@ -32,6 +32,17 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
     assert.strictEqual(QuotaSummary.bindingWindow([spentSoon, fresh, spentLate], now)?.id, 'monthly')
   })
 
+  // Owner 2026-12-22: Mistral bills two lanes on one account, and the bar drew the spent one (`0%`) while the Vibe lane
+  // had 70% left. A spent lane binds only once every lane the reading names is spent.
+  it('binds the lane that still works while another one is spent', () => {
+    const api = { ...window('api-credit', 100, now + 11 * day, 'monthly'), gates: ['mistral/*'] }
+    const vibe = { ...window('vibe-studio', 29.6, now + 11 * day, 'other'), gates: ['vibe'] }
+    assert.strictEqual(QuotaSummary.bindingWindow([vibe, api], now)?.id, 'vibe-studio')
+    // The same reading spent everywhere binds the spent lane, latest reset first.
+    const bothSpent = QuotaSummary.bindingWindow([{ ...vibe, usedPercent: 100, resetsAt: now + 12 * day }, api], now)
+    assert.strictEqual(bothSpent?.id, 'vibe-studio')
+  })
+
   it("never binds a model's own allowance while a plan window exists, and falls back to it alone", () => {
     const opus = window('opus', 100, now + day, 'model')
     const weekly = window('weekly', 40, now + day)
@@ -80,13 +91,30 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
 
   // Owner 2026-12-20: the bar read "M1 limit · 11d 7h" for an account whose API credit was gone and whose Vibe &
   // Studio allowance still had 179.51 EUR. `limit` claims the whole account, so a partly spent reading says the percent.
-  it('says limit only once every lane a reading names is spent, and the spent lane alone otherwise', () => {
+  // Owner 2026-12-22: that percent was the spent lane's `0%`, which reads as limited too. The chip shows the lane that
+  // still works, and the card names the spent one (`API credit limited`).
+  it('says limit only once every lane a reading names is spent, and the lane that still works otherwise', () => {
     const fresh = { enabled: true, exhausted: false, signedOut: false }
     const api = { ...window('api-credit', 100, now + 11 * day, 'monthly'), label: 'API credit', gates: ['mistral/*'] }
     const vibe = { ...window('vibe-studio', 29.6, now + 11 * day, 'other'), label: 'Vibe & Studio allowance', gates: ['vibe'] }
-    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [api, vibe] }, now), { words: '0%', tone: 'low', reset: '11d 0h' })
+    const segment = QuotaSummary.segment({ ...fresh, windows: [api, vibe] }, now)
+    // The Vibe & Studio allowance: 70.4% of it is left, 11 days before it resets. Not `0%`, and not `limit`.
+    assert.deepInclude(segment, { words: '70%', tone: 'ok', reset: '11d 0h', fill: 70.4 })
+    assert.strictEqual(segment.window?.id, 'vibe-studio')
+    // The spent lane still reads spent where it is named on its own: the card's line for it.
+    assert.match(QuotaSummary.windowLine(api, now), /^API credit: limit reached/u)
     // Both lanes spent: the account itself is out, and the bar says so.
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [api, { ...vibe, usedPercent: 100 }] }, now), { words: 'limit', tone: 'critical' })
+    // A single-lane account (Claude, Codex) is unchanged: its one spent window is the account.
+    const weekly = window('weekly', 100, now + 2 * day)
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [weekly] }, now), { words: 'limit', tone: 'critical', fill: 0 })
+    assert.deepInclude(
+      QuotaSummary.segment({ ...fresh, windows: [window('weekly', 100, now + day, 'session'), window('monthly', 20, now + 9 * day, 'monthly')] }, now),
+      {
+        words: 'limit',
+        tone: 'critical',
+      },
+    )
   })
 
   it('never reads a window whose reset passed as spent: its period is over until the next reading (r35, 6-day-old Codex)', () => {
