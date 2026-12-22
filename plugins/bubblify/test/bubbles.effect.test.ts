@@ -38,8 +38,9 @@ import { ChipMessage, ChipNoDeps, LoadChipProjects } from '../src/ui/chip.ts'
 /**
  * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail (a row in the phone's
  * drawer), and the page's scoped project written only while the layout turns scope on (VP4). Focusing
- * a tab moves the bubble to its project (VP9); a bubble press changes the side views only, never a tab, and the active
- * tab's project keeps a ring until a press on it or the next tab change (VP10).
+ * a tab moves the bubble to its project (VP9); a bubble press changes the side views and, on the rail, shows Threads
+ * (owner, 2026-12-22), never a tab; the active tab's project keeps a ring until a press on it or the next tab change
+ * (VP10). In the phone's sheet the press closes the sheet and opens no panel.
  */
 
 const root = () => document.documentElement
@@ -68,6 +69,9 @@ const app = { path: '/home/me/app', name: 'app', position: null }
 const lib = { path: '/home/me/lib', name: 'lib', position: null }
 const web = { path: '/home/me/web', name: 'web', position: null }
 const bubble = (path: string) => Locator.attr('data-project-bubble', path)
+
+/** What a press on a rail bubble asks the page for: the Threads view (owner, 2026-12-22). */
+const opensThreads = IslandEvents.OpenPanel({ kind: 'threads', params: {} })
 
 /** The bubbles drawn, in order (`''` is All). */
 const drawnBubbles = (s: HtmlScene.Steps<typeof ProjectBubblesNoDeps>) =>
@@ -171,7 +175,7 @@ describe('the project bubbles', () => {
       const s = yield* mounted({ layout: true, draft: app.path })
       s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
       // Another bubbles island wrote the scope: these follow it without writing it again.
-      s.click(bubble(lib.path))
+      s.click(bubble(lib.path)).emitted(opensThreads)
       s.resolve(WriteScope, Component.noop)
       s.subscription('scope', ProjectBubblesMessage.ScopeChanged({ project: app.path }))
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
@@ -255,40 +259,56 @@ describe('the project bubbles', () => {
 
       const rail = yield* mounted({ layout: true, draft: app.path })
       rail.resolve(WriteScope, Component.noop)
-      rail.click(bubble(lib.path))
+      rail.click(bubble(lib.path)).emitted(opensThreads)
       rail.check(current => assert.lengthOf(current.emitted, 0, 'the rail has no sheet to close'))
       rail.resolve(WriteScope, Component.noop)
     }),
   )
 
-  it.effect('VP9, VP10: a bubble press changes the side views only, and the active tab keeps a ring until it is pressed', () =>
+  it.effect('a bubble press on the rail shows Threads and scopes the side views; the active tab keeps a ring until it is pressed', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true, draft: app.path })
       s.resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'false')
 
-      // The press scopes the side views to lib and asks the page for nothing: no tab opens, moves or closes.
-      s.click(bubble(lib.path))
-      s.check(current => assert.lengthOf(current.emitted, 0, 'a bubble press never touches a tab'))
+      // The press scopes the side views to lib and shows Threads: no tab opens, moves or closes.
+      s.click(bubble(lib.path)).emitted(opensThreads)
+      s.check(current => assert.lengthOf(current.emitted, 0, 'only Threads is asked for'))
       s.expectHas(WriteScope.make({ project: lib.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'true')
       s.expect(bubble(lib.path)).toHaveAttribute('data-ring', 'false')
 
-      s.click(bubble(app.path))
+      s.click(bubble(app.path)).emitted(opensThreads)
       s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'false')
 
-      // All is a bubble too; the next tab change realigns the ring away.
-      s.click(bubble(''))
+      // The already lit bubble pressed again writes no scope, and shows Threads again too.
+      s.click(bubble(app.path)).emitted(opensThreads)
+      s.expectNone()
+      s.check(current => assert.lengthOf(current.emitted, 0, 'only Threads is asked for'))
+
+      // All is a bubble too, and shows Threads again; the next tab change realigns the ring away.
+      s.click(bubble('')).emitted(opensThreads)
       s.expectHas(WriteScope.make({ project: '', tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'true')
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: '', draft: lib.path }))
       s.expectHas(WriteScope.make({ project: lib.path, tab: lib.path })).resolve(WriteScope, Component.noop)
       s.expect(Locator.attr('data-ring', 'true')).toBeAbsent()
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
+    }),
+  )
+
+  it.effect('in the phone sheet a bubble press closes the sheet and opens no panel', () =>
+    Effect.gen(function* () {
+      const close = IslandEvents.RunCommand({ command: 'menu.close', input: {} })
+      const sheet = yield* mounted({ layout: true, draft: app.path, compact: false })
+      sheet.resolve(WriteScope, Component.noop)
+      sheet.click(bubble(lib.path)).emitted(close)
+      sheet.check(current => assert.lengthOf(current.emitted, 0, 'no panel opens in the sheet'))
+      sheet.expectHas(WriteScope.make({ project: lib.path, tab: app.path })).resolve(WriteScope, Component.noop)
     }),
   )
 
@@ -514,12 +534,14 @@ describe('the project bubbles', () => {
     Effect.gen(function* () {
       const s = yield* named([app.path, lib.path, web.path], { draft: app.path })
       s.click(bubble(lib.path))
+        .emitted(opensThreads)
         .expectHas(WriteScope.make({ project: lib.path, tab: app.path }))
         .resolve(WriteScope, Component.noop)
       s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: true, projects: [app.path, web.path] }))
       s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
       s.click(bubble(web.path))
+        .emitted(opensThreads)
         .expectHas(WriteScope.make({ project: web.path, tab: app.path }))
         .resolve(WriteScope, Component.noop)
       s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: true, projects: [lib.path] }))
