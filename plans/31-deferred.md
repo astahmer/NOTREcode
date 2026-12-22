@@ -1093,3 +1093,14 @@ The queue and the niceness of the agent CLIs are in [06-resources.md](06-resourc
 | Freeze an idle dev server while its agent's model thinks                   | DEFERRED | A proxy would have to hold the port and wake it in under a second; nothing measured says an idle server costs enough to pay for that, and a frozen server a test depends on would look like a hang       | 2026-12-22 |
 | Share one run between two agents asking the same check                     | DEFERRED | The queue knows two runs of the same command are the same work, but joining them changes what a test's own output and exit code mean to each caller: its own change, after the queue has run for a while | 2026-12-22 |
 | Restart for updates only while the owner is idle                           | DEFERRED | Another change owns the updater and its restart policy; a second rule here would fight it                                                                                                                | 2026-12-22 |
+
+## Chord comparison (2026-12-22)
+
+From [research/chord-comparison-2026-12-22.md](../research/chord-comparison-2026-12-22.md).
+
+| Item                                              | Status   | Why                                                                                                                                                                                                               |
+| ------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Row deltas for whole-value watches                | DEFERRED | The one large watch updates at most every 2 s, so a delta saves about 3 KB/s. Build it when a watch above 32 KB is sent several times a second. Keyed rows beat Chord Delta on client CPU.                        |
+| A cap on how many workers one test shard may lose | DEFERRED | It ends on the coordinator's own machine today. The scheduler cannot tell a shard that killed its worker from a worker that was drained, so a plain cap would fail runs that pass now.                            |
+| `shell.run` says when a command only reads        | DEFERRED | After a crash a harmless command is reported as cut off instead of run again, which costs one model step. Needs a reliable way to know.                                                                           |
+| Rehearsing a plugin edit on recent real inputs    | DEFERRED | Two models proposed it unprompted: run the candidate on the last inputs from the journal, record its writes instead of doing them, and show the agent the difference. Needs recorded inputs with secrets removed. |
