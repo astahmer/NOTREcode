@@ -17485,6 +17485,352 @@
     ]
   },
   {
+    "plugin": "notreui",
+    "file": "plugins/notreui/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "notreui-building",
+        "label": "The comment still streams: a \"Building view…\" placeholder where the card will draw",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "notreui-building-partial",
+        "label": "The comment still streams: the parts that have arrived draw, over a \"Building view…\" line",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "notreui-building-partial-phone",
+        "label": "The comment still streams, on a phone",
+        "state": "loading",
+        "viewport": "phone",
+        "fixtures": []
+      },
+      {
+        "id": "notreui-empty",
+        "label": "An empty notreui comment shows its (empty) program",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": false,
+                "answered": [],
+                "revision": 0
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-loading",
+        "label": "The card draws its starting values, locked, while its stored state is read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "notreui-error",
+        "label": "A program with broken lines draws the rest and folds the lines left out",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": false,
+                "answered": [],
+                "revision": 0
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-populated",
+        "label": "A dashboard: metrics, an area chart, a table and suggestions",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": false,
+                "answered": [],
+                "revision": 0
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-populated-answered",
+        "label": "A card answered once: locked, the pressed button marked, Change to answer again",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": true,
+                "answered": ["Promote to 100%"],
+                "revision": 1
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-phone",
+        "label": "The same dashboard on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": false,
+                "answered": [],
+                "revision": 0
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-phone-answered",
+        "label": "The answered card on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "notreui.state.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "t1",
+                "cardKey": "hash:0000000000000000",
+                "card": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "shared": {
+                  "vars": {},
+                  "initials": {}
+                },
+                "locked": true,
+                "answered": ["Promote to 100%"],
+                "revision": 1
+              }
+            }
+          },
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-saved",
+        "label": "Saved cards: two pinned from threads and one imported",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": [
+                  {
+                    "id": "s3",
+                    "title": "Weekly revenue",
+                    "source": "root = Card(\"Weekly revenue\", \"Dec 14 – Dec 20\", \"chart\", [stats, trend, top, next])\nstats = Metrics([Metric(\"Revenue\", money(48210, \"$\"), \"+12.4%\", [31, 34, 38, 44, 48]), Metric(\"Orders\", 1284, \"+5.1%\"), Metric(\"Refunds\", 23, \"-8%\")])\ntrend = AreaChart(\"By day\", [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], [Series(\"This week\", [52, 61, 58, 74, 81, 66, 70]), Series(\"Last week\", [48, 53, 56, 61, 72, 60, 64])])\ntop = Table([\"Product\", \"Units\", \"Revenue\"], [[\"Headphones\", 412, money(16480, \"$\")], [\"Speakers\", 268, money(13400, \"$\")], [\"Chargers\", 604, money(7248, \"$\")]])\nnext = Suggestions([\"Why did Friday spike?\", \"Compare with November\"])",
+                    "vars": {},
+                    "threadId": "t1",
+                    "createdAt": 1797759000000
+                  },
+                  {
+                    "id": "s2",
+                    "title": "Canary deploy",
+                    "source": "root = Card(\"Canary deploy\", \"v2.4 at 5% for 15 min\", \"rocket\", [health, next])\nhealth = Metrics([Metric(\"Error rate\", \"0.4%\", \"-0.1%\"), Metric(\"p95 latency\", \"212 ms\", \"+4 ms\")])\nnext = Actions([Button(\"Promote to 100%\", null, \"primary\"), Button(\"Watch 15 more min\"), Button(\"Roll back\", null, \"danger\")])",
+                    "vars": {},
+                    "threadId": "t2",
+                    "createdAt": 1797609900000
+                  },
+                  {
+                    "id": "s1",
+                    "title": "Release checklist",
+                    "source": "root = Card(\"Release checklist\", [Steps([\"Freeze\", \"Tag\", \"Ship\"])])",
+                    "vars": {},
+                    "threadId": null,
+                    "createdAt": 1797073200000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "notreui-saved-phone",
+        "label": "Saved cards on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "notreui.saved.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "cards": [
+                  {
+                    "id": "s3",
+                    "title": "Weekly revenue",
+                    "source": "root = Card(\"Weekly revenue\", \"Dec 14 – Dec 20\", \"chart\", [stats, trend, top, next])\nstats = Metrics([Metric(\"Revenue\", money(48210, \"$\"), \"+12.4%\", [31, 34, 38, 44, 48]), Metric(\"Orders\", 1284, \"+5.1%\"), Metric(\"Refunds\", 23, \"-8%\")])\ntrend = AreaChart(\"By day\", [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"], [Series(\"This week\", [52, 61, 58, 74, 81, 66, 70]), Series(\"Last week\", [48, 53, 56, 61, 72, 60, 64])])\ntop = Table([\"Product\", \"Units\", \"Revenue\"], [[\"Headphones\", 412, money(16480, \"$\")], [\"Speakers\", 268, money(13400, \"$\")], [\"Chargers\", 604, money(7248, \"$\")]])\nnext = Suggestions([\"Why did Friday spike?\", \"Compare with November\"])",
+                    "vars": {},
+                    "threadId": "t1",
+                    "createdAt": 1797759000000
+                  },
+                  {
+                    "id": "s2",
+                    "title": "Canary deploy",
+                    "source": "root = Card(\"Canary deploy\", \"v2.4 at 5% for 15 min\", \"rocket\", [health, next])\nhealth = Metrics([Metric(\"Error rate\", \"0.4%\", \"-0.1%\"), Metric(\"p95 latency\", \"212 ms\", \"+4 ms\")])\nnext = Actions([Button(\"Promote to 100%\", null, \"primary\"), Button(\"Watch 15 more min\"), Button(\"Roll back\", null, \"danger\")])",
+                    "vars": {},
+                    "threadId": "t2",
+                    "createdAt": 1797609900000
+                  },
+                  {
+                    "id": "s1",
+                    "title": "Release checklist",
+                    "source": "root = Card(\"Release checklist\", [Steps([\"Freeze\", \"Tag\", \"Ship\"])])",
+                    "vars": {},
+                    "threadId": null,
+                    "createdAt": 1797073200000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "participants",
     "file": "plugins/participants/ui/scenes.ts",
     "scenes": [

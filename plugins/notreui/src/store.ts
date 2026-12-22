@@ -56,7 +56,7 @@ export const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-export const defaultMaxSaved = 500
+const defaultMaxSaved = 500
 
 const ScopeJson = Schema.fromJsonString(ScopeState)
 const VarsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
@@ -269,5 +269,3 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
 
   return { getState, putState, unanswered, listSaved, save, remove }
 }
-
-export type NotreUiStore = ReturnType<typeof makeStore>

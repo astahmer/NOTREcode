@@ -26,7 +26,7 @@ const extendParts = (input: typeof messagesSend.input.Type, added: ReadonlyArray
  */
 
 /** The part kind marking a message that already carries the lines (a retried send adds them once). */
-export const unsentPartKind = 'notreui.unsent'
+const unsentPartKind = 'notreui.unsent'
 
 const maxValue = 120
 const maxLine = 600
@@ -40,7 +40,7 @@ const shown = (value: Schema.Json): string => {
 const changed = (scope: ScopeState): ReadonlyArray<string> =>
   Object.keys(scope.vars).filter(name => JSON.stringify(scope.vars[name] ?? null) !== JSON.stringify(scope.initials[name] ?? null))
 
-export const lineOf = (title: string, scope: ScopeState): string | null => {
+const lineOf = (title: string, scope: ScopeState): string | null => {
   const names = changed(scope)
   if (names.length === 0) return null
   const values = names.map(name => `${name} = ${shown(scope.vars[name] ?? null)}`).join(', ')

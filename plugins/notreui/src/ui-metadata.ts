@@ -5,7 +5,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
  * island `{ threadId, name, text, open }`. While the comment streams (`open`) the card is a "Building view…" placeholder,
  * so a half-written program never draws. With the plugin off the comment stays hidden.
  */
-export const cardBlock = {
+const cardBlock = {
   _tag: 'SlotItem',
   plugin: 'notreui',
   slot: 'markdown.comment:notreui',
@@ -15,7 +15,7 @@ export const cardBlock = {
 } satisfies UiContribution
 
 /** The pinned and imported cards, across threads: search, open read-only, copy the program, delete, import. */
-export const savedPanel = {
+const savedPanel = {
   _tag: 'PanelKind',
   plugin: 'notreui',
   id: 'notreui-saved',

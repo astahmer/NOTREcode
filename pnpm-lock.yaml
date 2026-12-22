@@ -7321,9 +7321,6 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads

@@ -57,7 +57,7 @@ const badgeBase = {
   textOverflow: 'ellipsis',
 } as const
 
-export const badgeClass = {
+const badgeClass = {
   success: css.class(badgeBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
   warning: css.class(badgeBase, { backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   danger: css.class(badgeBase, { backgroundColor: 'danger-subtle', color: 'danger-ink' }),
@@ -297,7 +297,7 @@ export const pairsOf = (value: Value | undefined): ReadonlyArray<readonly [strin
 }
 
 /** Initials for an avatar: first letters of the first and last word, upper case. */
-export const initials = (name: string): string => {
+const initials = (name: string): string => {
   const words = name
     .trim()
     .split(/\s+/u)
@@ -308,7 +308,7 @@ export const initials = (name: string): string => {
 }
 
 /** Upstream's string hash (`h * 31 + code`, unsigned): the same name always gets the same identity colour. */
-export const hashOf = (value: string): number => {
+const hashOf = (value: string): number => {
   let hash = 0
   for (let index = 0; index < value.length; index++) hash = (hash * 31 + value.charCodeAt(index)) >>> 0
   return hash
@@ -329,7 +329,7 @@ const avatarBase = {
 } as const
 
 /** Identity colours (DESIGN.md: agent-N for avatars), picked by the name's hash. */
-export const avatarClasses: ReadonlyArray<string> = [
+const avatarClasses: ReadonlyArray<string> = [
   css.class(avatarBase, { backgroundColor: 'agent-1-subtle', color: 'agent-1' }),
   css.class(avatarBase, { backgroundColor: 'agent-2-subtle', color: 'agent-2' }),
   css.class(avatarBase, { backgroundColor: 'agent-3-subtle', color: 'agent-3' }),

@@ -252,7 +252,7 @@ const foldPast = <A>(items: ReadonlyArray<A>, merge: (rest: ReadonlyArray<A>) =>
 
 // ---------------------------------------------------------------- reading data
 
-export interface Pair {
+interface Pair {
   readonly label: string
   readonly value: number
   /** The value as written: a string value (`"$1.2k"`) is shown as it is. */

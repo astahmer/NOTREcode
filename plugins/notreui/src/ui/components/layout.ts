@@ -182,7 +182,7 @@ const itemsOf = (args: ReadonlyArray<Value>): ReadonlyArray<Value> => (args.leng
 
 // --- header and card ----------------------------------------------------------------------------------------------
 
-export const header = <M>(
+const header = <M>(
   h: Html.H<M>,
   input: { readonly title: string | null; readonly subtitle: string | null; readonly icon?: Value | undefined; readonly badge?: string | null | undefined },
 ): View.Content<M> | null => {

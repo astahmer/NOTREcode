@@ -12,7 +12,6 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/notreui": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

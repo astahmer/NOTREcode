@@ -10,7 +10,7 @@ const { formatNumber, isBinding, isComponent, isList, isOptions, number, text, u
  */
 
 /** The validation options a field takes in its trailing map (`{required: true, type: "email", min: 1}`). */
-export interface Rules {
+interface Rules {
   readonly required: boolean
   readonly type: string | null
   readonly min: Value | undefined
@@ -139,7 +139,7 @@ const inputArgs = (args: ReadonlyArray<Value>) => {
 }
 
 /** A `Select` / `MultiSelect` option: `"a"`, `["Label", "value"]` or `["Label", "value", "desc"]`, or an `Option(…)`. */
-export interface Choice {
+interface Choice {
   readonly label: string
   readonly value: string
   readonly desc: string
