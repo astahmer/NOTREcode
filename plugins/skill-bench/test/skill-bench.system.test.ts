@@ -15,11 +15,12 @@ import {
   skillbenchEstimate,
   skillbenchLeaderboard,
   skillbenchLint,
+  skillbenchLive,
   skillbenchMatch,
   skillbenchMatches,
   skillbenchRun,
 } from '@notrecode/skill-bench/contracts'
-import { ConfigProvider, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
+import { ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -43,12 +44,22 @@ const scratch = Effect.gen(function* () {
       return dir
     })
 
-  return { home: path.join(root, 'home'), runs, left: fs.readDirectory(runs), skill }
+  const project = path.join(root, 'project')
+  // A project with settings of its own is one trust has to grant; an empty one is trusted as having nothing to load.
+  yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
+  yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), '{}\n')
+
+  return { home: path.join(root, 'home'), project, runs, left: fs.readDirectory(runs), skill }
 })
 
 /** One process on `home` with evals and the skill bench on, a priced scripted model answering every model call `turns`. */
 const session = <A, E>(
-  options: { readonly home: string; readonly evals: EvalsOptions; readonly turns: ReadonlyArray<{ readonly text: ReadonlyArray<string> }> },
+  options: {
+    readonly home: string
+    readonly evals: EvalsOptions
+    readonly turns: ReadonlyArray<{ readonly text: ReadonlyArray<string> }>
+    readonly project?: string
+  },
   use: Effect.Effect<A, E, Kernel | Runtime>,
 ) =>
   Effect.gen(function* () {
@@ -70,7 +81,7 @@ const session = <A, E>(
       builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
       builtin({ ...skillBenchBuiltin, enabledByDefault: true, load: async () => [skillBenchPlugin()] }),
     ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
+    const runtime = local({ project: options.project ?? null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   })
@@ -148,7 +159,29 @@ describe('skill bench', () => {
             const tooLow = yield* kernel.invoke(skillbenchRun, { ...plan, acceptTotalMicros: shown.totalMicros - 1 }).pipe(Effect.exit)
             assert.isTrue(Exit.isFailure(tooLow), 'a match above the accepted total never starts')
 
+            // The live board, followed while the match plays: what the arena draws.
+            const watched = yield* kernel.stream(skillbenchLive, {}).pipe(
+              Stream.takeUntil(live => live?.phase === 'done' || live?.phase === 'failed'),
+              Stream.runCollect,
+              Effect.forkChild,
+            )
             const lift = yield* kernel.invoke(skillbenchRun, { ...plan, acceptTotalMicros: shown.totalMicros })
+            const seen = [...(yield* Fiber.join(watched))]
+            const last = seen.at(-1)
+            assert.deepStrictEqual(
+              [...new Set(seen.flatMap(live => (live === null ? [] : [live.phase])))],
+              ['playing', 'judging', 'done'],
+              'the board plays the runs, then judges, then ends',
+            )
+            assert.isTrue(
+              seen.some(live => live?.runs.running !== null && live?.phase === 'playing'),
+              'the board shows the run in play',
+            )
+            assert.deepStrictEqual(last?.runs.done.map(run => run.side).toSorted(), ['a', 'a', 'b', 'b'], 'every graded run lands on its side')
+            assert.deepStrictEqual(
+              [last?.pairs.total, last?.pairs.done.map(pair => pair.winner), last?.matchId, last?.verdict],
+              [1, ['tie'], lift.id, lift.verdict],
+            )
             assert.match(lift.a.player, /^demo@[0-9a-f]{8}$/)
             assert.strictEqual(lift.b.player, 'none')
             assert.deepStrictEqual([lift.a.source, lift.b.source], [v1, undefined], 'a side keeps what it was played from, for a rematch')
@@ -300,7 +333,8 @@ describe('skill bench', () => {
           ],
         })
         yield* session(
-          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [] }, turns: [{ text: [`Here it is:\n${drafted}`] }] },
+          // An open project nobody trusted: drafts go to the installation, where evals loads them.
+          { home: dirs.home, project: dirs.project, evals: { scratchRoot: dirs.runs, tasks: [] }, turns: [{ text: [`Here it is:\n${drafted}`] }] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const input = { source: { dir: v1 }, model: 'scripted/default', budgetMicros: 1_000_000 }
@@ -319,6 +353,7 @@ describe('skill bench', () => {
             )
             assert.isAbove(first.costMicros, 0)
             const file = first.written[0]?.file ?? ''
+            assert.isTrue(file.startsWith(dirs.home), `an untrusted project gets no drafts: ${file}`)
             assert.include(yield* fs.readFileString(file), '"type": "judge"')
 
             const again = yield* kernel.invoke(skillbenchDraft, input)

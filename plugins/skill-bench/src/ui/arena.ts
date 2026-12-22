@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -9,8 +9,19 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { EvalRoutes, evalsRoutes } from '@notrecode/evals/contracts'
-import { Effect, Option, Schema } from 'effect'
-import { Match, MatchEstimate, skillbenchEstimate, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches, skillbenchRun } from '../contracts.ts'
+import { Effect, Option, Schema, Stream } from 'effect'
+import {
+  LiveMatch,
+  Match,
+  MatchEstimate,
+  skillbenchDraft,
+  skillbenchEstimate,
+  skillbenchLeaderboard,
+  skillbenchLive,
+  skillbenchMatch,
+  skillbenchMatches,
+  skillbenchRun,
+} from '../contracts.ts'
 import { Stats } from '../stats.ts'
 import { ModelPicker } from '@notrecode/models/ui/picker'
 import { Lineup, MatchForm, type MatchRoute, NewMatch, PickerPick } from './new-match.ts'
@@ -69,6 +80,12 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   AskedPlay: {},
   Played: { match: Match },
   FormFailed: { message: Schema.String },
+  /** Side A has no eval task yet: draft some on the judge's route. */
+  AskedDraft: {},
+  Drafted: { skill: Schema.String, files: Schema.Array(Schema.String) },
+  /** The live board's feed (`skillbench.live`): the match in play, or the last one played. */
+  LiveSeen: { live: Schema.NullOr(LiveMatch) },
+  DismissedLive: {},
 })
 
 export class LoadArena extends Command.Service<LoadArena>()('skill-bench-island/LoadArena', {
@@ -172,6 +189,27 @@ export class EstimateMatch extends Command.Service<EstimateMatch>()('skill-bench
         client.invoke(skillbenchEstimate, plan).pipe(
           Effect.match({
             onSuccess: estimate => ArenaMessage.Estimated({ estimate }),
+            onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Drafts side A's eval tasks with one model call, written as task files a person reads before estimating again. */
+export class DraftTasks extends Command.Service<DraftTasks>()('skill-bench-island/DraftTasks', {
+  args: { draft: skillbenchDraft.input },
+  success: ArenaMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ draft }) =>
+        client.invoke(skillbenchDraft, draft).pipe(
+          Effect.match({
+            onSuccess: drafted => ArenaMessage.Drafted({ skill: drafted.skill, files: drafted.written.map(each => each.file) }),
             onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
           }),
         )
@@ -603,6 +641,25 @@ const styles = {
   tilePick: css.class({ ...tileBase }),
   tileTie: css.class({ ...tileBase, color: 'fg-muted' }),
   tileNone: css.class({ ...tileBase, backgroundColor: 'bg-muted', color: 'fg-subtle' }),
+  // The live board: a run still to play is an empty slot, the one in play pulses, a graded one lands in its side's colour.
+  liveTiles: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(28px, 1fr))', gap: 0.5 }),
+  liveTileWait: css.class({ ...tileBase, height: '24px', animation: 'none', borderWidth: '1px', borderStyle: 'dashed', borderColor: 'border-strong' }),
+  liveTileOn: css.class({ ...tileBase, height: '24px', animation: 'pulse 1.2s ease-in-out infinite', borderWidth: '2px', borderStyle: 'solid' }),
+  liveTileDone: css.class({ ...tileBase, height: '24px', fontSize: '3xs', animation: 'enter 300ms cubic-bezier(0.23, 1, 0.32, 1)' }),
+  liveLanes: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'center', columnGap: 1.25, rowGap: 0.75 }),
+  liveLane: css.class({ fontSize: 'xs', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums' }),
+  // The tug of war: A pulls from the start, B from the end, the judged pairs deciding where the rope sits.
+  rope: css.class({ position: 'relative', display: 'flex', height: '14px', borderRadius: 'full', overflow: 'hidden', backgroundColor: 'bg-muted' }),
+  ropeSide: css.class({ height: '100%', transition: 'width 600ms cubic-bezier(0.23, 1, 0.32, 1)' }),
+  liveBell: css.class({
+    margin: 0,
+    textAlign: 'center',
+    fontWeight: 'semibold',
+    letterSpacing: 'display',
+    lineHeight: 'none',
+    animation: 'enter 400ms cubic-bezier(0.23, 1, 0.32, 1)',
+  }),
+  liveFoot: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   lock: css.class({
     display: 'flex',
     alignItems: 'flex-end',
@@ -684,6 +741,10 @@ const ArenaModel = Schema.Struct({
   /** The estimate of the form as it stands; any edit clears it, and with it the acceptance. */
   estimate: Schema.NullOr(MatchEstimate),
   accepted: Schema.Boolean,
+  /** The match in play, or the last one played since the server started. */
+  live: Schema.NullOr(LiveMatch),
+  /** The match the board shows: one seen in play on this page, until dismissed. A match over before the page opened is not news. */
+  liveShown: Schema.String,
 })
 type ArenaModel = typeof ArenaModel.Type
 
@@ -1511,6 +1572,204 @@ const resultOf = (model: ArenaModel, match: MatchValue) => {
 /** The stage's eyebrow: a ranked match or a dry run's practice, and the skill it is about. */
 const eyebrowOf = (match: MatchValue) => `${match.dry ? 'Practice' : 'Ranked match'} · ${match.a.skill ?? match.b.skill ?? 'no skill'}`
 
+/** The live feed of matches as arena messages: the board follows whatever plays, from this page or a shell. */
+const followLive = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(skillbenchLive, {})))).pipe(
+  Stream.map(live => ArenaMessage.LiveSeen({ live })),
+  // A view: a server without the feed shows no board.
+  Stream.catch(() => Stream.empty),
+)
+
+type LiveValue = typeof LiveMatch.Type
+
+/** A side's name on the board: the skill, or no skill. */
+const liveName = (player: string) => (player === 'none' ? 'no skill' : baseOf(player))
+
+/** One side's lane: a slot per run it plays, each graded run in its colour with its score, the one in play pulsing. */
+const liveLane = ArenaDef.fragment((h, _model: ArenaModel, input: { readonly live: LiveValue; readonly id: 'a' | 'b' }) => {
+  const { live, id } = input
+  const done = live.runs.done.filter(run => run.side === id)
+  const running = live.runs.running?.side === id ? live.runs.running : null
+  const slots = Math.max(Math.ceil(live.runs.total / 2), done.length + (running === null ? 0 : 1))
+  const waiting = slots - done.length - (running === null ? 0 : 1)
+  return [
+    h.span.class(styles.liveLane).style({ color: team[id] }).children(id.toUpperCase()),
+    h.div
+      .attr('data-arena-live-lane', id.toUpperCase())
+      .attr('aria-label', `${liveName(live[id])}: ${done.length} of ${slots} runs graded, ${done.filter(run => run.pass).length} passed`)
+      .class(styles.liveTiles)
+      .children(
+        ...done.map(run =>
+          h.span
+            .key(`${run.agent}:${run.task}#${run.attempt}`)
+            .attr('data-live-run', run.pass ? 'pass' : 'fail')
+            .attr(
+              'data-tip',
+              `${run.task} #${run.attempt}${run.agent === '' ? '' : ` on ${run.agent}`}: ${run.pass ? 'passed' : 'failed'}, score ${run.score.toFixed(2)}`,
+            )
+            .class(styles.liveTileDone)
+            .style(
+              run.pass
+                ? { backgroundColor: team[id], color: onTeam }
+                : { backgroundColor: tint(team[id], 14), color: 'var(--notre-color-fg-muted)', textDecoration: 'line-through' },
+            )
+            .children(run.score.toFixed(1)),
+        ),
+        running === null
+          ? []
+          : h.span
+              .key('running')
+              .attr('data-live-run', 'running')
+              .attr('data-tip', `${running.task} #${running.attempt}${running.agent === '' ? '' : ` on ${running.agent}`}: playing now`)
+              .class(styles.liveTileOn)
+              .style({ borderColor: team[id], backgroundColor: tint(team[id], 18) }),
+        ...Array.from({ length: Math.max(0, waiting) }, (_, index) => h.span.key(`wait-${index}`).attr('data-live-run', 'wait').class(styles.liveTileWait)),
+      ),
+  ]
+})
+
+/** A side's plate on the board: crest, name, runs passed so far and the mean grade of those graded, as the score. */
+const livePlate = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly id: 'a' | 'b' }) => {
+  const { live, id } = input
+  const done = live.runs.done.filter(run => run.side === id)
+  const mean = done.length === 0 ? null : done.reduce((total, run) => total + run.score, 0) / done.length
+  const other = live.runs.done.filter(run => run.side !== id)
+  const otherMean = other.length === 0 ? null : other.reduce((total, run) => total + run.score, 0) / other.length
+  const ahead = mean !== null && (otherMean === null || mean > otherMean)
+  return h.div
+    .attr('data-arena-live-side', id.toUpperCase())
+    .class(id === 'a' ? styles.plateA : styles.plateB)
+    .children(
+      h.span.class(id === 'a' ? styles.stripA : styles.stripB).style({ backgroundColor: team[id] }),
+      hexagon(h, model, { text: crestOf(model, live[id]), colour: team[id] }),
+      h.span
+        .class(styles.plateWho)
+        .children(
+          h.span.class(styles.plateName).children(liveName(live[id])),
+          h.span.class(styles.plateFacts).children(`${done.filter(run => run.pass).length}/${done.length} passed`),
+        ),
+      h.span
+        .class(styles.plateScore)
+        .attr('data-tip', 'Score so far, 0 to 1: the mean grade of its graded runs')
+        .style({ fontSize: 'clamp(28px, 6vw, 40px)', color: ahead ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)' })
+        .children(mean === null ? '–' : mean.toFixed(2)),
+    )
+})
+
+/** What the board says up top: where the match is, in the words of a round counter. */
+const liveStatusOf = (live: LiveValue) => {
+  const graded = live.runs.done.length
+  const judged = live.pairs.done.length
+  switch (live.phase) {
+    case 'playing':
+      return { word: 'Live', eyebrow: `Run ${Math.min(graded + 1, live.runs.total)} of ${live.runs.total}`, dot: pending }
+    case 'judging':
+      return { word: 'Judging', eyebrow: `Pair ${Math.min(judged + 1, live.pairs.total)} of ${live.pairs.total}`, dot: pending }
+    case 'done':
+      return { word: 'Final', eyebrow: `${graded} runs · ${judged} judged pairs`, dot: 'var(--notre-color-success)' }
+    case 'failed':
+      return { word: 'Stopped', eyebrow: `${graded} of ${live.runs.total} runs graded`, dot: 'var(--notre-color-danger)' }
+  }
+}
+
+/** The bell once the match is over: who won, no clear winner, or that it stopped; nothing while it plays. */
+const liveBellOf = (live: LiveValue): { readonly text: string; readonly ink: string } | null => {
+  if (live.phase === 'failed') return { text: 'Match stopped', ink: 'var(--notre-color-danger-ink)' }
+  if (live.phase !== 'done') return null
+  if (live.verdict === 'a' || live.verdict === 'b') return { text: `${liveName(live[live.verdict])} wins`, ink: team[live.verdict] }
+  return { text: 'No clear winner', ink: 'var(--notre-color-fg)' }
+}
+
+/**
+ * The live board: the match in play drawn as it happens. Each side's runs fill their lane as they are graded, the one in
+ * play pulsing; then the judge's picks pull a rope between the sides; then the bell, with the result.
+ */
+const liveBoard = ArenaDef.fragment((h, model: ArenaModel, live: LiveValue) => {
+  const status = liveStatusOf(live)
+  const points = (id: 'a' | 'b') => live.pairs.done.reduce((total, pair) => total + (pair.winner === id ? 1 : pair.winner === 'tie' ? 0.5 : 0), 0)
+  const judged = live.pairs.done.filter(pair => pair.winner !== null).length
+  const aShare = judged === 0 ? 0.5 : points('a') / judged
+  const bell = liveBellOf(live)
+  return h.article
+    .attr('data-arena-live', live.phase)
+    .attr('aria-live', 'polite')
+    .attr('aria-label', 'Live match')
+    .class(styles.stage)
+    .style({
+      background: `radial-gradient(60% 90% at 0% 30%, ${tint(team.a, 10)}, transparent 70%), radial-gradient(60% 90% at 100% 30%, ${tint(team.b, 8)}, transparent 70%), var(--notre-color-bg-raised)`,
+    })
+    .children(
+      h.div.class(styles.stageBar).children(
+        h.span.attr('data-arena-live-round', '').class(styles.eyebrow).children(status.eyebrow),
+        h.span
+          .attr('data-arena-live-status', live.phase)
+          .class(styles.status)
+          .style({ backgroundColor: tint(status.dot, 14), color: 'var(--notre-color-fg)' })
+          .children(
+            h.span
+              .class(styles.statusDot)
+              .attr('aria-hidden', 'true')
+              .style({
+                backgroundColor: status.dot,
+                animation: live.phase === 'playing' || live.phase === 'judging' ? 'pulse 1.2s ease-in-out infinite' : 'none',
+              }),
+            status.word,
+          ),
+      ),
+      bell === null
+        ? []
+        : h.p
+            .attr('data-arena-live-bell', live.verdict ?? live.phase)
+            .class(styles.liveBell)
+            .style({ color: bell.ink, fontSize: 'clamp(26px, 6vw, 36px)' })
+            .children(bell.text),
+      h.div
+        .class(styles.versus)
+        .children(
+          livePlate(h, model, { live, id: 'a' }),
+          h.span.class(styles.vs).attr('aria-hidden', 'true').children(h.span.class(styles.vsText).children('VS')),
+          livePlate(h, model, { live, id: 'b' }),
+        ),
+      h.div.children(
+        h.div.class(styles.stageLabel).children(h.span.children('Runs'), h.span.children(`${live.runs.done.length} / ${live.runs.total} graded`)),
+        h.div.class(styles.liveLanes).children(...liveLane(h, model, { live, id: 'a' }), ...liveLane(h, model, { live, id: 'b' })),
+      ),
+      live.pairs.total === 0
+        ? []
+        : h.div.children(
+            h.div
+              .class(styles.stageLabel)
+              .children(
+                h.span.children('Judge'),
+                h.span
+                  .attr('data-arena-live-tally', '')
+                  .children(`A ${points('a')} · B ${points('b')} · ${live.pairs.done.length} / ${live.pairs.total} pairs`),
+              ),
+            h.div
+              .attr('data-arena-rope', aShare.toFixed(2))
+              .attr('role', 'img')
+              .attr('aria-label', `Judge: A ${points('a')}, B ${points('b')} of ${live.pairs.done.length} pairs`)
+              .class(styles.rope)
+              .children(
+                h.span.class(styles.ropeSide).style({ width: `${(aShare * 100).toFixed(1)}%`, backgroundColor: judged === 0 ? 'transparent' : team.a }),
+                h.span.class(styles.ropeSide).style({ width: `${((1 - aShare) * 100).toFixed(1)}%`, backgroundColor: judged === 0 ? 'transparent' : team.b }),
+              ),
+          ),
+      live.phase === 'done' || live.phase === 'failed'
+        ? h.div
+            .class(styles.liveFoot)
+            .children(
+              h.span.attr('data-arena-live-summary', '').class(styles.caption).children(live.summary),
+              h.button
+                .attr('type', 'button')
+                .attr('data-arena-live-dismiss', '')
+                .class(buttonClasses.secondarySm)
+                .on('click', ArenaMessage.DismissedLive())
+                .children('Dismiss'),
+            )
+        : [],
+    )
+})
+
 const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
   const checks = checksOf(match)
   const banner = bannerOf(match)
@@ -1977,6 +2236,17 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
                 : [],
             ),
       form.error === '' ? [] : PanelParts.error(h, { message: form.error, id: 'arena-form-error' }),
+      // The one refusal a person cannot fix in this form: the skill has no tasks yet. One model call drafts them.
+      form.error.includes('no eval task names')
+        ? h.button
+            .attr('type', 'button')
+            .attr('data-arena-draft', '')
+            .attr('disabled', form.phase !== 'idle' ? '' : undefined)
+            .class(`${buttonClasses.secondary} ${styles.formAction}`)
+            .on('click', ArenaMessage.AskedDraft())
+            .children(form.phase === 'drafting' ? 'Drafting tasks…' : 'Draft tasks with the judge (one model call)')
+        : [],
+      form.note === '' ? [] : h.p.attr('role', 'status').attr('data-arena-drafted', '').class(styles.formNote).children(form.note),
     )
 })
 
@@ -2201,6 +2471,8 @@ export const ArenaNoDeps = ArenaDef.make({
       routes: null,
       estimate: null,
       accepted: false,
+      live: null,
+      liveShown: '',
     }).run(LoadArena.make()),
   update: {
     // A fresh load reads the pooled board, so the tabs go back to every agent.
@@ -2252,7 +2524,21 @@ export const ArenaNoDeps = ArenaDef.make({
       const plan = NewMatch.plan($.model.form)
       if (typeof plan === 'string') return $.evolve({ form: { ...$.model.form, error: plan } })
 
-      return $.evolve({ form: { ...$.model.form, phase: 'estimating', error: '' } }).run(EstimateMatch.make({ plan }))
+      return $.evolve({ form: { ...$.model.form, phase: 'estimating', error: '', note: '' } }).run(EstimateMatch.make({ plan }))
+    },
+    AskedDraft: $ => {
+      const draft = NewMatch.draft($.model.form)
+      if (typeof draft === 'string') return $.evolve({ form: { ...$.model.form, error: draft } })
+
+      return $.evolve({ form: { ...$.model.form, phase: 'drafting' } }).run(DraftTasks.make({ draft }))
+    },
+    Drafted: ($, { skill, files }) => {
+      const folder = files[0]?.replace(/\/[^/]*$/, '') ?? ''
+      const note =
+        files.length === 0
+          ? `Nothing drafted for ${skill}: every task file already exists.`
+          : `Drafted ${TextKit.plural({ count: files.length, one: 'task file' })} for ${skill} in ${folder}: read them, then estimate again.`
+      return $.evolve({ form: { ...$.model.form, phase: 'idle', error: '', note } })
     },
     Estimated: ($, { estimate }) => $.evolve({ estimate, accepted: false, form: { ...$.model.form, phase: 'idle' } }),
     ToggledAccept: $ => $.evolve({ accepted: !$.model.accepted }),
@@ -2268,7 +2554,18 @@ export const ArenaNoDeps = ArenaDef.make({
     },
     Played: ($, { match }) => $.evolve({ match, estimate: null, accepted: false, form: { ...$.model.form, open: false, phase: 'idle' } }).run(LoadArena.make()),
     FormFailed: ($, { message }) => $.evolve({ form: { ...$.model.form, phase: 'idle', error: message } }),
+    LiveSeen: ($, { live }) => {
+      const before = $.model.live
+      const playing = live !== null && (live.phase === 'playing' || live.phase === 'judging')
+      const next = $.evolve({ live, liveShown: playing ? live.key : $.model.liveShown })
+      // The bell: a match this page watched just ended, so its card and the board read it (one started from a shell too).
+      const ended = live !== null && live.phase === 'done' && before !== null && before.key === live.key && before.phase !== 'done'
+
+      return ended ? next.run(LoadArena.make()) : next
+    },
+    DismissedLive: $ => $.evolve({ liveShown: '' }),
   },
+  subscriptions: () => [Subscription.make('live', followLive)],
   view: (h, model) =>
     h.section
       .attr('id', 'skill-arena')
@@ -2289,6 +2586,7 @@ export const ArenaNoDeps = ArenaDef.make({
               .children(model.form.open ? 'Close' : 'New match'),
           ],
         }),
+        model.live !== null && model.live.key === model.liveShown ? liveBoard(h, model, model.live) : [],
         model.form.open ? newMatch(h, model) : [],
         model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'arena-error' }),
         !model.loaded
@@ -2313,7 +2611,7 @@ export const ArenaNoDeps = ArenaDef.make({
 
 /** Skill arena on Effect UI: its reads go through the page's connection. */
 export const Arena = ArenaNoDeps.pipe(
-  Component.provide([LoadArena.layer, LoadBoard.layer, OpenMatch.layer, ReadRoutes.layer, EstimateMatch.layer, PlayMatch.layer]),
+  Component.provide([LoadArena.layer, LoadBoard.layer, OpenMatch.layer, ReadRoutes.layer, EstimateMatch.layer, DraftTasks.layer, PlayMatch.layer]),
 )
 
 export default { component: Arena, events: IslandEvents } satisfies IslandModule

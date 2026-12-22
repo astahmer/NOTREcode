@@ -2,13 +2,24 @@
 import { Component } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { ModelPicker } from '@notrecode/models/ui/picker'
 import { IslandEvents } from '@notrecode/web-plugin'
-import type { Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
+import type { LiveMatch, Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
 import type { EvalRoutes } from '@notrecode/evals/contracts'
-import { ArenaMessage, ArenaNoDeps, EstimateMatch, LoadArena, LoadBoard, OpenMatch, PlayMatch, ReadRoutes, RememberLineup } from '../src/ui/arena.ts'
+import {
+  ArenaMessage,
+  ArenaNoDeps,
+  DraftTasks,
+  EstimateMatch,
+  LoadArena,
+  LoadBoard,
+  OpenMatch,
+  PlayMatch,
+  ReadRoutes,
+  RememberLineup,
+} from '../src/ui/arena.ts'
 
 /**
  * The Skill arena: the open match as a fight card (two corners, the verdict, the tale of the tape as mirrored bars, the
@@ -117,6 +128,29 @@ const applied = (pick: { readonly agent?: string; readonly model: string; readon
     input: { agent: pick.agent ?? '', model: pick.model, effort: '', account: pick.account ?? '', accountName: pick.account ?? '' },
   })
 const quote = { tasks: ['notes'], runs: 6, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] }
+
+/** A match in play on the live board: A has two runs graded, B one, and B's second plays now. */
+const playing: LiveMatch = {
+  key: 'live-1',
+  startedAt: 1,
+  a: 'release-notes@aaaaaaaa',
+  b: 'none',
+  agents: [''],
+  phase: 'playing',
+  runs: {
+    total: 6,
+    done: [
+      { task: 'notes', side: 'a', agent: '', attempt: 1, pass: true, score: 0.9 },
+      { task: 'notes', side: 'b', agent: '', attempt: 1, pass: false, score: 0.3 },
+      { task: 'notes', side: 'a', agent: '', attempt: 2, pass: true, score: 0.7 },
+    ],
+    running: { task: 'notes', side: 'b', agent: '', attempt: 2 },
+  },
+  pairs: { total: 0, done: [] },
+  matchId: null,
+  verdict: null,
+  summary: '',
+}
 
 describe('Skill arena on Effect UI', () => {
   it.effect('scene: the latest match reads as a fight card: corners, verdict, tale of the tape, gauges and rounds, then the leaderboard', () =>
@@ -455,6 +489,52 @@ describe('Skill arena on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a skill with no eval task offers a draft on the judge’s route, then says where the files went', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .expectExact(ReadRoutes.make())
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
+        .expect(Locator.attr('data-arena-draft', ''))
+        .toBeAbsent()
+        .type(Locator.attr('data-arena-side-input', 'A'), 'replicate-best')
+        .click(Locator.attr('data-arena-estimate', ''))
+        .expectExact(
+          EstimateMatch.make({
+            plan: {
+              a: { skill: 'replicate-best' },
+              b: 'none',
+              repeats: 3,
+              mode: 'inline',
+              budgetMicros: 1_000_000,
+              account: 'claude-main',
+              model: 'claude-sonnet-5-5',
+              judge: { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
+            },
+          }),
+        )
+        .resolve(EstimateMatch, ArenaMessage.FormFailed({ message: 'no eval task names the skill replicate-best' }))
+        .click(Locator.attr('data-arena-draft', ''))
+        .expectExact(
+          DraftTasks.make({ draft: { source: { skill: 'replicate-best' }, model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 } }),
+        )
+        .expect(Locator.attr('data-arena-draft', ''))
+        .toHaveText('Drafting tasks…')
+        .resolve(
+          DraftTasks,
+          ArenaMessage.Drafted({
+            skill: 'replicate-best',
+            files: ['/home/me/evals/skill-replicate-best-a.eval.json', '/home/me/evals/skill-replicate-best-b.eval.json'],
+          }),
+        )
+        .expect(Locator.attr('data-arena-drafted', ''))
+        .toHaveText('Drafted 2 task files for replicate-best in /home/me/evals: read them, then estimate again.')
+        .expect(Locator.attr('data-arena-draft', ''))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: New match adds a second agent on another account and a judge from another family, and sends them as lists', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
@@ -609,6 +689,69 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-seat', 'judge-1'))
         .toHaveAttribute('data-arena-seat-route', 'claude-sonnet-5-5 · claude-main')
       s.childEmit(ModelPicker, 'skill-arena-judge-1:subscription:claude-main:claude-sonnet-5-5', asked).emitted(asked)
+    }),
+  )
+
+  it.effect('scene: a match in play shows on the live board: runs land in their lane, the judge pulls the rope, then the bell', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      assert.deepStrictEqual([...s.subscriptions], ['live'], 'one feed follows the match in play')
+      const judging: LiveMatch = {
+        ...playing,
+        phase: 'judging',
+        runs: {
+          total: 4,
+          done: [...playing.runs.done, { task: 'notes', side: 'b', agent: '', attempt: 2, pass: true, score: 0.5 }],
+          running: null,
+        },
+        pairs: { total: 2, done: [{ task: 'notes', agent: '', attempt: 1, winner: 'a', aScore: 0.9, bScore: 0.3 }] },
+      }
+      const done: LiveMatch = {
+        ...judging,
+        phase: 'done',
+        pairs: { ...judging.pairs, done: [...judging.pairs.done, { task: 'notes', agent: '', attempt: 2, winner: 'tie', aScore: 0.7, bScore: 0.5 }] },
+        matchId: 'match-e1',
+        verdict: 'a',
+        summary: 'release-notes@aaaaaaaa wins.',
+      }
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .subscription('live', ArenaMessage.LiveSeen({ live: { ...done, key: 'live-0' } }))
+        .expect(Locator.attr('data-arena-live'))
+        .toBeAbsent()
+        .subscription('live', ArenaMessage.LiveSeen({ live: playing }))
+        .expect(Locator.attr('data-arena-live', 'playing'))
+        .toExist()
+        .expect(Locator.attr('data-arena-live-round', ''))
+        .toHaveText('Run 4 of 6')
+        .expect(Locator.attr('data-arena-live-side', 'A'))
+        .toHaveText(/release-notes.*2\/2 passed.*0\.80/)
+        .expect(Locator.attr('data-arena-live-side', 'B'))
+        .toHaveText(/no skill.*0\/1 passed.*0\.30/)
+        .expect(Locator.attr('data-arena-live-lane', 'A'))
+        .toHaveAttribute('aria-label', 'release-notes: 2 of 3 runs graded, 2 passed')
+        .expect(Locator.attr('data-live-run', 'running'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-live-run', 'wait'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-arena-rope'))
+        .toBeAbsent()
+        .subscription('live', ArenaMessage.LiveSeen({ live: judging }))
+        .expect(Locator.attr('data-arena-live-round', ''))
+        .toHaveText('Pair 2 of 2')
+        .expect(Locator.attr('data-arena-rope', '1.00'))
+        .toExist()
+        .expect(Locator.attr('data-arena-live-tally', ''))
+        .toHaveText('A 1 · B 0 · 1 / 2 pairs')
+        .subscription('live', ArenaMessage.LiveSeen({ live: done }))
+        .expectExact(LoadArena.make())
+        .resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .expect(Locator.attr('data-arena-live-bell', 'a'))
+        .toHaveText('release-notes wins')
+        .expect(Locator.attr('data-arena-rope', '0.75'))
+        .toExist()
+        .click(Locator.attr('data-arena-live-dismiss', ''))
+        .expect(Locator.attr('data-arena-live'))
+        .toBeAbsent()
     }),
   )
 })

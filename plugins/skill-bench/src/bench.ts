@@ -1,10 +1,21 @@
-import { type EvalConfig, type EvalResult, evalsAsk, evalsEstimate, evalsRoutes, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
+import {
+  type EvalConfig,
+  type EvalResult,
+  evalsAsk,
+  evalsEstimate,
+  evalsProgress,
+  evalsRoutes,
+  evalsRun,
+  evalsTasks,
+  type EvalTask,
+} from '@notrecode/evals/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { skillsGet } from '@notrecode/skills/contracts'
-import { Clock, Effect, type FileSystem, Option, type Path, Random, Schema } from 'effect'
+import { Clock, Effect, Fiber, type FileSystem, Option, type Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import {
+  type LiveMatch,
   type Match,
   type PairVerdict,
   type Side,
@@ -102,6 +113,8 @@ interface BenchServices {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly store: ReturnType<typeof makeStore>
+  /** The match in play, or the last one played, for skillbench.live. */
+  readonly live: SubscriptionRef.SubscriptionRef<LiveMatch | null>
 }
 
 /**
@@ -363,7 +376,58 @@ export const makeBench = (services: BenchServices) => {
         hint: 'Show the estimate (`notre skill-bench estimate …`) and accept its total, or play fewer tasks or repeats.',
       })
 
-    const ran = yield* kernel.invoke(evalsRun, { ...prepared.evalPlan, acceptTotalMicros: shown.evalMicros }).pipe(Effect.mapError(fromEval))
+    // The live board: each config label is one side on one agent, so a graded run lands on its side of the board.
+    const startedAt = yield* Clock.currentTimeMillis
+    const key = `live-${startedAt.toString(36)}-${(yield* Random.nextIntBetween(0, 36 ** 4)).toString(36)}`
+    const seatOf = new Map(prepared.lineup.flatMap(agent => (['a', 'b'] as const).map(side => [agent.config(side), { side, agent: agent.label }] as const)))
+    const placed = <T extends { readonly config: string }>(row: T) => {
+      const seat = seatOf.get(row.config)
+      return seat === undefined ? [] : [{ ...row, ...seat }]
+    }
+    const setLive = (change: (current: LiveMatch) => LiveMatch) =>
+      SubscriptionRef.update(services.live, current => (current === null || current.key !== key ? current : change(current)))
+    yield* SubscriptionRef.set(services.live, {
+      key,
+      startedAt,
+      a: playerId(prepared.a),
+      b: playerId(prepared.b),
+      agents: prepared.lineup.map(agent => agent.label),
+      phase: 'playing',
+      runs: { total: shown.runs, done: [], running: null },
+      pairs: { total: 0, done: [] },
+      matchId: null,
+      verdict: null,
+      summary: '',
+    })
+    const follower = yield* kernel.stream(evalsProgress, { key }).pipe(
+      Stream.runForEach(progress =>
+        progress === null
+          ? Effect.void
+          : setLive(current => ({
+              ...current,
+              runs: {
+                total: progress.total,
+                done: progress.done.flatMap(row =>
+                  placed(row).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
+                ),
+                running:
+                  progress.running === null
+                    ? null
+                    : (placed(progress.running).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt }))[0] ?? null),
+              },
+            })),
+      ),
+      // The board is a view: a feed that breaks leaves the match playing.
+      Effect.ignore,
+      Effect.forkChild,
+    )
+    const failed = (message: string) => setLive(current => ({ ...current, phase: 'failed', summary: message }))
+
+    const ran = yield* kernel.invoke(evalsRun, { ...prepared.evalPlan, acceptTotalMicros: shown.evalMicros, progressKey: key }).pipe(
+      Effect.mapError(fromEval),
+      Effect.ensuring(Fiber.interrupt(follower)),
+      Effect.tapError(error => failed(error.message)),
+    )
     const byCell = (label: string) => new Map(ran.results.filter(row => row.config === label).map(row => [`${row.task}#${row.attempt}`, row] as const))
     const tasks = new Map(prepared.chosen.map(task => [task.id, task] as const))
 
@@ -397,6 +461,18 @@ export const makeBench = (services: BenchServices) => {
         return bRow === undefined || task === undefined || isTrigger(task) ? [] : [{ agent: agent.label, task, aRow, bRow }]
       })
     })
+    yield* setLive(current => ({
+      ...current,
+      phase: 'judging',
+      runs: {
+        total: ran.results.length,
+        done: ran.results.flatMap(row =>
+          placed(row).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
+        ),
+        running: null,
+      },
+      pairs: { total: paired.length, done: [] },
+    }))
     const pairs = yield* Effect.forEach(paired, ({ agent, task, aRow, bRow }) =>
       Effect.gen(function* () {
         const base = { agent, task: task.id, attempt: aRow.attempt, aScore: aRow.score, bScore: bRow.score }
@@ -468,7 +544,20 @@ export const makeBench = (services: BenchServices) => {
           reason,
           votes,
         } satisfies PairVerdict
-      }),
+      }).pipe(
+        Effect.tap(verdict =>
+          setLive(current => ({
+            ...current,
+            pairs: {
+              ...current.pairs,
+              done: [
+                ...current.pairs.done,
+                { task: verdict.task, agent: verdict.agent, attempt: verdict.attempt, winner: verdict.winner, aScore: verdict.aScore, bScore: verdict.bScore },
+              ],
+            },
+          })),
+        ),
+      ),
     )
 
     // The score difference, the win rate and the verdict of some pairs: every pair, or one agent's.
@@ -598,6 +687,7 @@ export const makeBench = (services: BenchServices) => {
       summary,
     }
     yield* store.record(match)
+    yield* setLive(current => ({ ...current, phase: 'done', matchId: match.id, verdict, summary }))
 
     return match
   })

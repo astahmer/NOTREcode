@@ -1,6 +1,6 @@
 import type { EvalRoutes } from '@notrecode/evals/contracts'
 import { Schema } from 'effect'
-import type { skillbenchEstimate, Side } from '../contracts.ts'
+import type { skillbenchDraft, skillbenchEstimate, Side } from '../contracts.ts'
 
 /**
  * The arena's New match form as data: who plays, where the agents and the judges run (each a subscription account and
@@ -33,12 +33,15 @@ export const MatchForm = Schema.Struct({
   judges: Schema.Array(MatchRoute),
   /** The hard budget of one API run, in dollars as typed. */
   capDollars: Schema.String,
-  phase: Schema.Literals(['idle', 'estimating', 'running']),
+  phase: Schema.Literals(['idle', 'estimating', 'drafting', 'running']),
   error: Schema.String,
+  /** What the last draft wrote, for the person to read before estimating again. */
+  note: Schema.String,
 })
 export type MatchForm = typeof MatchForm.Type
 
 type Plan = typeof skillbenchEstimate.input.Type
+type Draft = typeof skillbenchDraft.input.Type
 
 /** The routes a person plays with, as this browser keeps them between matches. */
 export const Lineup = Schema.Struct({ agents: Schema.Array(MatchRoute), judged: Schema.Boolean, judges: Schema.Array(MatchRoute) })
@@ -82,6 +85,7 @@ export class NewMatch {
     capDollars: '0.50',
     phase: 'idle',
     error: '',
+    note: '',
   }
 
   /** A fresh route for a role: a subscription first when there is one, since it spends no dollars; else the first available API model. */
@@ -160,6 +164,21 @@ export class NewMatch {
     if (value === 'none') return 'none'
 
     return value.startsWith('/') ? { dir: value } : { skill: value }
+  }
+
+  /**
+   * The draft of side A's eval tasks the form can ask for, or what it lacks: drafting is one model call on the first
+   * judge's route, since a judge is already a claude or codex account, or a priced API model.
+   */
+  static readonly draft = (form: MatchForm): Draft | string => {
+    const source = NewMatch.side(form.a)
+    if (source === null || source === 'none') return 'Name the skill for side A: an installed skill or an absolute folder path.'
+    const [judge] = form.judges
+    if (judge === undefined || judge.model === '' || (judge.via === 'subscription' && judge.account === ''))
+      return 'Pick the judge’s account and model: it drafts the tasks.'
+    return judge.via === 'subscription'
+      ? { source, model: judge.model, account: judge.account, budgetMicros: quotaBudgetMicros }
+      : { source, model: judge.model, budgetMicros: judgeBudgetMicros }
   }
 
   /** The plan the form asks for, or what it still lacks, in a sentence a person can act on. */

@@ -40,7 +40,13 @@ const readDraft = (answer: string) => {
   return start === -1 || end < start ? Option.none() : Schema.decodeUnknownOption(Schema.fromJsonString(Drafted))(answer.slice(start, end + 1))
 }
 const decodeTask = Schema.decodeUnknownExit(EvalTask)
-const decodeWhere = Schema.decodeUnknownEffect(Schema.Struct({ home: Schema.String, project: Schema.NullOr(Schema.String) }))
+const decodeWhere = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    home: Schema.String,
+    project: Schema.NullOr(Schema.String),
+    trust: Schema.optionalKey(Schema.NullOr(Schema.Struct({ status: Schema.String }))),
+  }),
+)
 
 /** Room for a dozen drafted tasks with their rubrics; a reasoning model thinks from the same cap. */
 const maxOutputTokens = 12_000
@@ -114,8 +120,9 @@ export const makeDraft = (services: {
     const triggerCount = input.triggers ?? 3
 
     const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.flatMap(decodeWhere), Effect.option)
-    const at = Option.getOrElse(info, () => ({ home: null, project: null }))
-    const place = input.where ?? (at.project === null ? 'installation' : 'project')
+    const at = Option.getOrElse(info, () => ({ home: null, project: null, trust: null }))
+    // Evals loads a project's tasks only once it is trusted: drafting into an untrusted one would write tasks no match finds.
+    const place = input.where ?? (at.project === null || at.trust?.status !== 'trusted' ? 'installation' : 'project')
     const root = place === 'project' ? at.project : at.home
     if (root === null)
       return yield* new SkillBenchRefused({

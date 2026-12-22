@@ -106,7 +106,8 @@ export const skillbenchDraft = defineOperation({
     ),
     where: Schema.optionalKey(
       Schema.Literals(['project', 'installation']).annotate({
-        description: '`project` (`.notrecode/evals/`) or `installation` (`<home>/evals/`). Default: the project when one is open.',
+        description:
+          '`project` (`.notrecode/evals/`) or `installation` (`<home>/evals/`). Default: the project when one is open and trusted (evals loads no other project’s tasks).',
       }),
     ),
   }),
@@ -417,6 +418,59 @@ export const skillbenchLeaderboard = defineOperation({
   error: SkillBenchFailure,
 })
 
+const LiveSide = Schema.Literals(['a', 'b'])
+
+/**
+ * The match in play, or the last one played, as a live view draws it: the runs of both sides as they start and are
+ * graded, then the judge's verdict on each pair, then the result. One per installation: a second match takes its place.
+ */
+export const LiveMatch = Schema.Struct({
+  /** Which match this is: a new key is a new match. */
+  key: Schema.String,
+  startedAt: Count,
+  a: Schema.String,
+  b: Schema.String,
+  /** The agents that play, by their labels in a match. */
+  agents: Schema.Array(Schema.String),
+  /** `playing` while the runs go, `judging` while the judge compares pairs, then `done` or `failed`. */
+  phase: Schema.Literals(['playing', 'judging', 'done', 'failed']),
+  runs: Schema.Struct({
+    total: Count,
+    done: Schema.Array(
+      Schema.Struct({ task: Schema.String, side: LiveSide, agent: Schema.String, attempt: Count, pass: Schema.Boolean, score: Schema.Number }),
+    ),
+    running: Schema.NullOr(Schema.Struct({ task: Schema.String, side: LiveSide, agent: Schema.String, attempt: Count })),
+  }),
+  pairs: Schema.Struct({
+    total: Count,
+    done: Schema.Array(
+      Schema.Struct({
+        task: Schema.String,
+        agent: Schema.String,
+        attempt: Count,
+        winner: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+        aScore: Schema.Number,
+        bScore: Schema.Number,
+      }),
+    ),
+  }),
+  /** Once done: the stored match, its verdict and summary. Once failed: why, in `summary`. */
+  matchId: Schema.NullOr(Schema.String),
+  verdict: Schema.NullOr(Schema.Literals(['a', 'b', 'unclear'])),
+  summary: Schema.String,
+})
+export type LiveMatch = typeof LiveMatch.Type
+
+export const skillbenchLive = defineOperation({
+  id: 'skillbench.live',
+  kind: 'stream',
+  description:
+    'Follows the skill match in play (or the last one played since the server started): at once, then each time a run starts or is graded, a pair is judged, or the match ends; `null` before any match. What the arena’s live board draws. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.NullOr(LiveMatch),
+  error: SkillBenchFailure,
+})
+
 export const operations = [
   skillbenchLint,
   skillbenchDraft,
@@ -425,4 +479,5 @@ export const operations = [
   skillbenchMatches,
   skillbenchMatch,
   skillbenchLeaderboard,
+  skillbenchLive,
 ] as const

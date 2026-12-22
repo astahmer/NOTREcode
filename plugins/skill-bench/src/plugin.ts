@@ -2,15 +2,17 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, SubscriptionRef } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeBench } from './bench.ts'
 import {
+  type LiveMatch,
   operations,
   skillbenchDraft,
   skillbenchEstimate,
   skillbenchLeaderboard,
   skillbenchLint,
+  skillbenchLive,
   skillbenchMatch,
   skillbenchMatches,
   skillbenchRun,
@@ -34,7 +36,8 @@ export const skillBenchPlugin = () =>
       yield* migrate({ plugin: 'skill-bench', migrations })
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const bench = makeBench({ fs, path, store: makeStore(sql) })
+      const live = yield* SubscriptionRef.make<LiveMatch | null>(null)
+      const bench = makeBench({ fs, path, store: makeStore(sql), live })
       const draft = makeDraft({ fs, path, resolve: bench.resolveSource })
 
       return [
@@ -45,6 +48,7 @@ export const skillBenchPlugin = () =>
         contribute(skillbenchMatches).impl({ name: 'sqlite', strength: 'default', run: bench.matches }),
         contribute(skillbenchMatch).impl({ name: 'sqlite', strength: 'default', run: bench.match }),
         contribute(skillbenchLeaderboard).impl({ name: 'sqlite', strength: 'default', run: bench.leaderboard }),
+        contribute(skillbenchLive).impl({ name: 'memory', strength: 'default', run: () => SubscriptionRef.changes(live) }),
         exposures,
         contributeUi({ plugin: 'skill-bench', entries: [arenaPanel] }),
       ]
