@@ -115,7 +115,7 @@ const styles = {
   // 16 px before a 13 px title: a row is the quietest place a face is drawn. It sits 4 px after the state glyph, half the
   // line's gap, so the two read as one lead before the title instead of two icons taking its room (owner 2026-12-20).
   face: css.class({
-    $raw: { marginLeft: '-4px' },
+    marginInlineStart: '-4px',
     position: 'relative',
     display: 'inline-flex',
     flex: 'none',

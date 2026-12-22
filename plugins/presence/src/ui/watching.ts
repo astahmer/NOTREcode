@@ -581,7 +581,7 @@ const styles = {
     marginRight: 0.75,
     paddingInline: 0.75,
     height: '22px',
-    borderRadius: 'full',
+    borderRadius: 'sm',
     borderWidth: '1px',
     borderStyle: 'dashed',
     borderColor: 'border',

@@ -165,10 +165,6 @@
       "spawns": 0,
       "bytes": 0
     },
-    "comments list": {
-      "spawns": 0,
-      "bytes": 0
-    },
     "compositions blocks": {
       "spawns": 0,
       "bytes": 0
@@ -317,14 +313,6 @@
       "spawns": 3,
       "bytes": 4261
     },
-    "invites audit": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "invites list": {
-      "spawns": 0,
-      "bytes": 0
-    },
     "keep-awake": {
       "spawns": 0,
       "bytes": 0
@@ -342,18 +330,6 @@
       "bytes": 0
     },
     "mcp list": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "members candidates": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "members me": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "members requests": {
       "spawns": 0,
       "bytes": 0
     },
@@ -390,10 +366,6 @@
       "bytes": 0
     },
     "operations options": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "orgs list": {
       "spawns": 0,
       "bytes": 0
     },
@@ -574,10 +546,6 @@
       "bytes": 0
     },
     "skills list": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "threads access": {
       "spawns": 0,
       "bytes": 0
     },
@@ -785,10 +753,6 @@
       "spawns": 0,
       "bytes": 0
     },
-    "threads requests": {
-      "spawns": 0,
-      "bytes": 0
-    },
     "threads seen": {
       "spawns": 0,
       "bytes": 0
@@ -798,6 +762,14 @@
       "bytes": 0
     },
     "workstream proposals": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "sharing status": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presence here": {
       "spawns": 0,
       "bytes": 0
     }
@@ -939,21 +911,21 @@
     "backup preview": "the fixture cannot answer archive",
     "instructions list": "the fixture cannot answer the instructions.list operation (not registered in this boot)",
     "instructions resolve": "the fixture cannot answer the instructions.resolve operation (not registered in this boot)",
-    "invites link": "the fixture cannot answer id",
+    "invites link": "the fixture cannot answer the invites.link operation (not registered in this boot)",
     "leftovers inspect": "the fixture cannot answer ids",
     "leftovers preview": "the fixture cannot answer action, ids",
-    "members invitations": "the fixture cannot answer org",
-    "members list": "the fixture cannot answer org",
+    "members invitations": "the fixture cannot answer the members.invitations operation (not registered in this boot)",
+    "members list": "the fixture cannot answer the members.list operation (not registered in this boot)",
     "memory list": "the fixture cannot answer the memory.list operation (not registered in this boot)",
     "memory proposals": "the fixture cannot answer the memory.proposals operation (not registered in this boot)",
     "memory search": "the fixture cannot answer the memory.search operation (not registered in this boot)",
     "models limits": "the fixture cannot answer model",
     "models routes": "the fixture cannot answer routes",
     "notifications route": "the fixture cannot answer kind",
-    "orgs get": "the fixture cannot answer org",
-    "orgs hiring get": "the fixture cannot answer org",
-    "orgs join-policy get": "the fixture cannot answer org",
-    "orgs roles list": "the fixture cannot answer org",
+    "orgs get": "the fixture cannot answer the orgs.get operation (not registered in this boot)",
+    "orgs hiring get": "the fixture cannot answer the orgs.hiring.get operation (not registered in this boot)",
+    "orgs join-policy get": "the fixture cannot answer the orgs.joinPolicy.get operation (not registered in this boot)",
+    "orgs roles list": "the fixture cannot answer the orgs.roles.list operation (not registered in this boot)",
     "participants avatar": "the fixture cannot answer hash",
     "participants resolve": "the fixture cannot answer ids",
     "plans preview-orders": "the fixture cannot answer version, title, landing, base, orders",
@@ -1030,7 +1002,18 @@
     "delegation unresolved": "the fixture cannot answer threadId",
     "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",
     "skills diff": "the fixture cannot answer name, commit",
-    "skills history": "the fixture cannot answer name"
+    "skills history": "the fixture cannot answer name",
+    "comments list": "the fixture cannot answer the comments.list operation (not registered in this boot)",
+    "invites audit": "the fixture cannot answer the invites.audit operation (not registered in this boot)",
+    "invites list": "the fixture cannot answer the invites.list operation (not registered in this boot)",
+    "invites pending": "the fixture cannot answer the invites.pending operation (not registered in this boot)",
+    "members candidates": "the fixture cannot answer the members.candidates operation (not registered in this boot)",
+    "members me": "the fixture cannot answer the members.me operation (not registered in this boot)",
+    "members requests": "the fixture cannot answer the members.requests operation (not registered in this boot)",
+    "orgs list": "the fixture cannot answer the orgs.list operation (not registered in this boot)",
+    "orgs rules list": "the fixture cannot answer the orgs.rules.list operation (not registered in this boot)",
+    "threads access": "the fixture cannot answer the threads.access operation (not registered in this boot)",
+    "threads requests": "the fixture cannot answer the threads.requests operation (not registered in this boot)"
   },
   "tolerant": {
     "installation updates": {

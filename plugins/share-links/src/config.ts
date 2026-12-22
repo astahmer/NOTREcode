@@ -1,3 +1,4 @@
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /**
@@ -42,6 +43,7 @@ export const ShareLinksOptions = Schema.Struct({
   /** The model `shareLinks.summarize` drafts with; omitted, the cheapest available model. */
   summaryModel: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))).annotate({
     description: 'The model shareLinks.summarize drafts with; omitted, the cheapest available model.',
+    [settingKindKey]: 'model',
   }),
 })
 export type ShareLinksOptions = typeof ShareLinksOptions.Type

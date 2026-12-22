@@ -1127,7 +1127,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const binding = found !== undefined && mine(on)(found) ? found : undefined
           if (binding === undefined && press.moved === true)
             return reply(
-              'This button was posted by the NOTREcode server that held this conversation before it moved here; that server is offline, so nothing changed. Ask again in a message.',
+              'This button was posted by the NOTREcode server that held this chat thread before it moved here; that server is offline, so nothing changed. Ask again in a message.',
             )
           if (binding === undefined) return reply('This thread is not mirrored from notrecode.')
           if (!(yield* mayPrompt(press.authorId, binding.channel, on)))
@@ -1226,7 +1226,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (binding === undefined && command.moved === true)
             return {
               _tag: 'Reply',
-              text: 'This conversation just moved to this NOTREcode server from one that stayed offline. Post a message here first so this server takes it up, then run the command again.',
+              text: 'This chat thread just moved to this NOTREcode server from one that stayed offline. Post a message here first so this server takes it up, then run the command again.',
             } as const
           if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from notrecode.' } as const
           if (!(yield* mayPrompt(command.authorId, binding.channel, on)))

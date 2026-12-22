@@ -518,7 +518,7 @@ const markedLine = (h: Html.H<PublishMessage>, line: string, spans: ReadonlyArra
     h.mark
       .class(styles.mark)
       .attr('data-redacted', span.kind)
-      .attr('title', span.kind === 'secret' ? 'A credential, replaced' : 'A home folder, shortened')
+      .attr('data-tip', span.kind === 'secret' ? 'A credential, replaced' : 'A home folder, shortened')
       .children(line.slice(span.start, span.end))
   // The type names the local function, not `h.mark`: the dev source tagger rewrites every `h.<tag>` it sees, types too.
   const parts: Array<string | ReturnType<typeof redacted>> = []
