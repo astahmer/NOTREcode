@@ -1,3 +1,4 @@
+import { completeStatement, holdUnsettled } from './open-statement.ts'
 import { ScanError, type Token, tokenize } from './scan.ts'
 import type { Ast, BinaryOperator, Diagnostic, Program, Statement } from './types.ts'
 
@@ -237,8 +238,23 @@ const errorMessage = (error: unknown): string => (error instanceof ScanError || 
  */
 export const maxProgramLength = 40_000
 
-/** Parses a program: one statement per line (a statement spans lines while a bracket is open). Never throws. */
-export const parseProgram = (source: string): Program => {
+/** One statement read on its own, or `null` when it is not one yet. */
+const statementOf = (text: string, line: number): Statement | null => {
+  const match = STATEMENT.exec(text)
+  if (match === null) return null
+  const [, sigil, name = '', expression = ''] = match
+  try {
+    return { name, kind: sigil === '$' ? 'state' : sigil === '@' ? 'shared' : 'let', ast: parseExpression(expression), line }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Parses a program: one statement per line (a statement spans lines while a bracket is open). Never throws. `open`: the
+ * program is still being written, so its last statement counts as far as it can be read (`open-statement.ts`).
+ */
+export const parseProgram = (source: string, options: { readonly open?: boolean } = {}): Program => {
   const statements: Array<Statement> = []
   const diagnostics: Array<Diagnostic> = []
   if (source.length > maxProgramLength)
@@ -274,12 +290,19 @@ export const parseProgram = (source: string): Program => {
     }
   }
 
+  const last = options.open === true ? lines.length - 1 : -1
   lines.forEach((raw, index) => {
     if (buffer === '') start = index + 1
     buffer += (buffer === '' ? '' : '\n') + raw
     depth = depthOf(raw, depth)
-    if (depth.d <= 0 && depth.q === null) flush(true)
+    if (index !== last && depth.d <= 0 && depth.q === null) flush(true)
   })
+  if (last !== -1) {
+    const text = buffer.trim()
+    const statement = text.startsWith('//') || text.startsWith('#') ? null : completeStatement(text, candidate => statementOf(candidate, start))
+    if (statement !== null) statements.push(statement)
+    return { statements: holdUnsettled(statements, statement), cardId: cardIdOf(statements), diagnostics }
+  }
   if (buffer.trim() !== '') flush(false)
   return { statements, cardId: cardIdOf(statements), diagnostics }
 }

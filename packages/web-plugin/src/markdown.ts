@@ -324,15 +324,15 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
 
 /**
  * A named HTML comment (`<!--name …-->`): the items a plugin put in `markdown.comment:<name>`, where it stands, and
- * nothing when no plugin claims it, so the comment stays hidden as HTML keeps it. While it streams (`open`) the items
- * get an empty `text`: its body arrives whole once `-->` does, and an item is not drawn afresh on every token.
+ * nothing when no plugin claims it, so the comment stays hidden as HTML keeps it. Its `text` and `open` are live props:
+ * the item stays mounted while the body streams in and when `-->` closes it, so it can draw what has arrived.
  */
 const commentOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Comment' }>, refs: MarkdownRefs<Msg> | undefined, at: number) => {
-  const open = item.open === true
   const key = `${refs?.key ?? `comment:${item.name}`}:comment-${at}`
   const drawn = slotItems(h, {
     slot: `markdown.comment:${item.name}`,
-    params: { threadId: refs?.threadId ?? '', name: item.name, text: open ? '' : item.text, open: open ? 'true' : 'false' },
+    params: { threadId: refs?.threadId ?? '', name: item.name },
+    live: { text: item.text, open: String(item.open === true) },
     key,
   })
   return drawn.length === 0

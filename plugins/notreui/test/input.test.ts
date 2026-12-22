@@ -171,7 +171,11 @@ describe('notreui input components', () => {
         .expect(preview)
         .toHaveAttribute('data-notreui-log', '')
       const good = yield* scene(c('Input', 'Email', 'you@example.com', { type: 'email' }))
-      good.type(field, 'a@b.co').keydown(field, 'Enter').expect(preview).toHaveAttribute('data-notreui-log', log(reply('a@b.co')))
+      good
+        .type(field, 'a@b.co')
+        .keydown(field, 'Enter')
+        .expect(preview)
+        .toHaveAttribute('data-notreui-log', log(reply('a@b.co')))
     }),
   )
 

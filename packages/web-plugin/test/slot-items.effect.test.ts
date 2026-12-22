@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
+import { UiSchema } from '@effect/ui'
 import { Effect, Fiber, Schema, Stream } from 'effect'
 import { KernelClient } from '../src/client.ts'
 import { IslandEvents, type IslandModule } from '../src/island.ts'
 import { pageSlots, slotSource } from '../src/page-sources.ts'
+import { markdownNodes } from '../src/markdown.ts'
 import { slotItems } from '../src/slot-items.ts'
 import { runAsks } from '../src/shell-channel.ts'
 
@@ -19,7 +20,7 @@ const appeared = (element: Element, selector: string) =>
       observer.disconnect()
       resume(Effect.succeed(match))
     })
-    observer.observe(element, { subtree: true, childList: true })
+    observer.observe(element, { subtree: true, childList: true, attributes: true })
     return Effect.sync(() => observer.disconnect())
   })
 
@@ -104,6 +105,59 @@ describe('slotItems', () => {
       release(body)
       yield* appeared(element, '[data-slot-item="item"] [data-loaded]')
       assert.strictEqual(element.querySelector('[data-pending]'), null)
+    }),
+  )
+
+  // 2026-12-22: a card had to wait for its whole comment, because new text meant a new child, mounted afresh.
+  it.effect('keeps a comment’s item mounted while its text streams and when the comment closes', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      let mounts = 0
+      const comment: IslandModule = {
+        component: Html.component({
+          name: 'CommentBody',
+          props: Schema.Struct({ text: Schema.optionalKey(Schema.String), open: Schema.optionalKey(Schema.String) }),
+          model: Schema.Number,
+          message: Schema.Never,
+          events: IslandEvents,
+        }).make({
+          init: $ => {
+            mounts += 1
+            return $.set(mounts)
+          },
+          update: {},
+          view: h => h.p.attr('data-open', h.props.open).children(h.props.text ?? ''),
+        }),
+        events: IslandEvents,
+      }
+      pageSlots.provide({
+        ordered: slot => (slot === 'markdown.comment:card' ? [{ id: 'card' }] : []),
+        load: () => Promise.resolve(comment),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const steps = ['<!--card\na', '<!--card\na = 1', '<!--card\na = 1\n-->']
+      const Streaming = Html.component({ name: 'Streaming', model: Schema.Number, message: UiSchema.TaggedEnum({ Next: {} }) }).make({
+        init: $ => $.set(0),
+        update: { Next: $ => $.set($.model + 1) },
+        view: (h, step) =>
+          h.div.children(h.button.on('click', { _tag: 'Next' }).children('next'), ...markdownNodes<{ readonly _tag: 'Next' }>(h, steps[step] ?? '')),
+      })
+      yield* BrowserHost.mountEffect(Streaming, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
+      const drawn = yield* appeared(element, '[data-open="true"]')
+      assert.strictEqual(drawn.textContent, 'a')
+      const next = element.querySelector('button')
+      next?.click()
+      next?.click()
+      const closed = yield* appeared(element, '[data-open="false"]')
+      assert.strictEqual(closed.textContent, 'a = 1')
+      assert.strictEqual(closed, drawn, 'the same element, not a new one')
+      assert.strictEqual(mounts, 1)
     }),
   )
   // The turn's own Land lives in the timeline, whose host acts on panels and commands alone: an ask of the page must not

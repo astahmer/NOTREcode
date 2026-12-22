@@ -2,7 +2,7 @@
 readme: plugins/notreui/README.md
 ---
 
-An agent answers with an interactive card instead of a wall of text: a hidden `<!--notreui … -->` comment in an answer holds a small declarative program, and the page draws it where it stands as metrics, charts, tables, timelines or follow-up buttons. A press sets the card's own state or replies in the thread as the person; to ask the person something, an agent calls `questions.ask` instead. On by default; a port of rune-betterui (MIT) drawn with NOTREcode's own controls and theme.
+An agent answers with an interactive card instead of a wall of text: a hidden `<!--notreui … -->` comment in an answer holds a small declarative program, and the page draws it where it stands as metrics, charts, tables, timelines or follow-up buttons, filling in while the answer is still being written. A press sets the card's own state or replies in the thread as the person; to ask the person something, an agent calls `questions.ask` instead. On by default; a port of rune-betterui (MIT) drawn with NOTREcode's own controls and theme.
 
 ## Use cases
 

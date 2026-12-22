@@ -68,6 +68,8 @@ const chromeClasses = {
     borderRadius: 'lg',
     fontSize: 'sm',
   }),
+  // As tall as the actions row that takes its place, so the text under the card stays where it is.
+  buildingMore: css.class({ display: 'flex', alignItems: 'center', minHeight: '28px', fontSize: 'sm', phone: { minHeight: '44px' } }),
   // The expand dialog: the page's dialog frame at a card's reading width, a bottom sheet on a phone.
   layer: css.class({
     position: 'fixed',
@@ -198,12 +200,13 @@ const codeFallback = <M>(h: Html.H<M>, source: string): Content<M> =>
     )
 
 /**
- * Where the card will draw while its `<!--notreui` comment still streams (upstream's "Building view…"): the words
- * sweep light (`textShimmer`), a static tint under reduced motion.
+ * While the `<!--notreui` comment still streams (upstream's "Building view…"): a frame where the card will draw until
+ * its first part does (`started`), then one quiet line under what is there. The words sweep light (`textShimmer`), a
+ * static tint under reduced motion.
  */
-const building = <M>(h: Html.H<M>): Content<M> =>
+const building = <M>(h: Html.H<M>, started: boolean): Content<M> =>
   h.div
-    .class(chromeClasses.building)
+    .class(started ? chromeClasses.buildingMore : chromeClasses.building)
     .attr('data-notreui-building', '')
     .attr('role', 'status')
     .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Building view…'))
@@ -293,17 +296,19 @@ const collectSecrets = (value: Value | undefined, into: Set<string>): void => {
 }
 
 let lastSource: string | null = null
+let lastOpen = false
 let lastProgram: Program | null = null
 
 export class CardState {
   /** The `cardKey` a program is stored under: its `Card({id})` when it names one, else the first 16 hex of its sha-256. */
   static readonly key = (source: string): Effect.Effect<string> => CardKey.of(source, CardState.program(source).cardId)
 
-  /** The parsed program, parsed once per source: the view and every press evaluate the same program again. */
-  static readonly program = (source: string): Program => {
-    if (source !== lastSource || lastProgram === null) {
-      lastProgram = parseProgram(source)
+  /** The parsed program, parsed once per source: the view and every press evaluate the same program again. `open`: still being written. */
+  static readonly program = (source: string, open = false): Program => {
+    if (source !== lastSource || open !== lastOpen || lastProgram === null) {
+      lastProgram = parseProgram(source, { open })
       lastSource = source
+      lastOpen = open
     }
     return lastProgram
   }

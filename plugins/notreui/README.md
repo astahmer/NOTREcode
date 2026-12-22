@@ -28,13 +28,19 @@ string `--\>` reads as `-->`, and Copy program writes it that way.
 
 One statement per line, `name = expression`; `root` is the card. Names resolve lazily, so order does not matter. A
 line that does not parse, an unknown name or a cycle is left out and listed under the card (`2 lines left out`, each
-with its line number and why); the rest still draws. A program that draws nothing shows its code. While the comment still
-streams, a "Building view…" placeholder (a light sweep, still under reduced motion) holds the card's place; the program
-draws once `-->` arrives.
+with its line number and why); the rest still draws. A program that draws nothing shows its code.
+
+While the comment still streams, the card fills in where it stands: the statement being written is cut back to its last
+whole value (`src/lang/open-statement.ts`), so a table grows row by row and a chart point by point, over a "Building
+view…" line. A number, a name, an address, a table row or a helper call (`money(…`) waits until it is whole, and
+a computed value waits for every name it reads. A chart's own total, shares and axis follow the entries that have
+arrived. Until `-->` arrives nothing can be pressed, nothing is read or stored, and no line is reported as
+left out. A program with nothing to draw yet keeps the "Building view…" placeholder.
 
 Agents learn the language from the `notreui` skill (`skill/notreui/SKILL.md`, read on demand) and one short paragraph
 in every thread's instructions. `notreui.check` validates a program before it is sent: the components it draws, names
-outside the catalog, and every line left out.
+outside the catalog, and every line left out. The skill's Catalog section is written by hand; `test/skill-catalog.effect.test.ts`
+fails when it and the registry disagree, on a component, an alias, a tone or an icon.
 
 ## Catalog
 
@@ -118,7 +124,8 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 `test/data.test.ts`, `test/input.test.ts` (renderers through `previewOf`), `test/card.effect.test.ts` (the island on a
 real kernel: replies, locking, Change, pin, copy), `test/card-closed.effect.test.ts` (Closed, with the real threads
 plugin), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
-`test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).
+`test/streaming.effect.test.ts` (every cut of the 52 programs, and one card from the first characters to its stored
+state), `test/skill-catalog.effect.test.ts` (the skill against the registry), `test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).
 
 Captures from the running app: `artifacts/live-notreui-*` (a dashboard, dark and light, desktop and a 390 px
 phone) and `artifacts/showcase-*` (revenue, traffic, deploy, table, calendar, phone).

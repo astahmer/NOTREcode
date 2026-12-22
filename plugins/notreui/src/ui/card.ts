@@ -20,7 +20,7 @@ import {
 import { runAction, writeBinding } from '../lang/actions.ts'
 import { Coerce } from '../lang/coerce.ts'
 import { evaluateProgram } from '../lang/evaluate.ts'
-import type { ActionEffect, ActionValue, Evaluation, ProgramState, Value } from '../lang/types.ts'
+import type { ActionEffect, ActionValue, Evaluation, Program, ProgramState, Value } from '../lang/types.ts'
 import { CardChrome, CardState } from './card-chrome.ts'
 import { renderValue } from './render.ts'
 
@@ -29,10 +29,10 @@ const { actionsRow, answeredStrip, building, classes: chromeClasses, closedNote,
 
 /**
  * A hidden `<!--notreui … -->` comment drawn as its card (`markdown.comment:notreui`), the island upstream's `init.js`
- * was for Rune. The Markdown renderer passes `{ threadId, name, text, open }`: while `open` (the comment still streams)
- * the card is a "Building view…" placeholder and reads nothing; once `-->` arrives the card is stored under its `cardKey` in that
- * thread (`id:<Card id>` or `hash:<16 hex sha-256 of the program>`), so the same program in the same thread is the same
- * card across reloads and pages.
+ * was for Rune. The Markdown renderer passes `{ threadId, name }`, and the comment's `text` and `open` as props that change
+ * while the reply streams. While `open` the card draws what has arrived, locked, over a "Building view…" line, and calls
+ * nothing; once `-->` arrives the same card is stored under its `cardKey` in that thread (`id:<Card id>` or
+ * `hash:<16 hex sha-256 of the program>`), so the same program in the same thread is the same card across reloads and pages.
  *
  * - **State.** Read once with `notreui.state.get`; every bound field and every action re-evaluates the program locally
  *   and writes the new state with `notreui.state.put`, naming the revision it read. Writes run one at a time (a burst
@@ -51,7 +51,8 @@ const { actionsRow, answeredStrip, building, classes: chromeClasses, closedNote,
 const Stored = Schema.NullOr(CardStateSchema)
 
 export const CardMessage = UiSchema.TaggedEnum({
-  Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String, building: Schema.Boolean },
+  /** The whole program is here, and this is the key it is stored under. */
+  Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String },
   Loaded: { state: CardStateSchema, savedId: Schema.NullOr(Schema.String) },
   /** Whether a message the person wrote after this card closed it, from `notreui.closed.watch`. */
   ClosedChanged: { closed: Schema.Boolean },
@@ -86,8 +87,6 @@ const CardModel = Schema.Struct({
   /** The state the card draws: the last one stored, with this page's unsaved changes on top. `null` until read. */
   state: Stored,
   loading: Schema.Boolean,
-  /** The comment is still streaming: the card draws its placeholder until the program arrives whole. */
-  building: Schema.Boolean,
   /** A write is in flight; `dirty` means the page changed again since it left, so another write follows. */
   saving: Schema.Boolean,
   dirty: Schema.Boolean,
@@ -123,22 +122,6 @@ const evaluationOf = (model: CardModel): Evaluation => {
 const isClosed = (model: CardModel): boolean => model.closed && (model.state?.answered.length ?? 0) === 0
 
 // ---------------------------------------------------------------- commands
-
-class Configure extends Command.Service<Configure>()('notreui/CardConfigure', { args: {}, success: CardMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const params = yield* IslandParams
-
-      return () => {
-        const source = params['text'] ?? ''
-        const threadId = params['threadId'] ?? ''
-        if (params['open'] === 'true') return Effect.succeed(CardMessage.Configured({ source, threadId, cardKey: '', building: true }))
-
-        return Effect.map(CardState.key(source), cardKey => CardMessage.Configured({ source, threadId, cardKey, building: false }))
-      }
-    }),
-  )
-}
 
 class LoadState extends Command.Service<LoadState>()('notreui/CardLoad', {
   args: { threadId: Schema.String, cardKey: Schema.String, source: Schema.String },
@@ -364,29 +347,47 @@ const press = (model: CardModel, input: { readonly action: ActionValue | null; r
 
 // ---------------------------------------------------------------- component
 
-const CardDef = Html.component({ name: 'NotreUiCard', model: CardModel, message: CardMessage, events: IslandEvents })
+/** The comment as the Markdown renderer hands it over, changing while the reply streams (`markdown.comment:notreui`). */
+const CardProps = Schema.Struct({ text: Schema.optionalKey(Schema.String), open: Schema.optionalKey(Schema.String) })
+
+const CardDef = Html.component({ name: 'NotreUiCard', props: CardProps, model: CardModel, message: CardMessage, events: IslandEvents })
 
 /** The card itself, drawn through the catalog with this island as its host; `path` keeps the expand copy's state apart. */
-const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evaluation: Evaluation; readonly path: string }) => {
+const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evaluation: Evaluation; readonly program: Program; readonly path: string }) => {
   const stored = model.state ?? fresh(model.threadId, model.cardKey)
   const drawn = renderValue<CardMessage>(
     {
       h,
       // Until the stored state is read the card draws its starting values, but a press could not name a revision yet.
-      locked: stored.locked || isClosed(model) || (model.loading && model.threadId !== ''),
+      locked: stored.locked || isClosed(model) || model.loading,
       answered: stored.answered,
       ui: key => model.ui[key],
       setUi: (key, value) => CardMessage.SetUi({ key, value }),
       act: act => CardMessage.Act({ action: act.action === null ? null : { ...act.action }, fallback: act.fallback ?? null, label: act.label ?? null }),
       bind: (binding, value) => CardMessage.Bind({ binding: { ...binding }, value }),
       copy: text => CardMessage.CopyRequested({ text }),
-      effects: action => runAction(CardState.program(model.source), input.evaluation.state, action).effects,
+      effects: action => runAction(input.program, input.evaluation.state, action).effects,
     },
     input.evaluation.root,
     input.path,
   )
   return drawn.length === 0 ? [codeFallback(h, model.source)] : drawn
 })
+
+/** The key of a program that arrived whole, in the thread the card stands in. */
+const configured = ([source]: readonly [string]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      const cardKey = yield* CardState.key(source)
+
+      return CardMessage.Configured({ source, threadId: params['threadId'] ?? '', cardKey })
+    }),
+  )
+
+/** What the card draws of `source`: the state it holds for that program, or its starting values until that is read. */
+const modelFor = (model: CardModel, source: string): CardModel =>
+  model.cardKey !== '' && model.source === source ? model : { ...model, source, state: null, loading: true, closed: false, error: '' }
 
 /**
  * Whether this card is closed, as the thread's closed list changes. `replay`: a card drawn after the page's shared
@@ -414,7 +415,6 @@ export const NotreUiCard = CardDef.make({
       cardKey: '',
       state: null,
       loading: true,
-      building: false,
       saving: false,
       dirty: false,
       replying: false,
@@ -425,17 +425,19 @@ export const NotreUiCard = CardDef.make({
       expanded: false,
       status: '',
       error: '',
-    }).run(Configure.make()),
+    }),
   subscriptions: $ => [
+    $.props.open !== 'true' && Subscription.make('program', [$.props.text ?? ''] as const, configured),
     $.model.threadId !== '' && $.model.cardKey !== '' && Subscription.make('closed', [$.model.threadId, $.model.cardKey] as const, watchClosed),
   ],
   update: {
-    Configured: ($, { source, threadId, cardKey, building }) =>
-      building
-        ? $.set({ ...$.model, source, threadId, cardKey, building, loading: false })
-        : threadId === ''
-          ? $.set({ ...$.model, source, threadId, cardKey, loading: false, state: fresh(threadId, cardKey) })
-          : $.set({ ...$.model, source, threadId, cardKey }).run(LoadState.make({ threadId, cardKey, source })),
+    Configured: ($, { source, threadId, cardKey }) => {
+      // Tabs switched and rows opened while the program streamed (`ui`) stay as they are.
+      const model = { ...modelFor($.model, source), threadId, cardKey }
+      return threadId === ''
+        ? $.set({ ...model, loading: false, state: fresh(threadId, cardKey) })
+        : $.set(model).run(LoadState.make({ threadId, cardKey, source }))
+    },
     Loaded: ($, { state, savedId }) => $.set({ ...$.model, state, savedId, loading: false, error: '' }),
     ClosedChanged: ($, { closed }) => $.set({ ...$.model, closed }),
     LoadFailed: ($, { message }) =>
@@ -495,8 +497,19 @@ export const NotreUiCard = CardDef.make({
       what === '' ? $.set($.model) : $.set({ ...$.model, status: ok ? what : '', error: ok ? $.model.error : 'The clipboard is not available on this page.' }),
     Opened: $ => $.set($.model),
   },
-  view: (h, model) => {
-    if (model.building) return h.section.class(chromeClasses.island).attr('data-notreui-card-island', '').children(building(h))
+  view: (h, held) => {
+    const model = modelFor(held, h.props.text ?? '')
+    if (h.props.open === 'true') {
+      const program = CardState.program(model.source, true)
+      const evaluation = evaluateProgram(program, fresh('', ''))
+      const started = CardState.draws(evaluation.root)
+      return h.section
+        .class(chromeClasses.island)
+        .attr('data-notreui-card-island', '')
+        .attr('aria-busy', 'true')
+        .children(started && h.div.class(chromeClasses.body).children(...cardBody(h, model, { evaluation, program, path: 'root' })), building(h, started))
+    }
+    const program = CardState.program(model.source)
     const evaluation = evaluationOf(model)
     const stored = model.state ?? fresh(model.threadId, model.cardKey)
     const draws = CardState.draws(evaluation.root)
@@ -512,7 +525,7 @@ export const NotreUiCard = CardDef.make({
       .attr('data-notreui-closed', String(closed))
       .attr('aria-busy', String(model.loading || model.saving || model.replying))
       .children(
-        h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, path: 'root' }) : [codeFallback(h, model.source)])),
+        h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, program, path: 'root' }) : [codeFallback(h, model.source)])),
         strip(),
         diagnosticsDisclosure(h, evaluation.diagnostics),
         errorLine(h, model.error),
@@ -528,7 +541,7 @@ export const NotreUiCard = CardDef.make({
             open: model.expanded,
             title: titleOf(evaluation.root),
             close: CardMessage.Collapse(),
-            body: () => [...cardBody(h, model, { evaluation, path: 'root' }), strip()],
+            body: () => [...cardBody(h, model, { evaluation, program, path: 'root' }), strip()],
           }),
       )
   },
@@ -536,7 +549,7 @@ export const NotreUiCard = CardDef.make({
 
 export default {
   component: NotreUiCard.pipe(
-    Component.provide([Configure.layer, LoadState.layer, PutState.layer, SendReply.layer, Pin.layer, Unpin.layer, CopyText.layer, OpenUrl.layer], {
+    Component.provide([LoadState.layer, PutState.layer, SendReply.layer, Pin.layer, Unpin.layer, CopyText.layer, OpenUrl.layer], {
       local: true,
     }),
   ),

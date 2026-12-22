@@ -19,8 +19,8 @@ import type { UiContribution, uiContributions } from './ui-contribution.ts'
  * and a span no item claims stays code. `markdown.code:<language>` draws a closed fenced block
  * of that language (`mermaid`) in place of its code: the item gets `{ threadId, language, text }`, and a block no item
  * claims stays code. `markdown.comment:<name>` draws a block-level `<!--name ... -->` comment, which the reply never
- * shows as text: the item gets `{ threadId, name, text, open }`, `open` `'true'` while the closing `-->` has not arrived,
- * and a comment no item claims stays hidden. `timeline.part:<kind>` draws a message's `Extension`
+ * shows as text: the item gets `{ threadId, name }` and, as props that change while the reply streams, `{ text, open }`,
+ * `open` `'true'` while the closing `-->` has not arrived; a comment no item claims stays hidden. `timeline.part:<kind>` draws a message's `Extension`
  * part of that kind in place of the message's text: the item gets `{ threadId, messageId, at, data }`, `data` the part's
  * JSON as text.
  */
@@ -192,8 +192,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'markdown.comment:<name>',
-    params: ['threadId', 'name', 'text', 'open'],
-    what: "A block-level `<!--name …-->` HTML comment in a reply, drawn where it stands: `open` is `'true'` while its `-->` is still streaming. A comment no item claims stays hidden.",
+    params: ['threadId', 'name'],
+    what: "A block-level `<!--name …-->` HTML comment in a reply, drawn where it stands. Its body comes as the component's props, `text` and `open` (`'true'` while its `-->` is still streaming), which change as it streams. A comment no item claims stays hidden.",
   },
   {
     name: 'setting.control:<kind>',

@@ -110,8 +110,10 @@ const mount = (kernel: KernelShape, params: { readonly threadId: string; readonl
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),
       created => Effect.sync(() => created.remove()),
     )
-    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ ...params, name: 'notreui', open: 'false' }))]))
-    yield* BrowserHost.mountEffect(island, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, clientOf(kernel)))
+    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ threadId: params.threadId, name: 'notreui' }))]))
+    yield* BrowserHost.mountEffect(island, { text: params.text, open: 'false' }, element, { head: false }).pipe(
+      Effect.provideService(KernelClient, clientOf(kernel)),
+    )
     // Loaded: the stored state was read, so presses are live.
     yield* settled(element, () => element.querySelector('[data-notreui-card-island]')?.getAttribute('aria-busy') === 'false')
 
@@ -239,7 +241,10 @@ describe('the notreui card island', () => {
     const root = {
       _tag: 'Component',
       name: 'Card',
-      args: ['Sign in', [{ _tag: 'Component', name: 'Input', args: ['PIN', { _tag: 'Binding', name: 'pin', scope: 'card', value: '' }, '', { type: 'Password' }] }]],
+      args: [
+        'Sign in',
+        [{ _tag: 'Component', name: 'Input', args: ['PIN', { _tag: 'Binding', name: 'pin', scope: 'card', value: '' }, '', { type: 'Password' }] }],
+      ],
     } as const
     assert.deepStrictEqual(CardState.secrets(root as never), ['pin'])
     assert.deepStrictEqual(CardState.withoutSecrets({ pin: '1234', name: 'Ada' }, ['pin']), { name: 'Ada' })

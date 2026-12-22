@@ -73,6 +73,12 @@ export const slotItems = <Msg, R = never>(
   options: {
     readonly slot: string
     readonly params: Readonly<Record<string, string>>
+    /**
+     * Input that changes while the item is drawn (a comment's text as it streams), handed over as the component's props:
+     * other `params` are another child, mounted afresh, while new props update the one on screen. An item reads them from
+     * `props` of its own, each optional, and one that declares none ignores them.
+     */
+    readonly live?: Readonly<Record<string, string>>
     readonly key: string
     /** Draw only the item with this id (a host that chose one item, such as a settings field's control). */
     readonly only?: string | undefined
@@ -97,7 +103,7 @@ export const slotItems = <Msg, R = never>(
         options.params,
       )(h, {
         key,
-        props: {},
+        props: options.live ?? {},
         // What an item emits is decoded before the host sees it: an event it does not know is dropped. An ask of the page
         // (`RunAsked`) is not the host's to drop: the item asks something the answer outlives it for (a turn's Land, whose
         // row may go before the person answers), so it goes to the page, which asks and runs it.

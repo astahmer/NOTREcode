@@ -751,10 +751,9 @@ describe('a fenced code block plugins extend', () => {
       claimed.expect(Locator.attr('data-markdown-comment', 'notreui')).toHaveCount(1)
       claimed.expect(Locator.attr('data-slot-item', 'notreui.card')).toHaveCount(1)
       claimed.expect(Locator.attr('data-markdown-comment', 'other')).toBeAbsent()
-      assert.deepInclude(asked, { slot: 'markdown.comment:notreui', params: { threadId: 't1', name: 'notreui', text: 'card "Hi"', open: 'false' } })
+      assert.deepInclude(asked, { slot: 'markdown.comment:notreui', params: { threadId: 't1', name: 'notreui' } })
       const streaming = yield* HtmlScene.make(CodeProse, { source: 'Here.\n\n<!--notreui\ncard "Hi' })
       streaming.expect(Locator.attr('data-markdown-comment', 'notreui')).toHaveCount(1)
-      assert.deepInclude(asked, { slot: 'markdown.comment:notreui', params: { threadId: 't1', name: 'notreui', text: '', open: 'true' } })
     }).pipe(Effect.scoped),
   )
 

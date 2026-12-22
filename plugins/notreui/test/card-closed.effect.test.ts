@@ -78,8 +78,10 @@ const mount = (kernel: KernelShape, params: { readonly threadId: string; readonl
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),
       created => Effect.sync(() => created.remove()),
     )
-    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ ...params, name: 'notreui', open: 'false' }))]))
-    yield* BrowserHost.mountEffect(island, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, clientOf(kernel)))
+    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ threadId: params.threadId, name: 'notreui' }))]))
+    yield* BrowserHost.mountEffect(island, { text: params.text, open: 'false' }, element, { head: false }).pipe(
+      Effect.provideService(KernelClient, clientOf(kernel)),
+    )
     yield* settled(element, 'the stored state', () => element.querySelector('[data-notreui-card-island]')?.getAttribute('aria-busy') === 'false')
 
     return element

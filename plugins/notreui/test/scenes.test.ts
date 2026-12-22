@@ -11,7 +11,7 @@ import { evaluateProgram } from '../src/lang/evaluate.ts'
 import { parseProgram } from '../src/lang/parse.ts'
 import card from '../src/ui/card.ts'
 import saved from '../src/ui/saved.ts'
-import scenes, { paramsOf, programs } from '../ui/scenes.ts'
+import scenes, { programs, propsOf } from '../ui/scenes.ts'
 
 /**
  * The card's scenes (`plugins/notreui/ui/scenes.ts`): every scene's comment holds a real program, and the real card island
@@ -39,11 +39,11 @@ const mountScene = (id: string, island: 'card' | 'saved' = 'card', asked: Array<
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),
       created => Effect.sync(() => created.remove()),
     )
-    const params = IslandParams.of({ threadId: 't1', ...paramsOf(id) })
+    const params = IslandParams.of({ threadId: 't1', name: 'notreui' })
     const client = KernelClient.of(kernel.client)
     // Each island is mounted on its own: a union of the two components would not type as one mountable component.
     if (island === 'card')
-      yield* BrowserHost.mountEffect(card.component.pipe(Component.provide([Layer.succeed(IslandParams, params)])), {}, element, { head: false }).pipe(
+      yield* BrowserHost.mountEffect(card.component.pipe(Component.provide([Layer.succeed(IslandParams, params)])), propsOf(id), element, { head: false }).pipe(
         Effect.provideService(KernelClient, client),
       )
     else yield* BrowserHost.mountEffect(saved.component, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, client))
@@ -79,6 +79,8 @@ describe('the notreui scenes', () => {
   it('declares the entry states, the answered checkpoint, and a phone viewport', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/notreui/ui/scenes.ts', scenes }]), [
       'notreui-building',
+      'notreui-building-partial',
+      'notreui-building-partial-phone',
       'notreui-empty',
       'notreui-error',
       'notreui-loading',
@@ -93,9 +95,11 @@ describe('the notreui scenes', () => {
     assert.deepStrictEqual(Object.keys(programs).sort(), cardScenes.sort())
   })
 
-  it('hands every scene but the empty and error ones a program with no line left out', () => {
+  it('hands every scene but the empty, building and error ones a program with no line left out', () => {
     for (const [id, source] of Object.entries(programs)) {
       const evaluation = evaluateProgram(parseProgram(source), { card: { vars: {}, initials: {} }, shared: { vars: {}, initials: {} } })
+      // Cut in the middle of a line on purpose; the test below reads what it draws.
+      if (id.startsWith('notreui-building')) continue
       if (id === 'notreui-error') assert.isAbove(evaluation.diagnostics.length, 0, id)
       else assert.deepStrictEqual(evaluation.diagnostics, [], id)
     }
@@ -120,6 +124,21 @@ describe('the notreui scenes', () => {
       assert.strictEqual(element.querySelector('[data-notreui-building]')?.getAttribute('role'), 'status')
       assert.isNotNull(element.querySelector('[data-notreui-building] [data-shimmer]'))
       assert.isNull(element.querySelector('[data-notreui-actions]'))
+      assert.deepStrictEqual(asked, [])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('building-partial: the parts that have arrived draw, locked, with nothing left out named and nothing read', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const { element } = yield* mountScene('notreui-building-partial', 'card', asked)
+      yield* settled(element, () => element.querySelector('[data-notreui-building]') !== null)
+      for (const drawn of ['Weekly revenue', '$48,210', 'Headphones', 'Building view…']) assert.include(element.textContent, drawn)
+      assert.isNotNull(element.querySelector('svg title'))
+      assert.strictEqual(element.querySelectorAll('tbody tr').length > 0, true)
+      assert.notInclude(element.textContent, '13,400')
+      assert.strictEqual(busy(element), 'true')
+      for (const absent of ['[data-notreui-actions]', '[data-notreui-diagnostics]', '[data-notreui-fallback]']) assert.isNull(element.querySelector(absent))
       assert.deepStrictEqual(asked, [])
     }).pipe(Effect.scoped),
   )

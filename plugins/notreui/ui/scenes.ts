@@ -2,19 +2,21 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * One hidden `<!--notreui … -->` comment as the timeline draws it (`plugins/notreui/src/ui/card.ts`): a comment still
- * streaming (the "Building view…" placeholder), an empty program, the card waiting on its stored state, a program with
+ * streaming (the "Building view…" placeholder, then the parts that have arrived), an empty program, the card waiting on its stored state, a program with
  * lines left out, a dashboard (metrics, chart, table) on a desktop and on a phone, and a card whose button already replied
- * once, locked until Change (also on a phone). The viewer hands each card scene the params `paramsOf` gives
+ * once, locked until Change (also on a phone). The viewer hands each card scene the props `propsOf` gives
  * (`apps/web/sandbox/islands.ts`); every card scene but the loading and building ones answers the card's two reads.
  * The `notreui-saved` scenes draw the Saved cards panel (`src/ui/saved.ts`) instead, on a desktop and on a phone.
  */
 
 /**
  * The comment body each scene's card is handed, as the Markdown renderer passes it (`markdown.comment:notreui`): a
- * comment still streaming is handed no text yet.
+ * comment still streaming is handed what has arrived of it.
  */
 export const programs = {
   'notreui-building': '',
+  'notreui-building-partial': partial(),
+  'notreui-building-partial-phone': partial(),
   'notreui-empty': '',
   'notreui-loading': dashboard(),
   'notreui-error': [
@@ -30,11 +32,10 @@ export const programs = {
 } satisfies Readonly<Record<string, string>>
 
 /** The scenes whose comment has not closed yet: the renderer hands their card `open: 'true'`. */
-const streaming = new Set(['notreui-building'])
+const streaming = new Set(['notreui-building', 'notreui-building-partial', 'notreui-building-partial-phone'])
 
-/** The params `scene`'s card is handed besides its thread; an id with no program (the Saved cards scenes) gets an empty one. */
-export const paramsOf = (scene: string) => ({
-  name: 'notreui',
+/** The props `scene`'s card is handed, its comment; an id with no program (the Saved cards scenes) gets an empty one. */
+export const propsOf = (scene: string) => ({
   text: new Map<string, string>(Object.entries(programs)).get(scene) ?? '',
   open: String(streaming.has(scene)),
 })
@@ -55,6 +56,12 @@ function dashboard(): string {
     'top = Table(["Product", "Units", "Revenue"], [["Headphones", 412, money(16480, "$")], ["Speakers", 268, money(13400, "$")], ["Chargers", 604, money(7248, "$")]])',
     'next = Suggestions(["Why did Friday spike?", "Compare with November"])',
   ].join('\n')
+}
+
+/** The dashboard as it streams, cut in the middle of its table's second row. */
+function partial(): string {
+  const whole = dashboard()
+  return whole.slice(0, whole.indexOf('money(13400') + 'money(13'.length)
 }
 
 /** The card's stored state as `notreui.state.get` answers it: a card nobody touched, or one answered once. */
@@ -107,6 +114,20 @@ export default defineScenes({
       label: 'The comment still streams: a "Building view…" placeholder where the card will draw',
       state: 'loading',
       viewport: 'desktop',
+      fixtures: [],
+    },
+    {
+      id: 'notreui-building-partial',
+      label: 'The comment still streams: the parts that have arrived draw, over a "Building view…" line',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [],
+    },
+    {
+      id: 'notreui-building-partial-phone',
+      label: 'The comment still streams, on a phone',
+      state: 'loading',
+      viewport: 'phone',
       fixtures: [],
     },
     { id: 'notreui-empty', label: 'An empty notreui comment shows its (empty) program', state: 'empty', viewport: 'desktop', fixtures: reads() },

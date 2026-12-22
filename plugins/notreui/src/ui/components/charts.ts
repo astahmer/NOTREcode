@@ -268,8 +268,16 @@ const field = (record: Record_, ...names: ReadonlyArray<string>): Value | undefi
   return undefined
 }
 
-/** `[label, value]` rows from the shapes a model writes: a map, pairs, `{label, value}` maps or plain items. */
+/**
+ * `[label, value]` rows from the shapes a model writes: a map, pairs, `{label, value}` maps or plain items. Labels with no
+ * value among them are no data: a chart leaves them out rather than draw each at 0.
+ */
 const pairsOf = (data: Value | undefined): ReadonlyArray<Pair> => {
+  const pairs = rowsOf(data)
+  return pairs.some(pair => pair.raw !== null) ? pairs : []
+}
+
+const rowsOf = (data: Value | undefined): ReadonlyArray<Pair> => {
   const d = unbind(data)
   if (isOptions(d)) return Object.keys(d).map(key => ({ label: key, value: number(d[key]), raw: unbind(d[key]), extra: null }))
   return list(d).flatMap((item): ReadonlyArray<Pair> => {
@@ -1248,7 +1256,8 @@ const levelOf = (args: ReadonlyArray<Value>): Level | null => {
   const label = typeof first === 'string' && a.length > 1 && !/^[\s\d.,%+-]+$/.test(first) ? first : null
   const labelled = label !== null
   const rest = labelled ? a.slice(1) : a
-  if (rest.length === 0 || rest[0] === null || typeof rest[0] === 'object') return null
+  // Words alone (`Progress("Upload")`) name a level without giving it: nothing to draw, not 0 %.
+  if (rest.length === 0 || rest[0] === null || typeof rest[0] === 'object' || (typeof rest[0] === 'string' && !/\d/u.test(rest[0]))) return null
   const pct = percentOf(rest[0])
   const valueText =
     rest[1] === undefined || rest[1] === null || (toneNamed(rest[1]) !== null && rest[2] === undefined) ? `${formatNumber(pct)}%` : text(rest[1])

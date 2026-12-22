@@ -4,7 +4,7 @@
     {
       "id": "notreui-cards",
       "title": "Read a hidden notreui comment as an interactive card",
-      "summary": "A hidden <!--notreui … --> comment in an answer draws its program as a card where it stands, through a 102-name catalog (layout, content, metrics, SVG charts, tables, forms, choices, wizards, kanban) in the design tokens; broken lines are left out and listed under the card, a program that draws nothing shows its code, a comment still streaming shows a Building view… placeholder, and with the plugin off the comment stays hidden.",
+      "summary": "A hidden <!--notreui … --> comment in an answer draws its program as a card where it stands, through a 96-name catalog (layout, content, metrics, SVG charts, tables, fields and buttons, kanban) in the design tokens; broken lines are left out and listed under the card, a program that draws nothing shows its code, a comment still streaming fills in part by part and shows a number only once it is whole, and with the plugin off the comment stays hidden.",
       "surfaces": ["web"],
       "operations": ["notreui.state.get", "notreui.saved.list"],
       "settings": [],
@@ -32,7 +32,17 @@
         {
           "kind": "scene",
           "file": "plugins/notreui/test/scenes.test.ts",
-          "test": "building: a comment still streaming draws the placeholder and reads nothing"
+          "test": "building-partial: the parts that have arrived draw, locked, with nothing left out named and nothing read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreui/test/streaming.effect.test.ts",
+          "test": "grows in place, reads nothing until the comment closes, then takes presses on the same card"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreui/test/streaming.effect.test.ts",
+          "test": "never shows a figure nobody wrote: a helper or a sum waits until it is whole"
         },
         {
           "kind": "screenshot",
@@ -42,14 +52,14 @@
       ],
       "evidence": {
         "web": {
-          "scenes": ["notreui-populated", "notreui-phone", "notreui-error"],
+          "scenes": ["notreui-populated", "notreui-phone", "notreui-error", "notreui-building-partial", "notreui-building-partial-phone"],
           "screenshots": [
             "plugins/notreui/artifacts/scene-notreui-populated-1280-dark.webp",
             "plugins/notreui/artifacts/scene-notreui-phone-390-dark.webp",
             "plugins/notreui/artifacts/live-notreui-dash-light-desktop.webp",
             "plugins/notreui/artifacts/live-notreui-dash-dark-phone.webp",
-            "plugins/notreui/artifacts/live-notreui-choice-light-desktop.webp",
-            "plugins/notreui/artifacts/live-notreui-choice-dark-phone.webp"
+            "plugins/notreui/artifacts/scene-notreui-building-partial-1280-dark.webp",
+            "plugins/notreui/artifacts/scene-notreui-building-partial-phone-390-dark.webp"
           ],
           "recordings": []
         }
@@ -58,7 +68,7 @@
     {
       "id": "notreui-replies",
       "title": "Answer a card: state that persists, replies that lock until Change",
-      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Once the person writes their own message, a card nobody answered closes: read-only, with a muted Closed note; a card's own reply closes nothing. Forms and wizards validate before they send; a password is never replied, stored or pinned.",
+      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Once the person writes their own message, a card nobody answered closes: read-only, with a muted Closed note; a card's own reply closes nothing. Fields validate before they send; a password is never replied, stored or pinned.",
       "surfaces": ["web"],
       "operations": ["notreui.state.get", "notreui.state.put", "notreui.closed.watch"],
       "settings": [],
@@ -81,12 +91,12 @@
         {
           "kind": "unit",
           "file": "plugins/notreui/test/input.test.ts",
-          "test": "a wizard blocks Next on a bad field, goes back and forth, and the last step submits"
+          "test": "an unbound email field refuses a bad address on Enter and replies a valid one"
         },
         {
           "kind": "scene",
           "file": "plugins/notreui/test/scenes.test.ts",
-          "test": "answered: the choice is locked, its pick named in the strip, and Change is offered"
+          "test": "answered: the card is locked, the pressed button named in the strip, and Change is offered"
         },
         {
           "kind": "screenshot",
@@ -96,12 +106,10 @@
       ],
       "evidence": {
         "web": {
-          "scenes": ["notreui-populated-answered", "notreui-phone-answered", "notreui-populated-wizard"],
+          "scenes": ["notreui-populated-answered", "notreui-phone-answered"],
           "screenshots": [
             "plugins/notreui/artifacts/scene-notreui-populated-answered-1280-dark.webp",
-            "plugins/notreui/artifacts/scene-notreui-phone-answered-390-dark.webp",
-            "plugins/notreui/artifacts/scene-notreui-populated-wizard-1280-dark.webp",
-            "plugins/notreui/artifacts/live-notreui-choice-answered-desktop-dark.webp"
+            "plugins/notreui/artifacts/scene-notreui-phone-answered-390-dark.webp"
           ],
           "recordings": []
         }
@@ -166,6 +174,11 @@
           "kind": "unit",
           "file": "plugins/notreui/test/store.test.ts",
           "test": "teaches only programs that check clean"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notreui/test/skill-catalog.effect.test.ts",
+          "test": "shows a signature for every component the registry draws, and for nothing else"
         },
         {
           "kind": "cli",

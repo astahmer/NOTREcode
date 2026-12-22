@@ -389,9 +389,7 @@ const Select: Renderer = (ctx, args) => {
   const base = ctx.path
   const answer = lastAnswer(ctx)
   const value =
-    spec.binding !== null
-      ? text(spec.binding.value)
-      : uiText(ctx, `${base}:v`) || (spec.options.some(option => option.value === answer) ? answer : '')
+    spec.binding !== null ? text(spec.binding.value) : uiText(ctx, `${base}:v`) || (spec.options.some(option => option.value === answer) ? answer : '')
   const error = Forms.validateValue(value, spec.rules)
   const shown = error !== '' && Forms.errorShown(ctx.ui, base) ? error : ''
   const id = domId(base)

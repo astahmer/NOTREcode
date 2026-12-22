@@ -820,16 +820,13 @@ const drawn = {
           })
         }
         // The comment each scene's card holds (`plugins/notreui/ui/scenes.ts`), as the Markdown renderer hands it.
-        const [module, declared] = yield* Effect.all([
-          loading(() => import('@notrecode/notreui/ui/card')),
-          loading(() => import('@notrecode/notreui/scenes')),
-        ])
+        const [module, declared] = yield* Effect.all([loading(() => import('@notrecode/notreui/ui/card')), loading(() => import('@notrecode/notreui/scenes'))])
         yield* mountIsland({
           component: module.default.component,
           events: module.default.events,
-          props: {},
+          props: declared.propsOf(scene),
           element,
-          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, ...declared.paramsOf(scene) })),
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, name: 'notreui' })),
           onEvent: () => {},
         })
       }),

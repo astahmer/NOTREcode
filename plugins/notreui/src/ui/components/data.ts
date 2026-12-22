@@ -333,12 +333,12 @@ const productOf = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
     const n = Math.max(0, Math.min(5, number(ratingRaw)))
     rating = `${stars(n)} ${formatNumber(n)}`
     ratingLabel = `Rated ${formatNumber(n)} out of 5`
-  } else if (Chart.isList(ratingRaw)) {
+  } else if (Chart.isList(ratingRaw) && ratingRaw.length > 0) {
     const n = Math.max(0, Math.min(5, number(ratingRaw[0])))
     const reviews = text(unbind(ratingRaw[1]))
     rating = `${stars(n)} ${formatNumber(n)}${reviews === '' ? '' : ` (${reviews} reviews)`}`
     ratingLabel = `Rated ${formatNumber(n)} out of 5${reviews === '' ? '' : `, ${reviews} reviews`}`
-  } else if (ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== '') rating = text(ratingRaw)
+  } else if (ratingRaw !== null && ratingRaw !== undefined && ratingRaw !== '' && !Chart.isList(ratingRaw)) rating = text(ratingRaw)
   const actionRaw = actionArg === undefined ? opts['action'] : actionArg
   const action = unbind(actionRaw)
   let actionNode: ReadonlyArray<Node<M> | string> = []
