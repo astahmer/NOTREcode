@@ -138,7 +138,7 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
         const spec = options.pin?.version === undefined || tarballUrl.test(npm.spec) ? npm.spec : `${packageName(npm.spec)}@${options.pin.version}`
         const packed = yield* runCommand({
           command: 'npm',
-          args: ['pack', spec, '--json', '--pack-destination', options.stage],
+          args: ['pack', spec, '--ignore-scripts', '--json', '--pack-destination', options.stage],
           cwd: options.stage,
           hint: npmHint,
         })

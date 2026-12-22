@@ -196,4 +196,28 @@ describe('plugin manager, install sources', () => {
     // Spawns git five times and npm twice, and boots three runtimes.
     60_000,
   )
+
+  it.live(
+    'reading an npm package runs none of its scripts: nobody has agreed to the plugin yet',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* outside
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = path.join(dirs.sources, 'scripted')
+        const ran = path.join(dirs.root, 'ran')
+        yield* fs.makeDirectory(directory)
+        yield* fs.writeFileString(
+          path.join(directory, 'package.json'),
+          JSON.stringify({ name: 'scripted', version: '1.0.0', scripts: { prepack: `echo ran > ${JSON.stringify(ran)}` } }),
+        )
+
+        const fetched = yield* Sources.fetchSource({ source: { _tag: 'Npm', spec: directory }, stage: dirs.home })
+
+        assert.deepStrictEqual(fetched.resolved, { version: '1.0.0' })
+        assert.isFalse(yield* fs.exists(ran))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // Spawns npm once.
+    30_000,
+  )
 })
