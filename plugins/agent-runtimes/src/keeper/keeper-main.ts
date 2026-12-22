@@ -26,9 +26,11 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
 import {
   decodeClientFrame,
+  encodeKeeperEnd,
   encodeKeeperFrame,
   encodeKeeperRecord,
   encodeSpoolEntry,
+  type KeeperEnd,
   type KeeperFrame,
   KeeperSpec,
   type SpoolEntry,
@@ -211,6 +213,37 @@ const program = Effect.gen(function* () {
     })
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
+  /** The server pid (from its `Hello`) whose frame ended this keeper's CLI; the end log names it. */
+  let killBy: number | undefined
+  let endInputBy: number | undefined
+  let doneBy: number | undefined
+  /** The timer that closed a warm session's stdin when its idle reap fired, for the end log. */
+  let idleCause: 'idle' | 'background-pin' | undefined
+  const senderOf = (cause: KeeperEnd['cause']) => {
+    switch (cause) {
+      case 'kill':
+        return killBy
+      case 'end-input':
+        return endInputBy
+      case 'done':
+        return doneBy
+      default:
+        return undefined
+    }
+  }
+  const logEnd = (end: { readonly cause: KeeperEnd['cause'] }) =>
+    Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const by = senderOf(end.cause)
+      yield* fs.writeFileString(
+        spec.record.replace(/\.json$/u, '.end.jsonl'),
+        `${encodeKeeperEnd({ runId: spec.runId, keeper: process.pid, cause: end.cause, ...(by === undefined ? {} : { by }), at })}\n`,
+        { flag: 'a', mode: 0o600 },
+      )
+    }).pipe(
+      Effect.catchCause(cause => Effect.logWarning('the keeper could not write its end log', { cause: String(cause) })),
+      Effect.ignore,
+    )
   /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
   const current = yield* SubscriptionRef.make(0)
   const attached = yield* Ref.make(0)
@@ -230,7 +263,9 @@ const program = Effect.gen(function* () {
         )
         const hello = decodeClientFrame(yield* Queue.take(frames).pipe(Effect.timeout('5 seconds')))
         if (Option.isNone(hello) || hello.value._tag !== 'Hello' || hello.value.token !== token) return
-        const controls = hello.value.control !== false
+        const helloFrame = hello.value
+        const caller = helloFrame.pid
+        const controls = helloFrame.control !== false
         const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
         yield* Ref.update(attached, count => count + 1)
         yield* Effect.addFinalizer(() =>
@@ -263,8 +298,12 @@ const program = Effect.gen(function* () {
               yield* Deferred.succeed(launch, undefined)
             }
             if (frame._tag === 'Write' && newest) yield* toCli(frame.text)
-            if (frame._tag === 'EndInput' && newest) yield* Queue.end(input)
+            if (frame._tag === 'EndInput' && newest) {
+              if (endInputBy === undefined) endInputBy = caller
+              yield* Queue.end(input)
+            }
             if (frame._tag === 'Kill') {
+              if (killBy === undefined) killBy = caller
               yield* Deferred.succeed(killed, undefined)
               const child = yield* Deferred.poll(spawned)
               if (Option.isSome(child)) {
@@ -273,11 +312,14 @@ const program = Effect.gen(function* () {
                 if (handle !== null) yield* Effect.forkDetach(stopCli(handle))
               }
             }
-            if (frame._tag === 'Done') yield* Deferred.succeed(finished, undefined)
+            if (frame._tag === 'Done') {
+              if (doneBy === undefined) doneBy = caller
+              yield* Deferred.succeed(finished, undefined)
+            }
           }
           // The server closed the connection: the session ends, so the keeper counts it gone.
         }).pipe(Effect.catchCause(() => Effect.void))
-        let sent = hello.value.after ?? lines.length
+        let sent = helloFrame.after ?? lines.length
         const sendUpTo = (count: number) =>
           Effect.gen(function* () {
             while (sent < count) {
@@ -358,7 +400,10 @@ const program = Effect.gen(function* () {
   const launched = yield* Effect.raceFirst(Effect.as(Deferred.await(launch), true), Effect.as(Deferred.await(killed), false)).pipe(
     Effect.timeoutOption(Duration.millis(spec.attachTimeoutMs)),
   )
-  if (!Option.getOrElse(launched, () => false)) return yield* leave
+  if (!Option.getOrElse(launched, () => false)) {
+    yield* logEnd({ cause: (yield* Deferred.isDone(killed)) ? 'kill' : 'never-launched' })
+    return yield* leave
+  }
   const child = yield* spawnCli.pipe(
     Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
@@ -382,8 +427,11 @@ const program = Effect.gen(function* () {
       if ((yield* Ref.get(attached)) > 0) return false
       if (yield* Deferred.isDone(ended)) return true
       const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
+      const pinned = quiet > session.backgroundPinMs
+      const reap = quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned)
+      if (reap) idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
 
-      return quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || quiet > session.backgroundPinMs)
+      return reap
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
     const how = yield* Effect.raceFirst(
       Effect.as(idle, 'idle' as const),
@@ -394,6 +442,9 @@ const program = Effect.gen(function* () {
       const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
       if (Option.isNone(closed)) yield* stopCli(child)
     }
+    if (how === 'killed') yield* logEnd({ cause: 'kill' })
+    else if (idleCause !== undefined) yield* logEnd({ cause: idleCause })
+    else yield* logEnd({ cause: endInputBy === undefined ? 'cli-exit' : 'end-input' })
     if (how === 'killed' || (yield* Ref.get(acked)) >= lines.length) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
     return yield* leave
   }
@@ -411,6 +462,9 @@ const program = Effect.gen(function* () {
     Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
   ])
   if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) yield* stopCli(child)
+  if (outcome === 'killed') yield* logEnd({ cause: 'kill' })
+  else if (outcome === 'abandoned') yield* logEnd({ cause: 'abandoned' })
+  else yield* logEnd({ cause: endInputBy !== undefined ? 'end-input' : doneBy !== undefined ? 'done' : 'cli-exit' })
   // Only a server that stored the turn's receipt says Done: until then the spool is the turn's evidence.
   if (outcome === 'done') yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
   yield* leave

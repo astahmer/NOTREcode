@@ -1,7 +1,6 @@
 {
   ". catalog": 2,
   ". exports": 1,
-  "apps/web types": 1,
   "deploy dependencies": 3,
   "deploy exports": 8,
   "deploy types": 1,

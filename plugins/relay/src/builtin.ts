@@ -6,8 +6,8 @@ import { RelayOptions } from './config.ts'
  * links and `notre serve` holds the relay connection (`relay.serve`); a paired device gets `@default` unless its pairing
  * listed more, expanded with `exposureOf`.
  *
- * The pairing contract comes with it: this built-in is what gives an installation a way to pair, and the relay's own
- * `link` and `code` methods are the two it ships. Another method (assist's `invite`) appends its row the same way.
+ * It requires the `pairing` built-in and contributes its own `link` and `code` methods to it. Another method (assist's
+ * `invite`) appends its row the same way.
  */
 export const relayBuiltin = {
   id: 'relay',
@@ -18,7 +18,8 @@ export const relayBuiltin = {
     tags: ['remote'] as const,
     area: 'advanced' as const,
     name: 'Relay',
-    capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] as const },
+    requires: { plugins: ['pairing'] },
+    capabilities: { operations: ['devices.*', 'relay.*'], permissions: ['net'] as const },
     // Turned on, it still reaches nobody until it knows which relay to dial: Enable leads straight here. Never the first
     // run's question (owner round 37): a new installation has no relay deployed, and pairing a phone is where it matters.
     onboarding: [
@@ -42,11 +43,7 @@ export const relayBuiltin = {
   // A served installation keeps its outbound relay connection while it serves.
   serves: [{ operation: 'relay.serve', hint: 'the relay connection stopped; check plugins.builtin.relay.config.url, then restart notre serve' }],
   load: async (config: RelayOptions) => {
-    const [{ relayPlugin }, { pairingPlugin }, { exposureOf }] = await Promise.all([
-      import('./plugin.ts'),
-      import('@notrecode/pairing/plugin'),
-      import('@notrecode/runtime-contracts/exposure-groups'),
-    ])
-    return [relayPlugin({ ...config, expandExposure: exposureOf }), pairingPlugin()]
+    const [{ relayPlugin }, { exposureOf }] = await Promise.all([import('./plugin.ts'), import('@notrecode/runtime-contracts/exposure-groups')])
+    return [relayPlugin({ ...config, expandExposure: exposureOf })]
   },
 }

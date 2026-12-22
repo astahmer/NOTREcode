@@ -184,3 +184,32 @@ describe('a config written while web-app kept the paired servers', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+/** The `toolchain.*` operations left the `doctor` built-in, and their setting with them. */
+describe('a config that let toolchain upgrades run through the doctor entry', () => {
+  it.effect('moves doctor.toolchainUpgrade to the toolchain entry, and keeps the old file beside it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { doctor: { enabled: true, config: { toolchainUpgrade: true } } } } })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(config.plugins.builtin['toolchain']?.config, { toolchainUpgrade: true })
+      assert.deepStrictEqual(config.plugins.builtin['doctor'], { enabled: true })
+      const written = JSON.parse(yield* fs.readFileString(dirs.installationFile))
+      assert.notProperty(written.plugins.builtin['doctor'], 'config')
+      assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-toolchain-setting.bak`), '"toolchainUpgrade"')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('keeps the value the toolchain entry already holds', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: { builtin: { doctor: { config: { toolchainUpgrade: true } }, toolchain: { config: { toolchainUpgrade: false } } } },
+      })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(config.plugins.builtin['toolchain']?.config, { toolchainUpgrade: false })
+      assert.notProperty(config.plugins.builtin['doctor'] ?? {}, 'config')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

@@ -851,8 +851,8 @@ export const runExternalProcess = <E>(
           }
           // Held before the keeper starts: a hand-over marked while it starts must reach this turn, or leaving it stops the
           // CLI the next server re-attaches to (#58).
-          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
-          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
+          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined, live: wake === undefined })
+          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release({ keeperId, runId: keeper.runId })))
           const record =
             keeper.existing ??
             Option.getOrUndefined(warm) ??
@@ -891,7 +891,7 @@ export const runExternalProcess = <E>(
           /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
           let leftQuietly = false
           const stopUnlessHandedOver = Effect.suspend(() =>
-            KeeperTurns.handedOver(keeperId) || leftQuietly ? Effect.void : Effect.flatten(Ref.get(kill)),
+            KeeperTurns.keepAlive(keeperId, keeper.runId) || leftQuietly ? Effect.void : Effect.flatten(Ref.get(kill)),
           ).pipe(
             // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
             Effect.timeout('5 seconds'),

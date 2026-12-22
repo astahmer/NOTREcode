@@ -60,6 +60,23 @@ export const KeeperRecord = Schema.Struct({
 export type KeeperRecord = typeof KeeperRecord.Type
 
 /**
+ * One line of a keeper's end log, beside its record: the keeper appends it when it ends its CLI, naming what ended it
+ * (`Kill`, `Done` or `EndInput` from a server, the session's idle or background-pin timer, an abandoned turn, or the CLI
+ * exiting itself) and, for a frame, the caller's pid from `Hello`. Unlike the spool it outlives the record, so a lost
+ * CLI can be attributed after the fact.
+ */
+export const KeeperEnd = Schema.Struct({
+  runId: Schema.String,
+  keeper: Schema.Int,
+  cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'abandoned', 'cli-exit', 'never-launched']),
+  by: Schema.optionalKey(Schema.Int),
+  at: Schema.Number,
+})
+export type KeeperEnd = typeof KeeperEnd.Type
+export const encodeKeeperEnd = Schema.encodeSync(Schema.fromJsonString(KeeperEnd))
+export const decodeKeeperEnd = Schema.decodeUnknownOption(Schema.fromJsonString(KeeperEnd))
+
+/**
  * What a server sends: who it is and the last line it already has, then `Launch` once it durably recorded that the CLI
  * may start (the keeper starts it on the first one, with the CLI's first input, and closes that input when `end` says
  * so), `Write` for a later stdin line (a permission answer, a message) and `EndInput` to close it, an ack per line
@@ -68,7 +85,13 @@ export type KeeperRecord = typeof KeeperRecord.Type
 const ClientFrame = Schema.Union([
   /** `after` null reads only the lines printed from now on: a warm session's next turn, not the ones it answered before. */
   /** `control` false is a reader only (a wake turn or a background watcher): it never takes stdin control from a turn. */
-  Schema.TaggedStruct('Hello', { token: Schema.String, after: Schema.NullOr(Schema.Int), control: Schema.optionalKey(Schema.Boolean) }),
+  Schema.TaggedStruct('Hello', {
+    token: Schema.String,
+    after: Schema.NullOr(Schema.Int),
+    control: Schema.optionalKey(Schema.Boolean),
+    /** The calling server's pid: the keeper's end log names who sent `Kill`, `EndInput` or `Done`. Optional: an old server sends none and an old keeper ignores it. */
+    pid: Schema.optionalKey(Schema.Int),
+  }),
   Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
   Schema.TaggedStruct('Write', { text: Schema.String }),
   Schema.TaggedStruct('EndInput', {}),

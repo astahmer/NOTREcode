@@ -14,7 +14,7 @@ type UpgradeInput = typeof toolchainUpgrade.input.Type
 const outputTailCharacters = 2000
 
 /** The setting that lets toolchain.upgrade run a step, as a person turns it on. */
-const enableCommand = 'notre config set doctor.toolchainUpgrade true'
+const enableCommand = 'notre config set toolchain.toolchainUpgrade true'
 
 const refused = (message: string, hint: string) => new ToolchainUpgradeRefused({ message, hint })
 

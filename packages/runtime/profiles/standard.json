@@ -78,6 +78,9 @@
         "code-viewer": {
           "source": "notrecode:standard"
         },
+        "pairing": {
+          "source": "notrecode:standard"
+        },
         "relay": {
           "source": "notrecode:standard"
         },
@@ -211,6 +214,9 @@
           "source": "notrecode:standard"
         },
         "doctor": {
+          "source": "notrecode:standard"
+        },
+        "toolchain": {
           "source": "notrecode:standard"
         },
         "secrets": {

@@ -6,9 +6,7 @@
     "plugins/cli-chat",
     "plugins/cli-headless",
     "plugins/events-bus",
-    "plugins/pairing",
     "plugins/storage-libsql",
-    "plugins/storage-sqlite",
-    "plugins/toolchain"
+    "plugins/storage-sqlite"
   ]
 }

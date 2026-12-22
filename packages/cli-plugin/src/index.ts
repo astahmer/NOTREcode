@@ -8,6 +8,7 @@ import type { Output } from './output.ts'
 import type { LiveServe, Server } from './server.ts'
 
 export { Caller, type CallerShape } from './caller.ts'
+export { CliHost, type CliHostRuntime, type CliHostServer, type CliHostShape, type CliHostSharedServerMode, type CliHostSlot, cliHost } from './cli-host.ts'
 /**
  * The cell primitives a command lays a row out with, measured in the cells a terminal draws rather than in
  * `string.length`: a wide (CJK, emoji) grapheme takes two columns and a combining mark none. A command pads and cuts by

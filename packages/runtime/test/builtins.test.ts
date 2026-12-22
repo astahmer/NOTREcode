@@ -178,6 +178,7 @@ describe('built-in plugins', () => {
               'drafts',
               'backup',
               'doctor',
+              'toolchain',
               'secrets',
               'secret-stores',
               'participants',

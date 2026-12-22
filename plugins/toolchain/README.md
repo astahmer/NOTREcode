@@ -21,5 +21,6 @@ file in the system tree, from the owner query of the system manager the host has
 dnf, pacman, winget; the first that needs no root). Every plan names the chosen manager and why, and
 `toolchain.upgrade` says the same next to the step it would run; `--manager` overrides it.
 
-The `doctor` built-in loads this plugin beside the doctor and hands it the project directory and the
-`doctor.toolchainUpgrade` setting (off by default: `toolchain.upgrade` only previews until a person turns it on).
+The `toolchain` built-in owns these operations; it hands the plugin the project directory and the
+`toolchain.toolchainUpgrade` setting (off by default: `toolchain.upgrade` only previews until a person turns it on).
+The `doctor` built-in's `tools` check reads `Toolchain` from this package without loading it.

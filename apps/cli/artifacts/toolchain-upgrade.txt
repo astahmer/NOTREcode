@@ -1,4 +1,4 @@
 $ notre toolchain upgrade git
 would run brew upgrade git (git 2.43.0, floor 2.45.0)
 why: <host>/bin/git → <host>/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH
-next: Run `notre config set doctor.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.
+next: Run `notre config set toolchain.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.

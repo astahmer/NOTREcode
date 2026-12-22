@@ -1,0 +1,102 @@
+import { Context, Effect, type Option, Redacted } from 'effect'
+import type { Invocation, Participant } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { type CliFailure, failure } from './errors.ts'
+
+/**
+ * The running CLI's own capabilities a contributed command cannot reach through an operation: booting this
+ * installation's runtime, reading its shared-server settings and slots, opening the setup page or asking for the token of
+ * one server. The CLI provides it to every contributed command, in `prepare` and in `run`, including `boot: 'none'`
+ * commands; a command run outside `notre` reads {@link cliHost} and gets a failure naming the next step.
+ *
+ * Credentials stay scoped to one server: no member returns the installation's token list or a general secret resolver,
+ * because a third-party plugin's command reads this same API.
+ */
+export interface CliHostRuntime {
+  readonly kernel: KernelShape
+  readonly participant: Participant
+  readonly project: string
+  readonly invocation: () => Invocation
+}
+
+/** One shared server a terminal can attach to, with only that server's token. */
+export interface CliHostServer {
+  readonly url: string
+  readonly token: Redacted.Redacted<string>
+  readonly build: string
+}
+
+/** One shared-server slot this home's daemons left on disk: the newest start is the one `notre logs` reads. */
+export interface CliHostSlot {
+  readonly directory: string
+  readonly log: string
+  readonly build: string
+  readonly pid: number
+  readonly startedAt: number
+}
+
+/** `off`: this terminal stays in-process; `attach`: only join a daemon that runs; `auto`: start one when none does. */
+export type CliHostSharedServerMode = 'off' | 'attach' | 'auto'
+
+export interface CliHostShape {
+  /** The installation home, resolved without booting: `NOTRECODE_HOME`, else `$HOME/.notrecode`; absent when neither is set. */
+  readonly home: Effect.Effect<string | undefined>
+  /**
+   * Runs `use` inside this installation's full CLI runtime, with the installation's own plugin loading, and holds that
+   * runtime until the effect ends: every command that boots a runtime through this seam is long-lived (the TUI and the
+   * in-process boot it keeps behind its first frame). Only the kernel, the caller identity, the project and the
+   * invocation factory cross the seam; credentials and configuration stay in the CLI.
+   */
+  readonly withRuntime: <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E>) => Effect.Effect<A, E | CliFailure>
+  /**
+   * The token one server authenticates with: the `--token-env` variable's value when set, else the pairing whose address
+   * this `url` is, else this installation's own first token. Secret references are resolved on this machine; only that
+   * server's token comes back, and it is redacted.
+   */
+  readonly serverToken: (options: {
+    readonly url: string
+    readonly tokenEnv: string
+    readonly envToken: string | undefined
+  }) => Effect.Effect<Redacted.Redacted<string>, CliFailure>
+  /**
+   * The shared server that may serve a project: a live daemon of this build, one started on demand under `auto`, or
+   * `None` when this terminal stays in-process. Only the attached server's token comes back, and it is redacted.
+   */
+  readonly sharedServer: (options: {
+    readonly project: string
+    readonly mode: CliHostSharedServerMode
+    readonly env?: Readonly<Record<string, string | undefined>> | undefined
+  }) => Effect.Effect<Option.Option<CliHostServer>, never>
+  /** The build id of the shared server answering `server.info` at this address, when one does. */
+  readonly daemonBuild: (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) => Effect.Effect<Option.Option<string>, never>
+  /** The build key of this build or checkout, which names the shared-server slot it uses. */
+  readonly buildKey: Effect.Effect<string, CliFailure>
+  /**
+   * This installation's shared-server mode: `NOTRECODE_SHARED_SERVER`, else `cli.sharedServer` in config.json, else
+   * `auto`. An unreadable value means `auto`.
+   */
+  readonly sharedServerMode: (options: { readonly env: Readonly<Record<string, string | undefined>> }) => Effect.Effect<CliHostSharedServerMode>
+  /** Whether this terminal asks for another boot than the shared daemon runs (`--safe`, a profile, an LKG rollback). */
+  readonly asksOtherBoot: Effect.Effect<boolean>
+  /** Every shared-server slot this home's daemons left on disk, for a command that reads their logs (`notre logs`). */
+  readonly serverSlots: Effect.Effect<ReadonlyArray<CliHostSlot>, CliFailure>
+}
+
+/**
+ * The CLI's host, provided by `runContribution` and `runWhileOff`. A test or another host may provide another one;
+ * commands read {@link cliHost}, which names the next step when none is provided.
+ */
+export const CliHost = Context.Reference<CliHostShape | undefined>('notrecode/cli/CliHost', { defaultValue: () => undefined })
+
+/** The CLI host, or the failure a command run outside `notre` gets instead of a crash. */
+export const cliHost: Effect.Effect<CliHostShape, CliFailure> = Effect.flatMap(CliHost, found =>
+  found === undefined
+    ? Effect.fail(
+        failure(
+          'this command needs the `notre` CLI to run it',
+          'Run this command through `notre` (for example `notre <command>`): it reads this installation and its shared server, which only the CLI provides.',
+          'operation_failed',
+        ),
+      )
+    : Effect.succeed(found),
+)

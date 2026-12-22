@@ -198,12 +198,39 @@ const movePairedServers = (document: JsonObject): Migrated => {
   }
 }
 
-/** Every move in order: the built-in entries first, then the paired servers out of `web-app`. */
+/**
+ * `doctor.toolchainUpgrade` moves to `toolchain.toolchainUpgrade`: the `doctor` built-in loaded the `toolchain.*`
+ * operations and owned their setting until they became their own built-in, so a home that turned upgrades on keeps them
+ * on. A value already set at the new place wins.
+ */
+const moveToolchainUpgrade = (document: JsonObject): Migrated => {
+  const builtin = builtinOf(document)
+  const doctor = builtin['doctor']
+  if (!isObject(doctor)) return { document, moved: [] }
+  const config = isObject(doctor['config']) ? doctor['config'] : undefined
+  if (config === undefined || !('toolchainUpgrade' in config)) return { document, moved: [] }
+  const { toolchainUpgrade, ...keptConfig } = config
+  const { config: _config, ...keptEntry } = doctor
+  const toolchain = builtin['toolchain']
+  const toolchainEntry = isObject(toolchain) ? toolchain : {}
+  const toolchainConfig = isObject(toolchainEntry['config']) ? toolchainEntry['config'] : {}
+  return {
+    document: withBuiltin(document, {
+      ...builtin,
+      doctor: Object.keys(keptConfig).length === 0 ? keptEntry : { ...keptEntry, config: keptConfig },
+      toolchain: { ...toolchainEntry, config: fillIn(toolchainConfig, present({ toolchainUpgrade })) },
+    }),
+    moved: ['doctor.toolchainUpgrade'],
+  }
+}
+
+/** Every move in order: the built-in entries first, then the paired servers out of `web-app`, then the toolchain setting out of `doctor`. */
 const migrate = (document: JsonObject): Migrated => {
   const entries = moveBuiltinEntries(document)
   const paired = movePairedServers(entries.document)
-  const backup = entries.moved.length > 0 ? 'before-builtin-entries' : 'before-paired-servers'
-  return { document: paired.document, moved: [...entries.moved, ...paired.moved], backup }
+  const toolchain = moveToolchainUpgrade(paired.document)
+  const backup = entries.moved.length > 0 ? 'before-builtin-entries' : paired.moved.length > 0 ? 'before-paired-servers' : 'before-toolchain-setting'
+  return { document: toolchain.document, moved: [...entries.moved, ...paired.moved, ...toolchain.moved], backup }
 }
 
 /** Settings written under a retired layout, a built-in's former id or before a built-in took them over, read the way they are kept now. */

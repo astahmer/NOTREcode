@@ -676,6 +676,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const sweepSpools = Effect.gen(function* () {
         if (keeperHome === null) return
         const kernel = yield* Kernel
+        yield* KeeperClient.pruneEndLogs({ home: keeperHome })
         const directory = path.dirname(KeeperClient.spoolOf({ path, home: keeperHome, runId: 'any' }))
         const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
         // A warm session's spool is read by the turn that resumes it (S11), never swept here; a new session of the same id

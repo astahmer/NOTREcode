@@ -2,6 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { threadsArchive, threadsDiff, threadsExport, threadsFork, threadsImport, threadsLink, threadsTree } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { agent, alice, createThread, database, send } from './harness.ts'
@@ -128,6 +129,35 @@ describe('threads.tree', () => {
       assert.deepStrictEqual(
         fromOldest.nodes.map(node => node.thread.id),
         [root.id, c1, c4],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Main-check of 2d7f3c89 listed c4 before c3 there, intermittently: the children shared a millisecond, and the order
+  // of a tie fell back to their ids, which are random. A batch delegation makes siblings in one millisecond, and a
+  // reader expects the order they were made in, which the row the store already keeps holds.
+  it.live('children made in the same millisecond list in the order they were made', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+      const root = yield* createThread(kernel, { title: 'Root' })
+      const titles = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']
+      const children = yield* Effect.forEach(titles, title =>
+        Effect.gen(function* () {
+          const child = yield* createThread(kernel, { title })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })
+
+          return child.id
+        }),
+      )
+      // One millisecond for all eight, written straight to the store as a batch delegation leaves it: only the order
+      // they were made in can tell them apart. Eight random ids sorting in that same order is a 1-in-40 320 accident,
+      // so a query that falls back to the ids fails this every time.
+      yield* sql`UPDATE threads SET created_at = 1_700_000_000_000 WHERE ${sql.in('id', children)}`
+      const tree = yield* kernel.invoke(threadsTree, { threadId: root.id })
+      assert.deepStrictEqual(
+        tree.nodes.map(node => node.thread.id),
+        [root.id, ...children],
       )
     }).pipe(Effect.provide(database)),
   )

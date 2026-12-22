@@ -76,7 +76,7 @@ export const ToolchainPlan = Schema.Struct({
   managers: Schema.Array(PackageManagerName),
   tools: Schema.Array(ProbedTool),
   plans: Schema.Array(FixPlan),
-  /** Whether toolchain.upgrade may run a step here (the doctor's `toolchainUpgrade` setting); otherwise it only previews. */
+  /** Whether toolchain.upgrade may run a step here (the toolchain built-in's `toolchainUpgrade` setting); otherwise it only previews. */
   upgrades: Schema.Boolean,
 })
 export type ToolchainPlan = typeof ToolchainPlan.Type
@@ -133,7 +133,7 @@ export const toolchainUpgrade = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `doctor.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
+    'Raises one developer tool (node, pnpm, git, jj) to at least the floor toolchain.requirements names, through a package manager this host already has: the manager toolchain.plan chose (the one that installed the tool, else the first in a fixed order that needs no root), or the one `manager` names. Never runs a shell, a downloaded script or sudo: a step that writes the system tree is refused with the command to run yourself. Without `apply` it previews the step and changes nothing; with it, and once the installation turns `toolchain.toolchainUpgrade` on, it runs the step and proves the result by reading the version again. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.',
   input: Schema.Struct({
     tool: Schema.NonEmptyString.annotate({ description: 'The tool to raise, as `notre toolchain requirements` lists it: node, pnpm, git or jj.' }),
     manager: Schema.optionalKey(PackageManagerName).annotate({

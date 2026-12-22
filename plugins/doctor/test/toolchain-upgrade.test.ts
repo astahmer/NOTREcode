@@ -55,7 +55,7 @@ const onHost = <A, E>(options: {
 }) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
-    if (options.upgrades) yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { doctor: { config: { toolchainUpgrade: true } } } } })
+    if (options.upgrades) yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { toolchain: { config: { toolchainUpgrade: true } } } } })
     const variables = new Map([['NOTRECODE_HOME', dirs.home]])
     if (options.path !== undefined) variables.set('PATH', options.path)
     return yield* Effect.gen(function* () {
@@ -134,7 +134,7 @@ describe('toolchain.upgrade', () => {
       Effect.gen(function* () {
         const host = yield* fixtureHost({})
         const exit = yield* onHost({ upgrades: false, use: kernel => Effect.exit(upgradeOf(kernel, { tool: 'git', apply: true })) })
-        assert.include(refusalOf(exit), 'notre config set doctor.toolchainUpgrade true')
+        assert.include(refusalOf(exit), 'notre config set toolchain.toolchainUpgrade true')
         assert.strictEqual(yield* host.gitVersion, '2.43.0')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     bootTimeout,

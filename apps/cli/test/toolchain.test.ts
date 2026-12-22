@@ -81,7 +81,7 @@ describe('notre toolchain', () => {
           plan.stdout,
           `git is below 2.45.0:\n  chose brew: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH\n  brew upgrade git\n  nix profile install nixpkgs#git\n`,
         )
-        assert.include(plan.stdout, '`notre config set doctor.toolchainUpgrade true` lets --apply run it')
+        assert.include(plan.stdout, '`notre config set toolchain.toolchainUpgrade true` lets --apply run it')
         yield* recordOutput({ name: 'toolchain-plan', command: 'notre toolchain plan', text: plan.stdout, replace: [[host.root, '<host>']] })
 
         const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git'], env: host.env })
@@ -91,7 +91,7 @@ describe('notre toolchain', () => {
           [
             'would run brew upgrade git (git 2.43.0, floor 2.45.0)',
             `why: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH`,
-            'next: Run `notre config set doctor.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.',
+            'next: Run `notre config set toolchain.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.',
           ].join('\n'),
         )
         yield* recordOutput({ name: 'toolchain-upgrade', command: 'notre toolchain upgrade git', text: preview.stdout, replace: [[host.root, '<host>']] })
@@ -99,7 +99,7 @@ describe('notre toolchain', () => {
         const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git', '--apply'], env: host.env })
         assert.isFalse(refused.success, 'apply is refused while the installation keeps upgrades off')
         assert.include(refused.failure?.message ?? '', 'toolchain upgrades are off on this installation')
-        assert.include(refused.failure?.hint ?? '', 'notre config set doctor.toolchainUpgrade true')
+        assert.include(refused.failure?.hint ?? '', 'notre config set toolchain.toolchainUpgrade true')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the CLI runtime three times: a second each idle, several on a loaded machine.
     60_000,

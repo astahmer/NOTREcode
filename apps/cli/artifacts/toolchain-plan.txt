@@ -9,4 +9,4 @@ git is below 2.45.0:
   brew upgrade git
   nix profile install nixpkgs#git
 
-`notre toolchain upgrade <tool>` previews a step; `notre config set doctor.toolchainUpgrade true` lets --apply run it
+`notre toolchain upgrade <tool>` previews a step; `notre config set toolchain.toolchainUpgrade true` lets --apply run it

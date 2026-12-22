@@ -1,6 +1,6 @@
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Host } from '@notrecode/host'
-import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {
   decodeKeeperFrame,
@@ -33,6 +33,40 @@ const spoolOf = (options: { readonly path: Path.Path; readonly home: string; rea
  * so the server that re-attaches after a handover reads the report the CLI wrote for the server that launched it.
  */
 const reportOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.report')
+
+/** The keeper's end log: one `KeeperEnd` line each time it ends its CLI, beside its record and outliving it. */
+const endLogOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.end.jsonl')
+
+/** How long a keeper's end log stays beside the keepers' records before the sweep removes it. */
+const endLogMaxAgeMs = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Removes keeper end logs older than a week: unlike the records and spools beside them they are diagnostic only (who
+ * ended a lost CLI), so the boot sweep that tidies the keepers folder bounds them.
+ */
+const pruneEndLogs = Effect.fn('keeper end logs prune')(function* (options: { readonly home: string; readonly now?: number; readonly maxAgeMs?: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.dirname(recordOf({ path, home: options.home, runId: 'any' }))
+  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const now = options.now ?? (yield* Clock.currentTimeMillis)
+  const cutoff = now - (options.maxAgeMs ?? endLogMaxAgeMs)
+  yield* Effect.forEach(
+    names.filter(name => name.endsWith('.end.jsonl')),
+    name => {
+      const file = path.join(directory, name)
+      return fs.stat(file).pipe(
+        Effect.flatMap(info => {
+          const mtime = Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })
+
+          return mtime < cutoff ? fs.remove(file) : Effect.void
+        }),
+        Effect.ignore,
+      )
+    },
+    { discard: true },
+  )
+})
 
 /** What a server may do on its keeper connection. */
 interface KeeperControls {
@@ -228,6 +262,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
             token: options.record.token,
             after: cursor,
             ...(options.control === false ? { control: false } : {}),
+            pid: process.pid,
           }),
         )
         const welcome = yield* next
@@ -246,7 +281,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
                 Stream.runDrain,
                 Effect.forkScoped,
               )
-              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0 }))
+              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0, pid: process.pid }))
               yield* killing.write(encodeClientFrame({ _tag: 'Kill' }))
               yield* Fiber.join(ended)
             }),
@@ -340,7 +375,7 @@ const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
         Stream.runDrain,
         Effect.forkScoped,
       )
-      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0 }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0, pid: process.pid }))
       yield* conn.write(encodeClientFrame({ _tag: 'Kill' }))
       yield* Fiber.join(ended)
     }),
@@ -393,7 +428,7 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
         const conn = yield* socketLines(socket)
         // Reading opens the connection; it ends when the keeper, done, closes it.
         const closed = yield* Effect.forkScoped(Stream.runDrain(conn.lines))
-        yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: live.value.token, after: 0 }))
+        yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: live.value.token, after: 0, pid: process.pid }))
         yield* conn.write(encodeClientFrame({ _tag: 'Done' }))
         yield* Fiber.join(closed)
       }),
@@ -420,7 +455,7 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
         Stream.runDrain,
         Effect.forkScoped,
       )
-      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null, pid: process.pid }))
       yield* conn.write(encodeClientFrame({ _tag: 'EndInput' }))
       yield* Fiber.join(ended)
     }),
@@ -434,4 +469,4 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
   )
 })
 
-export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf, reportOf } as const
+export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf, reportOf, endLogOf, pruneEndLogs } as const

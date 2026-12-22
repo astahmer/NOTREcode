@@ -46,7 +46,7 @@ export const toolchainExposures = exposeTools({
             ],
           },
           '',
-          '{upgrades|yes:`notre toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`notre toolchain upgrade <tool>` previews a step; `notre config set doctor.toolchainUpgrade true` lets --apply run it}',
+          '{upgrades|yes:`notre toolchain upgrade <tool>` previews the chosen step; --apply runs it}{upgrades|no:`notre toolchain upgrade <tool>` previews a step; `notre config set toolchain.toolchainUpgrade true` lets --apply run it}',
         ],
       },
     },
@@ -74,8 +74,8 @@ export const toolchainOperations = [toolchainRequirements, toolchainPlan, toolch
 /**
  * The developer tools a host is held to, as operations every channel reaches: the same `Toolchain` the doctor's `tools`
  * check reads, so a person, an agent and the doctor see one table, and the fix side of that check (`toolchain.plan`,
- * `toolchain.upgrade`). Loaded by the `doctor` built-in beside the doctor; `upgrades` is its `toolchainUpgrade` setting
- * and `project` the directory whose `package.json` may raise a floor.
+ * `toolchain.upgrade`). Loaded by its own `toolchain` built-in; `upgrades` is its `toolchainUpgrade` setting and
+ * `project` the directory whose `package.json` may raise a floor.
  */
 export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly project: string | null }) =>
   definePlugin({
