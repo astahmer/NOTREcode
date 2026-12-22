@@ -4,7 +4,17 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Record, Ref, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsRefresh, accountsSelect, accountsStatus } from '../src/contracts.ts'
+import {
+  accountsAdd,
+  accountsList,
+  accountsLogin,
+  accountsMarkRefused,
+  accountsObserveRateLimits,
+  accountsQuota,
+  accountsRefresh,
+  accountsSelect,
+  accountsStatus,
+} from '../src/contracts.ts'
 import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch } from './harness.ts'
 
 // Each test spawns several Node processes (the fake CLIs, one per status or quota read); on a loaded machine a cold
@@ -165,6 +175,45 @@ describe('quota through the official CLIs', () => {
         const extra = yield* kernel.invoke(accountsQuota, { account: 'claude-extra' })
         assert.isFalse(extra.exhausted)
         assert.deepInclude(extra.extraUsage, { enabled: true, used: 1, monthlyLimit: 50 })
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a plan reset early routes again at the next reading, whether its limit came from the windows or from a refused turn',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        // The fake CLI reads 30% and 50% for claude-1: what the provider answers once the plan was reset before its date.
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        const spend = kernel.invoke(accountsObserveRateLimits, {
+          account: 'claude-1',
+          windows: [{ id: 'seven_day', usedPercent: 100, resetsAt: Date.parse(resetsAt), status: 'rejected' }],
+        })
+        const readAgain = Effect.gen(function* () {
+          const fresh = yield* kernel.invoke(accountsQuota, { account: 'claude-1' })
+          assert.deepInclude(fresh, { state: 'known', exhausted: false, exhaustedUntil: null, remainingPercent: 50 })
+          assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude' })).account.id, 'claude-1')
+        })
+        assert.deepInclude(yield* spend, { exhausted: true, reason: 'plan spent: Weekly' })
+        yield* readAgain
+        yield* spend
+        yield* kernel.invoke(accountsMarkRefused, { account: 'claude-1', refusal: 'quota', message: 'usage limit reached' })
+        yield* readAgain
+      }),
+    spawns,
+  )
+
+  it.live(
+    'a refusal no spent window explains still holds after a reading with headroom',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* kernelWithFakes()
+        yield* kernel.invoke(accountsAdd, { id: 'claude-1', kind: 'claude' })
+        yield* kernel.invoke(accountsQuota, { account: 'claude-1' })
+        yield* kernel.invoke(accountsMarkRefused, { account: 'claude-1', refusal: 'quota', message: 'usage limit reached' })
+        const fresh = yield* kernel.invoke(accountsQuota, { account: 'claude-1' })
+        assert.deepInclude(fresh, { exhausted: true, remainingPercent: 50, reason: 'usage limit reached' })
       }),
     spawns,
   )
