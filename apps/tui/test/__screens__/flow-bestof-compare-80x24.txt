@@ -11,7 +11,7 @@
 │ │ discards the others                                                      │ │
 │ │ 2 of 2 attempts finished; 0 passed their checks. Candidate 0 ranks first │ │
 │ │ on that evidence. Nothing is merged: land the chosen attempt with        │ │
-│ │ workspaces.integrate, or discard the rest with best-of.discard.          │ │
+│ │ landing.enqueue, or discard the rest with best-of.discard.               │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

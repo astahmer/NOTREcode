@@ -55,6 +55,7 @@ import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, waitNow } from './landing.ts'
+import { makeLedgerMirror } from './landing-ledger-mirror.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
@@ -324,7 +325,10 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const pathService = yield* Path.Path
       yield* migrate({ plugin: 'integration-queue', migrations })
       const store = makeEntryStore(sql)
-      const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner }
+      // R3a: the ledger mirrored into plugin storage, built only when a fleet is configured: with none, no import runs at
+      // boot and no row is read. `ledger.tsv` stays the source of truth; the mirror is a copy the two readers answer from.
+      const mirror = settings.fleet === undefined ? undefined : yield* makeLedgerMirror({ ledger: settings.fleet.ledger })
+      const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner, mirror }
       // R5a: one hand-over or verdict read of the fleet's entries at a time, whichever trigger asked.
       const fleetSettle = yield* Semaphore.make(1)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
@@ -947,9 +951,25 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             yield* tellThread(kernel, settled, `The fleet took seq ${seq} back after refusing it; the entry waits for its verdict again.`)
         })
 
+      /**
+       * R3a: catches the mirror up with the ledger before anything reads it, at boot, on the ledger watch and on the slow
+       * timer, all of which run this settle pass. Best effort: a mirror that cannot be read leaves the store's rows as
+       * they are and the settle still runs, and a damaged line is named rather than hidden.
+       */
+      const importMirror = Effect.gen(function* () {
+        if (mirror === undefined) return
+        const report = yield* mirror.importNow
+        if (report.reason !== null) yield* Effect.logWarning(`integration queue: the ledger mirror kept its rows: ${report.reason}`)
+        if (report.damaged.length > 0)
+          yield* Effect.logWarning(
+            `integration queue: ${String(report.damaged.length)} ledger line(s) nobody can read were skipped, the first at line ${String(report.damaged[0]?.ordinal ?? 0)}: ${report.damaged[0]?.reason ?? ''}`,
+          )
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('integration queue: its ledger mirror could not be updated', cause)))
+
       /** Hands over or settles every fleet entry in flight, then reopens the refusals the consumer excused since. */
       const settleFleetUnlocked = (kernel: KernelShape) =>
         Effect.gen(function* () {
+          yield* importMirror
           yield* Effect.forEach(
             yield* store.fleetLinesInFlight(),
             line =>

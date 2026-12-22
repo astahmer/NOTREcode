@@ -1,10 +1,22 @@
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, afterEach, assert, beforeAll, describe, it } from '@effect/vitest'
 import { pageSettingsUrl, decodePageSettingsUrl, encodePageSettingsUrl, pageSettingsUrlDefaults } from '../src/page-settings-url.ts'
 
 /**
  * The page-settings URL seam (`@notrecode/web-plugin/page-settings-url`): the page's `settings`, `settingsIn`, `configQ`
  * and `configOnly` parameters, read and written by a plugin's Settings view without importing the app's `PageUrl`.
  */
+// The seam is the page's, named once at boot (`apps/web/src/web/url-state.ts`) and kept in the worker's module graph
+// (`isolate: false`). This file reads the defaults, so it takes that baseline and gives the page back when it is done.
+let releaseBaseline = (): void => {}
+const releaseNamed: Array<() => void> = []
+beforeAll(() => {
+  releaseBaseline = pageSettingsUrl.reset()
+})
+afterEach(() => {
+  for (const release of releaseNamed.splice(0).reverse()) release()
+})
+afterAll(() => releaseBaseline())
+
 describe('the page-settings URL seam', () => {
   it('decodes the Settings parameters with their defaults and ignores a value it cannot read', () => {
     assert.deepStrictEqual(decodePageSettingsUrl(''), pageSettingsUrlDefaults)
@@ -38,15 +50,17 @@ describe('the page-settings URL seam', () => {
     pageSettingsUrl.of().patch({ configQ: 'git' })
 
     const written: Array<string> = []
-    pageSettingsUrl.provide({
-      read: () => ({ ...pageSettingsUrlDefaults, settingsIn: 'harness', configQ: 'git' }),
-      write: changes => {
-        written.push(`write:${JSON.stringify(changes)}`)
-      },
-      patch: changes => {
-        written.push(`patch:${JSON.stringify(changes)}`)
-      },
-    })
+    releaseNamed.push(
+      pageSettingsUrl.provide({
+        read: () => ({ ...pageSettingsUrlDefaults, settingsIn: 'harness', configQ: 'git' }),
+        write: changes => {
+          written.push(`write:${JSON.stringify(changes)}`)
+        },
+        patch: changes => {
+          written.push(`patch:${JSON.stringify(changes)}`)
+        },
+      }),
+    )
     assert.strictEqual(pageSettingsUrl.of().read().settingsIn, 'harness')
     pageSettingsUrl.of().write({ configQ: 'usage', configOnly: true })
     pageSettingsUrl.of().patch({ 'p.plugin-manager.disable': 'webmcp' })

@@ -14,7 +14,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workstreamPlugin } from '@notrecode/workstream'
 import { workstreamLink } from '@notrecode/workstream/contracts'
-import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { LedgerFormat } from '../src/landing-ledger.ts'
@@ -69,9 +69,10 @@ const withQueue = <A, E>(
     // `fleet: false` is the unconfigured kernel; anything else, the copied fixtures unless the case names its own.
     const configured = options.fleet === false ? null : (options.fleet ?? fleet)
     const pluginOptions = configured === null ? { paused: true } : { paused: true, fleet: configured }
-    const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(
-      Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
-    )
+    // The database layer outlives the boot: a plugin statement built after `makeKernel` returns needs a live connection,
+    // and `Effect.provide` would release it with the kernel effect.
+    const database = yield* Layer.build(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') }))
+    const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(Effect.provideContext(database))
     return yield* body({ kernel, fleet: configured ?? fleet })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

@@ -10,6 +10,7 @@ import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Path, type Scope, Stream } from 'effect'
+import { integrationsList } from '../../integration-queue/src/contracts.ts'
 import {
   backlogClaim,
   backlogCreate,
@@ -704,10 +705,17 @@ describe('done governance', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('unlanded.txt'), backlog: { doneWhen: 'integrated' }, workspaces: {} },
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: reviewedTurn('unlanded.txt'),
+          backlog: { doneWhen: 'integrated' },
+          workspaces: {},
+          integrationQueue: {},
+        },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          // No project: the attempt has no JJ workspace, so there is nothing workspaces.integrate can land.
+          // No project: the attempt has no JJ workspace, so there is nothing landing.enqueue can queue.
           const item = yield* kernel.invoke(backlogCreate, { title: 'Unlanded', status: 'todo' })
           const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           yield* untilItem(item.id, each => each.status === 'review')
@@ -739,6 +747,7 @@ describe('done governance', () => {
           turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'landed.txt', content: 'landed\n' } }] }, { text: ['wrote it'] }],
           backlog: { doneWhen: 'integrated' },
           workspaces: { workspacesDirectory: path.join(dirs.root, 'threads') },
+          integrationQueue: {},
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -750,6 +759,9 @@ describe('done governance', () => {
           yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
           const done = yield* untilItem(item.id, each => each.status === 'done')
           assert.strictEqual(done.attention, 'none')
+          const enqueued = yield* kernel.invoke(integrationsList, { thread: started.threadId })
+          assert.lengthOf(enqueued, 1, 'the accept queued the landing through landing.enqueue')
+          assert.strictEqual(enqueued[0]?.status, 'landed')
           const moved = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.findLast(entry => entry.kind === 'moved')
           assert.include(moved?.text ?? '', 'and integrated')
           // The project working copy is not rebased by an integrate; main moved, so a new change on it has the file.

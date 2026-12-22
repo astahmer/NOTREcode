@@ -89,9 +89,12 @@ export const generated: ReadonlyArray<Generated> = [
     name: 'plugin-surfaces',
     paths: surfaceFiles,
     // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
+    // An app that declares a manifest contributes rows too (`apps/tui`'s `notre tui`), so its package and sources count.
     inputs: [
       'plugins/*/package.json',
       'plugins/*/src/**/*.ts',
+      'apps/*/package.json',
+      'apps/*/src/**/*.ts',
       'packages/runtime/src/**/*.ts',
       'packages/runtime/distribution.json',
       'packages/runtime/profiles/*.json',

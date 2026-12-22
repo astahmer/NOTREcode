@@ -19,9 +19,9 @@ export const ReviewsSettings = Schema.Struct({
   reviewer: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The agent that reviews in the `agent` modes; it needs `reviews.submit` (and `fs.read`) in its tools. Default `reviewer`.',
   }),
-  /** Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false. */
+  /** Accepting queues the thread workspace for landing (`landing.enqueue`) unless the call says otherwise. Default false. */
   integrateOnAccept: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Accepting integrates the thread workspace (`workspaces.integrate`) unless the call says otherwise. Default false.',
+    description: 'Accepting queues the thread workspace for landing (`landing.enqueue`) unless the call says otherwise. Default false.',
   }),
   /** The Review panel marks a file viewed once its end scrolls past the top, as reading it through. Default false. */
   markViewedOnScroll: Schema.optionalKey(Schema.Boolean).annotate({

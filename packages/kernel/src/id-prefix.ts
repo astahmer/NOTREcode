@@ -1,7 +1,20 @@
 import { Effect } from 'effect'
+import { Base64Url } from 'effect/encoding'
 
 /** The shortest prefix an id-taking command accepts: the first characters a list's `head:8` render prints. */
 export const minIdPrefix = 8
+
+/**
+ * A fresh id, minted from `bytes` behind what it names (`shr_`, `drp_`): the id a list prints and a person pastes back
+ * into a command. The prefix is what makes that paste work — base64url alone starts with `-` one time in 64
+ * (`-BM7pcM4…`), and every CLI reads a leading `-` as a flag and refuses the command.
+ */
+export const mintId = (prefix: string, bytes: Uint8Array): string => {
+  const id = `${prefix}${Base64Url.encode(bytes)}`
+  if (!/^[0-9A-Za-z_]/u.test(id)) throw new Error(`an id cannot start with a flag: prefix it with what it names (got '${id.slice(0, 8)}…')`)
+
+  return id
+}
 
 /** What an id, or the prefix of one, names among the ids a store holds. */
 export type IdPrefixResolution =

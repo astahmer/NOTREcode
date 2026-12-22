@@ -63,7 +63,8 @@ notre accounts list
 ## Workspace
 
 With the workspace built-in, a thread can own a Jujutsu workspace beside the project, so parallel agents edit separate
-checkouts and their file and shell tools resolve inside it. `notre workspaces integrate` lands the work on its base.
+checkouts and their file and shell tools resolve inside it. `notre landing enqueue --thread <id>` queues the work on its
+base.
 
 <!-- doc-run -->
 

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { optInsOf } from '@notrecode/runtime-contracts/schema-fields'
+import { serverReload } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { contractRows } from '../src/contract-loaders.gen.ts'
 import { runtimeContracts } from '../src/contracts.ts'
@@ -9,7 +10,6 @@ import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { serverReload } from '../src/shared-server/server-plugin.ts'
 
 /**
  * Multiplayer M72 (D170, D171): the bug class M67 found. A generated command read the FIRST optional `true`-only input

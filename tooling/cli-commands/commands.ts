@@ -32,7 +32,6 @@ export const coreCommands = {
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',
-  'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',
 } satisfies Readonly<Record<string, string>>
 

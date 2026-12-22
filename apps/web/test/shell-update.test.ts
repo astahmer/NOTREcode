@@ -9,7 +9,8 @@ import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { newThreadModelKey } from '../src/web/shell/new-thread-model.ts'
+import { newThreadRouteKey, readNewThreadRoute } from '@notrecode/threads/web/new-thread-route'
+import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage } from '@notrecode/web-plugin/settings-sections-part'
@@ -51,7 +52,7 @@ const fresh = (): void => {
   globalThis.localStorage.removeItem(layoutKey)
   globalThis.localStorage.removeItem(railOfferedKey)
   globalThis.localStorage.removeItem(lastThreadPanelKey)
-  globalThis.localStorage.removeItem(newThreadModelKey)
+  globalThis.localStorage.removeItem(newThreadRouteKey)
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
@@ -426,8 +427,22 @@ describe('a reload keeps the thread you used last', () => {
   )
 })
 
-describe('a new thread starts on the model picked last (owner, 2026-12-13)', () => {
-  const pickOpus = ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' })
+describe('the model seat keeps its pick in the page, never through a page command named after it', () => {
+  /** A pick the composer's model seat kept, as the panel's own item event hands it over (`picker.applied`). */
+  const pickOpus = (key: string) =>
+    ShellMessage.GotThreadsMessage({
+      key,
+      message: {
+        _tag: 'GotThreadViewMessage',
+        message: ThreadViewMessage.RoutePicked({
+          agent: 'claude-code',
+          model: 'claude-code/opus',
+          account: 'claude-work',
+          accountName: 'Claude Work',
+          effort: 'high',
+        }),
+      },
+    })
   const newThreadView = (model: ShellModel) => {
     const panel = shownPanel(model)
     assert.strictEqual(panel === undefined ? undefined : ShellLayout.threadOf(panel), '', 'the shown tab is the new-thread page')
@@ -436,24 +451,97 @@ describe('a new thread starts on the model picked last (owner, 2026-12-13)', () 
     return view
   }
 
-  it.effect('a pick in a thread is what the next New thread starts on, also after a reload, until Use for new threads', () =>
+  it('names the picker in no page command: the shell learns nothing from it by name', () => {
+    const names = pageActions().map(action => action.name)
+    assert.notInclude(names, 'picker.applied', 'no command carries the model pick to the shell')
+    assert.notInclude(names, 'picker.newthreads', 'the route setting tells the page what new threads start on')
+    assert.include(names, 'picker.agent', "the agent select's command keeps its public id")
+  })
+
+  it.effect('a pick shows on the thread it was kept for, and leaves an open composer popover open', () =>
     Effect.gen(function* () {
       fresh()
       const page = yield* harness
-      const picked = yield* page.step(yield* page.withThreadA, pickOpus)
-      assert.strictEqual(picked.newThreadModel?.route?.model, 'claude-code/opus')
+      const open = yield* page.step(yield* page.withThreadA, ShellMessage.OpenedComposerPopover({ item: 'mcp.servers' }))
+      const panel = shownPanel(open)
+      if (panel === undefined) throw new Error('no thread tab')
+      const picked = yield* page.step(open, pickOpus(panel.id))
+      const view = picked.threads[panel.id]?.threadView
+      assert.strictEqual(view?.route?.model, 'claude-code/opus', 'the thread runs the pick')
+      assert.strictEqual(view?.route?.account, 'claude-work')
+      assert.strictEqual(view?.route?.effort, 'high')
+      assert.strictEqual(view?.agent.id, 'claude-code', 'the runtime that answers is the one the pick named')
+      assert.strictEqual(view?.accountName, 'Claude Work')
+      assert.isTrue(view?.agentPicked)
+      assert.strictEqual(picked.composerPopover, 'mcp.servers', 'a pick changes no popover of the card it was made on')
+    }).pipe(Effect.scoped),
+  )
 
-      const fresher = yield* page.step(picked, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
-      const started = newThreadView(yield* page.step(fresher, ShellMessage.SyncedThreadPanels()))
-      assert.isTrue(started.agentPicked, 'the new-thread page starts on a pick, not on the installation route')
-      assert.strictEqual(started.route?.model, 'claude-code/opus')
+  it.effect('a pick in a new thread starts the next New thread page on it, also after a reload (owner, 2026-12-13)', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const fresh0 = yield* page.step(
+        yield* page.withThreadA,
+        ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }),
+      )
+      const empty = yield* page.step(fresh0, ShellMessage.SyncedThreadPanels())
+      const draft = shownPanel(empty)
+      if (draft === undefined) throw new Error('no new-thread tab')
+      const picked = yield* page.step(empty, pickOpus(draft.id))
+      const view = picked.threads[draft.id]?.threadView
+      assert.strictEqual(view?.route?.model, 'claude-code/opus', 'the draft thread starts on the pick')
+      assert.isTrue(view?.agentPicked, 'and not on the installation route')
+      assert.strictEqual(readNewThreadRoute()?.model, 'claude-code/opus', 'this browser keeps the pick for its next new thread')
+
+      const again = yield* page.step(picked, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
+      const started = newThreadView(yield* page.step(again, ShellMessage.SyncedThreadPanels()))
+      assert.strictEqual(started.route?.model, 'claude-code/opus', 'a new New thread page starts on the pick, with no command telling it')
       assert.strictEqual(started.agent.id, 'claude-code')
+    }).pipe(Effect.scoped),
+  )
 
-      assert.strictEqual(shell.init('').model.newThreadModel?.route?.model, 'claude-code/opus', 'a reload of this browser keeps the pick')
+  it.effect('a pick is what the next New thread page starts on, also after a reload, until Use for new threads', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const first = yield* page.step(yield* page.withThreadA, pickOpus((shownPanel(yield* page.withThreadA) ?? { id: '' }).id))
+      assert.strictEqual(readNewThreadRoute()?.model, 'claude-code/opus', 'the pick is what this browser keeps')
+      const picked = shownPanel(first)
+      if (picked === undefined) throw new Error('no thread tab')
+      // Use for new threads saved: the seat says so, the panel keeps it (`ForgotNewThreadRoute`), the shell is not told.
+      const forgotten = yield* page.step(
+        first,
+        ShellMessage.GotThreadsMessage({ key: picked.id, message: { _tag: 'GotThreadViewMessage', message: ThreadViewMessage.ForgotNewThreadRoute() } }),
+      )
+      assert.isNull(readNewThreadRoute(), 'Use for new threads names what new threads start on')
+      const next = yield* page.step(forgotten, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
+      const started = newThreadView(yield* page.step(next, ShellMessage.SyncedThreadPanels()))
+      assert.isFalse(started.agentPicked, 'the new page starts on the installation route again, not on the pick')
+      assert.isNull(started.route)
+    }).pipe(Effect.scoped),
+  )
 
-      const handed = yield* page.step(picked, ShellMessage.InstallationRouteSaved())
-      assert.isNull(handed.newThreadModel, 'Use for new threads names what new threads start on')
-      assert.isNull(shell.init('').model.newThreadModel)
+  it.effect('Use for new threads reaches the page through the setting change, not a picker command', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const command = shell.update(yield* page.withThreadA, ShellMessage.InstallationRouteChanged())
+      assert.deepStrictEqual(
+        command.commands.map(each => each.name),
+        ['ReadInstallationRoute'],
+        'what new threads start on is read again when the route setting changes',
+      )
+      const read = yield* page.step(yield* page.withThreadA, ShellMessage.InstallationRouteChanged())
+      assert.isNull(read.installationRoute, 'the read decides: no route is set in this scene')
+      // Every thread's own pick writes the same setting: a change to it must not take the kept pick back, only the button does.
+      globalThis.localStorage.setItem(
+        'notrecode.newThread.model',
+        JSON.stringify({ agent: 'codex', model: 'codex/gpt-6-sol', effort: '', account: '', accountName: '' }),
+      )
+      yield* page.step(yield* page.withThreadA, ShellMessage.InstallationRouteChanged())
+      assert.strictEqual(readNewThreadRoute()?.model, 'codex/gpt-6-sol', 'a change of the route setting leaves the kept pick alone')
+      globalThis.localStorage.removeItem('notrecode.newThread.model')
     }).pipe(Effect.scoped),
   )
 })

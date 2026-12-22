@@ -24,7 +24,9 @@ export class Connection {
  * Whether a call was refused because this page's credential may not reach the operation at all (the server's exposure
  * or the credential's ceiling, both refused by the transport). Retrying cannot help, so a contribution whose read is
  * refused this way has nothing to show this person. A policy's refusal (a guest without a steer grant) is not this:
- * it answers a person's own action, which must say why.
+ * it answers a person's own action, which must say why — and neither is a connection at its in-flight limit or a
+ * session that stopped being current: those carry their own `by` (`transport/limits`, `transport/session`) so that
+ * this predicate means exactly “lands here and not for this credential”.
  */
 export const isNotExposed = (error: unknown): boolean =>
   Predicate.isTagged(error, 'OperationDenied') && Predicate.hasProperty(error, 'by') && error.by === 'transport'

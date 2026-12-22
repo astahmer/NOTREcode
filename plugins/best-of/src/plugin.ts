@@ -540,7 +540,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                     : describeFailure(
                         'workspaces.remove',
                         outcome.error,
-                        'Keep this attempt with `notre best-of discard <batch> --keep <index>`, or land its change with `notre workspaces integrate` first.',
+                        'Keep this attempt with `notre best-of discard <batch> --keep <index>`, or land its change with `notre landing enqueue <thread>` first.',
                       )
                 return {
                   index: candidate.index,

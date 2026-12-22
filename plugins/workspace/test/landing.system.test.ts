@@ -1,5 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { runsPlugin } from '@notrecode/runs'
 import { Effect, FileSystem, Path } from 'effect'
+import { integrationsList, landingEnqueue } from '../../integration-queue/src/contracts.ts'
+import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import {
   workspacesAutoLand,
   workspacesCreate,
@@ -13,12 +16,13 @@ import { initRepo, services, workspaceKernel } from './harness.ts'
 
 /**
  * The landing board on real jj workspaces (owner round 50, after DSH's Workspaces page): one project section with its
- * counts, one state per workspace, how far main moved past each, and a project's Land all — which lands nothing until
- * it is confirmed, then lands every ready workspace one after the other.
+ * counts, one state per workspace, how far main moved past each, and a project's Land all — which queues nothing until
+ * it is confirmed, then takes every ready workspace and no other. This kernel runs without the landing queue, so the
+ * confirmed call answers each ready thread with the one step that turns the queue on and nothing moves.
  */
 describe('workspaces.landing and workspaces.landAll', () => {
   it.live(
-    'groups a project’s workspaces by state, counts them, and Land all lands only the ready ones once confirmed',
+    'groups a project’s workspaces by state, counts them, and Land all touches only the ready ones once confirmed',
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
@@ -61,14 +65,18 @@ describe('workspaces.landing and workspaces.landAll', () => {
         ])
         assert.strictEqual((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.counts.ready, 2, 'a plan lands nothing')
 
-        const landed = yield* kernel.invoke(workspacesLandAll, { project: root, confirm: true })
-        assert.deepStrictEqual(landed.outcomes.map(outcome => [outcome.thread, outcome.outcome]).toSorted(), [
-          ['alpha', 'landed'],
-          ['delta', 'landed'],
+        // Confirmed without the landing queue loaded: each ready thread is answered with the one step that turns it on,
+        // and nothing moves — Land all never rebases or advances a base itself any more.
+        const queued = yield* kernel.invoke(workspacesLandAll, { project: root, confirm: true })
+        assert.deepStrictEqual(queued.outcomes.map(outcome => [outcome.thread, outcome.outcome]).toSorted(), [
+          ['alpha', 'failed'],
+          ['delta', 'failed'],
         ])
+        for (const outcome of queued.outcomes)
+          assert.strictEqual(outcome.note, 'The landing queue is off. Turn on integration-queue in Settings to land.', outcome.thread)
         const after = (yield* kernel.invoke(workspacesLanding, {})).projects[0]
-        assert.deepStrictEqual(after?.counts, { needsYou: 1, ready: 0, blocked: 0, stale: 0, clean: 3 })
-        assert.strictEqual(after?.rows.find(row => row.thread === 'bravo')?.behind, 2, 'main moved past the work left behind')
+        assert.deepStrictEqual(after?.counts, { needsYou: 1, ready: 2, blocked: 0, stale: 0, clean: 1 }, 'nothing landed')
+        assert.strictEqual(after?.rows.find(row => row.thread === 'bravo')?.behind, 0, 'main stayed where it was')
       }).pipe(Effect.provide(services)),
     60_000,
   )
@@ -98,11 +106,11 @@ describe('workspaces.landing and workspaces.landAll', () => {
   )
 
   it.live(
-    'Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit',
+    'Auto queues a ready workspace for landing only when its project has Auto on and the passed checks covered its current commit',
     () =>
       Effect.gen(function* () {
         const { root } = yield* initRepo
-        const kernel = yield* workspaceKernel()
+        const kernel = yield* workspaceKernel({ plugins: [runsPlugin(), integrationQueuePlugin({ paused: true })] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const ready = yield* kernel.invoke(workspacesCreate, { thread: 'ready', project: root })
@@ -124,12 +132,71 @@ describe('workspaces.landing and workspaces.landAll', () => {
         assert.deepStrictEqual(undescribed, { outcome: 'skipped', note: '1 revision needs a description' })
 
         const landed = yield* kernel.invoke(workspacesLandReady, { thread: 'ready', checkedCommit: yield* commitOf('ready') })
-        assert.strictEqual(landed.outcome, 'landed')
-        const rows = (yield* kernel.invoke(workspacesLanding, {})).projects[0]?.rows ?? []
-        assert.strictEqual(rows.find(row => row.thread === 'ready')?.state, 'clean', 'it landed through workspaces.integrate')
+        assert.strictEqual(landed.outcome, 'queued', landed.note)
+        const entries = yield* kernel.invoke(integrationsList, { thread: 'ready' })
+        assert.lengthOf(entries, 1)
+        assert.strictEqual(entries[0]?.status, 'queued')
 
         yield* kernel.invoke(workspacesAutoLand, { project: root, enabled: false })
         assert.isFalse((yield* kernel.invoke(workspacesLanding, {})).projects[0]?.autoLand)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  /**
+   * Land all with the landing queue loaded: every ready workspace goes through `landing.enqueue` (nothing rebases or
+   * moves here any more), one entry each, and a workspace the queue refuses is reported with its own reason while the
+   * others still queue.
+   */
+  it.live(
+    'Land all queues each ready workspace, and reports the one the queue refuses while the rest still queue',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* workspaceKernel({ plugins: [runsPlugin(), integrationQueuePlugin({ paused: true })] })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const ready = (thread: string) =>
+          Effect.gen(function* () {
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread, project: root })
+            yield* fs.writeFileString(path.join(workspace.path, `${thread}.txt`), `${thread}\n`)
+            yield* kernel.invoke(workspacesSnapshot, { thread, message: `feat: ${thread}` })
+          })
+        yield* ready('alpha')
+        yield* ready('delta')
+        yield* ready('echo')
+
+        // echo already has an entry pinned to the commit a review covered: Land all names no pin, so the queue refuses it.
+        const reviewed = yield* kernel.invoke(workspacesRevision, { thread: 'echo' })
+        const pinned = yield* kernel.invoke(landingEnqueue, { source: 'thread', thread: 'echo', expectedSourceCommit: reviewed.commitId })
+        assert.isNotNull(pinned.integration)
+
+        const queued = yield* kernel.invoke(workspacesLandAll, { project: root, confirm: true })
+        assert.deepStrictEqual(queued.outcomes.map(outcome => [outcome.thread, outcome.outcome] as const).toSorted(), [
+          ['alpha', 'queued'],
+          ['delta', 'queued'],
+          ['echo', 'failed'],
+        ])
+        // The refusal reports the queue's own next step — cancel the pinned entry, then enqueue again — never the
+        // sentence that sends a person to Settings, which is for a queue that is off.
+        const refused = queued.outcomes.find(outcome => outcome.thread === 'echo')?.note ?? ''
+        assert.include(refused, 'notre integrations cancel')
+        assert.notInclude(refused, 'landing queue is off')
+
+        // Two threads queued, one entry each, as `notre integrations list` reads them.
+        const alpha = yield* kernel.invoke(integrationsList, { thread: 'alpha' })
+        const delta = yield* kernel.invoke(integrationsList, { thread: 'delta' })
+        assert.lengthOf(alpha, 1)
+        assert.lengthOf(delta, 1)
+        assert.strictEqual(alpha[0]?.status, 'queued')
+        assert.strictEqual(delta[0]?.status, 'queued')
+        // The refused thread keeps the one entry it had: a refusal queues nothing of its own.
+        assert.lengthOf(yield* kernel.invoke(integrationsList, { thread: 'echo' }), 1)
+
+        // Nothing moved: Land all only queues, and every workspace still holds its revision above the base.
+        const after = (yield* kernel.invoke(workspacesLanding, {})).projects[0]
+        assert.strictEqual(after?.counts.ready, 3)
+        assert.strictEqual(after?.rows.find(row => row.thread === 'alpha')?.behind, 0)
       }).pipe(Effect.provide(services)),
     60_000,
   )

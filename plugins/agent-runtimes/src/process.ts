@@ -4,6 +4,7 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
+import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Host } from '@notrecode/host'
 import {
@@ -25,7 +26,7 @@ import {
   Stream,
 } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
-import type { ExternalImage, ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import { type ExternalImage, type ExternalProtocol, type McpGatewayServer, PermissionAnswers } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, type ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { SessionLines } from './session-lines.ts'
@@ -308,8 +309,12 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   readonly model: string | null
   /** The directory the CLI writes its report to (`protocol.report.flag`), or null when it reports nothing. */
   readonly exportDir: string | null
-  /** The thread's approval mode lets tools run unasked; see `ExternalProtocolArgs.fullAccess`. */
-  readonly fullAccess: boolean
+  /**
+   * The thread's approval mode, as this turn read it, and the one thing that decides what a permission ask nobody
+   * answers gets. `null` when nothing named one (the approvals plugin is not loaded): an unknown mode asks nobody and
+   * refuses, never allows.
+   */
+  readonly approvalMode: ApprovalMode | null
   /** notrecode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
   readonly mcpGateway?: McpGatewayServer | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
@@ -455,14 +460,17 @@ export const runExternalProcess = <E>(
       // A CLI that asks on its stdin (permission, or a question), on a turn someone can answer: its stdin stays open for the answers.
       const ask = request.askPermission
       const askQuestion = request.askQuestion
+      // Read from the mode, never inferred from a missing asker: a full-access thread is the only turn that lets a call
+      // run unasked, and a mode nobody named is not one.
+      const fullAccess = ApprovalModes.allowsUnasked(request.approvalMode)
       const prompt = stdin === null || (ask === undefined && askQuestion === undefined) ? undefined : request.protocol.permissionPrompt
       // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
-      const writableDirs = request.editsAllowed === true && !request.fullAccess ? yield* vcsStoreDirs(request.cwd) : []
+      const writableDirs = request.editsAllowed === true && !fullAccess ? yield* vcsStoreDirs(request.cwd) : []
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,
-        fullAccess: request.fullAccess,
+        fullAccess,
         model: request.model,
         exportDir: request.exportDir,
         mcpGateway: request.mcpGateway ?? null,
@@ -552,9 +560,10 @@ export const runExternalProcess = <E>(
                 return
               }
               if (ask === undefined) {
-                // Nobody answers permissions on this turn (a full-access thread or approvals off): a permission ask is
-                // denied, except the questions answered above.
-                yield* Queue.offer(answers, prompt.answer(asked.value, false))
+                // Nobody puts this ask to a person, except the questions answered above. A full-access thread runs the
+                // call unasked (its CLI still asks for a command its own parser cannot analyse); every other mode, an
+                // unknown one included, refuses it and says who was not asked instead of claiming a person refused.
+                yield* Queue.offer(answers, prompt.answer(asked.value, PermissionAnswers.unasked(request.approvalMode)))
                 return
               }
               // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
@@ -566,7 +575,10 @@ export const runExternalProcess = <E>(
               // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
               // connection never returns, so the turn ends here instead of driving a run nobody can finish.
               if (yield* Deferred.isDone(cliGone)) return yield* cut()
-              yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
+              yield* Queue.offer(
+                answers,
+                prompt.answer(asked.value, allowed ? { behavior: 'allow' } : { behavior: 'deny', message: PermissionAnswers.declinedByPerson }),
+              )
               return
             }
             if (turnEnded?.(line) === true) yield* Queue.end(answers)

@@ -47,14 +47,13 @@ const initRepo = (root: string) =>
   })
 
 /**
- * Two commands print a value another process assigns, which differs in every run: `processes start` the supervisor's pid
- * and `workspaces integrate` the change id `jj` derived for the rebased revision. No baseline can pin them, so these
- * cases mask those two columns and compare the rest like `parityRecorder` does. Same capture switch and artifact
- * directory, so `NOTRECODE_RENDER_BASELINE=1` records them with the others.
+ * One command prints a value another process assigns, which differs in every run: `processes start` the supervisor's pid.
+ * No baseline can pin it, so these cases mask that column and compare the rest like `parityRecorder` does. Same capture
+ * switch and artifact directory, so `NOTRECODE_RENDER_BASELINE=1` records them with the others.
  */
-const volatileColumns = (text: string) => text.replace(/\t\d+\t/gu, '\t<pid>\t').replace(/→ [a-z0-9]{12}\b/gu, '→ <change>')
+const volatileColumns = (text: string) => text.replace(/\t\d+\t/gu, '\t<pid>\t')
 
-/** The placeholders `parity.ts` substitutes, plus the two columns above and the `--remote-url` address. */
+/** The placeholders `parity.ts` substitutes, plus the column above and the `--remote-url` address. */
 const recorded = (text: string, dirs: Scratch, url: string | undefined) =>
   volatileColumns(text)
     .replaceAll(url ?? '\u0000', '<url>')
@@ -140,23 +139,14 @@ describe('batch B2 commands print their recorded baseline', () => {
         yield* check('b2-workspaces-create-exists', ['workspaces', 'create', bare])
         yield* check('b2-workspaces-recipe', ['workspaces', 'recipe'])
         yield* check('b2-workspaces-recipe-thread', ['workspaces', 'recipe', bare])
-        yield* check('b2-workspaces-integrate-none', ['workspaces', 'integrate', bare])
         // Not parity: `workspaces remove` became the generated command, whose refusal (nobody to ask, no --yes) is worded
         // by the generator. Recorded after the switch.
         yield* check('b2-workspaces-remove-unconfirmed', ['workspaces', 'remove', bare])
         yield* check('b2-workspaces-remove', ['workspaces', 'remove', bare, '--yes'])
         yield* check('b2-workspaces-remove-missing', ['workspaces', 'remove', bare, '--yes'])
 
-        // A scripted turn writing inside its own workspace: the revisions `workspaces integrate` lands and the checkpoint
-        // `checkpoints rewind` returns to.
+        // A scripted turn writing inside its own workspace: the revision the checkpoint `checkpoints rewind` returns to.
         const turn = Schema.decodeUnknownSync(Created)((yield* notre(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
-        yield* maskedCheck({
-          dirs,
-          name: 'b2-workspaces-integrate',
-          args: ['workspaces', 'integrate', turn.threadId],
-          env,
-        })
-        yield* check('b2-workspaces-integrate-again', ['workspaces', 'integrate', turn.threadId])
         const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* notre(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
         yield* check('b2-checkpoints-rewind', ['checkpoints', 'rewind', checkpoints[0]?.id ?? '<none>', '--yes'])
 
@@ -215,7 +205,6 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
         yield* check('b2-workspaces-create-exists', ['workspaces', 'create', thread])
         yield* check('b2-workspaces-recipe', ['workspaces', 'recipe'])
         yield* check('b2-workspaces-recipe-thread', ['workspaces', 'recipe', thread])
-        yield* check('b2-workspaces-integrate-none', ['workspaces', 'integrate', thread])
         yield* notre(dirs, ['workspaces', 'remove', thread, '--yes'], env)
         yield* check('b2-workspaces-remove-missing', ['workspaces', 'remove', thread, '--yes'])
         // The two mutations: local and remote cannot both run one creation/removal (the first changes what the second
@@ -223,10 +212,8 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
         const fresh = (yield* notre(dirs, ['threads', 'new', 'remote workspace thread'], env)).stdout.split('\n')[0] ?? ''
         yield* maskedCheck({ dirs, name: 'b2-workspaces-create', args: ['workspaces', 'create', fresh], env, remoteUrl: parity.url })
 
-        // A scripted turn writing inside its own workspace: the revisions `workspaces integrate` lands and the checkpoint
-        // `checkpoints rewind` returns to.
+        // A scripted turn writing inside its own workspace: the revision the checkpoint `checkpoints rewind` returns to.
         const turn = Schema.decodeUnknownSync(Created)((yield* notre(dirs, ['chat', 'new', 'write a file', '--workspace', '--yes', '--json'], env)).stdout)
-        yield* maskedCheck({ dirs, name: 'b2-workspaces-integrate', args: ['workspaces', 'integrate', turn.threadId], env, remoteUrl: parity.url })
         const checkpoints = Schema.decodeUnknownSync(CheckpointList)((yield* notre(dirs, ['checkpoints', 'list', turn.threadId, '--json'], env)).stdout)
         yield* maskedCheck({
           dirs,

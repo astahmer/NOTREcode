@@ -37,7 +37,7 @@ describe('a process that is not an entry point keeps its own name', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const before = globalThis.process.title
-        const tui = yield* Effect.promise(() => import('../src/shared-server/thin-tui.ts'))
+        const tui = yield* Effect.promise(() => import('@notrecode/tui/cli/thin-tui'))
         assert.strictEqual(globalThis.process.title, before, 'importing the module names nothing')
         // A depth the TUI does not draw: the start reaches the same first line every TUI start crosses, then answers false.
         yield* withEnv({ HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SHARED_SERVER: 'off' })

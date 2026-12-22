@@ -328,9 +328,11 @@ describe('the models picker', () => {
       s.expect(Locator.attr('id', 'picker-start')).toHaveText('Use for new threads')
       s.click(Locator.attr('id', 'picker-start'))
       const route = { model: 'claude/claude-opus-5-5', account: 'claude-work', effort: null }
+      // No page command carries it: the setting's own change tells the page what new threads start on (`config.changes`),
+      // and the model this browser kept for its new threads gives way to it (`NewThreadRouteForgotten`, the card's own).
       s.expectExact(SaveStartRoute.make({ route }))
         .resolve(SaveStartRoute, PickerMessage.SavedStartRoute({ startRoute: route, error: '' }))
-        .emitted(IslandEvents.RunCommand({ command: 'picker.newthreads', input: {} }))
+        .emitted(IslandEvents.NewThreadRouteForgotten())
       s.expect(Locator.attr('id', 'picker-start')).toHaveText('Used for new threads')
     }),
   )

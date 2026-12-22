@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schedule, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schedule, Stream, Supervisor } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
 import { migrate } from '@notrecode/storage'
@@ -602,15 +602,33 @@ describe.concurrent('runs operations', () => {
                   runId: `run-${index}`,
                 }),
             )
-            const nextFiberId = () => Effect.runSync(Effect.fiberId)
-            yield* session.kernel.invoke(runsList, { limit: 1 })
-            const before = nextFiberId()
-            const listed = yield* session.kernel.invoke(runsList, { limit: 100 })
-            const fibers = nextFiberId() - before - 1
+            // A supervisor counts the fibers of the region it is given and nothing else: the process id counter this used
+            // to read also counted the fibers another test file's timers and watchers started while the list ran, which
+            // is how m1 read 27 here (2026-12-22).
+            let started = 0
+            const counting: Supervisor.Supervisor = {
+              onStart: () => {
+                started += 1
+              },
+              onEnd: () => {},
+              onBlock: () => {},
+              onUnblock: () => {},
+            }
+            // Noise of the same shape: fibers forked by other work while the list runs, outside the region, so the count
+            // below cannot grow with them.
+            const noise = yield* Effect.forkChild(
+              Effect.forEach(
+                Array.from({ length: 40 }, (_, index) => index),
+                () => Effect.forkChild(Effect.void),
+                { discard: true },
+              ),
+            )
+            const listed = yield* session.kernel.invoke(runsList, { limit: 100 }).pipe(Effect.provideService(Supervisor.Supervisor, counting))
+            yield* Fiber.join(noise)
 
             assert.strictEqual(listed.length, 40)
             assert.deepInclude(listed[0], { state: 'completed', agent: { id: 'codex', model: 'gpt-6.2-sol', account: 'codex-alex2' }, host: 'm1' })
-            assert.isBelow(fibers, 20, `listing 40 runs started ${fibers} fibers`)
+            assert.isBelow(started, 20, `listing 40 runs started ${started} fibers`)
           }),
       })
     }).pipe(Effect.provide(platform)),

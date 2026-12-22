@@ -28,12 +28,19 @@ const importModules = () =>
     import('@notrecode/docklayout/sources'),
   ])
 
+// Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A failed
+// fetch is asked again by the next load.
+let modules = importModules()
+modules.catch(() => undefined)
+const loaded = () => modules.catch(() => (modules = importModules()))
+
+/**
+ * Resolves once those chunks are in, so whoever started the warm-up can wait for it: a load nothing waits for goes on
+ * after the page that started it is gone, and its requests answer to an environment that is no longer there.
+ */
+export const pluginUiChunksLoaded = () => loaded()
+
 export const makePluginContributions = (registry: ShellRegistry) => {
-  // Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A
-  // failed fetch is asked again by the next load.
-  let modules = importModules()
-  modules.catch(() => undefined)
-  const loaded = () => modules.catch(() => (modules = importModules()))
   return (generation: PluginVersions) =>
     Effect.gen(function* () {
       const client = yield* KernelClient

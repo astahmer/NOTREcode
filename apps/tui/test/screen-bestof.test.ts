@@ -187,7 +187,7 @@ describe('the best-of screen', () => {
         const kept = yield* frameMatching(frames, seen => shows(seen, 'bestof.discard', 'kept candidate 1'), 'the kept attempt')
         assert.include(kept.text, 'bestof.discard', 'the result names the operation it ran')
         assert.include(kept.text, '✗ candidate 2 · shared workspace', 'every attempt it would remove is named, with why it stayed')
-        assert.include(resultText(kept), 'notre workspaces integrate --thread <its thread>', 'the kept attempt names how it lands')
+        assert.include(resultText(kept), 'notre landing enqueue <thread>', 'the kept attempt names how it lands')
         yield* snapshot('keep', kept)
 
         // `x` twice cancels the batch: nothing it started keeps going, and every attempt stays as evidence.

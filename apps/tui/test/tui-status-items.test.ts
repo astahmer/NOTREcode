@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { tuiFileSection } from '../src/shared-server/thin-tui.ts'
+import { tuiFileSection } from '../src/setting.ts'
 
 /**
  * `tui.statusItems` names the hidden status items the TUI's status line draws anyway (the sharing chip,
- * `plugin-manager.sharing-mode`, plans/work/multiplayer.md M44). The setting lived only in `apps/tui`'s own entry at
- * first: `notre tui` starts the loop from `thin-tui.ts` (local and `--url` to a shared server) or from `commands/tui.ts`
- * (the in-process fallback and `--url` to a plain `notre serve`), and none of them read or passed it, so the chip a person
+ * `plugin-manager.sharing-mode`, plans/work/multiplayer.md M44). The setting was once read only by `apps/tui/src/main.ts`:
+ * `notre tui` starts the loop from `cli/thin-tui.ts` (local and `--url` to a shared server) or from `cli/in-process.ts`
+ * (the in-process fallback and `--url` to a plain `notre serve`), and neither read or passed it, so the chip a person
  * turned on never drew in the TUI they run. The read is pinned here, the hand-off below.
  */
 describe('notre tui reads tui.statusItems', () => {
@@ -38,7 +38,7 @@ describe('notre tui reads tui.statusItems', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const src = path.join(import.meta.dirname, '..', 'src')
-      for (const file of ['shared-server/thin-tui.ts', 'commands/tui.ts']) {
+      for (const file of ['cli/thin-tui.ts', 'cli/in-process.ts']) {
         const text = yield* fs.readFileString(path.join(src, file))
         const calls = [...text.matchAll(/runTui\(\{([^}]*)\}/gu)].map(match => match[1] ?? '')
         const base = /const base = \{([^}]*)\}/u.exec(text)?.[1]

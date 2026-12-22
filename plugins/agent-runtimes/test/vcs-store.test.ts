@@ -73,7 +73,7 @@ describe('the version-control store a workspace keeps outside its checkout', () 
         const dirs = yield* scratch
         const store = yield* secondaryWorkspace(dirs.home, dirs.workspace)
         const seen = yield* Ref.make<ReadonlyArray<ExternalEvent>>([])
-        const turn = (fullAccess: boolean) =>
+        const turn = (approvalMode: 'ask' | 'full-access') =>
           runExternalProcess(spawner, {
             binary: process.execPath,
             extraArgs: [dirs.fakeCli, '--fake-codex', '--fake-echo-argv'],
@@ -84,17 +84,17 @@ describe('the version-control store a workspace keeps outside its checkout', () 
             sessionId: null,
             model: null,
             exportDir: null,
-            fullAccess,
+            approvalMode,
             editsAllowed: true,
             register: () => {},
             unregister: () => {},
             onEvents: events => Ref.update(seen, all => [...all, ...events]),
           })
-        const editable = yield* turn(false)
+        const editable = yield* turn('ask')
         assert.strictEqual(editable.exitCode, 0, `the CLI exited ${editable.exitCode}: ${editable.stderr}`)
         assert.include(textsOf(yield* Ref.get(seen)), `--sandbox workspace-write --add-dir ${store} ping]`)
         yield* Ref.set(seen, [])
-        const full = yield* turn(true)
+        const full = yield* turn('full-access')
         assert.strictEqual(full.exitCode, 0, `the CLI exited ${full.exitCode}: ${full.stderr}`)
         // Full access names no sandbox at all: Codex's escalations could not be answered here (owner r119).
         assert.include(textsOf(yield* Ref.get(seen)), '--dangerously-bypass-approvals-and-sandbox ping]')

@@ -1,4 +1,0 @@
-$ notre workspaces integrate <id>
-thread <id>: nothing to integrate into main
-The workspace has no changes above its base; nothing to integrate.
-

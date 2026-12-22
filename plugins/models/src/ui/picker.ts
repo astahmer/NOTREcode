@@ -867,7 +867,11 @@ const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${ef
 
 const SeatChip = Html.ref('SeatChip', 'button')
 
-/** The page runs the thread with the pick (`page.picker.applied`). */
+/**
+ * The card the seat sits on runs the thread with the pick: the thread panel adopts it (`picker.applied`), and a picker
+ * another panel mounted for its own target (`PickerTarget`, a backlog item's Start agent) reads it there. No page command
+ * carries it, so the shell learns nothing from the picker by name.
+ */
 const appliedEvent = (applied: Applied) => IslandEvents.RunCommand({ command: 'picker.applied', input: { ...applied } })
 
 /**
@@ -1106,11 +1110,13 @@ export const PickerNoDeps = PickerDef.make({
       if (route === undefined || usedForNew(shown, $.model.startRoute)) return $
       return $.evolve({ savingStart: true, error: '' }).run(SaveStartRoute.make({ route }))
     },
-    // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
-    SavedStartRoute: ($, { startRoute, error }) => {
-      const next = $.evolve({ startRoute, error, savingStart: false })
-      return error === '' ? next.emit(IslandEvents.RunCommand({ command: 'picker.newthreads', input: {} })) : next
-    },
+    // Use for new threads names what new threads start on: the page reads it again from the setting's own change
+    // (`config.changes`), so no command tells it by name, and the model this browser kept for its new threads gives way
+    // (`NewThreadRouteForgotten`, which the card it sits on keeps).
+    SavedStartRoute: ($, { startRoute, error }) =>
+      error === ''
+        ? $.evolve({ startRoute, error, savingStart: false }).emit(IslandEvents.NewThreadRouteForgotten())
+        : $.evolve({ startRoute, error, savingStart: false }),
     ToggledAddFallback: ($, { on }) => {
       const { rows, active } = listed($.model)
       const shown = rows.find(row => row.key === active)

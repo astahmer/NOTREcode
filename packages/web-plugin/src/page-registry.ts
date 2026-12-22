@@ -68,7 +68,25 @@ let registry: PageRegistry = empty
 /** The page's registry as a view reads it: one small module, since the page's entry carries it. */
 export const pageRegistry = {
   of: (): PageRegistry => registry,
-  provide: (next: PageRegistry): void => {
+  /** Names the registry a page reads, answering what puts the previous one back: a page teardown runs it. */
+  provide: (next: PageRegistry): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the registry this provider replaced, kept so its release puts it back
+    const previous = registry
     registry = next
+    return () => {
+      registry = previous
+    }
+  },
+  /**
+   * Back to no page, answering what puts the page's registry back: a file that asserts the state before the shell names
+   * one takes this and runs it when it is done, so the next file in the worker still reads the page it found.
+   */
+  reset: (): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the registry this baseline replaced, kept so its release puts it back
+    const previous = registry
+    registry = empty
+    return () => {
+      registry = previous
+    }
   },
 }

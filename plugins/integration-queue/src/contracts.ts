@@ -399,6 +399,12 @@ export const LandingFleet = Schema.Struct({
       description: 'How often a thread landed through the fleet re-reads its verdict, besides each ledger change. Default 60.',
     }),
   ),
+  state: Schema.optionalKey(
+    Schema.Literals(['files', 'storage']).annotate({
+      description:
+        'Where the queue’s writers keep the ledger: `files` (default) appends to `ledger.tsv` alone; `storage` writes each event into plugin storage and exports the same line to `ledger.tsv` in one transaction. Switched at the cutover, while the queue is idle.',
+    }),
+  ),
   leases: Schema.optionalKey(
     Schema.Union([
       Schema.Literal('local'),

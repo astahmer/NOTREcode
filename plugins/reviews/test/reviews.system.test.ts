@@ -1,11 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { workspacePlugin } from '@notrecode/workspace'
 import { workspacesCreate } from '@notrecode/workspace/contracts'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
+import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { reviewsAccept, reviewsComment, reviewsGet, reviewsList } from '../src/index.ts'
 import { scratch, session, startThread, untilState } from './harness.ts'
 
@@ -39,6 +41,14 @@ const initRepo = Effect.gen(function* () {
   return root
 })
 
+/** Waits for the landing queue entry of `thread` to settle. */
+const waitLanded = (kernel: KernelShape, thread: string) =>
+  kernel.stream(integrationsWatch, { thread }).pipe(
+    Stream.filter(entry => entry.thread === thread && isSettled(entry.status)),
+    Stream.runHead,
+    Effect.flatMap(Option.match({ onNone: () => Effect.die('no settled integration entry'), onSome: Effect.succeed })),
+  )
+
 describe('review gates on a JJ thread workspace', () => {
   it.live(
     'the review shows the workspace diff with line anchors; accepting with integrate lands the work on main',
@@ -51,7 +61,7 @@ describe('review gates on a JJ thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
-            plugins: [workspacePlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment }), integrationQueuePlugin({ batchSize: 1 })],
             turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'feature.txt', content: 'first\nsecond\n' } }] }, { text: ['added feature.txt'] }],
           },
           Effect.gen(function* () {
@@ -81,14 +91,17 @@ describe('review gates on a JJ thread workspace', () => {
             assert.strictEqual(offLine._tag, 'ReviewInvalid', 'a comment needs a line the diff shows')
 
             const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
-            assert.isTrue(accepted.integration?.baseAdvanced, accepted.integration?.note ?? 'no note')
+            assert.strictEqual(accepted.integration?.baseAdvanced, false)
+            assert.include(accepted.integration?.note ?? '', 'queued for landing')
+            const landed = yield* waitLanded(kernel, threadId)
+            assert.strictEqual(landed.status, 'landed', landed.note ?? undefined)
             yield* untilState(held.runId, 'completed')
             assert.strictEqual((yield* jj(repo, ['file', 'show', '-r', 'main', 'feature.txt'])).trim(), 'first\nsecond')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Spawns jj a dozen times (init, workspace add, diff, rebase); each spawn is ~50-200 ms on this machine.
-    20_000,
+    // Spawns jj a dozen times (init, workspace add, diff, rebase) plus the landing queue run; each spawn is ~50-200 ms here.
+    45_000,
   )
 })
 
@@ -124,7 +137,7 @@ describe('review gates on a multi-repo thread workspace', () => {
             home: dirs.home,
             workspace: dirs.workspace,
             reviews: { mode: 'human' },
-            plugins: [workspacePlugin({ environment: jjEnvironment })],
+            plugins: [workspacePlugin({ environment: jjEnvironment }), integrationQueuePlugin({ batchSize: 1 })],
             turns: [
               {
                 toolCalls: [
@@ -155,20 +168,16 @@ describe('review gates on a multi-repo thread workspace', () => {
             assert.strictEqual(comment.file, 'web/w.txt')
 
             const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
-            assert.isTrue(accepted.integration?.baseAdvanced, accepted.integration?.note ?? 'no note')
-            assert.deepStrictEqual(
-              accepted.integration?.repos?.map(repo => [repo.name, repo.baseAdvanced]),
-              [
-                ['api', true],
-                ['web', true],
-              ],
-            )
+            assert.strictEqual(accepted.integration?.baseAdvanced, false)
+            assert.include(accepted.integration?.note ?? '', 'queued for landing')
+            const landed = yield* waitLanded(kernel, threadId)
+            assert.strictEqual(landed.status, 'landed', landed.note ?? undefined)
             yield* untilState(held.runId, 'completed')
             assert.strictEqual((yield* jj(path.join(project, 'api'), ['file', 'show', '-r', 'main', 'a.txt'])).trim(), 'api line')
             assert.strictEqual((yield* jj(path.join(project, 'web'), ['file', 'show', '-r', 'main', 'w.txt'])).trim(), 'web line')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    30_000,
+    45_000,
   )
 })

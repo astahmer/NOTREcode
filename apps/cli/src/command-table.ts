@@ -173,16 +173,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: "the REPL is this machine's editor over its own runtime" },
   },
   {
-    path: 'tui',
-    featured: true,
-    interactive: true,
-    summary:
-      'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `notre` open it.',
-    target: local('Full-screen terminal UI over the kernel operations'),
-    json: 'not applicable (interactive)',
-    repl: false,
-  },
-  {
     path: 'status',
     alias: 's',
     featured: true,

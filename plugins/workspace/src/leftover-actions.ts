@@ -10,9 +10,9 @@ import {
   leftoversDetail,
   leftoversLandWork,
 } from '@notrecode/leftovers/contracts'
-import { Effect, type FileSystem, type Path } from 'effect'
+import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { Workspace } from './contracts.ts'
-import { workspacesIntegrate, workspacesList } from './contracts.ts'
+import { workspacesList } from './contracts.ts'
 import { ignoredFilesIn } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { vcsAbandon, vcsBookmarkSet } from './vcs-contracts.ts'
@@ -126,6 +126,14 @@ const ignoredOf = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
 /** The bookmark a stray workspace's work lands on: stable per workspace, so landing twice does not fork it. */
 const landTargetOf = (name: string) => `leftovers/${name.replace(/[^a-zA-Z0-9._-]+/gu, '-')}`
 
+const EnqueuedIntegration = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  note: Schema.NullOr(Schema.String),
+})
+const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(EnqueuedIntegration) })
+const decodeEnqueuedLanding = Schema.decodeUnknownEffect(EnqueuedLanding)
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** The detail of one id: a thread workspace's, or a stray JJ workspace's; a doubt is a word, never an empty list. */
@@ -221,15 +229,20 @@ export class WorkspaceLeftovers {
               const workspace = target._tag === 'workspace' ? workspaceOf(workspaces, target.thread) : undefined
               if (target._tag === 'workspace' && workspace === undefined) return { id, done: false, message: 'Its thread workspace is no longer recorded.' }
               if (workspace !== undefined) {
-                const answer = yield* kernel.invoke(workspacesIntegrate, { thread: workspace.thread }).pipe(Effect.option)
-                if (answer._tag === 'None') return { id, done: false, message: 'Landing failed: read the workspace again, then retry.' }
-                return answer.value.conflicts.length === 0
-                  ? { id, done: true, message: `Landed ${String(answer.value.revisions.length)} revision(s) on ${answer.value.base}.` }
-                  : {
-                      id,
-                      done: false,
-                      message: `Stopped at ${String(answer.value.conflicts.length)} conflict(s): resolve them in the workspace, then land again.`,
-                    }
+                if (Option.isNone(yield* Effect.option(kernel.operation('landing.enqueue'))))
+                  return { id, done: false, message: 'Landing failed: the landing queue is not loaded; enable integration-queue to land a workspace.' }
+                const answer = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: workspace.thread }))
+                if (answer._tag === 'Failure')
+                  return { id, done: false, message: `Landing failed: landing.enqueue failed (${answer.failure._tag}); read the workspace again, then retry.` }
+                const decoded = yield* Effect.result(decodeEnqueuedLanding(answer.success))
+                if (decoded._tag === 'Failure' || decoded.success.integration === null)
+                  return { id, done: false, message: 'Landing failed: landing.enqueue answered no integration entry; read the workspace again, then retry.' }
+                const entry = decoded.success.integration
+                return {
+                  id,
+                  done: true,
+                  message: `Queued for landing as integration ${entry.id.slice(0, 8)} (${entry.status})${entry.note === null ? '' : `: ${entry.note}`}.`,
+                }
               }
               if (target._tag !== 'jj-workspace') return { id, done: false, message: 'Nothing to land.' }
               const commits = yield* heldChanges(deps.jj, target.project, target.name)

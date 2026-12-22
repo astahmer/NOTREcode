@@ -489,6 +489,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const mode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
     /**
+     * The mode this turn hands the CLI, `null` when nothing named one: the one thing that tells a permission ask nobody
+     * answers whether the thread lets the call run unasked (`full-access`) or must refuse it and say nobody was asked.
+     */
+    const approvalMode = mode === 'restricted' ? null : mode
+    /**
      * The policy this turn starts its CLI under, journaled once before the process exists, under a key a reader can find:
      * a subscription turn cannot park a guarded action, so the mode that asks runs read-only, and `auto-edit` writes inside
      * the workspace only and refuses the rest. It is a `Progress` entry rather than a warning because a person never reads
@@ -1510,7 +1515,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         sessionId: null,
         model: runModel,
         exportDir: null,
-        fullAccess,
+        approvalMode,
         // An ask the previous server left unanswered is asked here again, on the same card: the answer goes through the keeper.
         askPermission,
         askQuestion,
@@ -1576,7 +1581,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
           model: runModel,
           exportDir: null,
-          fullAccess,
+          approvalMode,
           register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
           unregister: () => deps.unregister(runId),
           onEvents,
@@ -1718,7 +1723,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,
-              fullAccess,
+              approvalMode,
               // A worker's `notre mcp serve` would reach another installation: the remote runner never passes it on. A warm
               // session's CLI outlives this turn and is reused while its launch stays the same, so its gateway names the
               // thread only: a run id would change the launch every turn and be stale on the next one.

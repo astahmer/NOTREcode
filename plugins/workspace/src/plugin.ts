@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
-import { Context, Effect, FileSystem, Layer, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -17,8 +17,10 @@ import { gitGuardContributions } from './git-guard.ts'
 import { localMainGuardContributions } from './local-main-guard.ts'
 import { tscMemoryGuardContributions } from './tsc-memory-guard.ts'
 import { liveStoreGuardContributions } from './live-store-guard.ts'
-import { landingContributions } from './landing.ts'
+import { type AutoLandingNotice, landingContributions } from './landing.ts'
 import { messageAnchorContributions } from './message-anchor.ts'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { publishAutoLanded } from './notification.ts'
 import { makeJj } from './jj.ts'
 import { gitLockLeftovers } from './git-lock-leftovers.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
@@ -41,6 +43,10 @@ import {
   workspaceChip,
   workspacesPanel,
 } from './ui-metadata.ts'
+
+/** What one `landing.*` change says about an entry: its id, and where it stands. */
+const LandingCompletion = Schema.Struct({ id: Schema.String, status: Schema.String })
+const decodeLandingCompletion = Schema.decodeUnknownOption(LandingCompletion)
 
 /**
  * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the header
@@ -209,6 +215,52 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
               http: options.pullRequests.http ?? Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient),
             }
 
+      // Auto's landings announce themselves once the queue completes them. The table is what makes an entry Auto's: a
+      // landing a person asked for is never in it, and the entry's own id is the key a replay publishes under.
+      const autoLandings = yield* Ref.make<ReadonlyMap<string, AutoLandingNotice>>(new Map())
+      const announceAutoLanding = (notice: AutoLandingNotice) => Ref.update(autoLandings, table => new Map([...table, [notice.entryId, notice]]))
+      const forgetAutoLanding = (entryId: string) =>
+        Ref.update(autoLandings, table => {
+          const next = new Map(table)
+          next.delete(entryId)
+          return next
+        })
+      const announceLanding = (notice: AutoLandingNotice) =>
+        publishAutoLanded({
+          thread: notice.thread,
+          entryId: notice.entryId,
+          title: `Landed “${notice.title}” on ${notice.base}`,
+          body: `Landed by Auto as integration ${notice.entryId.slice(0, 8)} onto ${notice.base} in ${notice.name}. To take it back: \`jj revert -r '${notice.changeId}' --onto ${notice.base}\` in ${notice.project}. To stop it, turn Auto off for ${notice.name} in Workspaces.`,
+        })
+      yield* Effect.forkScoped(
+        Effect.gen(function* () {
+          const handle = yield* KernelHandle
+          yield* Effect.flatMap(handle.ready, kernel =>
+            Effect.gen(function* () {
+              if (Option.isNone(yield* Effect.option(kernel.operation('integrations.watch')))) return
+              yield* kernel.streamEncoded('integrations.watch', {}).pipe(
+                Stream.runForEach(element =>
+                  Effect.gen(function* () {
+                    const watched = Option.getOrUndefined(decodeLandingCompletion(element))
+                    if (watched === undefined) return
+                    const notice = (yield* Ref.get(autoLandings)).get(watched.id)
+                    if (notice === undefined) return
+                    // A line still in the queue is not an outcome: nothing to tell, and nothing to forget yet either.
+                    if (watched.status === 'landed') {
+                      yield* forgetAutoLanding(watched.id)
+                      yield* announceLanding(notice)
+                      return
+                    }
+                    if (watched.status !== 'queued' && watched.status !== 'running') yield* forgetAutoLanding(watched.id)
+                  }).pipe(Effect.provideService(Kernel, kernel)),
+                ),
+                Effect.catchCause(cause => Effect.logWarning('workspace: the auto landing watch stopped', { cause: String(cause) })),
+              )
+            }),
+          )
+        }),
+      )
+
       return [
         // The harness catalog's workspace, vcs and project rows, next to the plugin that owns them (composition wave 6c):
         // `defaults: true` keeps their `harnessDefault` mark, so `mcp.defaultExposures: false` still drops them.
@@ -228,7 +280,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           pullRequests,
         }),
         // The landing board: every project's workspaces, what each needs to land, and a project's Land all.
-        ...landingContributions({ store, jj, git, fs }),
+        ...landingContributions({ store, jj, git, fs, announceAutoLanding }),
         // A project from a remote: the picker's Clone a repository….
         ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         // Where a new thread works: the start bar's options, the remembered choice per project, a thread with its workspace.

@@ -36,6 +36,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
 import {
+  decodeRoutePick,
   openThread,
   pendingCall,
   type ThreadViewOut,
@@ -1576,6 +1577,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           return Option.some(toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, ids: decoded.ids })))
         if (decoded._tag === 'ThreadSettingDrafted')
           return Option.some(toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value })))
+        // The composer's model seat kept a pick for this card (`models.picker`): the panel shows it, so no page command
+        // named after the picker tells the shell (`4c-seams`).
+        if (decoded._tag === 'RunCommand' && decoded.command === 'picker.applied')
+          return Option.map(decodeRoutePick(decoded.input), picked => toThreadView(ThreadViewMessage.RoutePicked(picked)))
+        // Use for new threads saved: the model this browser kept for its new threads gives way, so the next one starts on
+        // the installation's route (`NewThreadRouteForgotten`).
+        if (decoded._tag === 'NewThreadRouteForgotten') return Option.some(toThreadView(ThreadViewMessage.ForgotNewThreadRoute()))
         return Option.none()
       }),
     )

@@ -32,7 +32,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * the reason behind each step.
  *
  * Nothing here decides: the ranking is evidence, and the actions that remove a workspace (keep one, discard the rest;
- * cancel a running fan-out) ask first and name what goes. Keeping hands the workspace to `workspaces.integrate` — the
+ * cancel a running fan-out) ask first and name what goes. Keeping hands the workspace to `landing.enqueue` — the
  * op the comparison note names — and never merges on its own.
  *
  * An Effect UI island (`effect-ui/island.ts`): it reads through the page's own connection, and the shell gives it a
@@ -114,7 +114,7 @@ export class OpenBatch extends Command.Service<OpenBatch>()('best-of-island/Open
 /**
  * Keep this one: `bestof.discard` keeps the picked attempt's workspace and removes every other, one by one, without
  * `force` — a workspace still holding an unkept change is refused with the recovery, and that refusal is drawn as it
- * came. Landing the kept attempt is `workspaces.integrate`, the step the comparison's own note names: this panel does
+ * came. Landing the kept attempt is `landing.enqueue`, the step the comparison's own note names: this panel does
  * not merge, so the person runs it knowing what it lands.
  */
 /**
@@ -446,7 +446,7 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         .attr('data-best-of-merge', '')
         .class(panelClasses.note)
         .children(
-          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others. Land the change from that workspace, or from a terminal with notre workspaces integrate.',
+          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others. Land the change from that workspace, or from a terminal with notre landing enqueue <thread>.',
         ),
       discardedView(h, model),
       opened.cancelledAt !== null
@@ -535,7 +535,7 @@ export const BestOfNoDeps = BestOfDef.make({
         notice:
           kept.length === 0
             ? 'Nothing was kept.'
-            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${TextKit.plural({ count: removed, one: 'workspace' })} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt from a terminal with notre workspaces integrate.`,
+            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${TextKit.plural({ count: removed, one: 'workspace' })} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt from a terminal with notre landing enqueue <thread>.`,
       })
     },
     ClickedCancel: $ => {

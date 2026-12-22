@@ -11,6 +11,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, FileSystem, Path } from 'effect'
+import { SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
@@ -198,6 +199,23 @@ describe('share links', () => {
       assert.strictEqual(reason(revoked), 'invalid')
       assert.include(revoked.message, 'revoked')
     }),
+  )
+
+  scenario(
+    'a share id names its kind and never starts with `-`, so a copied id is never read as a flag',
+    kernel =>
+      Effect.gen(function* () {
+        const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+        // Base64url of `0xf8` starts with `-`: the bytes `random` below hands every mint, so an id minted from them
+        // alone would be `-PA…` and `notre share-links revoke -PA… --yes` would read it as flags.
+        assert.isFalse(link.share.id.startsWith('-'), 'a copied id is a positional argument, never a flag')
+        assert.match(link.share.id, /^shr_[A-Za-z0-9_-]{22}$/)
+        const listed = yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(alice))
+        const revoked = yield* kernel.invoke(shareLinksRevoke, { id: listed[0]?.id ?? '', confirm: true }).pipe(withInvocation(alice))
+        assert.strictEqual(revoked.id, link.share.id, 'the id the list prints is the id revoke takes')
+      }),
+    // The bytes that make base64url begin with a dash, so the test does not wait for a random draw to produce one.
+    { passphraseIterations: 1_000, random: SecureRandom.make(size => new Uint8Array(size).fill(0xf8)) },
   )
 
   scenario('another participant cannot list or revoke a link it did not create', kernel =>

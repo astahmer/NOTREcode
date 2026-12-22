@@ -28,7 +28,7 @@ describe('a kept turn unregisters its CLI', () => {
           sessionId: null,
           model: null,
           exportDir: null,
-          fullAccess: false,
+          approvalMode: 'ask',
           register: started => void registered.set('kept-registration', started),
           unregister: () => void registered.delete('kept-registration'),
           onEvents: () => Effect.void,

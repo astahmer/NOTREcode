@@ -52,5 +52,5 @@ export const comparisonNote = (candidates: ReadonlyArray<BestOfEvidence>, recomm
   const passing = candidates.filter(isDone).length
   const head = `${finished} of ${TextKit.plural({ count: candidates.length, one: 'attempt' })} finished; ${passing} passed their checks.`
   const pick = recommended === null ? 'Nothing is ranked first.' : `Candidate ${recommended} ranks first on that evidence.`
-  return `${head} ${pick} Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard.`
+  return `${head} ${pick} Nothing is merged: land the chosen attempt with landing.enqueue, or discard the rest with best-of.discard.`
 }

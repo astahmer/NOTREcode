@@ -2,17 +2,21 @@ import { makeKernelWithBus } from '@notrecode/kernel-test/events'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsGet } from '@notrecode/agent-loop'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { integrationQueuePlugin } from '@notrecode/integration-queue'
 import { workspacePlugin } from '@notrecode/workspace'
-import { workspacesGet } from '@notrecode/workspace/contracts'
-import { Effect, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
+import { workspacesGet, workspacesIntegrate } from '@notrecode/workspace/contracts'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { stdioOutput } from '../src/output.ts'
+import { withCliRuntime } from '../src/runtime.ts'
+import { runCliIn, scratch } from './harness.ts'
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
@@ -54,6 +58,39 @@ const initRepo = (root: string) =>
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
+/** The terminal a booted profile asks for: these tests read no key and draw no row. */
+const noTerminal = Layer.succeed(
+  Terminal.Terminal,
+  Terminal.make({
+    columns: Effect.succeed(80),
+    rows: Effect.succeed(24),
+    size: Effect.die('not a terminal'),
+    readInput: Effect.die('not a terminal'),
+    readLine: Effect.die('not a terminal'),
+    display: () => Effect.void,
+  }),
+)
+
+/**
+ * `workspaces.integrate` as the operation it still is. The CLI no longer publishes it (its exposure is Internal: the
+ * landing write a person or an agent runs is `landing.enqueue`), so both tests drive it through the in-process kernel, on
+ * the same home and project the commands ran on. What it proves is unchanged: the base bookmark moved and holds the work.
+ */
+const integrateInProcess = (options: { readonly home: string; readonly project: string; readonly thread: string }) =>
+  withCliRuntime(({ kernel }) => kernel.invoke(workspacesIntegrate, { thread: options.thread }), { capabilities: ['workspace'] }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project, NOTRECODE_SHARED_SERVER: 'off' },
+          }),
+        ),
+        stdioOutput.pipe(Layer.provideMerge(Stdio.layerTest({ stdin: Stream.empty }))),
+        noTerminal,
+      ),
+    ),
+  )
+
 describe.concurrent('automatic thread workspaces', () => {
   live(
     'the first agent.run provisions the workspace and the agent edits inside it, not the project root',
@@ -79,6 +116,8 @@ describe.concurrent('automatic thread workspaces', () => {
             workspacePlugin({ environment: jjEnvironment, autoWorkspace: { projectRoot: dirs.project } }),
             toolsCorePlugin(),
             modelsPlugin({ usage: false }),
+            // The exposed landing write an agent gets: `landing.enqueue` (the workspace plugin keeps `workspaces.integrate` Internal).
+            integrationQueuePlugin(),
             scriptedModels({ turns }),
             agentLoopPlugin({ defaultModel: 'scripted/default' }),
           ])
@@ -88,11 +127,9 @@ describe.concurrent('automatic thread workspaces', () => {
           assert.strictEqual(missing._tag, 'WorkspaceNotFound', 'threads.create does no workspace work')
 
           const agent = yield* kernel.invoke(agentsGet, { id: 'default' })
-          assert.include(
-            agent.tools.map(tool => tool.operationId),
-            'workspaces.integrate',
-            'the default agent gains workspaces.integrate because the workspace plugin is loaded',
-          )
+          const agentTools = agent.tools.map(tool => tool.operationId)
+          assert.include(agentTools, 'landing.enqueue', 'the default agent gains landing.enqueue because the integration queue is loaded')
+          assert.notInclude(agentTools, 'workspaces.integrate', 'the landing primitive is Internal: the agent is offered no such tool')
 
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Write inside.txt.' }] })
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
@@ -112,7 +149,7 @@ describe.concurrent('automatic thread workspaces', () => {
   )
 
   live(
-    'notre chat new --workspace creates the workspace; notre workspaces list shows it and integrate lands the turn',
+    'notre chat new --workspace creates the workspace; notre workspaces list shows it and workspaces.integrate lands the turn',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -144,11 +181,15 @@ describe.concurrent('automatic thread workspaces', () => {
         assert.isTrue(yield* fs.exists(path.join(workspacePath ?? '', 'inside.txt')), 'the CLI turn wrote in the workspace')
         assert.isFalse(yield* fs.exists(path.join(dirs.project, 'inside.txt')))
 
-        const integrated = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'integrate', thread ?? ''] })
-        assert.isTrue(integrated.success, integrated.output)
-        // Dogfooding ([verification/README.md](../../../verification/README.md#dogfooding-a-pass)): the human output was the raw result, whose `upToDate: false` read as a failure.
-        assert.match(integrated.stdout, new RegExp(`^integrated 1 revision\\(s\\) of thread ${thread}: main → [a-z]{12}$`, 'mu'))
-        assert.include(integrated.stderr, '`jj new main` starts on it')
+        // The landing write the CLI publishes is `landing.enqueue`; the primitive beneath it is invoked in process.
+        const integrated = yield* integrateInProcess({ home: dirs.home, project: dirs.project, thread: thread ?? '' })
+        assert.strictEqual(integrated.thread, thread)
+        assert.strictEqual(integrated.base, 'main')
+        assert.isFalse(integrated.upToDate, 'the turn left one revision to land')
+        assert.isTrue(integrated.baseAdvanced, 'main moved to the turn')
+        assert.deepStrictEqual(integrated.conflicts, [])
+        assert.lengthOf(integrated.revisions, 1)
+        assert.match(integrated.revisions[0]?.changeId ?? '', /^[a-z]{8,}/)
         assert.strictEqual(yield* jj(['file', 'show', '-r', 'main', 'inside.txt'], dirs.project), 'cli work\n')
       }),
     90_000,
@@ -227,7 +268,7 @@ describe.concurrent('a thread with no workspace yet', () => {
 
 describe.concurrent('workspaces that span several repositories', () => {
   live(
-    'a folder of repositories: notre workspaces project/create/diff/integrate cover every repository in one action',
+    'a folder of repositories: notre workspaces project/create/diff cover every repository in one action, and workspaces.integrate lands every one',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -237,7 +278,12 @@ describe.concurrent('workspaces that span several repositories', () => {
         yield* fs.makeDirectory(folder, { recursive: true })
         yield* initRepo(path.join(folder, 'api'))
         yield* initRepo(path.join(folder, 'web'))
-        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: folder, args })
+        // The recorded session is written with `NOTRECODE_SCREENSHOTS=1`, whose boot Clock is frozen (a transcript has no
+        // duration): these commands spawn `jj`, and a spawned command's timeout, read off a frozen clock, fires at once
+        // (`JjCommandFailed … exitCode -1`). The commands therefore run on the real clock; the transcript they record holds
+        // no wall time, so it still compares line for line.
+        const realtime = { NOTRECODE_SCREENSHOTS: '0' }
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: folder, args, env: realtime })
 
         const project = parse<{ kind: string; source: string; repos: ReadonlyArray<{ name: string; vcs: string }> }>(
           (yield* run(['workspaces', 'project', folder, '--json'])).stdout,
@@ -290,14 +336,11 @@ describe.concurrent('workspaces that span several repositories', () => {
           ['api', 'web'],
         )
 
-        const integrated = yield* run(['workspaces', 'integrate', thread, '--json'])
-        assert.isTrue(integrated.success, integrated.output)
-        const result = parse<{
-          baseAdvanced: boolean
-          revisions: ReadonlyArray<{ changeId: string }>
-          repos: ReadonlyArray<{ name: string; baseAdvanced: boolean }>
-        }>(integrated.stdout)
-        assert.isTrue(result.baseAdvanced)
+        // One call lands every repository. `workspaces.integrate` is the primitive (Internal: the CLI publishes
+        // `landing.enqueue`), so it runs on the boot the commands ran on, in this process.
+        const result = yield* integrateInProcess({ home: dirs.home, project: folder, thread })
+        assert.isTrue(result.baseAdvanced, "every member repository's base moved")
+        assert.deepStrictEqual(result.conflicts, [])
         assert.deepStrictEqual(
           result.repos.map(repo => [repo.name, repo.baseAdvanced]),
           [
@@ -305,25 +348,24 @@ describe.concurrent('workspaces that span several repositories', () => {
             ['web', true],
           ],
         )
-        const human = yield* run(['workspaces', 'integrate', thread])
-        assert.include(human.stdout, 'across 2 repositories')
         // Both base bookmarks moved: the work is on main in each repository.
         for (const repo of ['api', 'web']) {
           const file = repo === 'api' ? 'a.txt' : 'w.txt'
           assert.strictEqual((yield* jj(['file', 'show', '-r', 'main', file], path.join(folder, repo))).trim(), `${repo} work`)
         }
 
-        // The recorded session is the human output of the three commands, with ids and paths as placeholders.
+        // The recorded session is the human output of the commands the CLI still publishes, ids and paths as placeholders.
         const transcript = [
           `$ notre workspaces project <folder>\n${projectLines(project)}`,
           `$ notre workspaces create <thread> --base main\n<workspace>\nworkspace thread-<thread> from main (${workspace.repos.length} repositories: ${workspace.repos.map(repo => repo.name).join(', ')}); \`notre workspaces remove <thread> --yes\` undoes it.\n`,
-          `$ notre workspaces integrate <thread>\nintegrated ${result.revisions.length} revision(s) of thread <thread> across ${result.repos.length} repositories: main → ${(result.revisions[0]?.changeId ?? '').slice(0, 12)}\n${result.repos.map(repo => `${repo.name}\tjj\t${repo.baseAdvanced ? 'integrated' : 'up to date'}`).join('\n')}\nnote: \`jj new main\` starts on it; \`notre workspaces remove <thread>\` drops the workspace.\n`,
         ].join('\n')
         yield* recordOutput({
+          // Beside its plugin, where `plugins/workspace/features.json` declares it.
+          directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'workspace', 'artifacts'),
           name: 'workspaces-multirepo',
-          command: 'notre workspaces project <folder>; notre workspaces create <thread> --base main; notre workspaces integrate <thread>',
+          command: 'notre workspaces project <folder>; notre workspaces create <thread> --base main',
           text: transcript,
-          replace: [[(result.revisions[0]?.changeId ?? '').slice(0, 12), '<change>']],
+          replace: [],
         })
 
         yield* run(['workspaces', 'remove', thread, '--yes', '--json'])

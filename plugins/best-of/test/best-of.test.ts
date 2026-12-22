@@ -147,7 +147,7 @@ describe('best-of-N', () => {
             assert.strictEqual(held?.index, 0)
             assert.isFalse(held?.removed, 'the workspace holding an unkept change stays')
             // The refusal is only useful with its recovery: what holds the change and how to keep it or drop it.
-            assert.include(held?.reason ?? '', 'workspaces.integrate', 'the refusal names how to land the change it keeps')
+            assert.include(held?.reason ?? '', 'landing.enqueue', 'the refusal names how to land the change it keeps')
             assert.include(held?.reason ?? '', 'force', 'the refusal names the explicit opt-out')
             assert.isTrue(yield* fs.exists(first?.workspace ?? ''), 'its directory is still on disk')
           }),

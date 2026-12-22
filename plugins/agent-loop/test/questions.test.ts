@@ -6,12 +6,12 @@ import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Effect, Fiber, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@notrecode/inbox'
@@ -51,11 +51,51 @@ const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { tit
 const questionsUnderTest = (options: QuestionsOptions) =>
   definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(options) })
 
+/**
+ * Holds the timeline row a question posts (`messagesSend` of its ToolCall), so a test can look at a question while its
+ * asking call is between storing it and waiting on it: the window a sweep tick must not close.
+ */
+const holdAskRow = (gate: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'hold-ask-row',
+    version: '0.0.0',
+    operations: [messagesSend],
+    setup: Effect.succeed([
+      contribute(messagesSend).around({
+        name: 'hold the ask row',
+        wrap: next => input =>
+          input.parts.some(part => part._tag === 'ToolCall' && part.tool === questionsAsk.id)
+            ? Deferred.succeed(gate.entered, undefined).pipe(Effect.andThen(Deferred.await(gate.release)), Effect.andThen(next(input)))
+            : next(input),
+      }),
+    ]),
+  })
+
 /** An agent acting for alice inside a turn of `thread` (run `run-1`), as the agent loop calls its tools. */
 const agentIn = (thread: string, runId = 'run-1'): Invocation =>
   agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
-const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
+/**
+ * Waits for the sweep to settle every id in `ids`, on `questions.watch`: each write is one tick that ran, and the status
+ * it left behind is the answer. A tick withdraws every open question nobody waits on, so one settled id is one tick.
+ */
+const untilWithdrawn = (kernel: KernelShape, ids: ReadonlyArray<string>, writes: Queue.Queue<string>) =>
+  Effect.gen(function* () {
+    const open = new Set(ids)
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the watch's write, one read per write
+    while (open.size > 0) {
+      const changed = yield* Queue.take(writes)
+      if (!open.has(changed)) continue
+      const found = yield* kernel.invoke(questionsGet, { id: changed }).pipe(withInvocation(alice))
+      if (found.status !== 'open') open.delete(changed)
+    }
+  })
+
+const withQuestions = <A, E>(
+  options: QuestionsOptions,
+  body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>,
+  plugins: ReadonlyArray<Plugin> = [],
+) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernelWithBus([
       exposureBase,
@@ -65,6 +105,7 @@ const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelSha
       // The kinds this writer publishes, registered by the center that stores them.
       makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
       questionsUnderTest(options),
+      ...plugins,
     ])
     return yield* body(kernel)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
@@ -250,6 +291,50 @@ describe('questions (ask the user)', () => {
         assert.include(late.message, 'already expired')
       }),
     ),
+  )
+
+  it.live('a sweep tick leaves a question its asking call is about to wait on open', () =>
+    Effect.gen(function* () {
+      const gate = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* withQuestions(
+        // A sweep every 300 ms (faster starves the 10 ms poll on one SQLite connection), and questions asked in a thread
+        // this installation does not hold: every tick withdraws one of them, since nobody reads an answer there.
+        { pollMillis: 10, sweepMillis: 300 },
+        kernel =>
+          Effect.gen(function* () {
+            const writes = yield* Queue.unbounded<string>()
+            yield* kernel.stream(questionsWatch, {}).pipe(
+              Stream.provideService(CurrentInvocation, alice),
+              Stream.runForEach(change => Queue.offer(writes, change.questionId)),
+              Effect.forkScoped,
+            )
+            // Let the watch fiber subscribe before the first write is announced.
+            yield* Effect.yieldNow
+            yield* Effect.yieldNow
+            const shedIds = yield* Effect.forEach([1, 2], n =>
+              Effect.map(
+                kernel
+                  .invoke(questionsAsk, { questions: [{ question: `nobody will read ${n}` }], wait: false })
+                  .pipe(withInvocation(agentIn('gone', `run-shed-${n}`))),
+                outcome => outcome.questionId,
+              ),
+            )
+            const waiting = yield* kernel
+              .invoke(questionsAsk, { questions: [{ question: 'Do you still want this?' }], timeoutSeconds: 1 })
+              .pipe(withInvocation(agentIn('gone', 'run-waiting')), Effect.forkScoped)
+            // Its row is stored and its call is held before the wait: exactly the window a tick used to close.
+            yield* Deferred.await(gate.entered)
+            // Each withdrawal is one tick, so the second one proves a tick ran while the waiting question was stored.
+            yield* untilWithdrawn(kernel, shedIds, writes)
+            const held = (yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))).find(question => question.question === 'Do you still want this?')
+            assert.strictEqual(held?.status, 'open', 'a tick withdraws only the questions no call waits on')
+            yield* Deferred.succeed(gate.release, undefined)
+            const outcome = yield* Fiber.join(waiting)
+            assert.strictEqual(outcome.status, 'expired', 'the call keeps its own timeout, and the person was asked')
+          }),
+        [holdAskRow(gate)],
+      )
+    }),
   )
 
   it.live('wait: false returns at once with the questions open, and their answer is posted to the asking thread', () =>

@@ -1,6 +1,7 @@
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, afterEach, assert, beforeAll, describe, it } from '@effect/vitest'
 import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
+import { pageSettingsUrl } from '../src/page-settings-url.ts'
 import {
   pageSettingsPart,
   SettingsSectionsMessage,
@@ -11,6 +12,24 @@ import {
 } from '../src/settings-sections-part.ts'
 
 const Check = Command.make('CheckSeam', { args: {} }, () => Effect.succeed(Component.noop))
+
+// Both seams are the page's, named once at boot (`plugins/config`, `apps/web/src/web/url-state.ts`) and kept in the
+// worker's module graph (`isolate: false`). This file asserts the state before either is named, so it takes that baseline
+// and gives the page back when it is done; a part it names goes with its own release.
+let releaseBaseline = (): void => {}
+const releaseNamed: Array<() => void> = []
+beforeAll(() => {
+  const releasePart = pageSettingsPart.reset()
+  const releaseUrl = pageSettingsUrl.reset()
+  releaseBaseline = () => {
+    releaseUrl()
+    releasePart()
+  }
+})
+afterEach(() => {
+  for (const release of releaseNamed.splice(0).reverse()) release()
+})
+afterAll(() => releaseBaseline())
 
 /**
  * The mount seam of the Settings part (`@notrecode/web-plugin/settings-sections-part`): the shell holds the part through
@@ -45,15 +64,17 @@ describe('the Settings part seam', () => {
 
   it('hands the shell the provided part’s init, update and focusSearch', () => {
     const seen: Array<string> = []
-    pageSettingsPart.provide({
-      init: () => ({ query: 'git', modified: true, origin: 'plugins', focused: '', pushed: false, shown: { section: '', plugin: '' } }),
-      update: (model, message) => {
-        seen.push(message._tag)
-        return { model: { ...model, query: 'usage' }, commands: [], selected: 'plugin:usage' }
-      },
-      view: h => h.div,
-      focusSearch: () => Check.make({}),
-    })
+    releaseNamed.push(
+      pageSettingsPart.provide({
+        init: () => ({ query: 'git', modified: true, origin: 'plugins', focused: '', pushed: false, shown: { section: '', plugin: '' } }),
+        update: (model, message) => {
+          seen.push(message._tag)
+          return { model: { ...model, query: 'usage' }, commands: [], selected: 'plugin:usage' }
+        },
+        view: h => h.div,
+        focusSearch: () => Check.make({}),
+      }),
+    )
     assert.strictEqual(SettingsSectionsPart.init().query, 'git')
     const next = SettingsSectionsPart.update(SettingsSectionsPart.init(), SettingsSectionsMessage.Filtered({ value: 'usage' }))
     assert.deepStrictEqual([next.model.query, next.selected, seen], ['usage', 'plugin:usage', ['Filtered']])

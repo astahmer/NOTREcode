@@ -72,7 +72,7 @@ macOS arm64, Node 24.21.0, load average 7–10. `before` is `c4762149`, `after` 
 
 The rows are the point rather than the milliseconds: a frame carrying the thread list could not exist before `connected`,
 and the first frame carries it now — 766 ms to 178 ms on this run. `verification/bench/tti/tui.ts` measures `notre tui` through the CLI,
-which never enters this file (`apps/cli/src/commands/tui.ts` boots its own kernel first), so that path keeps its numbers
+which never enters this file (`apps/tui/src/cli/tui.ts` boots its own kernel first), so that path keeps its numbers
 until `p5-tui-startup` lands.
 
 Recorded first frame with three threads in the cache, 80×24, `--color none`, from a PTY (styled rows and blank lines

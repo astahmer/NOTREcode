@@ -3,8 +3,8 @@
 │ │ kept candidate 1 · 0 workspaces removed, 1 refused                       │ │
 │ │ ✗ candidate 2 · shared workspace: this attempt has no workspace of its   │ │
 │●│ own to remove                                                            │ │
-│ │ land the kept attempt with `notre workspaces integrate --thread <its     │ │
-│ │ thread>`                                                                 │ │
+│ │ land the kept attempt with `notre landing enqueue <thread>`              │ │
+│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

@@ -1,6 +1,7 @@
 import type { Effect } from 'effect'
 import { Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
+import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import type { ExternalEvent } from './events.ts'
 import type { ExternalProtocolId } from './ids.ts'
 import type { ExternalAgentFailure, ExternalReasoningEffort } from './turn.ts'
@@ -116,6 +117,38 @@ interface ExternalPermissionAsk {
   readonly input: Schema.Json
 }
 
+/**
+ * What a turn answers one permission ask: allowed with the input the CLI asked about, or denied with the reason its
+ * model reads. A person's refusal and a turn nobody could ask on say different things, so the reason is the caller's
+ * words, never the protocol's.
+ */
+export type ExternalPermissionAnswer = { readonly behavior: 'allow' } | { readonly behavior: 'deny'; readonly message: string }
+
+/** What a turn tells a CLI about a permission ask, and the reason its model reads when it denies. */
+export class PermissionAnswers {
+  /** A person refused the call on the run's approval card. */
+  static readonly declinedByPerson = 'The person declined this call in notrecode.'
+
+  /**
+   * A call nobody was asked about: who was not asked, why, and the one setting that changes it. Never worded as a
+   * person's refusal, because no person saw the call.
+   */
+  static readonly nobodyAsked = (approvalMode: ApprovalMode | null) =>
+    `Nobody was asked about this call: ${
+      approvalMode === null
+        ? 'this turn read no approval mode for its thread (the approvals plugin is not loaded, so no approval card can ask)'
+        : `this thread's approval mode is ${approvalMode}, and no approval card could ask on this turn`
+    }, so NOTREcode refused it instead of running it unasked. Set this thread's approval mode to full access to let calls like this run without asking.`
+
+  /**
+   * The answer for an ask nobody will be asked: a full-access thread allows the call unasked — its CLI asks anyway for a
+   * call its own parser cannot analyse, such as a shell command holding a variable — and every other thread, an unknown
+   * mode included, refuses it and says nobody was asked.
+   */
+  static readonly unasked = (approvalMode: ApprovalMode | null): ExternalPermissionAnswer =>
+    ApprovalModes.allowsUnasked(approvalMode) ? { behavior: 'allow' } : { behavior: 'deny', message: PermissionAnswers.nobodyAsked(approvalMode) }
+}
+
 /** One question a CLI asks mid-turn on its permission channel (Claude Code's `AskUserQuestion`). */
 interface ExternalCliQuestion {
   readonly question: string
@@ -147,7 +180,7 @@ export interface ExternalPermissionPrompt {
   /** The ask a stdout line carries, if it is one. */
   readonly request: (line: string) => Option.Option<ExternalPermissionAsk>
   /** The stdin line that answers it. */
-  readonly answer: (ask: ExternalPermissionAsk, allowed: boolean) => string
+  readonly answer: (ask: ExternalPermissionAsk, answer: ExternalPermissionAnswer) => string
   /**
    * The questions the ask carries when the CLI asks the person a question instead of permission (`AskUserQuestion`), none
    * for any other tool. A CLI without questions leaves this out.

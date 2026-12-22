@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner } from '@notrecode/inbox/osc'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { type ExternalProcessResult, ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
+import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import type { ProcessRequest } from './process.ts'
 import { readableEvents } from './readable-events.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -173,7 +174,7 @@ export const runRemoteExternalProcess = <E>(
         ...request.protocol.args({
           prompt: request.prompt,
           sessionId: request.sessionId,
-          fullAccess: request.fullAccess,
+          fullAccess: ApprovalModes.allowsUnasked(request.approvalMode),
           model: request.model,
           effort: request.effort ?? null,
           instructions: request.instructions ?? null,

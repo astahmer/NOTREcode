@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { assert, describe, expect, it } from '@effect/vitest'
-import '@notrecode/web-plugin/testing-popover-api'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Record, Ref } from 'effect'

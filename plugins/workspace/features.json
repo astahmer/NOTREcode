@@ -38,7 +38,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace/test/screen-workspaces.test.ts",
-          "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
+          "test": "lists every workspace by project, shows one’s status and patch, and lands or removes one after a second press"
         },
         {
           "kind": "cli",
@@ -76,7 +76,7 @@
         {
           "kind": "system",
           "file": "plugins/workspace/test/landing.system.test.ts",
-          "test": "Auto lands a ready workspace only when its project has Auto on and the passed checks covered its current commit"
+          "test": "Auto queues a ready workspace for landing only when its project has Auto on and the passed checks covered its current commit"
         },
         {
           "kind": "screenshot",
@@ -137,7 +137,7 @@
     {
       "id": "integrate",
       "title": "Land a thread's work on main, or see what conflicts",
-      "summary": "Integrate rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. It asks before rebasing; run `notre workspaces integrate <thread>`.",
+      "summary": "Integrate is the primitive a landing runs: it rebases the thread's revisions onto its base, reports the conflicts inside the thread's own range, and advances the base bookmark when it is clean and local; `land: false` stops after the rebase and `expectedBaseCommits` refuses a base that moved. Nothing calls it from the CLI, a tool or a palette row any more — a person lands a thread through the landing queue: `notre landing enqueue --thread <id>`.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["workspaces.snapshot", "workspaces.integrate"],
       "proof": [
@@ -154,7 +154,7 @@
         {
           "kind": "unit",
           "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
-          "test": "scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again"
+          "test": "scene: Land asks first, Cancel queues nothing, and a confirmation queues that one workspace then reads again"
         },
         {
           "kind": "cli",

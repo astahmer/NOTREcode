@@ -329,7 +329,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
           conflicts: unmerged,
           baseAdvanced: false,
           upToDate: false,
-          note: 'The rebase left conflicts. Resolve them in the thread workspace (`git status`, `git add`, `git rebase --continue`), then run `workspaces.integrate` again; the base branch was not moved.',
+          note: 'The rebase left conflicts. Resolve them in the thread workspace (`git status`, `git add`, `git rebase --continue`), then land the thread again with `notre landing enqueue --thread <id>`; the base branch was not moved.',
         }
       if (trailers !== undefined && trailers.length > 0) yield* stampTrailers({ cwd, base, trailers })
       const revisions = parseGitLog(yield* text(['log', '--format=%H%x09%s', `${base}..HEAD`], { cwd }))

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { changesCard } from '../src/ui-metadata.ts'
+import { changesCard, landCommand } from '../src/ui-metadata.ts'
 
 describe('the Changes card head', () => {
   it('opens Review and the VCS graph with one plain button each, no places caret beside the icon', () => {
@@ -11,5 +11,11 @@ describe('the Changes card head', () => {
         ['graph', false, true],
       ],
     )
+  })
+})
+
+describe('page.workspace.land', () => {
+  it('queues the focused thread through landing.enqueue', () => {
+    assert.deepStrictEqual(landCommand.run, { _tag: 'Operation', operation: 'landing.enqueue', input: { source: 'thread', thread: '{threadId}' } })
   })
 })

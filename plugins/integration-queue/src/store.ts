@@ -124,6 +124,34 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '011-integration-fleet-events',
+    /**
+     * R3a: the fleet ledger (`ledger.tsv`) mirrored into plugin storage, one row per line in file order, keyed by the
+     * line's own number. `ledger.tsv` stays the source of truth and the only file the writers touch; this is a copy the
+     * two readers answer from. `integration_fleet_import` is the import's cursor: how many complete lines it took, the
+     * hash of the last of them (so a truncated or rotated file is caught, not trusted), and the file's stat when it last
+     * read it (so an unchanged file is one stat, not one parse).
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE integration_fleet_events (
+          ordinal INTEGER PRIMARY KEY,
+          seq INTEGER NOT NULL,
+          time TEXT NOT NULL,
+          bookmark TEXT NOT NULL,
+          state TEXT NOT NULL,
+          detail TEXT NOT NULL
+        )`,
+        sql`CREATE INDEX integration_fleet_events_by_seq ON integration_fleet_events (seq, ordinal)`,
+      ).pipe(
+        Effect.andThen(
+          sql`CREATE TABLE integration_fleet_import (id INTEGER PRIMARY KEY CHECK (id = 1), lines INTEGER NOT NULL, hash TEXT NOT NULL, stamp TEXT NOT NULL)`,
+        ),
+        Effect.asVoid,
+      ),
+    ),
+  },
 ]
 
 /** A fleet entry's line in the ledger: the entry, plus where its tip went and which seq gates it. */

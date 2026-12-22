@@ -2,6 +2,8 @@ import { Context, Effect, type Option, Redacted } from 'effect'
 import type { Invocation, Participant } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type CliFailure, failure } from './errors.ts'
+import type { Output } from './output.ts'
+import type { PlatformServices } from './platform.ts'
 
 /**
  * The running CLI's own capabilities a contributed command cannot reach through an operation: booting this
@@ -21,6 +23,7 @@ export interface CliHostRuntime {
 
 /** One shared server a terminal can attach to, with only that server's token. */
 export interface CliHostServer {
+  /** The daemon's own address, without a query: the client appends the project it wants (`?project=<path>`). */
   readonly url: string
   readonly token: Redacted.Redacted<string>
   readonly build: string
@@ -47,7 +50,7 @@ export interface CliHostShape {
    * in-process boot it keeps behind its first frame). Only the kernel, the caller identity, the project and the
    * invocation factory cross the seam; credentials and configuration stay in the CLI.
    */
-  readonly withRuntime: <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E>) => Effect.Effect<A, E | CliFailure>
+  readonly withRuntime: <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E, PlatformServices | Output>) => Effect.Effect<A, E | CliFailure>
   /**
    * The token one server authenticates with: the `--token-env` variable's value when set, else the pairing whose address
    * this `url` is, else this installation's own first token. Secret references are resolved on this machine; only that
@@ -60,7 +63,8 @@ export interface CliHostShape {
   }) => Effect.Effect<Redacted.Redacted<string>, CliFailure>
   /**
    * The shared server that may serve a project: a live daemon of this build, one started on demand under `auto`, or
-   * `None` when this terminal stays in-process. Only the attached server's token comes back, and it is redacted.
+   * `None` when this terminal stays in-process. Only the attached server's token comes back, and it is redacted; the
+   * address is the daemon's, so a client adds the project it wants rather than a second `?project=`.
    */
   readonly sharedServer: (options: {
     readonly project: string

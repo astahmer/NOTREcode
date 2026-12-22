@@ -29,7 +29,7 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Clock, ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -98,7 +98,7 @@ const router = (request: ModelRequest) => {
   if (request.system?.includes('LEAD') === true) {
     if (request.messages.at(-1)?.role !== 'tool')
       return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: hold the line', agent: 'holder', title: 'line' }] } }] }
-    return text.includes('released') ? { text: ['Both done.'] } : { toolCalls: [{ name: 'fixture_hold', params: {} }] }
+    return text.includes('released') ? { text: ['Both done.'] } : { toolCalls: [{ name: 'fixture_hold-turn', params: {} }] }
   }
   if (request.system?.includes('HOLDER') === true)
     return request.messages.at(-1)?.role === 'tool'
@@ -168,7 +168,7 @@ const session = <A, E>(
             { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
             { id: 'auditor', model: 'scripted/default', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
             { id: 'holder', model: 'scripted/default', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
-            { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
+            { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold-turn'] },
             { id: 'nested', model: 'scripted/default', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
             { id: 'backgrounder', model: 'scripted/default', systemPrompt: 'BACKGROUNDER: start the job, then end.', tools: ['fixture.background'] },
             { id: 'breaker', model: 'scripted/default', systemPrompt: 'BREAKER: answer, or fail as the task says.', tools: [] },
@@ -223,6 +223,12 @@ const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
 
 const hold = defineOperation({ id: 'fixture.hold', kind: 'query', input: Schema.Struct({}), output: Schema.Struct({ released: Schema.Boolean }) })
 
+/**
+ * The holding turn's own call: released on its own, so a test can end the turn while the child it delegated still
+ * holds — otherwise one release frees both and which of them settles first is a race.
+ */
+const holdTurn = defineOperation({ id: 'fixture.hold-turn', kind: 'query', input: Schema.Struct({}), output: Schema.Struct({ released: Schema.Boolean }) })
+
 class HostLoadFailure extends Schema.TaggedError<HostLoadFailure>()('HostLoadFailure', {
   message: Schema.String,
   hint: Schema.String,
@@ -265,13 +271,14 @@ const hostLoadFixture = (input: { readonly reads: Ref.Ref<number>; readonly read
   })
 
 /** A tool call that answers once the test releases it: the child that made it is still working until then. */
-const holdFixture = (released: Deferred.Deferred<void>) =>
+const holdFixture = (released: Deferred.Deferred<void>, releasedTurn: Deferred.Deferred<void> = released) =>
   definePlugin({
     id: 'fixture.hold',
     version: '1.0.0',
-    operations: [hold],
+    operations: [hold, holdTurn],
     setup: Effect.succeed([
       contribute(hold).impl({ name: 'fixture', strength: 'default', run: () => Deferred.await(released).pipe(Effect.as({ released: true })) }),
+      contribute(holdTurn).impl({ name: 'fixture', strength: 'default', run: () => Deferred.await(releasedTurn).pipe(Effect.as({ released: true })) }),
     ]),
   })
 
@@ -988,6 +995,9 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
+        // The lead turn's own hold, released on its own: the child it delegated goes on holding, so the turn ends while
+        // the child still runs whatever the machine's pace.
+        const releasedTurn = yield* Deferred.make<void>()
         const reads = yield* Ref.make({ messages: 0, runs: 0, largest: 0 })
         const factsStarted = yield* Deferred.make<void>()
         const counter = definePlugin({
@@ -1037,7 +1047,7 @@ describe('the subagents of each running turn', () => {
             // The lead's own hold call: the turn delegated, and now stays running.
             yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
               Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
-              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold-turn')),
               Stream.runHead,
             )
             // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn, and the
@@ -1095,7 +1105,7 @@ describe('the subagents of each running turn', () => {
             )
             assert.deepInclude(column, { count: 2, running: 2, finished: 0, runningText: '2 running', finishedText: '' })
 
-            yield* Deferred.succeed(released, undefined)
+            yield* Deferred.succeed(releasedTurn, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
               Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
               Stream.runHead,
@@ -1194,8 +1204,8 @@ describe('the subagents of each running turn', () => {
             const [ended] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
             assert.deepInclude(ended, { state: 'idle', startedAt: working?.startedAt ?? -1 })
             assert.isNumber(ended?.endedAt, 'a settled subagent says when it ended')
-          }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released), counter],
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released, releasedTurn), counter],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
@@ -1810,14 +1820,7 @@ describe('a child nobody waits on', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
-        const sweeps = yield* Queue.unbounded<number>()
         const stalledMillis = 600
-        const recording = Tracer.make({
-          span: options => {
-            if (options.name === 'delegation stalled sweep') Queue.offerUnsafe(sweeps, Number(options.startTime / 1_000_000n))
-            return new Tracer.NativeSpan(options)
-          },
-        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -1841,11 +1844,13 @@ describe('a child nobody waits on', () => {
               .pipe(Effect.provideService(CurrentInvocation, coordinator))
             assert.lengthOf(yield* kernel.invoke(runsList, { threadId: runless.children[0]?.threadId ?? '' }), 0, 'the runtime started no run')
 
-            // Two sweeps that start past the bound: the first may already run when it is crossed, the second sees every child idle.
-            const bound = (yield* Clock.currentTimeMillis) + stalledMillis
-            yield* Stream.fromQueue(sweeps).pipe(
-              Stream.filter(startedAt => startedAt > bound),
-              Stream.take(2),
+            // The notice is the signal: the sweep that reports a runless child posts it on the parent's thread, and a sweep
+            // only reports once it is past the bound. Waiting for two sweep *starts* read the messages while the second
+            // sweep was still delivering, which is how a green run went red on a loaded machine (main's check of e11fc310).
+            yield* kernel.stream(messagesWatch, { thread: runlessParent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('### review — never started (no run in')),
+              Stream.take(1),
               Stream.runDrain,
               Effect.timeout('10 seconds'),
             )
@@ -1861,7 +1866,7 @@ describe('a child nobody waits on', () => {
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [backgroundFixture, claudeRuntime(asked)],
           { stalledMinutes: stalledMillis / 60_000 },
-        ).pipe(Effect.provideService(Tracer.Tracer, recording))
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     20_000,

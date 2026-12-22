@@ -26,6 +26,11 @@ const DistributionFile = Schema.Struct({
   format: Schema.Literal('notrecode.distribution'),
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
+  /**
+   * Host app packages whose manifest may add `cli` rows: `apps/tui` declares `notre tui`, the command that shows the
+   * screens it draws. Not part of `packages`, which stays the plugin set every generated table is scoped to.
+   */
+  apps: Schema.optionalKey(Schema.Array(Schema.String)),
   profiles: Schema.Struct({
     default: Schema.String,
     /** The plugin packages the `notre` core still names itself, rather than through a generated table. */
@@ -56,6 +61,8 @@ class InvalidDistribution extends Schema.TaggedError<InvalidDistribution>()('Inv
 export interface Distribution {
   /** The plugin packages this build ships, by `package.json` name: the set every generated table is scoped to. */
   readonly packages: ReadonlySet<string>
+  /** The host app packages whose manifest may add `cli` rows, by `package.json` name; empty for a distribution that names none. */
+  readonly apps: ReadonlySet<string>
   /** The default profile every boot starts from, kept as the document a person writes. */
   readonly profile: Schema.Json
   /** The plugin packages the `notre` core names by hand; empty for a distribution that names none. */
@@ -115,6 +122,7 @@ export const readDistribution = Effect.fn('distribution read')(function* (option
 
   return {
     packages: new Set(document.packages),
+    apps: new Set(document.apps ?? []),
     profile: (yield* surface('default', document.profiles.default)).json,
     core: surfaces.get('core') ?? [],
     bootstrap: surfaces.get('bootstrap') ?? [],

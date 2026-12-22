@@ -94,9 +94,9 @@ export const turnLand = {
 } satisfies UiContribution
 
 /**
- * Land, typed (golden rule 12): `page.workspace.land` integrates the focused thread's workspace through
- * `workspaces.integrate`, the same write the panel's Integrate and the header's Land button run. `destructive`: the
- * palette asks before running it, since it moves the base.
+ * Land, typed (golden rule 12): `page.workspace.land` queues the focused thread's workspace through
+ * `landing.enqueue`, the same write the header's Land and the turn's Land run. `destructive`: the palette asks before
+ * running it, since the queue lands the workspace on its base.
  */
 export const landCommand = {
   _tag: 'PageCommand',
@@ -104,12 +104,12 @@ export const landCommand = {
   id: 'page.workspace.land',
   title: 'Land into the base',
   description:
-    "Land the focused thread's workspace: rebase its revisions onto its base, then move it (`workspaces.integrate`). Reports conflicts instead of forcing them, and never pushes. Runs only when the user asked.",
+    "Land the focused thread's workspace: queue it in the landing queue (`landing.enqueue`), which rebases it onto its base, runs the project checks, then lands it. Reports what holds instead of forcing it. Runs only when the user asked.",
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   destructive: true,
   needsThread: true,
-  run: { _tag: 'Operation', operation: 'workspaces.integrate', input: { thread: '{threadId}' } },
+  run: { _tag: 'Operation', operation: 'landing.enqueue', input: { source: 'thread', thread: '{threadId}' } },
   palette: [{ label: 'Land this thread into its base', icon: 'merge', keywords: 'land integrate workspace merge ship', input: {} }],
 } satisfies UiContribution
 

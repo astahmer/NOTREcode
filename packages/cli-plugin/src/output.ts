@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Layer, Ref } from 'effect'
 import { CliSettings, type CliSettingsShape } from './settings.ts'
 
 /** Where a command writes. A service so tests collect the text instead of the process streams. */
@@ -13,6 +13,47 @@ export interface OutputShape {
 }
 
 export class Output extends Context.Service<Output, OutputShape>()('notrecode/cli/Output') {}
+
+/** An `OutputShape` over two sinks a caller owns: the process streams, or a buffer it reads back. */
+export const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (text: string) => Effect.Effect<void>): OutputShape => ({
+  write,
+  line: text => write(text === undefined ? '\n' : `${text}\n`),
+  status: text => diagnostic(text === undefined ? '\n' : `${text}\n`),
+  diagnostic,
+})
+
+/** What `bufferedOutput` answers: its layer, and the text each stream collected. */
+interface BufferedOutput {
+  readonly layer: Layer.Layer<Output>
+  /** stdout and stderr interleaved in write order: the command's whole transcript. */
+  readonly text: Effect.Effect<string>
+  readonly stdout: Effect.Effect<string>
+  readonly stderr: Effect.Effect<string>
+}
+
+/**
+ * Output a caller holds instead of printing: what a command that owns the screen opens while something behind it writes
+ * (`notre tui`'s first frame hides a boot that prints), and what a test collects a command's text in.
+ */
+export const bufferedOutput = Effect.gen(function* () {
+  const chunks = yield* Ref.make<ReadonlyArray<{ readonly stream: 'stdout' | 'stderr'; readonly text: string }>>([])
+
+  const push = (stream: 'stdout' | 'stderr') => (text: string) => Ref.update(chunks, current => [...current, { stream, text }])
+  const joined = (stream?: 'stdout' | 'stderr') =>
+    Effect.map(Ref.get(chunks), parts =>
+      parts
+        .filter(part => stream === undefined || part.stream === stream)
+        .map(part => part.text)
+        .join(''),
+    )
+
+  return {
+    layer: Layer.succeed(Output, makeOutput(push('stdout'), push('stderr'))),
+    text: joined(),
+    stdout: joined('stdout'),
+    stderr: joined('stderr'),
+  } satisfies BufferedOutput
+})
 
 /** Pretty JSON for unary results; operation outputs are already JSON-encodable (the kernel encoded them). */
 const prettyJson = <A>(value: A) => JSON.stringify(value, null, 2)

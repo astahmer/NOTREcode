@@ -500,6 +500,11 @@
           "test": "Sam picks the reply’s row in the bell: its thread opens on the message the discussion hangs on"
         },
         {
+          "kind": "unit",
+          "file": "plugins/inbox/test/page-reads.test.ts",
+          "test": "are served to a page, since a refused one takes its slot item away instead of drawing a refusal"
+        },
+        {
           "kind": "system",
           "file": "plugins/inbox/test/inbox-popover.system.test.ts",
           "test": "the bell opens the inbox as a popover in tabs grouped by day, finished turns wait in Agents and count on the pill, Open in a tab opens the panel; a phone gets a sheet"

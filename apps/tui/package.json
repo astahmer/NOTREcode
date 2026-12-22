@@ -9,7 +9,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./first-paint": "./src/first-paint.ts"
+    "./cli/thin-tui": "./src/cli/thin-tui.ts",
+    "./cli/tui": "./src/cli/tui.ts",
+    "./first-paint": "./src/first-paint.ts",
+    "./raw-terminal": "./src/raw-terminal.ts",
+    "./setting": "./src/setting.ts"
   },
   "scripts": {
     "bench:startup": "node verification/bench/startup.ts"
@@ -92,5 +96,29 @@
     "@xterm/headless": "6.0.0",
     "rolldown": "catalog:",
     "vite": "catalog:"
+  },
+  "notrecode": {
+    "id": "tui",
+    "name": "Terminal UI",
+    "description": "The full-screen terminal UI, and the `notre tui` command that opens it.",
+    "cli": [
+      {
+        "path": [
+          "tui"
+        ],
+        "summary": "The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `notre` open it.",
+        "module": "./cli/tui",
+        "export": "tui",
+        "operations": [],
+        "capabilities": [],
+        "json": "not applicable (interactive)",
+        "featured": true,
+        "interactive": true,
+        "repl": false,
+        "remote": {
+          "localOnly": "the full-screen UI draws on this machine's terminal, and this package owns both halves of it"
+        }
+      }
+    ]
   }
 }

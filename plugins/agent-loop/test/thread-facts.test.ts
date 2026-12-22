@@ -7,7 +7,7 @@ import { awaitEvent, runKind, runsGet, runsList, runsSignal, runsStart, WaitOutc
 import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
-import { Deferred, Effect, Ref, Schema, type Scope } from 'effect'
+import { Context, Deferred, Effect, Ref, Schema, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { fixtureTools, scratch, session, settled } from './harness.ts'
 
@@ -361,13 +361,19 @@ describe('threads.facts', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const counts = yield* Ref.make<{ runsList: number; fetched: ReadonlyArray<string> }>({ runsList: 0, fetched: [] })
+      // Only the reads the page itself makes: the queue's own `runs.list` (one per kind and thread, when a run settles)
+      // forks from its own fiber, and a counter of the whole process counted it as a fifth read of the page (m1, emi).
+      const measuring = Context.Reference<boolean>('thread-facts-measuring', { defaultValue: () => false })
       const counter = definePlugin({
         id: 'fixture-fact-reads',
         version: '1.0.0',
         setup: Effect.succeed([
           contribute(runsList).observe({
             name: 'count-runs-list',
-            tap: event => (event._tag === 'Started' ? Ref.update(counts, current => ({ ...current, runsList: current.runsList + 1 })) : Effect.void),
+            tap: event =>
+              Effect.flatMap(measuring, measuring =>
+                event._tag === 'Started' && measuring ? Ref.update(counts, current => ({ ...current, runsList: current.runsList + 1 })) : Effect.void,
+              ),
           }),
           contribute(runsGet).observe({
             name: 'count-runs-get',
@@ -399,9 +405,12 @@ describe('threads.facts', () => {
           const drafts = yield* Effect.forEach([1, 2, 3, 4, 5, 6], n => Effect.map(kernel.invoke(threadsCreate, { title: `draft ${n}` }), thread => thread.id))
           const started = yield* withTurn
           yield* Ref.set(counts, { runsList: 0, fetched: [] })
-          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [...started.map(each => each.id), ...drafts] })
+          const { facts } = yield* kernel
+            .invoke(threadsFacts, { threads: [...started.map(each => each.id), ...drafts] })
+            .pipe(Effect.provideService(measuring, true))
           const read = yield* Ref.get(counts)
           assert.lengthOf(facts, 12)
+          assert.isAbove(read.runsList, 0, 'the counter saw the page, not nothing')
           assert.isAtMost(read.runsList, 4, 'the page reads its runs in a fixed handful of bulk reads')
           assert.deepStrictEqual(
             // The last settled turn's finish notice still reads its own run in the background; the rows' reads are theirs.

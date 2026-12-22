@@ -3,7 +3,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { ReasoningEffort, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
+import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
@@ -29,12 +29,11 @@ import { RememberContextColumn, ContextColumnStore } from './context-column-stat
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
-import { readNewThreadModel, RememberNewThreadModel } from './new-thread-model.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { type AgentChoice, ShellMessage, type ShellModel } from './shell-model.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -54,12 +53,6 @@ import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
  */
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
-
-/** The model seat's reports of what it kept: the page shows them and leaves an open composer popover as it is. */
-const seatReport = (command: string) => command === 'picker.applied' || command === 'picker.newthreads'
-
-/** The key the per-thread agent choices use for a thread that does not exist yet. */
-const newThreadChoiceKey = 'new'
 
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): a kept picker route fetches it on the first save. */
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
@@ -96,35 +89,6 @@ class RetryConnection extends Command.Service<RetryConnection>()('RetryConnectio
   )
 }
 
-/**
- * The composer's agent select stores the thread's role as its `agent-loop.agent` (thread scope), so a reload and
- * `agent.run` with no agent named keep it; `''` (the default profile) unsets it.
- */
-class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgent', {
-  args: { thread: Schema.String, agent: Schema.String },
-  success: ShellMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ thread, agent }) => {
-        const target = { key: 'agent-loop.agent', scope: 'thread' as const, thread }
-        return configContracts.pipe(
-          Effect.flatMap(config => (agent === '' ? client.invoke(config.configUnset, target) : client.invoke(config.configSet, { ...target, value: agent }))),
-          Effect.as(ShellMessage.PickerSaved()),
-          Effect.catch(error =>
-            Effect.sync(() => {
-              toasts.show({ message: `The agent could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.` })
-              return ShellMessage.PickerSaved()
-            }),
-          ),
-        )
-      }
-    }),
-  )
-}
-
 /** A warning's step, taken through the operation its CLI command runs; the page says what changed, or why not. */
 class RunHint extends Command.Service<RunHint>()('RunHint', {
   args: { action: HintActions.HintAction },
@@ -146,22 +110,6 @@ class RunHint extends Command.Service<RunHint>()('RunHint', {
   )
 }
 
-const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
-
-/** A choice keeps the role the composer's agent select picked on this page, whichever control changed. */
-const roleKept = (role: string | null) => (role === null ? {} : { role })
-
-const roleSetting = 'agent-loop.agent'
-
-/**
- * A pick becomes what this browser's next new thread starts on: the shell keeps it and stores it for the next page
- * (`new-thread-model.ts`), without the role the composer's agent select chose, which stays the thread's own.
- */
-const keptForNewThreads = (choice: AgentChoice) => {
-  const { role: _role, ...pick } = choice
-  return { newThreadModel: pick, command: RememberNewThreadModel.make({ pick }) }
-}
-
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
@@ -170,7 +118,6 @@ export const shellCommands = Layer.mergeAll(
   layoutCommands,
   RetryConnection.layer,
   ReadInstallationRoute.layer,
-  KeepThreadAgent.layer,
   RunHint.layer,
 )
 
@@ -405,15 +352,22 @@ const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Sch
 
 /**
  * The More sheet back at its top, ready to change project (VP23): the sheet is one scrolling page that stays drawn while
- * closed, so its last scroll would come back with it. The position is the element's own `scrollTop`.
+ * closed, so its last scroll would come back with it. Run while the update holds the message, before the render that shows
+ * the sheet: a command would run after that render, and the sheet is out of the page in some orders by then, which left it
+ * on the scroll it was left at (measured in `web/test/phone-more-sheet.effect.test.ts`).
  */
-const ScrollSheetToTop = Command.make('ScrollSheetToTop', { args: {} }, () =>
-  Effect.sync(() => {
-    const sheet = document.querySelector('#sidebar')
-    if (sheet instanceof HTMLElement) sheet.scrollTop = 0
-    return ShellMessage.MovedFocus()
-  }),
-)
+const resetSheetScroll = (): void => {
+  const sheet = document.querySelector('#sidebar')
+  if (sheet instanceof HTMLElement) sheet.scrollTop = 0
+}
+
+/** The bar's More or the logo's chip: the sheet opens on its bubbles, or closes leaving its panels' menu behind. */
+const sheetToggled = (model: ShellModel): ShellStep => {
+  if (!model.sidebarOpen) resetSheetScroll()
+  return step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
+    MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+  ])
+}
 
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
@@ -494,9 +448,8 @@ const closeSettings = (model: ShellModel): ShellModel => ({
   settingsRestoring: false,
 })
 
-/** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
+/** Shows a thread in the focused thread tab (`''` is the new-thread page). */
 const openThreadFrom = (model: ShellModel, threadId: string, title: string, preview = false): ShellModel => {
-  const { [newThreadChoiceKey]: _discarded, ...choices } = model.agentChoices
   // A focused empty New-thread tab is reused as the preview tab; a real thread stays where it is.
   const fresh = ShellRead.focusedUrlState(model).thread === ''
   return {
@@ -506,7 +459,6 @@ const openThreadFrom = (model: ShellModel, threadId: string, title: string, prev
     palette: paletteInitial,
     paletteRequest: null,
     composerPopover: '',
-    agentChoices: choices,
   }
 }
 
@@ -534,14 +486,8 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     OpenPanel: (): ShellModel => model,
     // A thread's title edited in its own bar: `GotThreadsMessage` runs `page.thread.rename` for it.
     RenameThread: (): ShellModel => model,
-    Created: (out): ShellModel => {
-      // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
-      const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
-      const choice = model.agentChoices[newThreadChoiceKey] ?? ShellLayout.agentOf(model.panels.layout.panels[key]) ?? model.newThreadModel ?? undefined
-      if (choice === undefined) return { ...model, threadPanelRequest: request }
-      const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
-      return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
-    },
+    // The panel created its thread: its tab follows, and the new tab reads the thread's own route and agent.
+    Created: (out): ShellModel => ({ ...model, threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false, panel: key } }),
   })
 }
 
@@ -610,7 +556,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const commands: Array<ShellCommand> = []
     for (const panel of panels) {
       const threadId = ShellLayout.threadOf(panel)
-      const choice = model.agentChoices[threadId] ?? (threadId === '' ? (ShellLayout.agentOf(panel) ?? model.newThreadModel ?? undefined) : undefined)
+      // A launcher's own route (a backlog item's Start agent names one); a thread reads its own, and a new one where this
+      // browser last picked (`new-thread-route.ts`, inside the panel).
+      const choice = threadId === '' ? ShellLayout.agentOf(panel) : undefined
       const thread = {
         threadId,
         title: ShellRead.panelTitle(model, panel) ?? '',
@@ -820,14 +768,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const decoded = decodeIslandEvent(event)
     if (Option.isNone(decoded)) return undefined
     return Match.value(decoded.value).pipe(
-      // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well; the model
-      // seat's own reports (`picker.applied`, `picker.newthreads`) leave it open.
+      // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well.
       Match.tag('RunCommand', (asked): ShellStep =>
         runCommand(
           {
             ...model,
             settings: { ...model.settings, isOpen: false },
-            composerPopover: asked.command === 'composer.popover' || seatReport(asked.command) ? model.composerPopover : '',
+            composerPopover: asked.command === 'composer.popover' ? model.composerPopover : '',
           },
           { id: pageCommandId(asked.command), input: asked.input },
         ),
@@ -1027,12 +974,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
       // The sheet opens on its whole list: a layout popover left open (a folder's, whose name fills the shared search
       // text) closes, and its text does not filter the sheet's views.
-      ToggledSidebar: (): ShellStep =>
-        step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
-          MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
-          // Opened from the logo's chip or the bar's More, the sheet starts on its bubbles, not where it was left (VP23).
-          ...(model.sidebarOpen ? [] : [ScrollSheetToTop.make({})]),
-        ]),
+      ToggledSidebar: (): ShellStep => sheetToggled(model),
       ClosedSidebar: (): ShellStep =>
         model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
       MovedFocus: (): ShellStep => step(model),
@@ -1132,76 +1074,23 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         message.item === ''
           ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
           : step({ ...model, composerPopover: message.item, palette: paletteInitial }),
-      // The picker wrote the thread's route (a new thread takes it with its first message): the chip shows the pick.
-      PickerApplied: (message): ShellStep => {
-        const item = ShellRead.currentThread(model)
-        const effort = Option.getOrNull(pickedEffort(message.effort))
-        const route = Option.getOrNull(readRoute({ model: message.model, account: message.account === '' ? null : message.account, effort }))
-        if (item === undefined || route === null) return step(model)
-        const choice = {
-          id: message.agent,
-          model: message.model,
-          effort: effort ?? '',
-          route,
-          accountName: message.accountName,
-          ...roleKept(item.threadView.role),
-        }
-        const thread = item.threadView.threadId
-        const choiceKey = thread || newThreadChoiceKey
-        const threads = {
-          ...model.threads,
-          [model.currentPanel]: {
-            ...item,
-            threadView: {
-              ...item.threadView,
-              agent: { id: choice.id, model: choice.model },
-              agentPicked: true,
-              route,
-              accountName: choice.accountName,
-              effort: choice.effort,
-            },
-          },
-        }
-        const forNew = keptForNewThreads(choice)
-        return step(
-          {
-            ...model,
-            threads,
-            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
-            newThreadModel: forNew.newThreadModel,
-          },
-          [forNew.command],
-        )
-      },
-      // The composer's agent select (owner, d22 message 1099): the role sits beside the model route and never replaces it, nor the
-      // other way round. An open thread stores it; a new thread drafts it for the thread its first message makes.
-      PickerAgent: (message): ShellStep => {
-        const item = ShellRead.currentThread(model)
-        if (item === undefined) return step(model)
-        const view = item.threadView
-        const threadId = view.threadId
-        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
-        // The agent select names the default profile `''` (agent-presets): a profile id that is the thread's own default is that
-        // same pick in the page's words, so the one representation is `''`.
-        const role = message.agent === view.defaultAgent.id ? '' : message.agent
-        const { [roleSetting]: _replaced, ...others } = view.drafted
-        const drafted = threadId !== '' ? view.drafted : role === '' ? others : { ...others, [roleSetting]: role }
-        const choice = { id: view.agent.id, model: view.agent.model, effort: view.effort, route: view.route, accountName: view.accountName, role }
-        return step(
-          {
-            ...model,
-            threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...view, role, drafted } } },
-            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
-          },
-          threadId === '' ? [] : [KeepThreadAgent.make({ thread: threadId, agent: role })],
-        )
-      },
+      // The composer's agent select (owner, d22 message 1099): the role sits beside the model route and never replaces it, nor
+      // the other way round. The panel keeps it — an open thread stores it, a new thread drafts it for the thread its first
+      // message makes — reading the profile against the thread's own default agent, which the shell never decides.
+      PickerAgent: (message): ShellStep =>
+        model.currentPanel === ''
+          ? step(model)
+          : update(
+              model,
+              ShellMessage.GotThreadsMessage({
+                key: model.currentPanel,
+                message: { _tag: 'GotThreadViewMessage', message: ThreadViewMessage.PickedAgent({ agent: message.agent }) },
+              }),
+            ),
       HintPressed: (message): ShellStep => runCommand(model, { id: pageCommandId('hint.run'), input: { action: message.action } }),
       RanHint: (message): ShellStep => step(model, [RunHint.make({ action: message.action })]),
-      PickerSaved: (): ShellStep => step(model),
-      // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
-      InstallationRouteSaved: (): ShellStep =>
-        step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })]),
+      // The route setting changed anywhere (`config.changes`): what new threads start on is read again.
+      InstallationRouteChanged: (): ShellStep => step(model, [ReadInstallationRoute.make({})]),
       ReceivedInstallationRoute: (message): ShellStep => step({ ...model, installationRoute: message.route }),
       OpenedPalette: (message): ShellStep => step(model.palette.open ? model : openPalette(model, message.from)),
       OpenedObjectPalette: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) }),
@@ -1575,8 +1464,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       webmcpMenuOpen: false,
       sidebarOpen: false,
       settingsTab: state.settings === '' ? 'general' : state.settings,
-      agentChoices: {},
-      newThreadModel: readNewThreadModel(),
       palette: paletteInitial,
       paletteFocus: '',
       paletteRequest: null,

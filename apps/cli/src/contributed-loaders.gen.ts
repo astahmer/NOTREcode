@@ -134,4 +134,5 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['sync status', () => import('@notrecode/webmcp/cli/sync').then(module => module.syncStatusCommand)],
   ['workspaces recipe', () => import('@notrecode/workspace/cli/workspaces').then(module => module.workspacesRecipeCommand)],
   ['workspaces create', () => import('@notrecode/workspace/cli/workspaces').then(module => module.workspacesCreateCommand)],
+  ['tui', () => import('@notrecode/tui/cli/tui').then(module => module.tui)],
 ])

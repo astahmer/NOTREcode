@@ -1,4 +1,4 @@
-$ notre workspaces project <folder>; notre workspaces create <thread> --base main; notre workspaces integrate <thread>
+$ notre workspaces project <folder>; notre workspaces create <thread> --base main
 $ notre workspaces project <folder>
 multi	folder
 api	jj
@@ -7,9 +7,3 @@ web	jj
 $ notre workspaces create <thread> --base main
 <workspace>
 workspace thread-<thread> from main (2 repositories: api, web); `notre workspaces remove <thread> --yes` undoes it.
-
-$ notre workspaces integrate <thread>
-integrated 4 revision(s) of thread <thread> across 2 repositories: main → <change>
-api	jj	integrated
-web	jj	integrated
-note: `jj new main` starts on it; `notre workspaces remove <thread>` drops the workspace.

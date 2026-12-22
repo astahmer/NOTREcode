@@ -6,6 +6,7 @@ import { Effect, Layer, type Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
+import { pluginUiChunksLoaded } from '../../src/web/shell/plugin-contributions.ts'
 import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
@@ -14,9 +15,6 @@ import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
 import '@notrecode/web-plugin/testing-popover-api'
-
-// The page names the config plugin's Settings part in the web-plugin seam before the shell mounts.
-pageSettingsPart.provide(ConfigSettingsSectionsPart)
 
 /**
  * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers
@@ -48,6 +46,36 @@ export const shellRegistry = (): ShellRegistry => {
   return registry
 }
 
+/**
+ * Resolves once `holds` is true, checked again on every change the root draws and once per frame. A page change that is
+ * not a DOM mutation — a `scrollTop` write, a canvas, a value cached off the tree — has no observer to fire, and the frame
+ * is the state the page drew, not a clock: nothing here waits a fixed time, and the test's own budget still bounds it.
+ */
+export const untilDrawn = (element: Element, holds: () => boolean) =>
+  Effect.callback<void>(resume => {
+    if (holds()) return resume(Effect.void)
+    let settled = false
+    let frame = 0
+    const stop = () => {
+      settled = true
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+    const check = () => {
+      if (settled || !holds()) return
+      stop()
+      resume(Effect.void)
+    }
+    const observer = new MutationObserver(check)
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    const tick = () => {
+      check()
+      if (!settled) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return Effect.sync(stop)
+  })
+
 /** Resolves once `holds` is true, checked again on every change the root draws. */
 export const until = (element: Element, holds: () => boolean) =>
   Effect.callback<void>(resume => {
@@ -64,6 +92,13 @@ export const until = (element: Element, holds: () => boolean) =>
 /** Boots the root on its own element; `registry` and the shell actions are the page's unless a test passes its own. */
 export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
   Effect.gen(function* () {
+    // The page names the config plugin's Settings part in the web-plugin seam before the shell mounts, and gives the seam
+    // back when the page goes: the module graph is the worker's (`isolate: false`), so a part left behind is the part the
+    // next file reads.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => pageSettingsPart.provide(ConfigSettingsSectionsPart)),
+      release => Effect.sync(release),
+    )
     const scene = yield* SceneKernel.make({ scene: 'shell-root', fixtures: [] })
     const registry = options.registry ?? shellRegistry()
     const { ShellRoot } = makeShellRoot({ registry, loadShellActions: options.loadShellActions ?? Effect.succeed(pageActions), pageAgent: options.pageAgent })
@@ -78,6 +113,10 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
     const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
       Effect.provide(Layer.mergeAll(memoryStore, Layer.provideMerge(ThemePart.hostLayer, Layer.succeed(KernelClient, KernelClient.of(scene.client))))),
     )
+    // The shell warms its plugin UI's chunks as it connects, without anyone waiting on them: a test that ends first leaves
+    // those imports running, and their module requests are asked of an environment that is being torn down (vitest then
+    // fails whichever file runs next with EnvironmentTeardownError). Wait here, where the page has just started them.
+    yield* Effect.promise(() => pluginUiChunksLoaded().catch(() => undefined))
 
     const model = (): ShellModel => {
       const current = root.model()

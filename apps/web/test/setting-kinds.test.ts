@@ -130,6 +130,9 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'ai-accounts: dshCredentials',
         // A switch: whether the judge turn may decide what the rules leave open, not a model.
         'decide: rules.modelFallback',
+        // A switch: whether purify asks a judge about its residue notes, not a model id (the route it asks is
+        // `purifyModelName`, which declares its kind).
+        'memory: purifyModel',
       ])
       for (const entry of builtinPlugins) {
         if (entry.configSchema === undefined) continue

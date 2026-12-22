@@ -129,6 +129,9 @@ describe("a user's own commit trailers", () => {
   )
 
   it.live(
+    // `format_signed_off_by_trailer(self)` names the signer, so the signer is pinned here: `JJ_USER` and `JJ_EMAIL` beat
+    // the config file in jj, and a host that exports its own identity (the fleet hosts do) signed it instead of the
+    // `[user]` in `JJ_CONFIG`, which is the red this test gave on m1 and emi.
     'keep a valid trailer paragraph when the user template ends in a newline, as the jj helpers do',
     () =>
       Effect.gen(function* () {
@@ -138,7 +141,7 @@ describe("a user's own commit trailers", () => {
         )
         const kernel = yield* trailerKernel()
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
-        yield* withProcessEnv({ JJ_CONFIG: config, NOTRECODE_NO_TRAILERS: undefined })(
+        yield* withProcessEnv({ JJ_CONFIG: config, JJ_USER: 'Trailer User', JJ_EMAIL: 'trailer@notrecode.test', NOTRECODE_NO_TRAILERS: undefined })(
           shell({ kernel, command: 'echo work > note.txt && jj commit -m "feat: a shell commit"' }),
         )
         const description = yield* repo.jj.text(['log', '--no-graph', '-r', '@-', '-T', 'description'], { cwd: workspace.path })

@@ -309,7 +309,9 @@ export const makeStore = Effect.gen(function* () {
     const thread = filter.thread === undefined ? sql`1 = 1` : sql`(thread = ${filter.thread} OR from_thread = ${filter.thread})`
     const state = filter.state === undefined ? sql`1 = 1` : sql`state = ${filter.state}`
     return Effect.flatMap(
-      sql`SELECT * FROM agent_mail WHERE ${any} AND ${thread} AND ${state} ORDER BY created_at DESC, id DESC LIMIT ${filter.limit}`,
+      // Newest first, and `rowid` breaks a same-millisecond tie: ids are random, so ordering by them would list answers
+      // that arrived in one millisecond in any order, and a reader would see an older answer above a newer one.
+      sql`SELECT * FROM agent_mail WHERE ${any} AND ${thread} AND ${state} ORDER BY created_at DESC, rowid DESC LIMIT ${filter.limit}`,
       decodeRows,
     ).pipe(
       Effect.map(rows => rows.map(toMail)),

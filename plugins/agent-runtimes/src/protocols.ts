@@ -743,8 +743,8 @@ const decodeClaudeTurnLine = Schema.decodeUnknownOption(ClaudeTurnLine)
 
 /**
  * Asks over stdin (the Agent SDK's `canUseTool`): each `can_use_tool` request is answered with `allow` and the input it
- * asked about, or `deny`. The turn ends at a result with no background subagent left: one still running makes the CLI
- * print another result once it is done.
+ * asked about, or `deny` and the reason it carries. The turn ends at a result with no background subagent left: one still
+ * running makes the CLI print another result once it is done.
  */
 const claudePermissionPrompt: ExternalPermissionPrompt = {
   request: line =>
@@ -754,13 +754,13 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
       tool: asked.request.tool_name,
       input: asked.request.input,
     })),
-  answer: (asked, allowed) =>
+  answer: (asked, answer) =>
     `${JSON.stringify({
       type: 'control_response',
       response: {
         subtype: 'success',
         request_id: asked.id,
-        response: allowed ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The person declined this call in notrecode.' },
+        response: answer.behavior === 'allow' ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: answer.message },
       },
     })}\n`,
   // Claude Code's AskUserQuestion rides the same permission channel: its questions become one notrecode form, and the

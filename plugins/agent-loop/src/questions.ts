@@ -608,7 +608,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
           else nextExpiry = Math.min(nextExpiry, question.heldBy.until)
         }
         if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
-        const wake = yield* Deferred.make<void>()
+        // A call that registered itself before asking (`ask`) keeps its own wake, so a sweep tick can never read it as
+        // a question nobody waits on.
+        const wake = ids.map(id => pending.get(id)).find(registered => registered !== undefined) ?? (yield* Deferred.make<void>())
         for (const id of ids) pending.set(id, wake)
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
         if (!current.some(question => question.status === 'open')) break
@@ -1067,9 +1069,16 @@ export const questionContributions = Effect.fn('question contributions')(functio
         createdAt: now,
         expiresAt: now + timeout,
       }))
+      // A call that waits registers before its questions are visible: a sweep tick that found one open in a thread that
+      // was archived, or in a thread id that does not exist, would withdraw it, and the ask would answer 'withdrawn'
+      // instead of waiting for the person (`withdrawOpen` wakes `pending`). A `wait: false` ask waits for nothing, so the
+      // sweep keeps deciding about it.
+      const wake = yield* Deferred.make<void>()
+      if (!detached) for (const question of questions) pending.set(question.id, wake)
       yield* transaction(Effect.forEach(questions, question => insert(question, key), { discard: true })).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(storageFailure),
+        Effect.onError(() => Effect.sync(() => questions.forEach(question => pending.delete(question.id)))),
       )
       yield* announce(questions)
       for (const question of questions) yield* (yield* QuestionStored)(question)

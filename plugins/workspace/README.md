@@ -32,7 +32,7 @@ adds the other workspaces of that repository (`jj workspace list`), so a read (a
 a file a helper left in its own workspace; the read roots' closed hidden folders and `.env` files still apply, and writes
 and the shell stay in the thread's workspace.
 
-The thread header's workspace chip has a Land button beside it ("↑ N to land", hidden at 0) and a "Land into <base>…" menu row: both run `workspaces.integrate` after a confirmation that lists the revisions about to move, then say what landed or which revisions conflict. The palette and agents reach the same write through the `page.workspace.land` command (human-only, destructive).
+The thread header's workspace chip has a Land button beside it ("↑ N to land", hidden at 0), the turn that finished with work to land offers the same Land, and the Workspaces board has one per row: each queues the thread through `landing.enqueue` after a confirmation that lists the revisions about to move, then says the entry the queue took — or the refusal, in the queue's own words. The palette and agents reach the same write through the `page.workspace.land` command (human-only, destructive), and `notre landing enqueue --thread <id>` does it from a terminal. `workspaces.integrate` stays the primitive a landing runs; nothing exposes it as a tool, a command or a palette row.
 
 Every error is a `Schema.TaggedError` with a recovery `hint`: `JjCommandFailed`, `WorkspaceNotFound`, `WorkspaceExists`,
 `WorkspaceMissingDirectory`, `WorkspaceProjectNotFound`, `WorkspaceHasChanges`,

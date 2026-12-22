@@ -1,24 +1,22 @@
-import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Host, titleProcess } from '@notrecode/host'
+import { bufferedOutput, type CliFailure, cliHost, failure, Output, type PlatformServices, projectPath } from '@notrecode/cli-plugin'
+import { serverSession } from '@notrecode/runtime-contracts/shared-server'
 import { connect, type Connection } from '@notrecode/sdk/client'
-import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@notrecode/tui'
-import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Record, Stream } from 'effect'
-import { cliErrors, type CliFailure } from '../errors.ts'
-import { bufferedOutput, Output } from '../output.ts'
-import { projectPath } from '../project.ts'
+import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Record, Redacted, Stream } from 'effect'
+import { mouseEnabled, parseArguments } from '../arguments.ts'
+import { processInput } from '../input/stdin.ts'
+import { lazyConnection } from '../lazy-connection.ts'
 import { rawTerminal } from '../raw-terminal.ts'
-import type { CliRequirements } from '../runtime.ts'
-import { buildKey } from './build-id.ts'
-import { sharedServer, sharedServerSlots } from './attach.ts'
-import { serverSession } from './server-plugin.ts'
-import { asksOtherBoot, readSharedServerSetting } from './setting.ts'
+import { rememberFrames } from '../remember-frames.ts'
+import { runTui } from '../runtime.ts'
+import { tuiFileSection } from '../setting.ts'
 
 /**
  * `notre tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
  * shared server for this project's runtime, hold a session for the terminal's environment, and drive the full-screen UI
- * over that connection. No `@notrecode/runtime` and no `../runtime.ts` import, not even a dynamic one: the in-process
- * fallback is the caller's (`runLocalTui`'s `inProcess`), because a dynamic import here would put the modules it shares
- * with this file into chunks this file loads eagerly.
+ * over that connection. No `@notrecode/runtime` and no CLI runtime import, not even a dynamic one: what only the CLI can do
+ * (boot this installation, resolve a token, find the slot) comes through `CliHost`, and the in-process fallback is the
+ * caller's (`runLocalTui`'s `inProcess`).
  */
 
 export interface ThinTuiOptions {
@@ -38,26 +36,10 @@ const environment = (tokenEnv: string) =>
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Record.ReadonlyRecord<string, string | undefined> => ({})))
 
-/** What `notre tui` reads from the installation's `tui` section before it draws: the mouse default and the extra status items. */
-export interface TuiFileSection {
-  readonly mouse: boolean | undefined
-  /** `tui.statusItems`: hidden status items this status line draws anyway (the sharing chip); empty when unset. */
-  readonly statusItems: ReadonlyArray<string>
-}
-
-/**
- * `tui.mouse` and `tui.statusItems` from the installation's config.json, in one read, here rather than through
- * `runtimePaths`/`loadInstallation`: those live in `@notrecode/runtime`, which a thin client must not pull in (the
- * import-graph test pins this). Exported as a seam because `notre tui` is the TUI people run: a setting this read drops
- * never reaches the loop, which is how `tui.statusItems` once worked only in `apps/tui`'s own entry. Unreadable means unset.
- */
-export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const read = yield* readFileSettings({ home: installationHomeOf({ env, path }) })
-
-    return { mouse: read.settings.tui?.mouse, statusItems: read.settings.tui?.statusItems ?? [] } satisfies TuiFileSection
-  }).pipe(Effect.orElseSucceed((): TuiFileSection => ({ mouse: undefined, statusItems: [] })))
+/** The project this terminal acts on; a value that cannot be decoded names the variable instead of failing obscurely. */
+const projectOf = projectPath.pipe(
+  Effect.mapError(error => failure(error.message, 'Set NOTRECODE_PROJECT to the project directory, then run `notre tui` again.', 'invalid_value')),
+)
 
 /** An explicit `--url` server, or the slot this project may attach to: the address and token a thin client connects with. */
 interface TuiTarget {
@@ -79,8 +61,9 @@ const attach = Effect.fn('cli attach')(function* (options: {
   /** What a server that starts draining tells this terminal; it keeps its session until it ends. */
   readonly onDraining: Effect.Effect<void>
 }) {
+  const host = yield* cliHost
   const out = yield* Output
-  const host = yield* Host
+  const machine = yield* Host
   const chosen = options.chosen
   const env = options.env
   const connection = `${chosen.url.replace(/\/$/u, '')}?project=${encodeURIComponent(chosen.project)}`
@@ -88,7 +71,7 @@ const attach = Effect.fn('cli attach')(function* (options: {
   const client = yield* Effect.tryPromise({
     try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'notre tui' } }),
     catch: error =>
-      cliErrors.failure(
+      failure(
         `could not open the shared server connection: ${String(error)}`,
         `Read ${chosen.url} in \`notre server status\`, or set cli.sharedServer off to run in-process.`,
         'server_unreachable',
@@ -102,7 +85,7 @@ const attach = Effect.fn('cli attach')(function* (options: {
       cwd: project,
       project,
       env: Record.filter(env, (value): value is string => value !== undefined),
-      client: { pid: host.pid, build: yield* buildKey.pipe(Effect.mapError(cliErrors.renderError)) },
+      client: { pid: machine.pid, build: yield* host.buildKey },
     })
     .pipe(
       Stream.tap(event => (event._tag === 'Attached' ? Effect.asVoid(Deferred.succeed(attached, undefined)) : options.onDraining)),
@@ -146,7 +129,7 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
  */
 export const runThinTui = Effect.fn('thin tui run')(function* (
   options: ThinTuiOptions & { readonly url: string },
-): Effect.fn.Return<boolean, CliFailure, CliRequirements> {
+): Effect.fn.Return<boolean, CliFailure, Output | PlatformServices> {
   titleProcess('notre tui')
   const settings = yield* tuiSettings(options)
   if (Option.isNone(settings)) return false
@@ -199,16 +182,18 @@ export const localLoop = { connection: localConnection }
  * the loop owns the screen would tear it, so it is held and printed after the loop leaves the alternate screen.
  * `onLoop` runs once the loop owns the screen: from then on the loop, not the caller, gives the shell its screen back.
  * `inProcess` boots this installation's runtime when no shared server serves it, hands `ready` the kernel's connection and
- * holds the runtime until interrupted (`commands/tui.ts` `inProcessConnection`).
+ * holds the runtime until interrupted (`in-process.ts` `inProcessConnection`).
  *
  * `false` means these flags draw no TUI (an invalid value): the caller's in-process command reports it.
  */
 export const runLocalTui = (
   options: Omit<ThinTuiOptions, 'url'> & {
     readonly onLoop: Effect.Effect<void>
-    readonly inProcess: (options: { readonly ready: (connection: Connection) => Effect.Effect<unknown> }) => Effect.Effect<never, CliFailure, CliRequirements>
+    readonly inProcess: (options: {
+      readonly ready: (connection: Connection) => Effect.Effect<unknown>
+    }) => Effect.Effect<never, CliFailure, Output | PlatformServices>
   },
-): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+): Effect.Effect<boolean, CliFailure, Output | PlatformServices> =>
   Effect.scoped(
     Effect.gen(function* () {
       titleProcess('notre tui')
@@ -233,7 +218,11 @@ export const runLocalTui = (
         if (Option.isSome(attached)) return yield* Deferred.succeed(booted, attached.value)
         return yield* options.inProcess({ ready: connection => Deferred.succeed(booted, connection) })
       }).pipe(
-        Effect.catchDefect(defect => Effect.fail(cliErrors.renderError(defect))),
+        Effect.catchDefect(defect =>
+          Effect.fail(
+            failure(defect instanceof Error ? defect.message : String(defect), 'Read the log above, then run `notre tui` again.', 'operation_failed'),
+          ),
+        ),
         Effect.onError(cause => (Cause.hasInterruptsOnly(cause) ? Effect.void : Deferred.failCause(booted, cause))),
         Effect.withSpan('tui boot'),
         Effect.provide(Layer.merge(held.layer, Logger.layer([heldLogger]))),
@@ -268,15 +257,16 @@ export const runLocalTui = (
  * a terminal that asks for another boot than the daemon runs (a profile switch, `--safe`, an LKG rollback).
  */
 const slotTarget = Effect.fn('slot target')(function* (env: Record.ReadonlyRecord<string, string | undefined>) {
-  if (yield* asksOtherBoot) return Option.none<TuiTarget>()
-  // An unreadable config means `auto`, exactly as `readSharedServerSetting` documents: the runtime reports it at boot.
-  const mode = yield* readSharedServerSetting({ env }).pipe(Effect.orElseSucceed(() => 'auto' as const))
+  const host = yield* cliHost
+  if (yield* host.asksOtherBoot) return Option.none<TuiTarget>()
+  // An unreadable config means `auto`, exactly as the setting documents: the runtime reports it at boot.
+  const mode = yield* host.sharedServerMode({ env })
   if (mode === 'off') return Option.none<TuiTarget>()
-  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-  const attached = yield* sharedServer({ project, mode, env })
+  const project = yield* projectOf
+  const attached = yield* host.sharedServer({ project, mode, env })
 
   if (Option.isNone(attached)) return Option.none<TuiTarget>()
-  return Option.some({ url: attached.value.server.url, token: attached.value.token, project, build: attached.value.server.build })
+  return Option.some({ url: attached.value.url, token: Redacted.value(attached.value.token), project, build: attached.value.build })
 })
 
 /**
@@ -285,18 +275,19 @@ const slotTarget = Effect.fn('slot target')(function* (env: Record.ReadonlyRecor
  * (a person who pasted a URL meant that server).
  */
 const explicitTarget = Effect.fn('explicit target')(function* (options: { readonly url: string; readonly token: string | undefined }) {
+  const host = yield* cliHost
   const fs = yield* FileSystem.FileSystem
-  const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
+  const project = yield* projectOf
   const resolved = yield* fs.realPath(project).pipe(Effect.option)
   if (Option.isNone(resolved)) return Option.none<TuiTarget>()
   if (options.token === undefined) return Option.none<TuiTarget>()
-  const info = yield* sharedServerSlots.daemonInfo({ url: options.url, token: options.token })
+  const info = yield* host.daemonBuild({ url: options.url, token: Redacted.make(options.token) })
   if (Option.isNone(info)) return Option.none<TuiTarget>()
-  const mine = yield* buildKey.pipe(Effect.mapError(cliErrors.renderError))
-  if (info.value.build !== mine) {
+  const mine = yield* host.buildKey
+  if (info.value !== mine) {
     const output = yield* Output
-    yield* output.status(`warning: ${options.url} runs ${info.value.build}, this terminal ${mine}; connecting anyway (an explicit --url is never gated).`)
+    yield* output.status(`warning: ${options.url} runs ${info.value}, this terminal ${mine}; connecting anyway (an explicit --url is never gated).`)
   }
 
-  return Option.some({ url: options.url, token: options.token, project: resolved.value, build: info.value.build })
+  return Option.some({ url: options.url, token: options.token, project: resolved.value, build: info.value })
 })

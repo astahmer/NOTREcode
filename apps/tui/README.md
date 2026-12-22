@@ -224,9 +224,15 @@ After moving the theme onto the shared tokens (2026-11-26), the TUI still draws 
 
 An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@notrecode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `notre <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
 
-## Hook for `notre tui`
+## `notre tui` is this package's command
 
-The CLI owns `notre tui` (wired 2026-11-24: [apps/cli/src/commands/tui.ts](../cli/src/commands/tui.ts), and `cli.defaultInterface: tui` makes bare `notre` open it). Its command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) runs:
+This app owns `notre tui`: its manifest (`package.json` `notrecode.cli`) declares the row, [src/cli/tui.ts](src/cli/tui.ts)
+is the module it loads — the row and the frame, which paints what the last session left and only then loads
+[src/cli/thin-tui.ts](src/cli/thin-tui.ts) (the thin client) and [src/cli/in-process.ts](src/cli/in-process.ts) (the
+in-process boot, `--url` and the hot source) — and the CLI carries only
+the generated row, and provides what only it can do (boot the installation, the token of one server, the shared-server
+slot) through `CliHost` (`packages/cli-plugin/src/cli-host.ts`). `cli.defaultInterface: tui` makes bare `notre` open the
+same command with no flags. The command runs:
 
 ```ts
 import { kernelConnection, parseArguments, runTui, usage } from '@notrecode/tui'

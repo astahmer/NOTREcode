@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Connection } from '@notrecode/sdk/client'
 import { Cause, Deferred, Effect, Exit } from 'effect'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
-import { localLoop } from '../src/shared-server/thin-tui.ts'
+import { localLoop } from '@notrecode/tui/cli/thin-tui'
 
 /**
  * The local TUI draws before its target exists: `runLocalTui` starts the boot behind the loop and hands the loop a

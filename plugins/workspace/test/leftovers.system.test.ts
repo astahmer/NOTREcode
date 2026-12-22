@@ -7,8 +7,11 @@ import { leftoversAbandonWork, leftoversInspect, leftoversLand, leftoversList, l
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
+import { runsPlugin } from '@notrecode/runs'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { type Duration, Effect, FileSystem, Path } from 'effect'
+import { type Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
+import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { asThread, initRepo, publishOrigin, services } from './harness.ts'
@@ -30,7 +33,9 @@ const executable = (name: string) =>
 const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
-const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly settleAfter?: Duration.Input } = {}) =>
+const kernelWith = (
+  options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly settleAfter?: Duration.Input; readonly queue?: boolean } = {},
+) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
@@ -39,6 +44,7 @@ const kernelWith = (options: { readonly jj?: string; readonly kinds?: ReadonlyAr
       workspacePlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),
       leftoversPlugin({ kinds: options.kinds ?? ['workspace', 'jj-workspace'] }),
+      ...(options.queue === true ? [runsPlugin(), integrationQueuePlugin()] : []),
     ])
   }).pipe(Effect.provide(services))
 
@@ -507,7 +513,7 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
         // No settle delay, so a thread written to just now has settled already.
-        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'], settleAfter: '0 millis' })
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread', 'workspace'], settleAfter: '0 millis', queue: true })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const started = (title: string) =>
@@ -552,6 +558,12 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
 
         const landed = yield* kernel.invoke(leftoversLand, { ids: [id], confirm: true, olderThanDays: 0 })
         assert.isTrue(landed.results[0]?.done, landed.results[0]?.message)
+        const settled = yield* kernel.stream(integrationsWatch, { thread: holding.thread.id }).pipe(
+          Stream.filter(entry => entry.thread === holding.thread.id && isSettled(entry.status)),
+          Stream.runHead,
+          Effect.flatMap(Option.match({ onNone: () => Effect.die('no settled integration entry'), onSome: Effect.succeed })),
+        )
+        assert.strictEqual(settled.status, 'landed', settled.note ?? undefined)
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })).items, [], 'landed, nothing holds it')
       }).pipe(Effect.provide(services)),
     30_000,

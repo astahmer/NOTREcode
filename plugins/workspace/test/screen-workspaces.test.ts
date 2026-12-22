@@ -1,16 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import {
-  type Workspace,
-  workspaceOperations,
-  workspacesDiff,
-  workspacesIntegrate,
-  workspacesList,
-  workspacesRemove,
-  workspacesStatus,
-} from '@notrecode/workspace/contracts'
+import { type Workspace, workspaceOperations, workspacesDiff, workspacesList, workspacesRemove, workspacesStatus } from '@notrecode/workspace/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { callsUntil, frameMatching, localConnection, makeFrames, makeTestTerminal, runTui, scratchHome, type Seen } from '@notrecode/cli-plugin/testing/tui'
@@ -58,18 +51,14 @@ const diff = (thread: string) => ({
   repos: [],
 })
 
-const integrated = (thread: string) => ({
-  thread,
-  base: 'main',
-  revisions: [{ changeId: 'k1abcdefghij', commitId: 'c1abcdefghij', description: 'fix(tui): keep the row on screen', conflicted: false, empty: false }],
-  conflicts: [],
-  baseAdvanced: true,
-  upToDate: false,
-  baseCommits: { '': 'c1abcdefghij' },
-  baseMoved: false,
-  note: null,
-  repos: [],
+const landingEnqueue = defineOperation({
+  id: 'landing.enqueue',
+  kind: 'mutation',
+  input: Schema.Struct({ source: Schema.Literal('thread'), thread: Schema.String }),
+  output: Schema.Struct({ integration: Schema.Struct({ id: Schema.String, status: Schema.String }) }),
 })
+
+const queued = (thread: string) => ({ integration: { id: `entry-${thread}`, status: 'queued' } })
 
 const removed = (thread: string) => ({ thread, name: `thread-${thread}`, path: `/p/${thread}` })
 
@@ -80,7 +69,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
   return definePlugin({
     id: 'workspaces-fixture',
     version: '0.1.0',
-    operations: workspaceOperations,
+    operations: [...workspaceOperations, landingEnqueue],
     setup: Effect.succeed([
       contribute(workspacesList).impl({ name: 'workspaces-fixture', run: input => answer('workspaces.list', input, [...workspaces]) }),
       contribute(workspacesStatus).impl({
@@ -88,9 +77,9 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {
         run: input => answer('workspaces.status', input, status(input.thread)),
       }),
       contribute(workspacesDiff).impl({ name: 'workspaces-fixture', run: input => answer('workspaces.diff', input, diff(input.thread)) }),
-      contribute(workspacesIntegrate).impl({
+      contribute(landingEnqueue).impl({
         name: 'workspaces-fixture',
-        run: input => answer('workspaces.integrate', input, integrated(input.thread)),
+        run: input => answer('landing.enqueue', input, queued(input.thread)),
       }),
       contribute(workspacesRemove).impl({
         name: 'workspaces-fixture',
@@ -115,7 +104,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 describe('the workspaces screen', () => {
   live(
-    'lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press',
+    'lists every workspace by project, shows one’s status and patch, and lands or removes one after a second press',
     () =>
       Effect.gen(function* () {
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
@@ -143,7 +132,7 @@ describe('the workspaces screen', () => {
         assert.include(opened.text, 'Workspaces · notrecode · 2', 'the title names the project section Tab is in and the row count')
         assert.include(opened.text, '› thread-t-1 · jj', 'the first project’s workspace is selected')
         assert.include(opened.text, 'thread-t-2 · jj')
-        assert.include(opened.text, '[s] Status  [d] Diff  [i] Integrate twice  [x] Remove twice  [esc] close')
+        assert.include(opened.text, '[s] Status  [d] Diff  [i] Land twice  [x] Remove twice  [esc] close')
         assert.deepStrictEqual(yield* Ref.get(calls), [{ operation: 'workspaces.list', input: {} }])
         yield* snapshot('workspaces', opened)
 
@@ -172,31 +161,31 @@ describe('the workspaces screen', () => {
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'workspaces.diff', input: { thread: 't-2' } })
         yield* snapshot('workspaces-diff', shownDiff)
 
-        // `i` arms the integrate, the second press lands it and reloads the list.
+        // `i` arms the land, the second press queues the thread through landing.enqueue and reloads the list.
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the screen after esc')
         yield* term.type('i')
         const armed = yield* frameMatching(
           frames,
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'i',
-          'the armed integrate',
+          'the armed land',
         )
         assert.include(armed.text, 'press i again to run it')
         const before = (yield* Ref.get(calls)).length
         assert.strictEqual((yield* Ref.get(calls))[before - 1]?.operation, 'workspaces.list', 'the first press runs nothing yet')
         yield* snapshot('workspaces-armed', armed)
         yield* term.type('i')
-        yield* callsUntil(calls, before + 2, 'workspaces.integrate and the reload')
+        yield* callsUntil(calls, before + 2, 'landing.enqueue and the reload')
         assert.deepStrictEqual(
           (yield* Ref.get(calls)).slice(before),
           [
-            { operation: 'workspaces.integrate', input: { thread: 't-2' } },
+            { operation: 'landing.enqueue', input: { source: 'thread', thread: 't-2' } },
             { operation: 'workspaces.list', input: {} },
           ],
-          'integrate asks nothing more than the thread, then the list reloads',
+          'land asks nothing more than the thread, then the list reloads',
         )
-        const integratedCall = yield* frameMatching(frames, inScreen, 'the reloaded list')
-        yield* snapshot('workspaces-integrated', integratedCall)
+        const queuedCall = yield* frameMatching(frames, inScreen, 'the reloaded list')
+        yield* snapshot('workspaces-integrated', queuedCall)
 
         // `x` removes the selected workspace, and only the second press carries the confirmation.
         const beforeRemove = (yield* Ref.get(calls)).length

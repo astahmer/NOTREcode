@@ -51,7 +51,9 @@ const runWorker = <A>(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const searchPath = yield* Config.String('PATH')
+    // The child's PATH finds the script's own tools (`bash`, `git`, `sha256sum`, `tar`) and nothing the stubs shadow: a
+    // runner whose PATH is thin left `spawn bash` with ENOENT on m1, and the shard failed to start there (2026-12-22).
+    const searchPath = yield* Config.String('PATH').pipe(Config.withDefault('/usr/bin:/bin'))
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-' })
     const workspace = path.join(root, 'workspace')
     const bin = path.join(root, 'bin')

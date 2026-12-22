@@ -130,7 +130,7 @@ const comparison = (over: Partial<BestOfComparison> = {}): BestOfComparison => (
     { index: 2, why: 'checks not run, run failed (the model stopped), no diffstat, no usage recorded' },
   ],
   recommended: 0,
-  note: '2 of 3 attempts finished; 1 passed their checks. Candidate 0 ranks first on that evidence. Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard.',
+  note: '2 of 3 attempts finished; 1 passed their checks. Candidate 0 ranks first on that evidence. Nothing is merged: land the chosen attempt with landing.enqueue, or discard the rest with best-of.discard.',
   ...over,
 })
 
@@ -239,7 +239,7 @@ describe('Best-of on Effect UI', () => {
         .expect(Locator.attr('data-ranking', '2'))
         .toHaveText('3. candidate 3 — checks not run, run failed (the model stopped), no diffstat, no usage recorded')
         .expect(Locator.attr('data-best-of-note', ''))
-        .toHaveText(/Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard./)
+        .toHaveText(/Nothing is merged: land the chosen attempt with landing.enqueue, or discard the rest with best-of.discard./)
         // One control per attempt and nothing picked for the person: no attempt is pre-selected.
         .expect(Locator.attr('data-best-of-keep-one'))
         .toHaveCount(3)
@@ -276,7 +276,7 @@ describe('Best-of on Effect UI', () => {
           }),
         )
         .expect(Locator.attr('id', 'best-of-notice'))
-        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt from a terminal with notre workspaces integrate\./)
+        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt from a terminal with notre landing enqueue <thread>\./)
         .expect(Locator.attr('data-discard', '1'))
         .toHaveText('2. workspace removed')
         .expect(Locator.attr('data-discard', '2'))
@@ -287,7 +287,7 @@ describe('Best-of on Effect UI', () => {
   it.effect('scene: a refused discard shows the recovery bestof.discard gave, verbatim', () =>
     Effect.gen(function* () {
       const reason =
-        'workspaces.remove refused this workspace: it still holds a change nothing else keeps. Keep this attempt with `notre best-of discard b-0001 --keep 0`, or land its change with `notre workspaces integrate` first.'
+        'workspaces.remove refused this workspace: it still holds a change nothing else keeps. Keep this attempt with `notre best-of discard b-0001 --keep 0`, or land its change with `notre landing enqueue <thread>` first.'
       const s = yield* openedBatch()
       s.click(Locator.attr('data-best-of-keep-one', '0'))
         .resolve(AskBestOf, BestOfMessage.ClickedDiscard({ batch: 'b-0001', keep: 0 }))

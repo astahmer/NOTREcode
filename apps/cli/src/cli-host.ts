@@ -1,5 +1,14 @@
 import { Config, type Context, Effect, Option, Path, Redacted } from 'effect'
-import { type CliHostRuntime, type CliHostServer, type CliHostShape, type CliHostSharedServerMode, type CliHostSlot, failure } from '@notrecode/cli-plugin'
+import {
+  type CliHostRuntime,
+  type CliHostServer,
+  type CliHostShape,
+  type CliHostSharedServerMode,
+  type CliHostSlot,
+  failure,
+  type Output,
+  type PlatformServices,
+} from '@notrecode/cli-plugin'
 import { cliErrors } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
 
@@ -21,7 +30,7 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
     return userHome === undefined || userHome === '' ? undefined : path.join(userHome, '.notrecode')
   }).pipe(provided)
 
-  const withRuntime: CliHostShape['withRuntime'] = <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E>) =>
+  const withRuntime: CliHostShape['withRuntime'] = <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E, PlatformServices | Output>) =>
     Effect.gen(function* () {
       const runtimeModule = yield* Effect.promise(() => import('./runtime.ts'))
       const runtimePackage = yield* Effect.promise(() => import('@notrecode/runtime'))
@@ -91,7 +100,9 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
         ...(options.env === undefined ? {} : { env: options.env }),
       })
 
-      return Option.map(attached, (found): CliHostServer => ({ url: found.url, token: Redacted.make(found.token), build: found.server.build }))
+      // The daemon's own address, not `found.url`: that one already carries `?project=`, and the client appends the
+      // project it wants (`apps/tui/src/cli/thin-tui.ts` `attach`).
+      return Option.map(attached, (found): CliHostServer => ({ url: found.server.url, token: Redacted.make(found.token), build: found.server.build }))
     }).pipe(provided)
 
   const daemonBuild: CliHostShape['daemonBuild'] = options =>

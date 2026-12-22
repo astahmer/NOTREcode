@@ -74,18 +74,6 @@ const SettingsIndexSchema = Schema.Struct({
   modified: Schema.Array(Schema.String),
 })
 
-/** The agent and model a thread runs with, as the picker chose them. */
-export const AgentChoice = Schema.Struct({
-  id: Schema.String,
-  model: Schema.String,
-  effort: Schema.optionalKey(Schema.String),
-  route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
-  accountName: Schema.optionalKey(Schema.String),
-  /** The agent profile picked in the composer's agent select, apart from the model; `''` is the default profile. */
-  role: Schema.optionalKey(Schema.String),
-})
-export type AgentChoice = typeof AgentChoice.Type
-
 export const ShellModel = Schema.Struct({
   status: Schema.String,
   /** The reconnect attempt waiting out its delay (the bar counts down to `at`), or null while connected or dialing. */
@@ -157,10 +145,6 @@ export const ShellModel = Schema.Struct({
   settingsRestoring: Schema.Boolean,
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
   settingsIndex: SettingsIndexSchema,
-  /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
-  agentChoices: Schema.Record(Schema.String, AgentChoice),
-  /** What a new-thread page starts on (`new-thread-model.ts`): the model this browser picked last, in any thread; `null`: none. */
-  newThreadModel: Schema.NullOr(AgentChoice),
   palette: PaletteState,
   /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
   paletteFocus: Schema.String,
@@ -375,20 +359,15 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** `page.composer.popover`: the composer popover item to hang above the focused card; `''` closes it. */
   OpenedComposerPopover: { item: Schema.String },
   /**
-   * `page.picker.applied`: the models picker kept a pick (it wrote the thread's route first, a new thread takes it with
-   * its first message); the thread's composer runs with it.
+   * The route setting was written anywhere (`config.changes`, a pick, `page.models.effort`, Use for new threads, the CLI):
+   * what new threads start on is read again, so no command tells the page a picker by name.
    */
-  PickerApplied: {
-    agent: Schema.String,
-    model: Schema.String,
-    account: Schema.String,
-    accountName: Schema.String,
-    effort: Schema.String,
-  },
-  PickerSaved: {},
-  InstallationRouteSaved: {},
+  InstallationRouteChanged: {},
   ReceivedInstallationRoute: { route: Schema.NullOr(ThreadModelRoute) },
-  /** `page.picker.agent`: the agent profile the focused thread runs from its next turn; its model route stays as picked. */
+  /**
+   * `page.picker.agent`: the agent profile the focused thread runs from its next turn; its model route stays as picked.
+   * The thread panel keeps it, reading the profile against the thread's own default agent.
+   */
   PickerAgent: { agent: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },

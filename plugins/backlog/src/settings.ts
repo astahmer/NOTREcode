@@ -52,12 +52,12 @@ export const BacklogSettings = Schema.Struct({
   }),
   /**
    * When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept
-   * moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration
-   * `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.
+   * moves it only once the attempt's JJ workspace lands through the landing queue (or the landing `reviews.accept`
+   * already queued); otherwise the item stays in review, flagged, with what to fix.
    */
   doneWhen: Schema.optionalKey(Schema.Literals(['accepted', 'integrated'])).annotate({
     description:
-      "When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept moves it only once the attempt's JJ workspace is integrated onto its base (`workspaces.integrate`, or the integration `reviews.accept` already ran); otherwise the item stays in review, flagged, with what to fix.",
+      "When accepting an item's review makes it done. `accepted` (default): the accept moves it. `integrated`: the accept moves it only once the attempt's JJ workspace lands through the landing queue (or the landing `reviews.accept` already queued); otherwise the item stays in review, flagged, with what to fix.",
   }),
   /** Prompt for a started item when the project has no WORKFLOW.md; `{{ref}}`, `{{title}}`, `{{body}}`, `{{tags}}`, `{{comments}}`. */
   promptTemplate: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))).annotate({

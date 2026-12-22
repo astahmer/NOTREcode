@@ -65,7 +65,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "watchtower", title: "Watchtower", slash: "watchtower", operations: ["watchtower.featuremap","watchtower.diff","watchtower.scan"], load: () => import('@notrecode/watchtower/tui/watchtower').then(module => module.default) },
   { screen: "browsers", title: "Browsers", slash: "browsers", operations: ["web.sessions","web.extend","web.revoke"], load: () => import('@notrecode/web-auth/tui/browsers').then(module => module.default) },
   { screen: "pull-requests", title: "Pull requests", slash: "pr", operations: ["thread.pullRequest.list","threads.get","thread.pullRequest.open"], load: () => import('@notrecode/workspace/tui/pull-requests').then(module => module.default) },
-  { screen: "workspaces", title: "Workspaces", slash: "workspaces", operations: ["workspaces.list","workspaces.status","workspaces.diff","workspaces.integrate","workspaces.remove"], load: () => import('@notrecode/workspace/tui/workspaces').then(module => module.default) },
+  { screen: "workspaces", title: "Workspaces", slash: "workspaces", operations: ["workspaces.list","workspaces.status","workspaces.diff","landing.enqueue","workspaces.remove"], load: () => import('@notrecode/workspace/tui/workspaces').then(module => module.default) },
   { screen: "workstream", title: "Workstream", slash: "workstream", operations: ["workstream.board","workstream.asks.get","workstream.asks.close","workstream.asks.decide"], load: () => import('@notrecode/workstream/tui/work').then(module => module.default) },
 ]
 

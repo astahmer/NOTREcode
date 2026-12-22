@@ -129,7 +129,7 @@ export const migrations: ReadonlyArray<Migration> = [
   },
   {
     // The import key: one row per imported note (source, source id → the hash first seen and the note it wrote), so a
-    // rerun skips it unchanged or reports it changed upstream.
+    // rerun skips it unchanged or reports it changed upstream. `source` names the store, `dsh:<absolute database path>`.
     id: '009-memory-imports',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.asVoid(

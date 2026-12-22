@@ -1181,33 +1181,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.PickerAgent({ agent: call.input.agent })],
   }),
   action({
-    name: 'picker.applied',
-    affects: [WebPaths.items(WebItems.effort)],
-    when: WebWhen.focused,
-    paletteless: 'the models picker runs it once it kept a pick: a row, an account chip or an effort in the picker',
-    title: "Show the models picker's pick",
-    description:
-      "Makes the focused thread's composer run with the agent, model, account and effort the models picker kept (it writes the thread's route itself with `models.route.set`; a new thread takes it with its first message).",
-    input: Schema.Struct({
-      agent: Schema.String,
-      model: Schema.String,
-      account: Schema.String,
-      accountName: Schema.String,
-      effort: Schema.String,
-    }),
-    run: call => [call.m.PickerApplied(call.input)],
-  }),
-  action({
-    name: 'picker.newthreads',
-    affects: ['kernel'],
-    paletteless: 'the models picker runs it once Use for new threads saved what new threads start on',
-    title: 'Follow what new threads start on',
-    description:
-      'The models picker saved what threads with no pick of their own start on: the model this browser kept for new threads gives way to it, and the page reads it again.',
-    input: noInput,
-    run: call => [call.m.InstallationRouteSaved()],
-  }),
-  action({
     name: 'settings.open',
     affects: [WebPaths.overlays],
     webmcpLocal: true,

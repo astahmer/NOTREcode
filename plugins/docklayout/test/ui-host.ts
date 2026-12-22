@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance, IslandParams } from '@notrecode/web-plugin'
+import '@notrecode/web-plugin/testing-popover-api'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { documentVersion, emptyLayout, type LayoutDocument } from '@notrecode/runtime-contracts/layout'
 import { LayoutStore } from '../src/store.ts'

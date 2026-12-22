@@ -1,9 +1,9 @@
-import { Effect, type FileSystem, type Path, Schema, type Scope, type Stdio, type Terminal } from 'effect'
-import type { ChildProcessSpawner } from 'effect/process'
+import { Effect, Schema, type Scope } from 'effect'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'
+import type { PlatformServices } from './platform.ts'
 import type { Output } from './output.ts'
 import type { LiveServe, Server } from './server.ts'
 
@@ -21,19 +21,14 @@ export { isoTime } from './format.ts'
 export { readInput } from './input.ts'
 export { CliInstallation, type CliInstallationShape, installationOf } from './installation.ts'
 export { CliKernel, type CliKernelShape, cliKernel } from './kernel.ts'
-export { Output, type OutputShape, render, renderElement } from './output.ts'
+export { bufferedOutput, makeOutput, Output, type OutputShape, render, renderElement } from './output.ts'
 export { projectPath } from './project.ts'
 export { LiveServe, Server, type ServeConnection, type ServerShape, type ServerTarget } from './server.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 export { readTerminalLine } from './terminal.ts'
 export { CliVersion } from './version.ts'
 
-/**
- * What the CLI entry point provides once (`NodeServices.layer`), beside the command's own services: a command that reads
- * stdin, writes the file it is asked for, opens the user's editor on one or asks a question on the terminal takes these
- * from the context.
- */
-type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Stdio.Stdio | Terminal.Terminal
+export type { PlatformServices } from './platform.ts'
 
 /**
  * `Scope.Scope` is the command's own lifetime: `prepare` can acquire a directory for a session and have it released when

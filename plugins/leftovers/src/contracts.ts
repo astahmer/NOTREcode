@@ -654,7 +654,7 @@ export const leftoversLand = defineOperation({
   id: 'leftovers.land',
   kind: 'mutation',
   ownerOnly: true,
-  description: `Integrates the work a leftover holds onto a durable ref, through the operation that owns it: a thread workspace lands through workspaces.integrate (rebase onto its base, then advance the base), and a JJ workspace no thread owns gets a bookmark (vcs.bookmark.set) so its work is never lost; nothing is pushed. Preview it with leftovers.preview first. ${humanOnly}`,
+  description: `Queues the work a leftover holds for landing onto a durable ref, through the operation that owns it: a thread workspace is queued through landing.enqueue, and a JJ workspace no thread owns gets a bookmark (vcs.bookmark.set) so its work is never lost; nothing is pushed. Preview it with leftovers.preview first. ${humanOnly}`,
   input: Schema.Struct({ ...confirmed }),
   output: Schema.Struct({ results: Schema.Array(ActionResult) }),
   error: LeftoverFailure,
@@ -682,7 +682,7 @@ export const leftoversLandWork = defineOperation({
   kind: 'mutation',
   seam: true,
   description:
-    'Internal seam: integrates the work of one kind’s ids onto a durable ref, through that owner’s own operations (workspaces.integrate, vcs.bookmark.set). Nothing a kind does not hold is touched; runs only when the user asked.',
+    'Internal seam: queues the work of one kind’s ids for landing onto a durable ref, through that owner’s own operations (landing.enqueue, vcs.bookmark.set). Nothing a kind does not hold is touched; runs only when the user asked.',
   input: Schema.Struct({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
     olderThanDays: confirmed.olderThanDays,

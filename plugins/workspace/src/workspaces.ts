@@ -773,7 +773,7 @@ export const workspaceContributions = ({
               {
                 by: 'workspace',
                 reason: `${TextKit.plural({ count: count, one: 'unlanded revision' })} in ${workspace.value.path}`,
-                hint: `Land them with workspaces.integrate { thread: "${input.thread}" }, or drop them with workspaces.remove (force: true), then archive.`,
+                hint: `Land them with \`notre landing enqueue --thread ${input.thread}\`, or drop them with workspaces.remove (force: true), then archive.`,
               },
             ],
           }
@@ -1387,7 +1387,7 @@ export const workspaceContributions = ({
                 yield* jj.text(['workspace', 'update-stale'], { cwd: repo.path })
                 return {
                   ...none,
-                  note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then run `workspaces.integrate` again; the base bookmark was not moved.',
+                  note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then land the thread again with `notre landing enqueue --thread <id>`; the base bookmark was not moved.',
                 } satisfies WorkspaceRepoIntegration
               }
               if (input.land === false) {
@@ -1806,7 +1806,7 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 changed,
-                hint: 'Integrate the work first with `workspaces.integrate`, or pass `force: true` to discard it.',
+                hint: 'Land the work first with `notre landing enqueue --thread <id>`, or pass `force: true` to discard it.',
               })
           }
           // Submodules first: removing the superproject's worktree also removes their folders.

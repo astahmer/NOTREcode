@@ -3,6 +3,7 @@ import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
+import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Deferred, Effect, Option, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
@@ -771,7 +772,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         environment: request.environment,
         model: request.model,
         threadId: request.sessionId,
-        fullAccess: request.fullAccess,
+        fullAccess: ApprovalModes.allowsUnasked(request.approvalMode),
         permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
         question: request.askQuestion,
         register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),

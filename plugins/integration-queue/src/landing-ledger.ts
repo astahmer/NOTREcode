@@ -20,11 +20,11 @@ export interface LedgerRow {
   readonly detail: string
 }
 
-type EnqueueResult =
+export type EnqueueResult =
   | { readonly _tag: 'Queued'; readonly seq: number; readonly branch: string }
   | { readonly _tag: 'Already'; readonly seq: number; readonly branch: string; readonly state: LandingStatus }
 
-type CancelResult =
+export type CancelResult =
   | { readonly _tag: 'Cancelled'; readonly row: LedgerRow }
   | { readonly _tag: 'NotQueued'; readonly key: string }
   | { readonly _tag: 'Running'; readonly row: LedgerRow }
@@ -34,8 +34,25 @@ export type WaitResult =
   | { readonly _tag: 'Unknown'; readonly seq: number }
   | { readonly _tag: 'TimedOut'; readonly row: LedgerRow; readonly seconds: number }
 
-const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
-const open = new Set<LandingStatus>(['queued', 'held', 'running'])
+export const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
+export const open = new Set<LandingStatus>(['queued', 'held', 'running'])
+
+/**
+ * The ledger port every writer and reader goes through (R3b): `makeLandingLedger` keeps it in `ledger.tsv` alone,
+ * `makeStoredLandingLedger` (landing-ledger-stored.ts) in plugin storage with `ledger.tsv` as its export. `file` is the
+ * ledger file either way: the export is the same bytes.
+ */
+export interface LandingLedger<E> {
+  readonly file: string
+  readonly rows: Effect.Effect<ReadonlyArray<LedgerRow>, E>
+  readonly latest: Effect.Effect<ReadonlyArray<LedgerRow>, E>
+  readonly append: (seq: number, branch: string, state: LandingStatus, detail: string) => Effect.Effect<LedgerRow, E>
+  readonly note: (input: { readonly seq: number; readonly branch: string; readonly detail: string }) => Effect.Effect<void, E>
+  readonly enqueue: (branch: string, by: string) => Effect.Effect<EnqueueResult, E | LandingQueueBusy>
+  readonly cancel: (key: string, by: string) => Effect.Effect<CancelResult, E | LandingQueueBusy>
+  readonly wait: (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) => Effect.Effect<WaitResult, E>
+  readonly withSeqLock: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2 | LandingQueueBusy, R>
+}
 
 /** The ledger's text format, as the shell writes and reads it. */
 export class LedgerFormat {
@@ -218,5 +235,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return yield* loop()
   })
 
-  return { file, rows, latest, append, note, enqueue, cancel, wait, withSeqLock }
+  return { file, rows, latest, append, note, enqueue, cancel, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
 })

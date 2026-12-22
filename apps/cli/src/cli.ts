@@ -1,5 +1,5 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, Ref, References, Stdio, Terminal } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@notrecode/cli-plugin'
 import { Host } from '@notrecode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type AliasConfig } from './command-aliases.ts'
@@ -14,7 +14,6 @@ import { cliLogger } from './log-line.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
-import { rawTerminal } from './raw-terminal.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { SharedRuntime } from './shared-runtime.ts'
@@ -577,114 +576,6 @@ const completions = Command.make('completions', { shell: Argument.Literals('shel
   ),
 ).pipe(described('completions'))
 
-const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
-
-/**
- * `notre tui`, thin when a shared server may serve this project and in-process otherwise: the same fallback the REPL has.
- * Without `--url`, `runLocalTui` starts the loop at once and attaches or boots behind it; with `--url`, `runThinTui`
- * answers `false` for a plain `notre serve` and the `--url` client runs. Every other failure is a hint, never a silent
- * boot of a second runtime.
- *
- * The frame a previous session left is painted first (`@notrecode/tui/first-paint`: one file read, one paint, none of the
- * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
- * cannot connect or a boot that fails then hands the shell its screen back before the hint prints.
- */
-const tuiCommand = Effect.fn('tui command')(function* (options: {
-  readonly url: string | undefined
-  readonly tokenEnv: string | undefined
-  readonly color: string | undefined
-  readonly mouse: boolean | undefined
-  readonly hot: boolean | undefined
-}) {
-  const argv = [
-    ...(options.url === undefined ? [] : ['--url', options.url]),
-    ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
-    ...(options.color === undefined ? [] : ['--color', options.color]),
-    ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
-  ]
-  const env = yield* Effect.flatMap(Host, host => host.env)
-  const painted = yield* Effect.flatMap(
-    Effect.promise(() => import('@notrecode/tui/first-paint')),
-    module =>
-      module.firstPaint({ argv, env }).pipe(
-        Effect.provide(rawTerminal),
-        Effect.map(frame => (frame === false ? false : { mouse: frame.mouse, exit: module.Paint.exit })),
-      ),
-  )
-  // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
-  const loopOwnsScreen = yield* Ref.make(false)
-  const rest = Effect.gen(function* () {
-    // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
-    // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
-    const url = options.url
-    const thin =
-      options.hot === true
-        ? false
-        : yield* Effect.flatMap(
-            Effect.promise(() => import('./shared-server/thin-tui.ts')),
-            module =>
-              url === undefined
-                ? module.runLocalTui({
-                    ...options,
-                    onLoop: Ref.set(loopOwnsScreen, true),
-                    inProcess: boot =>
-                      Effect.flatMap(
-                        Effect.promise(() => import('./commands/tui.ts')),
-                        module => module.inProcessConnection(boot),
-                      ),
-                  })
-                : module.runThinTui({ ...options, url }),
-          ).pipe(Effect.mapError(cliErrors.renderError))
-    if (thin) return
-    return yield* run(
-      () => import('./commands/tui.ts'),
-      module => module.tui(options),
-    )
-  })
-  if (painted === false) return yield* rest
-  const exit = painted.exit({ mouse: painted.mouse })
-  return yield* rest.pipe(
-    Effect.onError(() =>
-      Effect.gen(function* () {
-        if (yield* Ref.get(loopOwnsScreen)) return
-        const terminal = yield* Terminal.Terminal
-        yield* terminal.display(exit)
-      }).pipe(Effect.provide(rawTerminal), Effect.ignore),
-    ),
-  )
-})
-
-const tui = Command.make(
-  'tui',
-  {
-    url: Flag.optional(Flag.String('url')).pipe(
-      Flag.withDescription(
-        'Drive a server started with `notre serve` instead of this installation; a server `notre servers add` paired supplies its own token.',
-      ),
-    ),
-    tokenEnv: Flag.optional(Flag.String('token-env')).pipe(
-      Flag.withDescription('The environment variable holding the server token (default NOTRECODE_TOKEN).'),
-    ),
-    color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth; auto reads NO_COLOR, COLORTERM and TERM.')),
-    mouse: Flag.optional(Flag.Boolean('mouse')).pipe(
-      Flag.withDescription('Clicks and wheel scrolling (default: the tui.mouse setting, on); --no-mouse leaves plain drag to select text.'),
-    ),
-    hot: Flag.optional(Flag.Boolean('hot')).pipe(
-      Flag.withDescription(
-        "Serve this checkout's screen modules through Vite: saving one swaps it into the running TUI and keeps its state (development only).",
-      ),
-    ),
-  },
-  config =>
-    tuiCommand({
-      url: Option.getOrUndefined(config.url),
-      tokenEnv: Option.getOrUndefined(config.tokenEnv),
-      color: Option.getOrUndefined(config.color),
-      mouse: Option.getOrUndefined(config.mouse),
-      hot: Option.getOrUndefined(config.hot),
-    }),
-).pipe(described('tui'))
-
 /**
  * `notre -r` / `notre --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
  * the bare flag to `--resume=`: the empty string is the picker request, and no thread id is ever empty.
@@ -905,7 +796,23 @@ const rootHandler = Effect.fn('root handler')(function* (config: {
   // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
   const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
   if (plain && (yield* defaultInterface) === 'tui')
-    return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
+    // `notre tui` is the TUI package's own command (`@notrecode/tui/cli/tui`, declared by its manifest); a bare `notre`
+    // opens the same row with no flags. It goes through the runner every contributed command uses, so it reads the same
+    // `CliHost` (and the loop host): calling the command directly leaves the host unprovided and the TUI fails after its
+    // first frame with "needs the `notre` CLI to run it". Both modules load only when the setting opens the TUI, so the
+    // REPL path pays nothing.
+    return yield* Effect.flatMap(
+      Effect.all([Effect.promise(() => import('@notrecode/tui/cli/tui')), Effect.promise(() => import('./contributed-runtime.ts'))], {
+        concurrency: 'unbounded',
+      }),
+      ([tui, runtime]) =>
+        runtime.runContribution({
+          command: tui.tui,
+          input: { args: {}, flags: {}, usage: 'notre tui' },
+          target: { _tag: 'Local' },
+          entry: { plugin: 'tui' },
+        }),
+    )
   return yield* replCommand({
     agent: Option.getOrUndefined(config.agent),
     model: Option.getOrUndefined(config.model),
@@ -921,7 +828,6 @@ const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
-  ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
   ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],

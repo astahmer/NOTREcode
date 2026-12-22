@@ -1,5 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant, type ParticipantKind, withInvocation } from '@notrecode/kernel/invocation'
+import { mintId } from '@notrecode/kernel/id-prefix'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -39,6 +40,8 @@ import { makeShareLinksStore, migrations, type StoredShareLink } from './store.t
 export interface ShareLinksPluginOptions extends ShareLinksOptions {
   /** Test and host injection: a smaller PBKDF2 cost or a fixed clock. Omitted uses `effect/crypto`. */
   readonly now?: Effect.Effect<number> | undefined
+  /** Test injection: the bytes a token and a share id are minted from. Omitted uses `effect/crypto`. */
+  readonly random?: { readonly randomBytes: (size: number) => Effect.Effect<Uint8Array> } | undefined
   /**
    * The installation owner (the runtime's configured participant): it lists and revokes every link. Everyone else sees
    * and revokes only the links they created. Omitted: only a link's creator manages it.
@@ -46,6 +49,8 @@ export interface ShareLinksPluginOptions extends ShareLinksOptions {
   readonly owner?: Participant | undefined
 }
 
+/** What a share id names, and what keeps a copied id out of the CLI's flag parser (`mintId`). */
+const shareIdPrefix = 'shr_'
 const tokenPrefix = 'msl_'
 /** Both expiry choices at once: named as the command's flags and as the operation's fields, since either caller reads it. */
 const bothHint = 'Pass either --expires-in-hours or --never-expires (expiresInHours or neverExpires), not both.'
@@ -176,7 +181,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
       )
       const passwords = Context.get(crypto, Password.Password)
       const digest = Context.get(crypto, Digest.Digest)
-      const random = Context.get(crypto, SecureRandom.SecureRandom)
+      const random = options.random ?? Context.get(crypto, SecureRandom.SecureRandom)
       const now = options.now ?? Clock.currentTimeMillis
 
       /** Grants (passphrase verified) and per-client view windows: process memory, bounded. */
@@ -532,7 +537,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const include = input.include ?? 'text'
           const at = yield* now
           const token = `${tokenPrefix}${yield* randomToken}`
-          const id = yield* Effect.map(random.randomBytes(16), bytes => Base64Url.encode(bytes))
+          const id = yield* Effect.map(random.randomBytes(16), bytes => mintId(shareIdPrefix, bytes))
           const passphraseHash = input.passphrase === undefined ? null : yield* passwords.hash(input.passphrase).pipe(Effect.mapError(cryptoFailure))
           const page = mode === 'snapshot' ? yield* selectionPage(kernel, caller, { thread: thread.id, scope, hidden, include }) : null
           const expiresAt = expiryOf(input, at)

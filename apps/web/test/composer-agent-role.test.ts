@@ -39,9 +39,18 @@ const view = (model: ShellModel) => {
 const argsOf = (command: { readonly name: string } | undefined): string => (command !== undefined && 'args' in command ? JSON.stringify(command.args) : '')
 
 const pickRole = (model: ShellModel, role: string) => update.update(model, ShellMessage.PickerAgent({ agent: role }))
-/** The models picker kept Claude Code's Opus for the thread (`page.picker.applied`). */
+/** The models picker kept Claude Code's Opus for the thread, as the seat reports it (`picker.applied`, the panel keeps it). */
 const pickOpus = (model: ShellModel) =>
-  update.update(model, ShellMessage.PickerApplied({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' }))
+  update.update(
+    model,
+    ShellMessage.GotThreadsMessage({
+      key: 'p1',
+      message: {
+        _tag: 'GotThreadViewMessage',
+        message: ThreadViewMessage.RoutePicked({ agent: 'claude-code', model: 'claude-code/opus', account: '', accountName: '', effort: '' }),
+      },
+    }),
+  )
 
 describe("the composer's agent select beside the model picker", () => {
   it('a model pick keeps the role, and a role pick keeps the model', () => {

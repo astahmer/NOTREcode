@@ -1,6 +1,6 @@
-import { Effect, Layer, PlatformError, Ref, Schema, Stdio, Stream } from 'effect'
-import { Output, type OutputShape } from '@notrecode/cli-plugin'
-export { Output, render, renderElement } from '@notrecode/cli-plugin'
+import { Effect, Layer, PlatformError, Schema, Stdio, Stream } from 'effect'
+import { makeOutput, Output } from '@notrecode/cli-plugin'
+export { bufferedOutput, Output, render, renderElement } from '@notrecode/cli-plugin'
 export type { OutputShape } from '@notrecode/cli-plugin'
 
 /**
@@ -16,13 +16,6 @@ export const sinkRenderContext: Effect.Effect<{ readonly stdoutIsTerminal: boole
     return { stdoutIsTerminal: yield* stdio.stdoutIsTerminal, stderrIsTerminal: yield* stdio.stderrIsTerminal }
   },
 )
-
-const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (text: string) => Effect.Effect<void>): OutputShape => ({
-  write,
-  line: text => write(text === undefined ? '\n' : `${text}\n`),
-  status: text => diagnostic(text === undefined ? '\n' : `${text}\n`),
-  diagnostic,
-})
 
 const isEpipeCause = Schema.is(Schema.Struct({ code: Schema.Literal('EPIPE') }))
 
@@ -49,31 +42,3 @@ export const stdioOutput: Layer.Layer<Output, never, Stdio.Stdio> = Layer.effect
     )
   }),
 )
-
-interface BufferedOutput {
-  readonly layer: Layer.Layer<Output>
-  /** stdout and stderr interleaved in write order: the command's whole transcript. */
-  readonly text: Effect.Effect<string>
-  readonly stdout: Effect.Effect<string>
-  readonly stderr: Effect.Effect<string>
-}
-
-/** Test output: collects every write, in order, and each stream on its own. */
-export const bufferedOutput = Effect.gen(function* () {
-  const chunks = yield* Ref.make<ReadonlyArray<{ readonly stream: 'stdout' | 'stderr'; readonly text: string }>>([])
-
-  const push = (stream: 'stdout' | 'stderr') => (text: string) => Ref.update(chunks, current => [...current, { stream, text }])
-  const joined = (stream?: 'stdout' | 'stderr') =>
-    Effect.map(Ref.get(chunks), parts =>
-      parts
-        .filter(part => stream === undefined || part.stream === stream)
-        .map(part => part.text)
-        .join(''),
-    )
-  return {
-    layer: Layer.succeed(Output, makeOutput(push('stdout'), push('stderr'))),
-    text: joined(),
-    stdout: joined('stdout'),
-    stderr: joined('stderr'),
-  } satisfies BufferedOutput
-})

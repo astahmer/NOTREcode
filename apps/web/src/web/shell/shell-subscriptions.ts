@@ -37,6 +37,7 @@ import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { RegionLayout, ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { threadListChanges } from './thread-titles.ts'
 import { type Place, ShellRead } from './shell-read.ts'
@@ -45,6 +46,9 @@ import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
+
+/** The setting a route lives in (`models.route.set` writes a thread's, or what new threads start on). */
+const routeSetting = 'agent-loop.modelRoute'
 
 const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))
 
@@ -619,6 +623,11 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('keys', keys(overlays, options.registry)),
       // The model seat says when its picker opens or closes, so the page's state reports it as an overlay.
       Subscription.make('seat-popover', composerSeat.open.changes.pipe(Stream.map(anchor => ShellMessage.ChangedSeatPopover({ anchor })))),
+      // What new threads start on is a setting (`agent-loop.modelRoute`, written by Use for new threads, `page.models.effort`
+      // or the CLI): the page reads it again on its own change, so no picker command tells it by name.
+      Subscription.make('installation-route', connected, on =>
+        on ? changeSignals({ settings: key => key === routeSetting }).pipe(Stream.map(() => ShellMessage.InstallationRouteChanged())) : Stream.empty,
+      ),
       // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
         PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),

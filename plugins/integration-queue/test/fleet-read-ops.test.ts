@@ -10,7 +10,7 @@ import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { landingLanders, landingStats, landingWait } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { landingExposureEntries } from '../src/landing-exposures.ts'
@@ -72,8 +72,11 @@ const withScratch = <A, E>(
     yield* fs.writeFileString(ledger, ledgerText)
     yield* fs.writeFileString(queue, 'd8162c4a9f70 l-alpha\n')
     if (options.conf !== false) yield* fs.writeFileString(path.join(directory, 'landq.conf'), confText)
+    // The database layer outlives the boot: a plugin statement built after `makeKernel` returns needs a live connection,
+    // and `Effect.provide` would release it with the kernel effect.
+    const database = yield* Layer.build(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') }))
     const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true, fleet: { queue, ledger } })]).pipe(
-      Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
+      Effect.provideContext(database),
     )
 
     return yield* body({ kernel, directory })

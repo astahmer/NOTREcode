@@ -7,17 +7,17 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { describeError } from '@notrecode/web-plugin/errors'
 import { classes, idText } from '@notrecode/web-plugin/design'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
-import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
+import { workspacesStatus } from '../contracts.ts'
+import { landRefusal } from './land-refusal.ts'
 
 /**
  * A thread's Land, drawn by one component (owner rounds 38 and 44): the header's "↑ 2 to land", only while there are
- * revisions to land and the context column's Changes card is not on screen, which runs `workspaces.integrate` behind its
- * own confirmation — the same write, dialog and words the Workspaces panel uses (one concern, one system). Where the
- * thread works is the column's Where and Changes cards' to say; a thread with no workspace of its own shows nothing.
+ * revisions to land and the context column's Changes card is not on screen, which queues the thread through
+ * `landing.enqueue` behind its own confirmation — the one landing path. Where the thread works is the column's Where
+ * and Changes cards' to say; a thread with no workspace of its own shows nothing.
  *
  * The same component, drawn as `TurnLand`, ends the newest finished turn (VISION 5.18, dshfiles' turn-end land offer):
  * what is left to land and the same Land, one press from the answer just read. One state, one set of commands, one
@@ -43,15 +43,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedLand: {},
   Cancelled: {},
   Confirmed: {},
-  /** What `workspaces.integrate` answered: the base it moved, the conflicts it left, why it did neither. */
-  Landed: {
-    base: Schema.String,
-    revisions: Schema.Array(Schema.String),
-    conflicts: Schema.Array(Schema.String),
-    baseAdvanced: Schema.Boolean,
-    upToDate: Schema.Boolean,
-    note: Schema.NullOr(Schema.String),
-  },
+  /** What `landing.enqueue` answered: the state of the entry it queued. */
+  Queued: { status: Schema.String },
   Failed: { message: Schema.String },
   /** The turn's offer opened or closed its list of the revisions it would land. */
   ToggledList: {},
@@ -139,28 +132,27 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspace-chip/As
   )
 }
 
-/** `workspaces.integrate`: rebases the workspace's revisions onto its base, then moves it; the chip reads again after. */
+const EnqueueAnswer = Schema.Struct({
+  integration: Schema.Struct({ id: Schema.String, status: Schema.String }),
+})
+
+/** `landing.enqueue` for a thread: answers the queued entry, or the refusal in the page's words. */
+export const enqueueThread = (input: { readonly client: KernelClient['Service']; readonly thread: string }) =>
+  input.client.invokeById('landing.enqueue', { source: 'thread', thread: input.thread }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(EnqueueAnswer)),
+    Effect.tap(() => announceLanded(input.thread)),
+    Effect.map(({ integration }): typeof Message.Type => Message.Queued({ status: integration.status })),
+    // The queue's plugin is off, so the server serves no such operation: say how to turn it on, not that it refused.
+    Effect.catch(error => Effect.succeed(Message.Failed({ message: landRefusal(error) }))),
+  )
+
+/** `landing.enqueue`: queues the thread for landing; the chip reads again after. */
 export class Land extends Command.Service<Land>()('workspace-chip/Land', { args: { thread: Schema.String }, success: Message }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ thread }: { readonly thread: string }) =>
-        client.invoke(workspacesIntegrate, { thread }).pipe(
-          Effect.tap(() => announceLanded(thread)),
-          Effect.match({
-            onSuccess: integrated =>
-              Message.Landed({
-                base: integrated.base,
-                revisions: integrated.revisions.map(revision => revision.changeId),
-                conflicts: integrated.conflicts.map(revision => revision.changeId),
-                baseAdvanced: integrated.baseAdvanced,
-                upToDate: integrated.upToDate,
-                note: integrated.note,
-              }),
-            onFailure: error => Message.Failed({ message: describeError(error) }),
-          }),
-        )
+      return ({ thread }: { readonly thread: string }) => enqueueThread({ client, thread })
     }),
   )
 }
@@ -241,7 +233,7 @@ const Model = Schema.Struct({
   loaded: Schema.Boolean,
   /** A Land confirmation is open: nothing moves until the person answers. */
   pending: Schema.Boolean,
-  /** `workspaces.integrate` is running: the button says so and is not pressed again. */
+  /** `landing.enqueue` is running: the button says so and is not pressed again. */
   busy: Schema.Boolean,
   notice: Schema.String,
   error: Schema.String,
@@ -255,8 +247,8 @@ const Def = Html.component({ name: 'WorkspaceChip', model: Model, message: Messa
 const firstLine = (description: string) => description.split('\n')[0]?.trim() ?? ''
 
 /**
- * What the Land confirmation says: the revisions about to move (up to five, then "and N more"), then the two facts a
- * person decides on — it is rebased onto the base, and nothing is pushed.
+ * What the Land confirmation says: the revisions about to move (up to five, then "and N more"), then what Land does with
+ * them — the thread is queued, and the queue rebases, checks and lands it.
  */
 const landBody = (where: Where): string => {
   const listed = where.revisions.slice(0, 5).map(revision => firstLine(revision.description) || '(no description)')
@@ -265,11 +257,13 @@ const landBody = (where: Where): string => {
     ...listed,
     ...(more > 0 ? [`…and ${more} more`] : []),
     '',
-    `From this thread's own workspace (${where.vcs}). Rebases onto ${where.base}, then moves it. Nothing is pushed.`,
+    `From this thread's own workspace (${where.vcs}). Queues it for ${where.base}: rebased, checked, then landed.`,
   ].join('\n')
 }
 
-/** What one Land says when it is done: a conflict outranks the clean outcome, and names the next step. */
+/** What one Land says when it queued the thread: where the entry stands, in a reader's words, nothing else. */
+const queuedNotice = (queued: { readonly status: string }) => (queued.status === 'queued' ? 'Queued' : queued.status === 'running' ? 'Running' : queued.status)
+
 /** The Land question: the same for the header and the turn, so both ask in one voice. */
 const askLand = (where: Where) =>
   AskConfirm.make({
@@ -277,14 +271,6 @@ const askLand = (where: Where) =>
     body: landBody(where),
     confirmLabel: 'Land',
   })
-
-const landNotice = (landed: { readonly base: string; readonly revisions: ReadonlyArray<string>; readonly upToDate: boolean; readonly baseAdvanced: boolean }) =>
-  landed.upToDate ? 'Nothing to land' : `Landed ${landed.revisions.length} revision${landed.revisions.length === 1 ? '' : 's'} into ${landed.base}`
-
-const landError = (landed: { readonly base: string; readonly conflicts: ReadonlyArray<string> }) =>
-  landed.conflicts.length === 0
-    ? ''
-    : `${landed.conflicts.length} conflicted revision${landed.conflicts.length === 1 ? '' : 's'} against ${landed.base}: resolve them, then Land again.`
 
 /** What the header and the turn share: the reads, the Land question, the write and what it answered. */
 const behavior = {
@@ -310,7 +296,7 @@ const behavior = {
         ],
   update: {
     Refreshed: $ => $.run(Load.make()),
-    Loaded: ($, { thread, where }) => $.evolve({ thread, where, loaded: true }),
+    Loaded: ($, { thread, where }) => $.evolve({ thread, where, loaded: true, ...(where === null || where.ahead === 0 ? { notice: '' } : {}) }),
     ClickedLand: $ => {
       const where = $.model.where
       if (where === null || where.ahead === 0) return $.evolve({})
@@ -318,7 +304,7 @@ const behavior = {
     },
     Cancelled: $ => $.evolve({ pending: false }),
     Confirmed: $ => ($.model.pending ? $.evolve({ pending: false, busy: true, error: '' }).run(Land.make({ thread: $.model.thread })) : $.evolve({})),
-    Landed: ($, landed) => $.evolve({ busy: false, error: landError(landed), notice: landNotice(landed) }).run(Load.make()),
+    Queued: ($, queued) => $.evolve({ busy: false, error: '', notice: queuedNotice(queued) }).run(Load.make()),
     Failed: ($, { message }) => $.evolve({ pending: false, busy: false, error: message }),
     ToggledList: $ => $.evolve({ listed: !$.model.listed }),
     OpenedRevision: ($, { revision }) => $.emit(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: $.model.thread, revision } })),
@@ -349,7 +335,8 @@ export const WorkspaceChipNoDeps = Def.make({
         .class(headerChip.outlined)
         .on('click', Message.ClickedLand())
         .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.strong).children(`${where.ahead} to land`)),
-      model.error === '' ? [] : h.span.attr('data-land-error', '').attr('role', 'alert').attr('hidden', '').children(model.error),
+      model.notice === '' ? [] : h.span.class(styles.landed).attr('data-land-notice', '').children(model.notice),
+      model.error === '' ? [] : h.span.class(styles.error).attr('data-land-error', '').attr('role', 'alert').children(model.error),
     )
   },
 })
@@ -366,13 +353,7 @@ export const TurnLandNoDeps = Def.make({
   view: (h, model) => {
     const where = model.where
     const error = model.error === '' ? [] : h.span.class(styles.error).attr('data-turn-land-error', '').attr('role', 'alert').children(model.error)
-    if (where === null || where.ahead === 0)
-      return model.notice === '' || where === null
-        ? h.span.attr('data-turn-land', model.loaded ? 'none' : 'loading')
-        : h.span
-            .class(styles.landed)
-            .attr('data-turn-land', 'landed')
-            .children(h.span.class(headerChip.icon, landIcon).attr('aria-hidden', 'true'), model.notice)
+    if (where === null || where.ahead === 0) return h.span.attr('data-turn-land', model.loaded ? 'none' : 'loading')
     const label = `Land ${plural(where.ahead)} into ${where.base}`
     return h.div
       .class(styles.offer)
@@ -397,6 +378,7 @@ export const TurnLandNoDeps = Def.make({
             .attr('disabled', model.busy ? '' : undefined)
             .on('click', Message.ClickedLand())
             .children(model.busy ? 'Landing…' : 'Land'),
+          model.notice === '' ? [] : h.span.class(styles.landed).attr('data-turn-land-notice', '').children(model.notice),
         ),
         model.listed
           ? h.ul

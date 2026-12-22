@@ -1,6 +1,14 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
+import {
+  AgentEvent,
+  agentEventsOperation,
+  agentReads,
+  type AccountRow,
+  type AgentRow,
+  ReasoningEffort,
+  ThreadModelRoute,
+} from '@notrecode/web-plugin/agent-reads'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import {
@@ -19,6 +27,7 @@ import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
@@ -28,6 +37,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { Format } from '@notrecode/web-plugin/format'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
@@ -61,6 +71,7 @@ import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/i
 import { ComposerRecall, PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
+import { ComposerRouteSchema, readNewThreadRoute, writeNewThreadRoute } from '@notrecode/threads/web/new-thread-route'
 import { AddMachineDraft, emptyMachineDraft } from '@notrecode/web-plugin/add-machine-draft'
 import { CloneDraft, emptyCloneDraft } from '@notrecode/threads/web/clone-draft'
 import { folderPicker } from '@notrecode/web-plugin/folder-picker'
@@ -75,6 +86,9 @@ import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
 const routeSetting = 'agent-loop.modelRoute'
+
+/** The setting a thread's agent profile lives in (`agents.ofThread` reads it; `''` runs the installation's default one). */
+const roleSetting = 'agent-loop.agent'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
@@ -121,7 +135,22 @@ const inlineRefs = loadChunk(() => import('@notrecode/web-plugin/inline-refs'))
 const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 
 /** A picked effort the agent loop accepts; anything else (the provider's default, `''`) sends none. */
-const decodeEffort = Schema.decodeUnknownOption(Schema.Literals(['low', 'medium', 'high']))
+const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
+
+/**
+ * A pick the composer's model seat kept, as the seat reports it to the card it sits on (`picker.applied`): the runtime
+ * that answers, the model, who pays and its name, and the effort `''` when unsaid.
+ */
+const RoutePick = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+  effort: Schema.String,
+})
+
+/** The pick in a seat item's `picker.applied`, or none when it carries another shape. */
+export const decodeRoutePick = Schema.decodeUnknownOption(RoutePick)
 
 const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -590,6 +619,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   AskedFolder: {},
   /** This device's folder and machine were kept for the next new thread (`start-memory.ts`). */
   KeptStart: {},
+  /** Where this browser's new threads start on was kept for the next page (`new-thread-route.ts`). */
+  RouteRemembered: {},
+  /** The thread's own agent profile was stored (`agent-loop.agent`), so a reload keeps it. */
+  RoleKept: {},
   /** The thread started on a paired server: the page offers the link that opens it there. */
   StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
   /** Nearing the top of a long thread (or page.timeline.earlier): draw the rows the page already holds, or read the page before it. */
@@ -703,6 +736,26 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean, agent: Schema.String, model: Schema.String },
   /** `changed`: read again because the route was written (`page.models.effort`, the CLI), so it wins over a pick here. */
   ReceivedModelRoute: { thread: Schema.String, route: ThreadModelRoute, accountName: Schema.String, runtime: Schema.String, changed: Schema.Boolean },
+  /**
+   * The composer's model seat kept a pick for this thread (`picker.applied`): an existing thread's route is written first
+   * (`models.route.set`) and a new one takes it with its first message, so the panel — not the shell — shows it.
+   */
+  RoutePicked: { agent: Schema.String, model: Schema.String, account: Schema.String, accountName: Schema.String, effort: Schema.String },
+  /**
+   * What this browser's new threads start on (`composerSeat.newThread`, kept by `new-thread-route.ts`): a new thread with
+   * no pick of its own starts there, so a model picked in another thread comes pre-picked here.
+   */
+  RememberedRoute: { route: Schema.NullOr(ComposerRouteSchema) },
+  /**
+   * Use for new threads saved what threads with no pick of their own start on (`NewThreadRouteForgotten`): the model this
+   * browser kept for its new threads gives way, so the next one starts on the installation's route.
+   */
+  ForgotNewThreadRoute: {},
+  /**
+   * The composer's agent select picked a profile (`page.picker.agent`), `''` for the default one: the default profile is
+   * no role of its own, so the pick that names it is `''` (one representation, as `roleOf` reads the stored one).
+   */
+  PickedAgent: { agent: Schema.String },
   /** `threads.access` answered for the open thread: the rights it names, null on a server without the members plugin. */
   ReceivedAccess: { thread: Schema.String, rights: ThreadRights },
   /** `web.servers` answered for the machine the open fleet thread lives on. */
@@ -1421,6 +1474,44 @@ class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
   )
 }
 
+/**
+ * The composer's agent select stores the thread's role as its `agent-loop.agent` (thread scope), so a reload and an
+ * `agent.run` with no agent named keep it; `''` (the default profile) unsets it.
+ */
+class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgent', {
+  args: { thread: Schema.String, agent: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, agent }) =>
+        (agent === ''
+          ? pageSettings.of().unsetThread({ thread, key: roleSetting })
+          : pageSettings.of().setThread({ thread, key: roleSetting, value: agent })
+        ).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.as(ThreadViewMessage.RoleKept()),
+          Effect.catch(error =>
+            Effect.sync(() => {
+              toasts.show({ message: `The agent could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.` })
+              return ThreadViewMessage.RoleKept()
+            }),
+          ),
+        )
+    }),
+  )
+}
+
+/**
+ * Keeps the pick where this browser's new threads start on (`new-thread-route.ts`), so the next new-thread page starts on
+ * it (owner, 2026-12-13) without the shell holding the picker's choice.
+ */
+const RememberNewThreadRoute = Command.make('RememberNewThreadRoute', { args: { route: Schema.NullOr(ComposerRouteSchema) } }, ({ route }) =>
+  Effect.sync(() => writeNewThreadRoute(route)).pipe(Effect.as(ThreadViewMessage.RouteRemembered())),
+)
+
 /** The folder and machine this device picked, kept for its next new thread. */
 const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, host: Schema.String } }, start =>
   Effect.sync(() => {
@@ -1758,6 +1849,7 @@ const layer = Layer.mergeAll(
   ReadPlace.layer,
   InterruptTurn.layer,
   RevealImage.layer,
+  KeepThreadAgent.layer,
 )
 
 type ThreadViewServices =
@@ -1786,6 +1878,7 @@ type ThreadViewServices =
   | ReadPlace
   | InterruptTurn
   | RevealImage
+  | KeepThreadAgent
 
 export interface ThreadViewStep {
   readonly model: ThreadViewModel
@@ -2152,12 +2245,19 @@ const askedAgent = (model: ThreadViewModel): ThreadViewModel['agent'] =>
   !model.agentPicked && model.agent.id === model.defaultAgent.id && model.agent.model === model.defaultAgent.model ? { id: '', model: '' } : model.agent
 
 /**
+ * The role a pick of `agent` means: a profile that is the thread's own default is no role of its own, so its one
+ * representation is `''` -- the one a stored `agent-loop.agent` and a pick from the agent select both use, checked
+ * against the default agent `agents.list` names rather than by each caller.
+ */
+const roleNamed = (model: ThreadViewModel, agent: string): string => (agent === model.defaultAgent.id ? '' : agent)
+
+/**
  * The thread's agent profile: this page's pick, else the one stored on the thread (`agents.ofThread`) when it is a
  * profile and not the default; `''` runs the default profile.
  */
 const roleOf = (model: ThreadViewModel): string => {
-  if (model.role !== null) return model.role
-  return model.profiles.includes(model.threadAgent) && model.threadAgent !== model.defaultAgent.id ? model.threadAgent : ''
+  if (model.role !== null) return roleNamed(model, model.role)
+  return model.profiles.includes(model.threadAgent) ? roleNamed(model, model.threadAgent) : ''
 }
 
 /** Who a send names: the role when there is one (its turn keeps the model route), else the picked runtime or agent. */
@@ -2632,6 +2732,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           }
         : only(model),
     KeptStart: (): ThreadViewStep => only(model),
+    RouteRemembered: (): ThreadViewStep => only(model),
+    RoleKept: (): ThreadViewStep => only(model),
     AskedFolder: (): ThreadViewStep => (model.threadId === '' ? only(model) : { model, commands: [OpenFolderPicker.make()] }),
     // Only a thread with no folder takes one; `threads.setProject` refuses a thread that already works in a folder.
     SetFolder: (message): ThreadViewStep =>
@@ -3039,6 +3141,54 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             accountName: message.accountName,
             effort: message.route.effort ?? '',
           }),
+    // The seat kept a pick for this thread: its card runs the next turn on it, and this browser's next new thread starts
+    // on it too (`new-thread-route.ts`, the model picked last in any thread). An existing thread already wrote it.
+    RoutePicked: (message): ThreadViewStep => {
+      const effort = Option.getOrNull(decodeEffort(message.effort)) ?? ''
+      return {
+        model: {
+          ...model,
+          agent: { id: message.agent, model: message.model },
+          agentPicked: true,
+          route: { model: message.model, account: message.account === '' ? null : message.account, effort: effort === '' ? null : effort },
+          accountName: message.accountName,
+          effort,
+        },
+        commands: [
+          RememberNewThreadRoute.make({
+            route: { agent: message.agent, model: message.model, effort, account: message.account, accountName: message.accountName },
+          }),
+        ],
+      }
+    },
+    // A new thread with nothing picked of its own starts where this browser last picked, as the seat showed it there.
+    RememberedRoute: (message): ThreadViewStep =>
+      message.route === null || message.route.model === '' || model.threadId !== '' || model.agentPicked || model.role !== null
+        ? only(model)
+        : only({
+            ...model,
+            agent: { id: message.route.agent, model: message.route.model },
+            agentPicked: true,
+            route: {
+              model: message.route.model,
+              account: message.route.account === '' ? null : message.route.account,
+              effort: Option.getOrNull(decodeEffort(message.route.effort)),
+            },
+            accountName: message.route.accountName,
+            effort: Option.getOrNull(decodeEffort(message.route.effort)) ?? '',
+          }),
+    // Use for new threads names what new threads start on: the model kept here gives way, as it did in the shell before the
+    // pick moved into this panel. A thread that is open keeps its own route: the button touches none.
+    ForgotNewThreadRoute: (): ThreadViewStep => ({ model, commands: [RememberNewThreadRoute.make({ route: null })] }),
+    // The composer's agent select: the profile that names the thread's own default is that same pick in one
+    // representation, `''` (the check the shell used to make with the panel's own default agent).
+    PickedAgent: (message): ThreadViewStep => {
+      const thread = model.threadId
+      const role = roleNamed(model, message.agent)
+      const { [roleSetting]: _replaced, ...others } = model.drafted
+      const drafted = thread !== '' ? model.drafted : role === '' ? others : { ...others, [roleSetting]: role }
+      return { model: { ...model, role, drafted }, commands: thread === '' ? [] : [KeepThreadAgent.make({ thread, agent: role })] }
+    },
     ReceivedLastRun: (message): ThreadViewStep => {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
       const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
@@ -3484,7 +3634,14 @@ const subscriptions = <M>(
         ]
       : []),
     ...(model.threadId === ''
-      ? []
+      ? [
+          // The seat publishes where this browser's new threads start on as it mounts; a new thread with nothing picked of
+          // its own starts there (a pick made in another thread comes pre-picked here).
+          Subscription.make(
+            `${prefix}newThreadRoute`,
+            composerSeat.newThread.changes.pipe(Stream.map(route => wrap(ThreadViewMessage.RememberedRoute({ route })))),
+          ),
+        ]
       : [
           Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay, model.since], ([threadId, opened, replay, since]) =>
             watchMessages(threadId, opened, replay, since, prefix).pipe(Stream.map(wrap)),
@@ -3634,6 +3791,23 @@ const emptyModel: ThreadViewModel = {
   scrub: null,
 }
 
+/**
+ * Where this browser's new threads start on (`new-thread-route.ts`): the model picked last in any thread, as its seat
+ * named it; nothing when none is kept, so the page falls back to the installation's route.
+ */
+const rememberedRoute = (): Partial<ThreadViewModel> => {
+  const route = readNewThreadRoute()
+  if (route === null) return {}
+  const effort = Option.getOrNull(decodeEffort(route.effort)) ?? ''
+  return {
+    agent: { id: route.agent, model: route.model },
+    agentPicked: true,
+    route: { model: route.model, account: route.account === '' ? null : route.account, effort: effort === '' ? null : effort },
+    accountName: route.accountName,
+    effort,
+  }
+}
+
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
 const init = (): ThreadViewStep => {
   const kept = Drafts.read('')
@@ -3666,6 +3840,8 @@ export const openThread = (
   })
   const shown = recent.find(entry => entry.threadId === threadId)
   const kept = Drafts.read(threadId)
+  // A new thread with no choice of its own starts where this browser last picked (`rememberedRoute`).
+  const picked = choice === undefined && threadId === '' ? rememberedRoute() : {}
   // A new-thread tab that names no folder starts where this device chose last.
   const remembered = threadId === '' && project === '' ? readStart() : { project, host: '' }
   return {
@@ -3689,11 +3865,11 @@ export const openThread = (
     defaultAgent: current.defaultAgent,
     profiles: current.profiles,
     role: choice?.role ?? null,
-    agent: choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model },
-    agentPicked: choice !== undefined,
-    route: choice?.route ?? null,
-    accountName: choice?.accountName ?? '',
-    effort: choice?.effort ?? '',
+    agent: picked.agent ?? (choice === undefined ? current.defaultAgent : { id: choice.id, model: choice.model }),
+    agentPicked: choice !== undefined || picked.agentPicked === true,
+    route: choice?.route ?? picked.route ?? null,
+    accountName: choice?.accountName ?? picked.accountName ?? '',
+    effort: choice?.effort ?? picked.effort ?? '',
     threadId,
     title,
     project: remembered.project,

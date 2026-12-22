@@ -125,7 +125,7 @@ const keptText = (output: Schema.Json): string => {
         `${outcome.removed ? '✓' : '✗'} candidate ${outcome.index + 1} · ${outcome.removed ? `removed ${outcome.workspace}` : (outcome.reason ?? 'not removed')}`,
     ),
     ...(result.discarded.length === 0 ? ['every other attempt kept its workspace: nothing was removed'] : []),
-    'land the kept attempt with `notre workspaces integrate --thread <its thread>`',
+    'land the kept attempt with `notre landing enqueue <thread>`',
   ].join('\n')
 }
 

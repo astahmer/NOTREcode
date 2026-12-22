@@ -285,6 +285,9 @@ const processReaders = [
   // The web-traffic judge takes its scenario and summary path from `argv` and exits 1 on a red row; the judge it runs is
   // `TrafficBudget` through Effect services.
   'verification/bench/web-traffic/judge.ts',
+  // The ledger-mirror bench takes the ledger copy and its run count from `argv`, as `node … run.ts <ledger> --runs 3`;
+  // the import it measures is `makeLedgerMirror` through Effect services.
+  'verification/bench/ledger-mirror/run.ts',
 ]
 
 /**

@@ -262,6 +262,31 @@ describe('memory.import from DSH', () => {
     ).pipe(Effect.provide(database)),
   )
 
+  it.live('two DSH stores that share a note id each import their own note (MH9)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([memoryPlugin()])
+        const laptop = yield* makeFixture('dsh-laptop.db', [
+          { id: 1, project: '/src/app', scope: 'global', category: 'user', text: 'Laptop note one.', hash: 'l1', createdAt: 1000 },
+        ])
+        const server = yield* makeFixture('dsh-server.db', [
+          { id: 1, project: '/src/app', scope: 'global', category: 'user', text: 'Server note one.', hash: 's1', createdAt: 2000 },
+        ])
+        const first = yield* kernel.invoke(memoryImport, { source: 'dsh', path: laptop, projects }).pipe(withInvocation(aliceInvocation))
+        assert.deepStrictEqual(first, { imported: 1, skipped: 0, changedUpstream: [], redacted: 0 })
+        const second = yield* kernel.invoke(memoryImport, { source: 'dsh', path: server, projects }).pipe(withInvocation(aliceInvocation))
+        assert.deepStrictEqual(
+          second,
+          { imported: 1, skipped: 0, changedUpstream: [], redacted: 0 },
+          'another store’s id 1 is another note, not a change upstream',
+        )
+        assert.deepStrictEqual((yield* kernel.invoke(memoryList, { limit: 200 })).map(note => note.text).sort(), ['Laptop note one.', 'Server note one.'])
+        const rerun = yield* kernel.invoke(memoryImport, { source: 'dsh', path: laptop, projects }).pipe(withInvocation(aliceInvocation))
+        assert.deepStrictEqual(rerun, { imported: 0, skipped: 1, changedUpstream: [], redacted: 0 }, 'each store keeps its own rerun key')
+      }),
+    ).pipe(Effect.provide(database)),
+  )
+
   it.live('a dry run returns the same report and writes nothing', () =>
     Effect.scoped(
       Effect.gen(function* () {

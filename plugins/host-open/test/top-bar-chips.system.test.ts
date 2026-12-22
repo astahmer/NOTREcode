@@ -248,7 +248,8 @@ describe("web: DSH's top bar chips", () => {
             {
               devArgs: ['--project', project],
               // The page is the owner's, as `notre serve` on loopback makes it: only the owner may open a window here.
-              env: { PATH: `${editor.bin}:${globalThis.process?.env.PATH ?? ''}`, NOTRECODE_WEB_OWNER: '1' },
+              // The landing queue is off by default: Land queues through it once it is enabled.
+              env: { PATH: `${editor.bin}:${globalThis.process?.env.PATH ?? ''}`, NOTRECODE_WEB_OWNER: '1', NOTRECODE_WEB_ENABLE: 'integration-queue' },
               artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
             },
           )
@@ -426,15 +427,15 @@ describe("web: DSH's top bar chips", () => {
           }
 
           // Land, last, from a narrow pane's bar (the column shown again is kept per browser): its confirmation lists what
-          // lands, then the bar has nothing left to land.
+          // is queued, then the bar says the entry it queued.
           {
             const page = yield* open({ ...desktop, width: 960 })
             yield* openThread(page, desktop, thread)
             yield* Effect.promise(() => page.locator('[data-land="2"]').click())
-            yield* seeText(page, '#page-dialog', 'Rebases onto main, then moves it. Nothing is pushed.')
+            yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
             yield* paths.shoot(page, 'desktop-06-land-confirm.png')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
-            yield* seeAttached(page, '[data-workspace-chip="landed"]')
+            yield* seeText(page, '[data-land-notice]', 'Queued')
             yield* Effect.promise(() => page.close())
           }
 

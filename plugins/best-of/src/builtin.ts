@@ -3,7 +3,7 @@ import { BestOfOptions } from './contracts.ts'
 /**
  * Best-of-N (`bestof.*`). Off by default: a batch spends N model turns and N workspaces on one task, so it loads once
  * the installation asks for it (`plugins.builtin.best-of.enabled: true`). It ranks the attempts it produced and never
- * lands or merges one: the person picks, then `workspaces.integrate` or `bestof.discard` follows.
+ * lands or merges one: the person picks, then `landing.enqueue` or `bestof.discard` follows.
  */
 export const bestOfBuiltin = {
   id: 'best-of',

@@ -100,10 +100,14 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
     hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
   })
 
+/**
+ * Not the transport's exposure: `by: 'transport'` is the refusal a client reads as "this install does not serve that
+ * operation" (`exposure.ts`), so a busy connection carries its own `by` and keeps its reason and hint.
+ */
 const tooManyInFlight = (operation: string, limit: number) =>
   new OperationDenied({
     operationId: operation,
-    by: 'transport',
+    by: 'transport/limits',
     reason: `this connection already runs ${limit} requests, its limit`,
     hint: 'Wait for a running call or stream to finish (or cancel one), then retry; or raise server.maxInFlight on the server.',
   })
@@ -287,7 +291,8 @@ const liveSession = (options: {
       const denied = () =>
         new OperationDenied({
           operationId: operation,
-          by: 'transport',
+          // Not the exposure either: a session that stopped being current is its own refusal, with its own step.
+          by: 'transport/session',
           reason: 'this authenticated session is no longer current',
           hint: 'Reconnect to the installation and pair the tab again.',
         })

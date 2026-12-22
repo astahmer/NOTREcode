@@ -718,8 +718,8 @@ describe('agent mail', () => {
           assert.deepInclude(fourth, { _tag: 'MailRefused', reason: 'notAllowed' })
           assert.include(fourth.message, '3 answers')
           const answers = (yield* kernel.invoke(agentsRead, { box: 'all', limit: 20 })).filter(mail => mail.replyTo === asked.id)
-          // Newest first, but three answers sent inside one millisecond share `createdAt`: their order is what the read
-          // gives, so a run under load may list them any way. Compare the bodies as a set and pin the first row.
+          // Newest first, and the row order breaks a same-millisecond tie: the four answers share `createdAt`, so the
+          // refused fourth answer is the first row because it was written last (store.test.ts).
           assert.strictEqual(answers[0]?.body, 'answer 4', 'the refused fourth answer is newest')
           assert.deepStrictEqual(answers.map(mail => mail.body).toSorted(), ['answer 1', 'answer 2', 'answer 3', 'answer 4'])
           assert.include(

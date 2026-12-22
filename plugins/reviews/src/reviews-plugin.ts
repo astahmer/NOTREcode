@@ -9,7 +9,6 @@ import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contract
 import { runsSignal, runsWatch } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
 import { catalogEntries as catalogRows } from './exposures.ts'
@@ -17,7 +16,6 @@ import { ReviewGuidelines } from './guidelines.ts'
 import { Humans } from './guards.ts'
 import {
   type GateOutcome,
-  Integration,
   QuoteNotFound,
   type Review,
   ReviewClosed,
@@ -55,9 +53,6 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
-
-/** `Integration` with writable fields, so `repos` is added only when the workspace reported member repositories. */
-type IntegrationFields = { -readonly [Key in keyof typeof Integration.Type]: (typeof Integration.Type)[Key] }
 
 const service = (thread: string, correlationId: string): Invocation => ({
   participant: { id: 'service:reviews', kind: 'service' },
@@ -102,6 +97,15 @@ const commentsPart = (deliveries: ReadonlyArray<{ readonly reviewId: string; rea
 const Deliveries = Schema.Struct({ deliveries: Schema.Array(Schema.Struct({ reviewId: Schema.String, ids: Schema.Array(Schema.String) })) })
 const decodeDeliveries = Schema.decodeUnknownOption(Deliveries)
 const decodeStartedRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
+
+const EnqueuedIntegration = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  note: Schema.NullOr(Schema.String),
+  conflicts: Schema.Array(Schema.String),
+})
+const EnqueuedLanding = Schema.Struct({ integration: Schema.NullOr(EnqueuedIntegration) })
+const decodeEnqueuedLanding = Schema.decodeUnknownEffect(EnqueuedLanding)
 
 const reviewerPrompt = (review: Review, guidelines: string) =>
   [
@@ -238,37 +242,38 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           Effect.succeed({ ...review, comments: review.comments.map(comment => (ids.has(comment.id) ? { ...comment, delivered: true } : comment)) }),
         )
 
-      /** Integrates the thread workspace when asked; a failure is reported in the review, never a reason to keep the run held. */
+      /** Enqueues the thread workspace for landing when asked; a failure is reported in the review, never a reason to keep the run held. */
       const integrateIfAsked = (review: Review, integrate: boolean): Effect.Effect<Review['integration'], never, Kernel> =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (!integrate) return null
-          if (Option.isNone(yield* Effect.option(kernel.operation(workspacesIntegrate.id))))
-            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'workspace is not loaded; nothing was integrated.' }
-          const result = yield* Effect.result(kernel.invoke(workspacesIntegrate, { thread: review.threadId }))
+          if (Option.isNone(yield* Effect.option(kernel.operation('landing.enqueue'))))
+            return { baseAdvanced: false, upToDate: false, conflicts: 0, note: 'the landing queue is not loaded; nothing was enqueued.' }
+          const result = yield* Effect.result(kernel.invokeEncoded('landing.enqueue', { source: 'thread', thread: review.threadId }))
 
           if (result._tag === 'Failure')
             return {
               baseAdvanced: false,
               upToDate: false,
               conflicts: 0,
-              note: `integration failed (${result.failure._tag}); run \`notre workspaces integrate ${review.threadId}\` after fixing it.`,
+              note: `landing.enqueue failed (${result.failure._tag}); enable the integration queue or run \`notre landing enqueue ${review.threadId}\` after fixing it.`,
             }
-          const perRepo = result.success.repos
-          const integration: IntegrationFields = {
-            baseAdvanced: result.success.baseAdvanced,
-            upToDate: result.success.upToDate,
-            conflicts: result.success.conflicts.length,
-            note: result.success.note,
+          const decoded = yield* Effect.result(decodeEnqueuedLanding(result.success))
+          if (decoded._tag === 'Failure' || decoded.success.integration === null)
+            return {
+              baseAdvanced: false,
+              upToDate: false,
+              conflicts: 0,
+              note: 'landing.enqueue answered no integration entry; nothing was enqueued. Read the queue with `notre landing queue`.',
+            }
+          const entry = decoded.success.integration
+
+          return {
+            baseAdvanced: entry.status === 'landed',
+            upToDate: false,
+            conflicts: entry.conflicts.length,
+            note: entry.note ?? `queued for landing as integration ${entry.id.slice(0, 8)} (${entry.status})`,
           }
-          if (perRepo.length > 0)
-            integration.repos = perRepo.map(repo => ({
-              name: repo.name,
-              baseAdvanced: repo.baseAdvanced,
-              upToDate: repo.upToDate,
-              conflicts: repo.conflicts.length,
-            }))
-          return integration
         })
 
       /**

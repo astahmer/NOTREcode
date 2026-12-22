@@ -18,7 +18,7 @@ const defaultAgentId = 'default'
 export const optionalDefaultTools = [
   'memory.note',
   'memory.search',
-  'workspaces.integrate',
+  'landing.enqueue',
   'code.diagnostics',
   'code.symbols',
   'code.renamePreview',

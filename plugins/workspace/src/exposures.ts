@@ -86,7 +86,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'workspaces.repairBase',
-    reason: 'one-press base repair from the thread notice; the exposed landing write is workspaces.integrate',
+    reason: 'one-press base repair from the thread notice; the exposed landing write is landing.enqueue',
   },
 
   {
@@ -180,50 +180,9 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
-    _tag: 'Tool',
+    _tag: 'Internal',
     operation: 'workspaces.integrate',
-    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
-    render: {
-      _tag: 'Text',
-      lines: [
-        {
-          when: '{baseAdvanced|yes:1}',
-          lines: [
-            'integrated {revisions|count} revision(s) of thread {thread}[[ across {repos|count|unless:0} repositories]]: {base} → {revisions|first|pick:changeId|head:12}',
-          ],
-        },
-        {
-          when: '{upToDate|yes:1}',
-          lines: [{ when: '{baseAdvanced|no:1}', lines: ['thread {thread}: nothing to integrate into {base}[[ across {repos|count|unless:0} repositories]]'] }],
-        },
-        {
-          when: '{baseAdvanced|no:1}',
-          lines: [
-            {
-              when: '{upToDate|no:1}',
-              lines: [
-                'rebased {revisions|count} revision(s) of thread {thread} onto {base}[[ across {repos|count|unless:0} repositories]]; {base} was not moved',
-              ],
-            },
-          ],
-        },
-        {
-          each: 'repos',
-          lines: [
-            { when: '{baseAdvanced|yes:1}', lines: ['{name}\t{vcs}\tintegrated'] },
-            { when: '{upToDate|yes:1}', lines: [{ when: '{baseAdvanced|no:1}', lines: ['{name}\t{vcs}\tup to date'] }] },
-            { when: '{upToDate|no:1}', lines: [{ when: '{baseAdvanced|no:1}', lines: ['{name}\t{vcs}\tnot moved'] }] },
-          ],
-        },
-        // The caller's own working copy stays where it was: say how to build on the result.
-        { when: '{baseAdvanced|yes:1}', lines: [{ status: '`jj new {base}` starts on it; `notre workspaces remove {thread}` drops the workspace.' }] },
-        { status: '{note}' },
-        {
-          when: '{conflicts|count|unless:0}',
-          lines: [{ status: '{conflicts|count} conflicted revision(s); resolve them in the workspace, then run this again.' }],
-        },
-      ],
-    },
+    reason: 'landing primitive: the landing queue and the internals that still integrate directly call it; the exposed landing write is landing.enqueue',
   },
 
   {

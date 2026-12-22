@@ -11,6 +11,10 @@ const completeOf = (entry: { readonly complete?: ArgumentCompletion | undefined 
 /** A streaming row (`threads tail`) is not a REPL slash command; every other row leaves the field out. */
 const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEntry, 'repl'> => (entry.repl === false ? { repl: false } : {})
 
+/** An interactive surface (`notre tui`): nothing it opens with depends on which plugins are on, so no boot decides it. */
+const interactiveOf = (entry: { readonly interactive?: boolean | undefined }): Pick<CommandEntry, 'interactive'> =>
+  entry.interactive === true ? { interactive: true } : {}
+
 /** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`notre t n` = `notre threads new`). */
 const aliasOf = (entry: { readonly alias?: string | undefined }): Pick<CommandEntry, 'alias'> => (entry.alias === undefined ? {} : { alias: entry.alias })
 
@@ -38,6 +42,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     ...featuredOf(entry),
     ...completeOf(entry),
     ...replOf(entry),
+    ...interactiveOf(entry),
     ...aliasOf(entry),
   }
   return replaces === undefined ? declared : { ...declared, replaces }

@@ -649,11 +649,12 @@ describe('claude code arguments', () => {
         tool: 'Write',
         input: { file_path: '/work/probe.txt', content: 'hi' },
       })
-      assert.deepStrictEqual(JSON.parse(prompt?.answer(asked, true) ?? 'null'), {
+      assert.deepStrictEqual(JSON.parse(prompt?.answer(asked, { behavior: 'allow' }) ?? 'null'), {
         type: 'control_response',
         response: { subtype: 'success', request_id: asked.id, response: { behavior: 'allow', updatedInput: asked.input } },
       })
-      assert.include(JSON.parse(prompt?.answer(asked, false) ?? 'null').response.response, { behavior: 'deny' })
+      const denial = { behavior: 'deny', message: 'The person declined this call in notrecode.' } as const
+      assert.deepStrictEqual(JSON.parse(prompt?.answer(asked, denial) ?? 'null').response.response, denial)
       const notAsked = prompt?.request(JSON.stringify({ type: 'assistant', session_id: 's', message: { content: [] } }))
       assert.isTrue(notAsked !== undefined && Option.isNone(notAsked))
     })

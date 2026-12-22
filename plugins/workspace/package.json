@@ -116,7 +116,7 @@
     "cliGuide": [
       {
         "chapter": "workspaces",
-        "text": "With the workspace built-in, each thread can own a workspace beside the project (a jj workspace, or a git worktree for a plain git repository); its file and shell\ntools then resolve inside it. `notre chat new \"<text>\" --workspace` or `notre -p --workspace` creates one with the\nthread; `notre workspaces list` shows them; `notre workspaces integrate <thread>` lands the work on its base."
+        "text": "With the workspace built-in, each thread can own a workspace beside the project (a jj workspace, or a git worktree for a plain git repository); its file and shell\ntools then resolve inside it. `notre chat new \"<text>\" --workspace` or `notre -p --workspace` creates one with the\nthread; `notre workspaces list` shows them; `notre landing enqueue --thread <id>` queues the work on its base."
       }
     ],
     "tui": [
@@ -140,7 +140,7 @@
           "workspaces.list",
           "workspaces.status",
           "workspaces.diff",
-          "workspaces.integrate",
+          "landing.enqueue",
           "workspaces.remove"
         ]
       }

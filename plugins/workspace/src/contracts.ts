@@ -1003,12 +1003,12 @@ export const workspacesLanding = defineOperation({
   error: Schema.Union([WorkspaceStorageFailure]),
 })
 
-/** One workspace a Land all touched: landed, stopped by a conflict, or refused with the reason. */
+/** One workspace a Land all touched: queued for landing, or refused with the reason. */
 export const LandAllOutcome = Schema.Struct({
   thread: Schema.String,
   title: Schema.String,
-  outcome: Schema.Literals(['landed', 'conflicted', 'failed', 'planned']),
-  /** What happened, or why it did not land, in one sentence. */
+  outcome: Schema.Literals(['queued', 'failed', 'planned']),
+  /** What happened, or why it was not queued, in one sentence. */
   note: Schema.String,
 })
 export type LandAllOutcome = typeof LandAllOutcome.Type
@@ -1017,7 +1017,7 @@ export const workspacesLandAll = defineOperation({
   id: 'workspaces.landAll',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Lands every ready thread workspace of one project, one after the other, through \`workspaces.integrate\` (a conflict is reported, never forced, and the next one still lands). Without \`confirm: true\` it changes nothing and returns the workspaces it would land as \`planned\`. Never pushes. ${mutates}`,
+  description: `Queues every ready thread workspace of one project for landing, through \`landing.enqueue\` (a thread the queue refuses is reported in its \`note\`, and the next one still queues). Without \`confirm: true\` it changes nothing and returns the workspaces it would queue as \`planned\`. Each landing runs in the queue, never here. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project whose ready workspaces land (its absolute path).' }),
     confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true lands them; omitted returns the plan and changes nothing.' }),
@@ -1030,7 +1030,7 @@ export const workspacesAutoLand = defineOperation({
   id: 'workspaces.autoLand',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Turns a project's Auto on or off: on, each of its thread workspaces lands on its base by itself through \`workspaces.integrate\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never lands; each landing leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
+  description: `Turns a project's Auto on or off: on, each of its thread workspaces is queued for landing through \`landing.enqueue\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never enqueues, and each landing the queue completes leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project (its absolute path, as `notre workspaces list` prints it).' }),
     enabled: Schema.Boolean.annotate({ description: '`true` turns Auto on for the project; `false` turns it off.' }),
@@ -1042,13 +1042,13 @@ export const workspacesAutoLand = defineOperation({
 export const workspacesLandReady = defineOperation({
   id: 'workspaces.landReady',
   kind: 'mutation',
-  description: `Lands one thread workspace through \`workspaces.integrate\` when its project's Auto is on, it is ready, and \`checkedCommit\` — the commit a passed project-checks run covered — is still its working copy's. Otherwise it changes nothing and says why. The project checks call it at the end of an agent's turn; the thread's own turn does not count as working. ${mutates}`,
+  description: `Enqueues one thread workspace through \`landing.enqueue\` when its project's Auto is on, it is ready, and \`checkedCommit\` — the commit a passed project-checks run covered — is still its working copy's. Otherwise it changes nothing and says why. The project checks call it at the end of an agent's turn; the thread's own turn does not count as working. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     checkedCommit: Schema.String.annotate({ description: 'The workspace commit a passed check run covered (`checks.runs` → `revision`).' }),
   }),
   output: Schema.Struct({
-    outcome: Schema.Literals(['landed', 'skipped', 'conflicted']),
+    outcome: Schema.Literals(['queued', 'skipped']),
     /** Why it did not land, or what landed, in one sentence. */
     note: Schema.String,
   }),

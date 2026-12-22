@@ -21,15 +21,17 @@ export const workspaceNotificationKinds = [{ kind: autoLandedKind, owner: { ...w
 
 /**
  * One event per Auto landing, to the installation's owner: a center stores it in the inbox if one is loaded, and nothing
- * happens when none is, so landing never depends on the inbox.
+ * happens when none is, so landing never depends on the inbox. The queue entry is the key: Auto announces one landing
+ * once, however many times a replayed queue says it landed, and a person's own landing is never announced.
  */
 export const publishAutoLanded = Effect.fn('auto landing publish')(function* (notice: {
   readonly thread: string
+  readonly entryId: string
   readonly title: string
   readonly body: string
 }): Effect.fn.Return<PublishReceipt, never, Kernel> {
   const occurredAt = yield* Clock.currentTimeMillis
-  const dedupeKey = `workspaces.autoLanded:${notice.thread}:${occurredAt}`.slice(0, 400)
+  const dedupeKey = `workspaces.autoLanded:${notice.entryId}`.slice(0, 400)
   return yield* NotificationKinds.publish({
     kind: autoLandedKind,
     payload: { thread: notice.thread },

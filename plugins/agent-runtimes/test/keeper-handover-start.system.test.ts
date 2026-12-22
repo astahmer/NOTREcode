@@ -34,7 +34,7 @@ describe('a hand-over while the keeper starts', () => {
             sessionId: null,
             model: null,
             exportDir: null,
-            fullAccess: false,
+            approvalMode: 'ask',
             register: started => void Deferred.doneUnsafe(attached, Effect.succeed(started.pid ?? 0)),
             unregister: () => undefined,
             onEvents: () => Effect.void,

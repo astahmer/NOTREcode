@@ -2,7 +2,7 @@ import type { TuiColorDepth, TuiLoopHostShape } from '@notrecode/cli-plugin/tui'
 import { localInvocation } from '@notrecode/runtime'
 import type { Connection } from '@notrecode/sdk/client'
 import { Config, Effect, Option } from 'effect'
-import { rawTerminal } from './raw-terminal.ts'
+import { rawTerminal } from '@notrecode/tui/raw-terminal'
 
 /**
  * The CLI's `TuiLoopHost` (`@notrecode/cli-plugin/tui`): the TUI loop as data, the live TUI on this kernel with a plugin's

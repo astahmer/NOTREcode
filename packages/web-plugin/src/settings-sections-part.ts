@@ -186,8 +186,26 @@ let part: SettingsSectionsPartShape = unavailable
 /** The shell's Settings part, named once by the plugin that owns it. */
 export const pageSettingsPart = {
   of: (): SettingsSectionsPartShape => part,
-  provide: (next: SettingsSectionsPartShape): void => {
+  /** Names the part, answering what puts the previous one back: a page teardown runs it. */
+  provide: (next: SettingsSectionsPartShape): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the part this provider replaced, kept so its release puts it back
+    const previous = part
     part = next
+    return () => {
+      part = previous
+    }
+  },
+  /**
+   * Back to no part, answering what puts the page's part back: a file that asserts the state before one is provided takes
+   * this and runs it when it is done, so the next file in the worker still reads the page it found.
+   */
+  reset: (): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the part this baseline replaced, kept so its release puts it back
+    const previous = part
+    part = unavailable
+    return () => {
+      part = previous
+    }
   },
 }
 

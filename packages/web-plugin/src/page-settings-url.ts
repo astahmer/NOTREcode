@@ -85,7 +85,25 @@ let view: PageSettingsUrlView = empty
 /** The page's Settings parameters as a plugin's view reads them; before the shell names one, defaults and no writes. */
 export const pageSettingsUrl = {
   of: (): PageSettingsUrlView => view,
-  provide: (next: PageSettingsUrlView): void => {
+  /** Names the view, answering what puts the previous one back: a page teardown runs it. */
+  provide: (next: PageSettingsUrlView): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the view this provider replaced, kept so its release puts it back
+    const previous = view
     view = next
+    return () => {
+      view = previous
+    }
+  },
+  /**
+   * Back to no page, answering what puts the page's view back: a file that asserts the defaults takes this and runs it
+   * when it is done, so the next file in the worker still reads the page it found.
+   */
+  reset: (): (() => void) => {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- the view this baseline replaced, kept so its release puts it back
+    const previous = view
+    view = empty
+    return () => {
+      view = previous
+    }
   },
 }

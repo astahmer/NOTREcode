@@ -7,7 +7,10 @@ const ledger = [
   '3\t2026-12-08 21:47:22\tl-gamma\tpushed\t(git batch of 1) 8f3a2c1 gate 3m12s (tests 181 s)',
   '4\t2026-12-08 22:02:00\tl-epsilon\tqueued\tby=lead',
   '5\t2026-12-08 22:03:00\tl-gamma\tqueued\tby=lead',
-].join('\n')
+]
+  // Each line ends in its newline, as the ledger writes it: a last line without one is still being appended and is not read.
+  .map(line => `${line}\n`)
+  .join('')
 
 describe('landing.entry', () => {
   it('answers a queued number with the verdict its attempt settled on', () => {

@@ -23,14 +23,13 @@ import {
   LandingProject,
   type LandingRow,
   LandingState,
-  Revision,
   workspacesDiff,
   workspacesAutoLand,
-  workspacesIntegrate,
   workspacesLandAll,
   workspacesLanding,
   workspacesRemove,
 } from '../contracts.ts'
+import { landRefusal } from './land-refusal.ts'
 
 /**
  * The Workspaces panel, a landing board (owner round 50; `plugins/workspace/README.md`): every project, one
@@ -74,15 +73,8 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   Copied: { message: Schema.String },
   Cancelled: {},
   Confirmed: {},
-  Integrated: {
-    thread: Schema.String,
-    base: Schema.String,
-    revisions: Schema.Array(Revision),
-    conflicts: Schema.Array(Revision),
-    baseAdvanced: Schema.Boolean,
-    upToDate: Schema.Boolean,
-    note: Schema.NullOr(Schema.String),
-  },
+  /** `landing.enqueue` answered: the entry it queued for this thread, and where it stands. */
+  Queued: { thread: Schema.String, status: Schema.String },
   Removed: { name: Schema.String },
   Failed: { message: Schema.String },
 })
@@ -191,8 +183,14 @@ export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island
   )
 }
 
-/** `workspaces.integrate`: lands one workspace's revisions on its base, then the board is read again. */
-export class Integrate extends Command.Service<Integrate>()('workspaces-island/Integrate', {
+/**
+ * What `landing.enqueue` answers: the entry it queued, or nothing. The same shape the thread's Land decodes
+ * (`ui/workspace-chip.ts`), and the one `landing.ts` takes server-side.
+ */
+const EnqueueAnswer = Schema.Struct({ integration: Schema.Struct({ status: Schema.String }) })
+
+/** `landing.enqueue`: queues one workspace for landing, then the board is read again. */
+export class Land extends Command.Service<Land>()('workspaces-island/Land', {
   args: { thread: Schema.String },
   success: WorkspacesMessage,
 }) {
@@ -201,20 +199,10 @@ export class Integrate extends Command.Service<Integrate>()('workspaces-island/I
       const client = yield* KernelClient
 
       return ({ thread }: { readonly thread: string }) =>
-        client.invoke(workspacesIntegrate, { thread }).pipe(
-          Effect.match({
-            onSuccess: integrated =>
-              WorkspacesMessage.Integrated({
-                thread,
-                base: integrated.base,
-                revisions: integrated.revisions,
-                conflicts: integrated.conflicts,
-                baseAdvanced: integrated.baseAdvanced,
-                upToDate: integrated.upToDate,
-                note: integrated.note,
-              }),
-            onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
-          }),
+        client.invokeById('landing.enqueue', { source: 'thread', thread }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(EnqueueAnswer)),
+          Effect.map(({ integration }): typeof WorkspacesMessage.Type => WorkspacesMessage.Queued({ thread, status: integration.status })),
+          Effect.catch(error => Effect.succeed(WorkspacesMessage.Failed({ message: landRefusal(error) }))),
         )
     }),
   )
@@ -498,30 +486,15 @@ const shown = (model: WorkspacesModel, project: LandingProject): ReadonlyArray<L
 
 const findRow = (model: WorkspacesModel, thread: string) => model.projects.flatMap(project => project.rows).find(row => row.thread === thread)
 
-const integratedError = (out: { readonly base: string; readonly conflicts: ReadonlyArray<Revision> }): string =>
-  out.conflicts.length === 0
-    ? ''
-    : `${TextKit.plural({ count: out.conflicts.length, one: 'conflicted revision' })} against ${out.base}: resolve them in the workspace, then land again.`
-
-const integratedNotice = (out: {
-  readonly base: string
-  readonly revisions: ReadonlyArray<Revision>
-  readonly conflicts: ReadonlyArray<Revision>
-  readonly baseAdvanced: boolean
-  readonly upToDate: boolean
-  readonly note: string | null
-}): string => {
-  if (out.conflicts.length > 0) return ''
-  if (out.upToDate) return `Nothing to land on ${out.base}.`
-  if (out.baseAdvanced) return `Landed ${TextKit.plural({ count: out.revisions.length, one: 'revision' })} on ${out.base}.`
-  return `Rebased ${TextKit.plural({ count: out.revisions.length, one: 'revision' })} onto ${out.base}; it did not move${out.note === null ? '.' : `: ${out.note}`}`
-}
+/** What one Land says: where the entry it queued stands, in a reader's words, and nothing else. */
+const queuedNotice = (status: string): string =>
+  status === 'queued' ? 'Queued for landing.' : status === 'running' ? 'Running in the landing queue.' : `The landing queue holds it: ${status}.`
 
 const landedAllNotice = (outcomes: ReadonlyArray<LandAllOutcome>): string => {
-  const landed = outcomes.filter(outcome => outcome.outcome === 'landed').length
-  const rest = outcomes.filter(outcome => outcome.outcome !== 'landed')
-  if (rest.length === 0) return `Landed ${TextKit.plural({ count: landed, one: 'workspace' })}.`
-  return `Landed ${landed} of ${outcomes.length}; ${rest.map(outcome => `${outcome.title === '' ? outcome.thread : outcome.title}: ${outcome.note}`).join('; ')}.`
+  const queued = outcomes.filter(outcome => outcome.outcome === 'queued').length
+  const rest = outcomes.filter(outcome => outcome.outcome !== 'queued')
+  if (rest.length === 0) return `Queued ${TextKit.plural({ count: queued, one: 'workspace' })} for landing.`
+  return `Queued ${queued} of ${outcomes.length}; ${rest.map(outcome => `${outcome.title === '' ? outcome.thread : outcome.title}: ${outcome.note}`).join('; ')}.`
 }
 
 /** The row's `⋯` control, so closing the menu by Escape puts the caret back on it. */
@@ -817,7 +790,7 @@ const boardView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
 const confirmLand = (row: LandingRow | undefined, base: string, pending: number) =>
   AskConfirm.make({
     title: `Land ${TextKit.plural({ count: pending, one: 'revision' })} on ${baseName(base)}?`,
-    body: `${row === undefined ? '' : `“${nameOf(row)}”: `}they move onto the current tip of ${baseName(base)} and it advances to them. Nothing is pushed.`,
+    body: `${row === undefined ? '' : `“${nameOf(row)}”: `}it is queued for ${baseName(base)}: rebased, checked, then landed.`,
     confirmLabel: row?.state === 'stale' ? 'Land anyway' : 'Land',
     danger: false,
   })
@@ -869,7 +842,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
         : $.evolve({ pending: { action: 'land-all', target: project } }).run(
             AskConfirm.make({
               title: `Land ${TextKit.plural({ count: outcomes.length, one: 'ready workspace' })} of ${name}?`,
-              body: `${outcomes.map(outcome => (outcome.title === '' ? outcome.thread : outcome.title)).join(' · ')}. One after the other: a conflict stops only that one. Nothing is pushed.`,
+              body: `${outcomes.map(outcome => (outcome.title === '' ? outcome.thread : outcome.title)).join(' · ')}. Each one is queued for landing; a thread the queue refuses is reported, and the rest still queue.`,
               confirmLabel: `Land ${outcomes.length}`,
               danger: false,
             }),
@@ -878,7 +851,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       $.evolve({
         busy: false,
         notice: landedAllNotice(outcomes),
-        error: outcomes.some(outcome => outcome.outcome !== 'landed') ? 'Some workspaces did not land: each one says why below.' : '',
+        error: outcomes.some(outcome => outcome.outcome !== 'queued') ? 'Some workspaces were not queued: each one says why below.' : '',
       }).run(LoadBoard.make()),
     ClickedOpenThread: ($, { thread }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
     ClickedReview: ($, { thread }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'review', params: { threadId: thread } })),
@@ -906,13 +879,13 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       if (pending === null) return $.evolve({})
       const write =
         pending.action === 'land'
-          ? Integrate.make({ thread: pending.target })
+          ? Land.make({ thread: pending.target })
           : pending.action === 'land-all'
             ? LandAll.make({ project: pending.target })
             : Remove.make({ thread: pending.target })
       return $.evolve({ pending: null, busy: true, error: '' }).run(write)
     },
-    Integrated: ($, integrated) => $.evolve({ busy: false, error: integratedError(integrated), notice: integratedNotice(integrated) }).run(LoadBoard.make()),
+    Queued: ($, { status }) => $.evolve({ busy: false, error: '', notice: queuedNotice(status) }).run(LoadBoard.make()),
     Removed: ($, { name }) => $.evolve({ busy: false, notice: `Removed ${name}.` }).run(LoadBoard.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, reading: false, error: message }),
   },
@@ -946,7 +919,7 @@ const component = WorkspacesNoDeps.pipe(
   Component.provide([
     LoadBoard.layer,
     LoadDiff.layer,
-    Integrate.layer,
+    Land.layer,
     PlanLandAll.layer,
     SetAutoLand.layer,
     LandAll.layer,

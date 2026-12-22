@@ -85,14 +85,29 @@ const bundle = (entry: string): Effect.Effect<Bundled> =>
   )
 
 const entries = [
-  { name: 'the thin REPL', file: 'thin-repl.ts', forbidden: [] },
+  { name: 'the thin REPL', file: '../src/shared-server/thin-repl.ts', forbidden: [] },
   {
     name: 'the thin TUI',
-    file: 'thin-tui.ts',
+    // The TUI owns this module now (its manifest declares `notre tui`), so the entry is the app's own file.
+    file: '../../tui/src/cli/thin-tui.ts',
     // A REPL lists notre's own commands on `/` and needs the table; the TUI lists exposed operations and keys, so the
     // 57 519 B of summaries and plugin index behind it are dead weight there. An invalid input's hint names the command
     // standing in for the operation, and `replaced-operations.ts` answers that from the generated rows alone.
     forbidden: [{ label: 'the CLI command table', pattern: /apps\/cli\/src\/command-table\.ts$/u }],
+  },
+  {
+    name: 'the TUI command',
+    // `notre tui` is itself a lazy chunk, and its own first frame is painted before the TUI boots: a static edge to the
+    // runtime, a kernel connection, the hot source or the thin client would load the whole screen before that paint
+    // (measured from source on 2026-12-22: first-paint alone 782 ms against 1044 ms for the command's module, median of
+    // five pairs). Those four load with a dynamic `import()` after the frame, as the CLI's own path does.
+    file: '../../tui/src/cli/tui.ts',
+    forbidden: [
+      { label: 'the TUI’s runtime', pattern: /apps\/tui\/src\/runtime\.ts$/u },
+      { label: 'a kernel connection', pattern: /apps\/tui\/src\/kernel-connection\.ts$/u },
+      { label: 'the hot source', pattern: /apps\/tui\/src\/hot\/vite-source\.ts$/u },
+      { label: 'the thin client', pattern: /apps\/tui\/src\/cli\/thin-tui\.ts$/u },
+    ],
   },
 ] as const
 
@@ -102,7 +117,7 @@ describe('the thin clients’ import graph', () => {
     () =>
       Effect.gen(function* () {
         for (const entry of entries) {
-          const built = yield* bundle(`${import.meta.dirname}/../src/shared-server/${entry.file}`)
+          const built = yield* bundle(`${import.meta.dirname}/${entry.file}`)
           assert.isAbove(built.modules.length, 0, `${entry.name} bundled no module`)
           for (const rule of [...forbidden, ...entry.forbidden]) {
             const pulled = built.modules.filter(id => rule.pattern.test(id))

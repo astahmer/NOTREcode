@@ -35,7 +35,7 @@ export const declaredLevels: ReadonlyArray<AliasLevel> = [
   { prefix: "relay", words: [["status", undefined]] },
   { prefix: "replay", words: [["play", undefined], ["record", undefined]] },
   { prefix: "review", words: [["comment", undefined], ["list", undefined]] },
-  { prefix: "runs", words: [["approve", undefined], ["follow", undefined], ["resume", undefined], ["retry", undefined], ["stop", undefined], ["watch", "w"]] },
+  { prefix: "runs", words: [["approve", undefined], ["follow", undefined], ["stop", undefined], ["watch", "w"]] },
   { prefix: "secrets", words: [["remove", undefined], ["set", undefined]] },
   { prefix: "serve", words: [["install", undefined], ["status", undefined], ["stop", undefined]] },
   { prefix: "server", words: [["reload", undefined], ["restart", undefined], ["run", undefined], ["status", undefined], ["stop", undefined], ["unload", undefined]] },

@@ -62,7 +62,7 @@ const diffText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** Every thread workspace: its status with `s`, its patch with `d`, and `i` / `x` to integrate or remove it. */
+/** Every thread workspace: its status with `s`, its patch with `d`, and `i` / `x` to land or remove it. */
 const workspacesScreen: ScreenSpec = {
   id: 'workspaces',
   title: 'Workspaces',
@@ -91,9 +91,9 @@ const workspacesScreen: ScreenSpec = {
     },
     {
       key: 'i',
-      label: 'Integrate',
-      operation: 'workspaces.integrate',
-      input: row => ({ thread: threadOf(row) }),
+      label: 'Land',
+      operation: 'landing.enqueue',
+      input: row => ({ source: 'thread', thread: threadOf(row) }),
       confirm: true,
       after: 'reload',
     },

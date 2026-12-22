@@ -914,7 +914,10 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const path = input.path ?? (yield* DshImport.defaultPath)
               const rows = yield* DshImport.readNotes({ path })
               const mapped = DshImport.mapped({ rows, projects: input.projects, redactLiterals })
-              const known = new Map((yield* store.importedNotes(input.source)).map(row => [row.sourceId, row] as const))
+              // MH9: DSH keeps no installation id, so its database's absolute path names the store: two stores that share
+              // a note id stay two notes, and each keeps its own rerun key.
+              const sourceKey = `${input.source}:${pathService === undefined ? path : pathService.resolve(path)}`
+              const known = new Map((yield* store.importedNotes(sourceKey)).map(row => [row.sourceId, row] as const))
               const resolved = new Map<string, string>()
               const pending: Array<(typeof mapped.notes)[number]> = []
               const changedUpstream: Array<{ readonly sourceId: string; readonly noteId: string }> = []
@@ -958,7 +961,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                     actor,
                     historyAction: 'import',
                     imported: {
-                      source: input.source,
+                      source: sourceKey,
                       sourceId: entry.note.sourceId,
                       sourceHash: entry.note.sourceHash,
                       importedAt: now,

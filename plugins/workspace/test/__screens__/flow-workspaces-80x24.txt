@@ -8,7 +8,7 @@
 │ │   thread-t-2 · jj base main · /p/atelier-threads/thread-t-2              │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [s] Status  [d] Diff  [i] Integrate twice  [x] Remove twice  [esc] close │ │
+│ │ [s] Status  [d] Diff  [i] Land twice  [x] Remove twice  [esc] close      │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

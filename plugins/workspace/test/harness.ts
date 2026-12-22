@@ -65,6 +65,9 @@ export const workspaceKernel = (
     readonly vcsJj?: boolean | undefined
     /** Overrides the jj executable, for a test that wraps the real binary. */
     readonly command?: string | undefined
+    /** Extra plugins in the same kernel, such as the landing queue. */
+    // oxlint-disable-next-line typescript/no-explicit-any -- accepts plugins with any requirements, like makeKernelWithBus
+    readonly plugins?: ReadonlyArray<Plugin<any>>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -79,6 +82,7 @@ export const workspaceKernel = (
         vcsJj: options.vcsJj,
       }),
       toolsCorePlugin(),
+      ...(options.plugins ?? []),
     ])
   })
 

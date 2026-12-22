@@ -130,7 +130,14 @@ printf '%s\n' '[remote] started' >&2
 inhibit=$(command -v systemd-inhibit || true)
 refused=
 if [[ -n $inhibit ]] && ! "$inhibit" --what=sleep:idle --mode=block true 2>/dev/null; then refused=refused; fi
+# Read the words with `read`, not `mapfile`: bash 3.2 — macOS `/bin/bash`, which is what the worker-snapshot test hands
+# this script — has no `mapfile`, and the whole shard exited 127 on that line there instead of starting.
 keep_awake=()
-mapfile -d '' -t keep_awake < <(node tooling/test-remote/worker.ts keep-awake \
+while IFS= read -r -d '' word; do keep_awake+=("$word"); done < <(node tooling/test-remote/worker.ts keep-awake \
   "$inhibit" "$(command -v caffeinate || true)" $refused)
+# `set -u` and bash 3.2 refuse `"${keep_awake[@]}"` when the helper named no tool (this host holds no lock), so the plain
+# shard is the empty case rather than an expanded empty array.
+if [[ ${#keep_awake[@]} -eq 0 ]]; then
+  exec "${run[@]}"
+fi
 exec "${keep_awake[@]}" "${run[@]}"

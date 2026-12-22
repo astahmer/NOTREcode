@@ -36,6 +36,7 @@
     "./web/message-copy": "./src/ui/message-copy.ts",
     "./web/recent-threads": "./src/ui/recent-threads.ts",
     "./web/start-memory": "./src/ui/start-memory.ts",
+    "./web/new-thread-route": "./src/ui/new-thread-route.ts",
     "./find-in-thread": "./src/ui/find-in-thread.ts",
     "./list-url": "./src/ui/list-url.ts",
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",

@@ -113,6 +113,13 @@ pageSettings.provide({
       ),
       Effect.asVoid,
     ),
+  unsetThread: options =>
+    configContracts.pipe(
+      Effect.flatMap(contracts =>
+        KernelClient.use(client => client.invoke(contracts.configUnset, { key: options.key, scope: 'thread', thread: options.thread })),
+      ),
+      Effect.asVoid,
+    ),
   setInstallation: options =>
     configContracts.pipe(
       Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: options.key, value: options.value }))),

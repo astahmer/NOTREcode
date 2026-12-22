@@ -253,7 +253,7 @@ describe('review gates', () => {
           const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id, integrate: true })
           assert.strictEqual(accepted.status, 'accepted')
           assert.strictEqual(accepted.decidedBy, 'local')
-          assert.include(accepted.integration?.note ?? '', 'workspace is not loaded')
+          assert.include(accepted.integration?.note ?? '', 'landing queue is not loaded')
           yield* untilState(held.runId, 'completed')
 
           const closed = yield* Effect.flip(kernel.invoke(reviewsReject, { reviewId: review.id }))

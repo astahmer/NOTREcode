@@ -1,4 +1,4 @@
-import { assert, describe, it } from '@effect/vitest'
+import { afterAll, afterEach, assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Schema, Stream } from 'effect'
 import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { KernelClient } from '../src/client.ts'
@@ -14,6 +14,20 @@ import { registryVersions } from '../src/slot-items.ts'
  * the slot items a view draws inside itself, a folder picker another view opens, and a row dragged out of a plugin's
  * list. The shell names each source once at boot (`apps/web/src/web/shell/page-registry.ts`).
  */
+// The seam is the page's, named once at boot (`apps/web/src/web/shell/page-registry.ts`) and kept in the worker's module
+// graph (`isolate: false`). This file reads the state before the shell names one, so it takes that baseline and gives the
+// page back when it is done: a fake another file left must not decide what it asserts, and a reset must not leave the next
+// file without the page it found.
+let releaseBaseline = (): void => {}
+let releaseNamed: Array<() => void> = []
+beforeAll(() => {
+  releaseBaseline = pageRegistry.reset()
+})
+afterEach(() => {
+  for (const release of releaseNamed.splice(0).reverse()) release()
+})
+afterAll(() => releaseBaseline())
+
 describe('the page seams a plugin view reads', () => {
   it.effect('turns: a view reads the steps the shell provides', () =>
     Effect.gen(function* () {
@@ -69,6 +83,18 @@ describe('the page seams a plugin view reads', () => {
     assert.strictEqual(event._tag, 'PressedSource')
   })
 
+  it('a reset hands back the page it replaced, so a file never leaves the seam empty behind it', () => {
+    const named = { ...pageRegistry.of(), version: () => 7 }
+    const dropNamed = pageRegistry.provide(named)
+    const dropPage = pageRegistry.reset()
+    assert.notStrictEqual(pageRegistry.of(), named, 'the baseline reads no page')
+    dropPage()
+    assert.strictEqual(pageRegistry.of(), named, 'the release puts the page the reset replaced back')
+    assert.strictEqual(pageRegistry.of().version(), 7)
+    dropNamed()
+    assert.strictEqual(pageRegistry.of().version(), 0, 'and the name it replaced comes back with it')
+  })
+
   it.effect('page registry: a view reads the slots and tool views the shell names, and nothing before it', () =>
     Effect.sync(() => {
       // A view drawn outside a page, before the shell names its registry: no slot holds an item and no tool declares a
@@ -79,22 +105,24 @@ describe('the page seams a plugin view reads', () => {
       const asked: Array<string> = []
       const listeners = new Set<() => void>()
       let version = 3
-      pageRegistry.provide({
-        hasItems: slot => slot === 'timeline.card:agent',
-        groups: () => false,
-        toolView: tool => {
-          asked.push(tool)
-          return undefined
-        },
-        settingsSections: () => [],
-        kinds: () => [],
-        registerSlotItem: () => () => undefined,
-        version: () => version,
-        subscribe: listener => {
-          listeners.add(listener)
-          return () => listeners.delete(listener)
-        },
-      })
+      releaseNamed.push(
+        pageRegistry.provide({
+          hasItems: slot => slot === 'timeline.card:agent',
+          groups: () => false,
+          toolView: tool => {
+            asked.push(tool)
+            return undefined
+          },
+          settingsSections: () => [],
+          kinds: () => [],
+          registerSlotItem: () => () => undefined,
+          version: () => version,
+          subscribe: listener => {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+          },
+        }),
+      )
 
       const view = pageRegistry.of()
       assert.isTrue(view.hasItems('timeline.card:agent'))

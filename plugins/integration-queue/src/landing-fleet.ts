@@ -31,8 +31,12 @@ const timePattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u
 const statuses = new Set<string>(['queued', 'held', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
 const verdicts = new Set<string>(['pushed', 'refused', 'host-failed', 'cancelled'])
 
-const isStatus = (value: string): value is LandingStatus => statuses.has(value)
+/** A state a reader answers: the ones a landing moves through, never `note`. */
+export const isStatus = (value: string): value is LandingStatus => statuses.has(value)
 const isVerdict = (value: string): value is LandingVerdict => verdicts.has(value)
+
+/** The states the ledger writes. `note` is a remark about a line (a consumer hand-over), not a state of it. */
+const ledgerStates = new Set<string>([...statuses, 'note'])
 
 /** The queue file's lines, in order, skipping blank lines and lines that do not name a 12-hex id and a bookmark. */
 const parseQueue = (text: string): ReadonlyArray<FleetLine> =>
@@ -43,16 +47,82 @@ const parseQueue = (text: string): ReadonlyArray<FleetLine> =>
     return [{ id, bookmark }]
   })
 
+/**
+ * One well-formed line of `ledger.tsv`, before any reader's filter: the `note` remarks the consumer writes are lines the
+ * ledger holds too, and the ledger's own line number is the ordinal (1 for the first line).
+ */
+export interface LedgerLine {
+  readonly ordinal: number
+  readonly n: number
+  readonly at: string
+  readonly bookmark: string
+  readonly state: string
+  /** The detail as the file wrote it: trimmed only when a reader asks for that. */
+  readonly detail: string
+}
+
+/** A ledger line nobody can read, named by its ordinal and why: skipped, and never in the way of the lines after it. */
+export interface DamagedLedgerLine {
+  readonly ordinal: number
+  readonly reason: string
+}
+
+/** Every line of a ledger, in file order: what decodes, and what does not. */
+interface LedgerReport {
+  readonly lines: ReadonlyArray<LedgerLine>
+  readonly damaged: ReadonlyArray<DamagedLedgerLine>
+}
+
+/**
+ * The ledger as data, line by line. Only a newline ends a line, so the text after the last one is a line still being
+ * appended: it waits for its newline instead of being read half-written. A blank line takes its ordinal and holds no
+ * event.
+ */
+const parseLedgerReport = (text: string, options?: { readonly firstOrdinal?: number }): LedgerReport => {
+  const lines: Array<LedgerLine> = []
+  const damaged: Array<DamagedLedgerLine> = []
+  const parts = text.split('\n')
+  const count = parts.length - 1
+  const first = options?.firstOrdinal ?? 1
+  for (let index = 0; index < count; index += 1) {
+    const line = parts[index] ?? ''
+    if (line.trim() === '') continue
+    const ordinal = first + index
+    const fields = line.split('\t')
+    const [n, at, bookmark, state] = fields
+    if (n === undefined || at === undefined || bookmark === undefined || state === undefined) {
+      damaged.push({ ordinal, reason: 'missing fields' })
+      continue
+    }
+    if (!/^\d+$/u.test(n)) {
+      damaged.push({ ordinal, reason: `seq ${n} is not a number` })
+      continue
+    }
+    if (!timePattern.test(at)) {
+      damaged.push({ ordinal, reason: `time ${at} is not YYYY-MM-DD HH:MM:SS` })
+      continue
+    }
+    if (bookmark === '') {
+      damaged.push({ ordinal, reason: 'no bookmark' })
+      continue
+    }
+    if (!ledgerStates.has(state)) {
+      damaged.push({ ordinal, reason: `state ${state} is not one the ledger writes` })
+      continue
+    }
+    lines.push({ ordinal, n: Number.parseInt(n, 10), at, bookmark, state, detail: fields.slice(4).join('\t') })
+  }
+
+  return { lines, damaged }
+}
+
 /** Every well-formed event the ledger holds, in the order it was appended. `raw` keeps each detail byte for byte. */
 const parseLedger = (text: string, options?: { readonly raw?: boolean }): ReadonlyArray<FleetEvent> =>
-  text.split('\n').flatMap(line => {
-    if (line.trim() === '') return []
-    const [n, at, bookmark, state, ...rest] = line.split('\t')
-    if (n === undefined || at === undefined || bookmark === undefined || state === undefined) return []
-    if (!timePattern.test(at) || !isStatus(state) || bookmark === '') return []
-    const parsed = Number.parseInt(n, 10)
-    return [{ n: Number.isFinite(parsed) ? parsed : null, at, bookmark, state, detail: options?.raw === true ? rest.join('\t') : rest.join('\t').trim() }]
-  })
+  parseLedgerReport(text).lines.flatMap(line =>
+    isStatus(line.state)
+      ? [{ n: line.n, at: line.at, bookmark: line.bookmark, state: line.state, detail: options?.raw === true ? line.detail : line.detail.trim() }]
+      : [],
+  )
 
 /** What a ledger detail carries beside its verdict, or null where it carries none. */
 interface DefinedVerdict {
@@ -357,4 +427,4 @@ const serializeQueue = (lines: ReadonlyArray<FleetLine>): string =>
   lines.length === 0 ? '' : `${lines.map(line => `${line.id} ${line.bookmark}`).join('\n')}\n`
 
 /** The fleet queue's files as one boundary: the shell scripts own their shape, and this is the only reader of it. */
-export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, entryOf, serializeQueue, places, movedDetail }
+export const LandingQueueFiles = { parseQueue, parseLedger, parseLedgerReport, queueEntries, historyRows, entryOf, serializeQueue, places, movedDetail }

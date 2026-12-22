@@ -55,7 +55,10 @@ describe('thread-notify: threads.subscribe', () => {
             const feed = yield* noticeFeed(kernel, lead.id)
             yield* prompt(kernel, worker.id, 'fix it')
             assert.include(textOf(yield* nextNotice(feed)), 'status: completed')
-            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }), 1, 'the notice woke the lead once')
+            // The notice is posted first and the wake started right after it, so a read taken the instant the notice
+            // lands is early: wait for the run the wake starts, as the other notice tests do.
+            const woke = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
+            assert.lengthOf(woke, 1, 'the notice woke the lead once')
             assert.lengthOf(yield* noticesOf(kernel, quiet.id), 0, 'a subscription that chose only goals hears no turn end')
 
             // Subscribing again changes the events in place: still one pair.

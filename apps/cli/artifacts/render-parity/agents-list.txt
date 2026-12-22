@@ -1,11 +1,11 @@
 $ notre agents list
-default	(no model)	inherit	32/32 tools	The default coding agent.	(default)
-designer	(no model)	inherit	32/32 tools	UI, copy and visual polish from screenshots.
-drawer	(no model)	inherit	32/32 tools	Diagrams on a whiteboard, drawn from the code.
-executor	(no model)	inherit	32/32 tools	Carries out a written plan in its own workspace.
-planner	(no model)	inherit	32/32 tools	Explores the code and answers with a plan.
-qa-tester	(no model)	inherit	32/32 tools	Drives the app like a user and ranks what breaks.
-researcher	(no model)	inherit	32/32 tools	Reads code, docs and the web, and writes notes.
-reviewer	(no model)	inherit	32/32 tools	Reads the change and ranks problems by impact.
-didi	opencode-go/deepseek-v4.1-flash	inherit	32/32 tools	The default coding agent on DeepSeek V4.1 Flash for Discord replies.
+default	(no model)	inherit	31/31 tools	The default coding agent.	(default)
+designer	(no model)	inherit	31/31 tools	UI, copy and visual polish from screenshots.
+drawer	(no model)	inherit	31/31 tools	Diagrams on a whiteboard, drawn from the code.
+executor	(no model)	inherit	31/31 tools	Carries out a written plan in its own workspace.
+planner	(no model)	inherit	31/31 tools	Explores the code and answers with a plan.
+qa-tester	(no model)	inherit	31/31 tools	Drives the app like a user and ranks what breaks.
+researcher	(no model)	inherit	31/31 tools	Reads code, docs and the web, and writes notes.
+reviewer	(no model)	inherit	31/31 tools	Reads the change and ranks problems by impact.
+didi	opencode-go/deepseek-v4.1-flash	inherit	31/31 tools	The default coding agent on DeepSeek V4.1 Flash for Discord replies.
 

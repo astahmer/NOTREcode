@@ -171,6 +171,11 @@ export const PluginCliCommand = Schema.Struct({
   /** `false`: a command that streams or owns a process, so it is not offered as a REPL slash command. Default `true`. */
   repl: Schema.optionalKey(Schema.Boolean),
   /**
+   * `true`: an interactive surface (`notre tui`). What it opens with depends on no plugin, so the CLI skips the pre-boot
+   * off-plugin lookup and the cached manifest for it: no boot to decide, and no file read before the screen draws.
+   */
+  interactive: Schema.optionalKey(Schema.Boolean),
+  /**
    * How this command reaches another installation, or why it cannot. `localOnly`: it stays in this process, and its help
    * lists none of `--remote`, `--remote-url`, `--server` (a command that opens the user's editor on this machine's file,
    * say). `url`: its work always runs on a server (`notre fleet enroll` issues a token on the coordinator `notre serve` hosts),

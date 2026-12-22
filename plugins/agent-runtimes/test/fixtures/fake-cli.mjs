@@ -230,6 +230,8 @@ if (mode === 'hang') {
     })
     pending = response => {
       const behavior = response.response?.response?.behavior ?? 'none'
+      // A denial's reason is what its model reads: the fake echoes it so a test can read the words a turn denied with.
+      const reason = response.response?.response?.message
       write({
         type: 'user',
         session_id: session,
@@ -238,7 +240,9 @@ if (mode === 'hang') {
       write({
         type: 'assistant',
         session_id: session,
-        message: { content: [{ type: 'text', text: `permission:${behavior} mode:${flag('--permission-mode')}` }] },
+        message: {
+          content: [{ type: 'text', text: `permission:${behavior} mode:${flag('--permission-mode')}${reason === undefined ? '' : ` reason:${reason}`}` }],
+        },
       })
       write({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } })
     }

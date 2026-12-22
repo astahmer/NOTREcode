@@ -14,7 +14,7 @@ import { LandingModel } from '../src/landing-model.ts'
 import {
   AskConfirm,
   CopyPath,
-  Integrate,
+  Land,
   LandAll,
   LoadBoard,
   LoadDiff,
@@ -269,7 +269,7 @@ describe('Workspaces landing board on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again', () =>
+  it.effect('scene: Land asks first, Cancel queues nothing, and a confirmation queues that one workspace then reads again', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBoard, loaded([notrecode]))
@@ -278,13 +278,10 @@ describe('Workspaces landing board on Effect UI', () => {
         .expectNone()
         .click(inRow('r2', button('Land')))
         .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .expectExact(Integrate.make({ thread: 'r2' }))
-        .resolve(
-          Integrate,
-          WorkspacesMessage.Integrated({ thread: 'r2', base: 'main', revisions: [], conflicts: [], baseAdvanced: true, upToDate: false, note: null }),
-        )
+        .expectExact(Land.make({ thread: 'r2' }))
+        .resolve(Land, WorkspacesMessage.Queued({ thread: 'r2', status: 'queued' }))
         .expect(Locator.attr('id', 'workspaces-notice'))
-        .toHaveText('Landed 0 revisions on main.')
+        .toHaveText('Queued for landing.')
         .expectExact(LoadBoard)
         .resolve(LoadBoard, loaded([]))
     }),
@@ -310,7 +307,7 @@ describe('Workspaces landing board on Effect UI', () => {
         .expectExact(
           AskConfirm.make({
             title: 'Land 2 ready workspaces of notrecode?',
-            body: 'Thread r1 · Thread r2. One after the other: a conflict stops only that one. Nothing is pushed.',
+            body: 'Thread r1 · Thread r2. Each one is queued for landing; a thread the queue refuses is reported, and the rest still queue.',
             confirmLabel: 'Land 2',
             danger: false,
           }),
@@ -321,13 +318,13 @@ describe('Workspaces landing board on Effect UI', () => {
           LandAll,
           WorkspacesMessage.LandedAll({
             outcomes: [
-              { thread: 'r1', title: 'Thread r1', outcome: 'landed', note: 'Landed 2 on main' },
-              { thread: 'r2', title: 'Thread r2', outcome: 'conflicted', note: '1 conflicted against main' },
+              { thread: 'r1', title: 'Thread r1', outcome: 'queued', note: 'Queued for main' },
+              { thread: 'r2', title: 'Thread r2', outcome: 'failed', note: 'The landing queue is off' },
             ],
           }),
         )
         .expect(Locator.attr('id', 'workspaces-notice'))
-        .toHaveText('Landed 1 of 2; Thread r2: 1 conflicted against main.')
+        .toHaveText('Queued 1 of 2; Thread r2: The landing queue is off.')
         .resolve(LoadBoard, loaded([]))
     }),
   )
@@ -395,10 +392,7 @@ describe('Workspaces landing board on Effect UI', () => {
       s.resolve(AskConfirm, WorkspacesMessage.Confirmed())
       assert.strictEqual(s.model.busy, true)
       assert.strictEqual(s.model.pending, null)
-      s.resolve(
-        Integrate,
-        WorkspacesMessage.Integrated({ thread: 'r1', base: 'main', revisions: [], conflicts: [], baseAdvanced: false, upToDate: true, note: null }),
-      ).resolve(LoadBoard, loaded([]))
+      s.resolve(Land, WorkspacesMessage.Queued({ thread: 'r1', status: 'queued' })).resolve(LoadBoard, loaded([]))
       assert.strictEqual(s.model.busy, false)
     }),
   )

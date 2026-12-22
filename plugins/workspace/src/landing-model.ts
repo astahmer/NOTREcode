@@ -3,6 +3,12 @@ import type { LandingCounts, LandingState } from './contracts.ts'
 
 const dayMs = 86_400_000
 
+/**
+ * What Land, the board and Auto say when no landing queue is loaded: the one step that turns it on. One sentence for the
+ * three, since each of them lands through `landing.enqueue` and none of them can act without it.
+ */
+export const queueOff = 'The landing queue is off. Turn on integration-queue in Settings to land.'
+
 /** What one workspace's repositories and its thread's runs say, before it is classified. */
 export interface LandingFacts {
   /** Revisions above the base that are not the empty working copy. */

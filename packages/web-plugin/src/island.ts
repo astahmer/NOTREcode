@@ -67,6 +67,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   RunCommand: { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) },
   /**
+   * The pick this browser kept for its new threads gives way (`composerSeat.newThread`): Use for new threads saved what
+   * threads with no pick of their own start on, so the model picked last no longer decides for the next one. The panel
+   * that drew the item keeps it; no page command carries it.
+   */
+  NewThreadRouteForgotten: {},
+  /**
    * What the page should look like: a theme and a layout preset (`null`: no ask). `owner` names who asks (a profile):
    * the page applies a preset once per owner and preset on a browser, so a later rearrangement is not undone.
    */

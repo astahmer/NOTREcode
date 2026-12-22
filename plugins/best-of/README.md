@@ -34,8 +34,8 @@ The same operations are an agent tool, an MCP tool, `notre best-of …` (`start`
 
 ## What it does not do
 
-It never lands or merges an attempt: the person picks one, then `workspaces.integrate` (or the integration queue)
-lands it. A ranking is evidence, not a decision.
+It never lands or merges an attempt: the person picks one, then `landing.enqueue` lands it through the queue.
+A ranking is evidence, not a decision.
 
 It does not keep turns alive on its own. `agent.run` drives each attempt in the process that started it, so run the
 batch where that process outlives the fan-out: an agent turn, `notre serve`, or a served runtime through `--remote`.

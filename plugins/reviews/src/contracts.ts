@@ -100,7 +100,7 @@ const RepoIntegration = Schema.Struct({
   conflicts: Schema.Int,
 })
 
-export const Integration = Schema.Struct({
+const Integration = Schema.Struct({
   baseAdvanced: Schema.Boolean,
   upToDate: Schema.Boolean,
   conflicts: Schema.Int,
@@ -215,10 +215,12 @@ export const reviewsAccept = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   approval: true,
-  description: `Accepts the reviewed work: the held run completes. With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) the thread workspace is integrated onto its base (workspaces.integrate). ${humansOnly}`,
+  description: `Accepts the reviewed work: the held run completes. With \`integrate: true\` (or the plugin's \`integrateOnAccept\`) the thread workspace is queued for landing (landing.enqueue). ${humansOnly}`,
   input: Schema.Struct({
     reviewId: ReviewId,
-    integrate: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Also run workspaces.integrate for the thread. Default: the plugin setting.' }),
+    integrate: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also enqueue a landing for the thread (landing.enqueue). Default: the plugin setting.',
+    }),
   }),
   output: Review,
   error: ReviewError,

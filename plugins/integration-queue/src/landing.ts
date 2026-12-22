@@ -33,6 +33,8 @@ import {
 } from './contracts.ts'
 import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
+import type { LedgerMirror } from './landing-ledger-mirror.ts'
+import { makeStoredLandingLedger } from './landing-ledger-stored.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
@@ -58,6 +60,11 @@ export interface LandingDeps {
   readonly path: Path.Path
   readonly fleet: LandingFleet | undefined
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
+  /**
+   * R3a: the ledger mirrored into plugin storage, built only when `fleet` is set. The two readers answer from it, so a
+   * verdict already in the file is never missing from a reply; `landing.queue` stays on the files themselves.
+   */
+  readonly mirror?: LedgerMirror | undefined
 }
 
 type Line = { readonly id: string; readonly bookmark: string }
@@ -178,6 +185,18 @@ const moveLine =
 /** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
 export const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
+  if (fleet.state === 'storage') {
+    if (deps.mirror === undefined)
+      return yield* new LandingQueueUnavailable({
+        message: 'the fleet ledger is set to plugin storage, and this process has none',
+        hint: 'Run the landing operations on a `notre serve` host, or set `integration-queue.fleet.state` back to `files`.',
+      })
+    return yield* makeStoredLandingLedger({ directory: deps.path.dirname(fleet.ledger), mirror: deps.mirror }).pipe(
+      Effect.provideService(FileSystem.FileSystem, deps.fs),
+      Effect.provideService(Path.Path, deps.path),
+      Effect.mapError(ledgerFailure(fleet.ledger)),
+    )
+  }
   return yield* makeLandingLedger({ directory: deps.path.dirname(fleet.ledger) }).pipe(
     Effect.provideService(FileSystem.FileSystem, deps.fs),
     Effect.provideService(Path.Path, deps.path),
@@ -455,10 +474,45 @@ const versionOf = (info: FileSystem.File.Info): string =>
     ),
   )}:${String(info.size)}:${String(Option.getOrElse(info.ino, () => 0n))}`
 
+/** The ledger file parsed as it stands: the source of truth, and the answer when the mirror cannot give one. */
+const ledgerFromFile = Effect.fn('fleet ledger read')(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  const version = yield* deps.fs.stat(fleet.ledger).pipe(
+    Effect.map(versionOf),
+    Effect.orElseSucceed(() => null),
+  )
+  const events = LandingQueueFiles.parseLedger(yield* readFile(deps, fleet.ledger, 'ledger'))
+
+  return { version, events }
+})
+
+/**
+ * The ledger's events as they stand. With the mirror built (R3a) the pass imports every line the file gained before the
+ * events come back, so a verdict already in the file is never missing from a read; without it the file is parsed itself.
+ * `version` moves whenever the ledger did, and is null when the file cannot be stat'ed (read again, never cached).
+ */
+const ledgerNow = (
+  deps: LandingDeps,
+): Effect.Effect<{ readonly version: string | null; readonly events: ReadonlyArray<FleetEvent> }, LandingQueueUnavailable> =>
+  deps.mirror === undefined
+    ? ledgerFromFile(deps)
+    : deps.mirror.events.pipe(
+        // The file is the source of truth: a mirror whose database fails is skipped, not trusted, and said so. Only the
+        // mirror's failure falls back; a defect or an interruption still ends the read.
+        Effect.catchTag('LandingQueueUnavailable', error =>
+          Effect.as(Effect.logWarning(`integration queue: the ledger mirror failed, reading the ledger file instead: ${error.message}`), undefined),
+        ),
+        // A ledger the import could not read (missing, unreadable or empty) answers as the file does: a refusal naming
+        // the file, or no events, never the rows of a file that is gone.
+        Effect.flatMap(reads =>
+          reads === undefined || reads.report.reason !== null ? ledgerFromFile(deps) : Effect.succeed({ version: reads.version, events: reads.events }),
+        ),
+      )
+
 /**
  * Every `landing` trigger polls `landing.history` for its own bookmark, so dozens of them read, parsed and ran git over
  * the same unchanged ledger every few seconds, blocking the event loop the other reads wait on. One parse and one answer
- * per ledger version (mtime, size, inode) serve them all; the next append is a new version.
+ * per ledger version (mtime, size, inode, or the mirror's own) serve them all; the next append is a new version.
  */
 const makeHistoryReader = (deps: LandingDeps) => {
   let current: { readonly version: string; readonly events: ReadonlyArray<FleetEvent>; readonly answers: Map<string, HistoryAnswer> } | undefined
@@ -466,20 +520,13 @@ const makeHistoryReader = (deps: LandingDeps) => {
   return (input: { readonly limit?: number | undefined; readonly bookmark?: string | undefined }) =>
     Effect.gen(function* () {
       const fleet = yield* fleetOf(deps)
-      const version = yield* deps.fs.stat(fleet.ledger).pipe(
-        Effect.map(versionOf),
-        Effect.orElseSucceed(() => undefined),
-      )
-      if (version === undefined) {
+      const reads = yield* ledgerNow(deps)
+      if (reads.version === null) {
         current = undefined
-        const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
 
-        return yield* historyAnswer({ deps, fleet, events: LandingQueueFiles.parseLedger(ledger), input })
+        return yield* historyAnswer({ deps, fleet, events: reads.events, input })
       }
-      if (current?.version !== version) {
-        const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-        current = { version, events: LandingQueueFiles.parseLedger(ledger), answers: new Map() }
-      }
+      if (current?.version !== reads.version) current = { version: reads.version, events: reads.events, answers: new Map() }
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: a concurrent read may swap `current` for a newer version while this answer is computed
       const cache = current
       const key = `${String(input.limit ?? 20)}\t${input.bookmark ?? ''}`
@@ -638,9 +685,9 @@ export const waitNow = Effect.fn('fleet wait read')(function* (
   deps: LandingDeps,
   input: { readonly seq?: number | undefined; readonly bookmark?: string | undefined },
 ) {
-  const fleet = yield* fleetOf(deps)
-  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-  const events = LandingQueueFiles.parseLedger(ledger)
+  // A verdict needs a configured queue either way: the mirror is only built when `fleet` is set.
+  yield* fleetOf(deps)
+  const events = (yield* ledgerNow(deps)).events
   const history = LandingQueueFiles.historyRows({ events, limit: Number.MAX_SAFE_INTEGER })
   const verdictOf = (event: FleetEvent | undefined): LandingHistoryRow | null => {
     if (event === undefined) return null

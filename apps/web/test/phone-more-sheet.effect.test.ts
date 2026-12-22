@@ -4,7 +4,7 @@ import { LayoutMessage } from '@notrecode/docklayout'
 import { Effect } from 'effect'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { bootShell, commandMessages, until } from './fixtures/shell-root.ts'
+import { bootShell, commandMessages, until, untilDrawn } from './fixtures/shell-root.ts'
 
 /** The sheet, or null while the shell has not drawn it: a wait's predicate reads this, so it never throws. */
 const sheetOrNull = (element: Element) => {
@@ -46,7 +46,9 @@ describe('the phone More sheet', () => {
         sheetOf(page.element).scrollTop = 480
         page.root.send(ShellMessage.ToggledSidebar())
         yield* until(page.element, () => page.element.querySelector('[data-sidebar="open"]') !== null)
-        yield* until(page.element, () => sheetOrNull(page.element)?.scrollTop === 0)
+        // The sheet's scroll is put back by an update command, which runs after the frame the observer saw, and a
+        // `scrollTop` write is not a DOM mutation: this waits on the drawn state instead (no clock, no longer budget).
+        yield* untilDrawn(page.element, () => sheetOrNull(page.element)?.scrollTop === 0)
         assert.strictEqual(sheetOf(page.element).scrollTop, 0, 'reopened on its top')
         page.root.send(ShellMessage.ClosedSidebar())
         yield* until(page.element, () => page.element.querySelector('[data-sidebar="closed"]') !== null)

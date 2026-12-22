@@ -61,6 +61,16 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
           assert.match(help.stdout, /^USAGE$/mu)
           assert.include(help.stdout, 'doctor')
 
+          // `notre tui` is the TUI package's own row (`apps/tui/package.json` `notrecode.cli`): its help comes from the
+          // generated table and its module loads as a lazy chunk of this bundle, so both are proven from the bundle and not
+          // from a source run. A home with no pairing refuses `--url` in the row's own words (exit 2, `invalid_value`).
+          const tuiHelp = yield* notre(['tui', '--help'])
+          assert.strictEqual(tuiHelp.exitCode, 0, tuiHelp.stderr)
+          assert.include(tuiHelp.stdout, '--token-env')
+          const tuiRefused = yield* notre(['tui', '--url', 'http://127.0.0.1:1'])
+          assert.strictEqual(tuiRefused.exitCode, 2, tuiRefused.stderr)
+          assert.include(tuiRefused.stderr, 'needs a token: this installation has no pairing for that address')
+
           // The verdict depends on the host (a pnpm older than the pin is a `fail`); what the bundle owes is a report.
           const doctor = yield* notre(['doctor', '--json'])
           assert.oneOf(doctor.exitCode, [0, 1], doctor.stderr)
