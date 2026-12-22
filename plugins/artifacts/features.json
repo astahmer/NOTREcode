@@ -60,11 +60,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/attachment-io.test.ts",
-          "test": "the limit is the one the installation sets, lower or higher than the default"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/artifacts/test/upload-parts.test.ts",
           "test": "is stored whole, and the upload is forgotten once stored"
         },
