@@ -175,7 +175,7 @@ const closedNote = <M>(h: Html.H<M>): Content<M> =>
   h.div
     .class(chromeClasses.strip)
     .attr('data-notreui-closed-note', '')
-    .attr('title', closedTip)
+    .attr('data-tip', closedTip)
     .children(h.span.children('Closed'), h.span.class(srOnly).children(`: ${closedTip}`))
 
 /** The lines the program left out, folded: `2 lines left out`, each with its line number and why. */

@@ -393,6 +393,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "notreui saved list": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "operations contracts": {
       "spawns": 0,
       "bytes": 0
@@ -1097,6 +1101,8 @@
     "memory list": "the fixture cannot answer the memory.list operation (not registered in this boot)",
     "memory proposals": "the fixture cannot answer the memory.proposals operation (not registered in this boot)",
     "memory search": "the fixture cannot answer the memory.search operation (not registered in this boot)",
+    "notreui check": "the fixture cannot answer source",
+    "notreui suggest": "the fixture cannot answer data",
     "models limits": "the fixture cannot answer model",
     "models routes": "the fixture cannot answer routes",
     "notifications route": "the fixture cannot answer kind",

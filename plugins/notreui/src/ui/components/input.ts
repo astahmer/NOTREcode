@@ -5,6 +5,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { classes } from '@notrecode/web-plugin/design'
 import { Ui } from '@notrecode/web-plugin/parts'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchTrack } from '@notrecode/web-plugin/switch'
 import { Coerce } from '../../lang/coerce.ts'
 import type { BindingValue, Json, Value } from '../../lang/types.ts'
@@ -381,7 +382,7 @@ const Input: Renderer = (ctx, args) => textField(ctx, args, false)
 const TextArea: Renderer = (ctx, args) => textField(ctx, args, true)
 
 /**
- * `Select(label?, [options or [label, value]], $bind?, {rules})`: a native select. Unbound, a pick replies the value.
+ * `Select(label?, [options or [label, value]], $bind?, {rules})`: the page's own select. Unbound, a pick replies the value.
  */
 const Select: Renderer = (ctx, args) => {
   const { h } = ctx
@@ -393,33 +394,26 @@ const Select: Renderer = (ctx, args) => {
   const error = Forms.validateValue(value, spec.rules)
   const shown = error !== '' && Forms.errorShown(ctx.ui, base) ? error : ''
   const id = domId(base)
-  const control = h.select
-    .class(classes(Ui.input, styles.field))
-    .attrs({
-      id,
-      'aria-invalid': shown === '' ? undefined : 'true',
-      'aria-describedby': shown === '' ? undefined : `${id}-error`,
-      'aria-required': spec.rules?.required === true ? 'true' : undefined,
-      'aria-label': spec.label === '' ? 'Choose' : undefined,
-    })
-    .attr('disabled', ctx.locked ? '' : undefined)
-    .on('change', ({ value: next }) => {
-      if (ctx.locked) return undefined
-      if (spec.binding !== null) return ctx.bind(spec.binding, next)
-      return ctx.act({ action: null, fallback: next, label: next })
-    })
+  const name = spec.label === '' ? 'Choose' : spec.label
+  // The select's trigger is a button, which takes no `aria-required` or `aria-invalid`: its name and the group say both.
+  const control = h.div
+    .attr('role', 'group')
+    .attr('aria-label', name)
+    .attr('aria-describedby', shown === '' ? undefined : `${id}-error`)
     .children(
-      h.option
-        .attr('value', '')
-        .attr('disabled', '')
-        .attr('selected', value === '' ? '' : undefined)
-        .children('Choose…'),
-      ...spec.options.map(option =>
-        h.option
-          .attr('value', option.value)
-          .attr('selected', option.value === value ? '' : undefined)
-          .children(option.label),
-      ),
+      SelectField(h, {
+        key: `${base}:select`,
+        props: {
+          id,
+          label: spec.rules?.required === true ? `${name} (required)` : name,
+          value,
+          options: spec.options.map(option => ({ value: option.value, label: option.label })),
+          disabled: ctx.locked,
+          placeholder: 'Choose…',
+          wide: true,
+        },
+        onEmit: ({ value: next }) => (spec.binding === null ? ctx.act({ action: null, fallback: next, label: next }) : ctx.bind(spec.binding, next)),
+      }),
     )
   return field(ctx, { id, label: spec.label, error: shown, control })
 }

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Scene } from '@effect/ui/testing'
 import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
-import { describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { assert, describe, it } from '@effect/vitest'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { Effect, Schema } from 'effect'
 import type { ActionValue, BindingValue, ComponentValue, Json, Value } from '../src/lang/types.ts'
 import { previewOf } from '../src/ui/preview.ts'
 
@@ -97,7 +98,7 @@ describe('notreui input components', () => {
         c('Stepper', 'Seats', bound('seats', 2), 1, 3),
         c('Slider', 'Volume', bound('volume', 10), 0, 100, 5),
       ])
-      s.change(Locator.tag('select'), 'M')
+      s.childEmit(SelectField, 'root/0:select', SelectFieldEvents.Changed({ value: 'M' }))
         .click(button('List'))
         .click(Locator.attr('role', 'switch'))
         .click(Locator.attr('aria-label', 'Increase Seats'))
@@ -199,8 +200,6 @@ describe('notreui input components', () => {
         .toBeDisabled()
         .expect(Locator.tag('textarea'))
         .toBeDisabled()
-        .expect(Locator.tag('select'))
-        .toBeDisabled()
         .expect(Locator.attr('role', 'switch'))
         .toBeDisabled()
         .expect(Locator.attr('type', 'range'))
@@ -214,6 +213,9 @@ describe('notreui input components', () => {
         // A reset stays pressable on an answered card, as upstream.
         .expect(button('Start over'))
         .toBeDisabled(false)
+      // A scene runs no child component: the select's own lock is the prop it is drawn with.
+      const select = Scene.children(s.view).find(child => child.key === 'root/2:select')
+      assert.strictEqual(Schema.decodeUnknownSync(Schema.Struct({ disabled: Schema.Boolean }))(select?.props).disabled, true)
     }),
   )
 

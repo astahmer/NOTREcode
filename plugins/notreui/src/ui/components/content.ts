@@ -880,7 +880,7 @@ const Link = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> =>
   if (url !== null)
     return Button(h, { props: { type: 'button' }, onPress: ctx.copy(url) })
       .class(styles.link)
-      .attr('title', `Copy ${url}`)
+      .attr('data-tip', `Copy ${url}`)
       .attr('aria-label', label === url ? `Copy ${hostOf(url)} link` : `${label}, copy ${hostOf(url)} link`)
       .attr('data-notreui-link', url)
       .children(h.span.class(iconMasks.link).attr('aria-hidden', 'true'), label, label !== url && h.span.class(styles.linkHost).children(hostOf(url)))

@@ -10,7 +10,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Stream } from 'effect'
 import { notreuiSavedList, notreuiSavedSave } from '../src/contracts.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
-import saved, { AskRemove, LoadSaved, RemoveSaved, SavedMessage, SavedNoDeps } from '../src/ui/saved.ts'
+import saved, { AskRemove, LoadSaved, RemoveSaved, SavedMessage, SavedNoDeps, savedUrl } from '../src/ui/saved.ts'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 
 /** A fresh SQLite file per test; scoped to the test that created it. */
@@ -154,6 +154,7 @@ describe('the notreui saved cards panel', () => {
     Effect.gen(function* () {
       const card = { id: 'sv-1', title: 'Deploy strategy', source: deploy, vars: {}, threadId: 't1', createdAt: 0 }
       const s = yield* Story.make(SavedNoDeps, {})
+      s.resolve(savedUrl.reading, savedUrl.defaults)
       s.resolve(LoadSaved, SavedMessage.Loaded({ cards: [card] }))
       s.send(SavedMessage.RemoveAsked({ id: 'sv-1' }))
       s.resolve(AskRemove, SavedMessage.RemoveCancelled())

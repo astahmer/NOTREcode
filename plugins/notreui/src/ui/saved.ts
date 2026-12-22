@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -11,7 +11,8 @@ import { srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { Effect, Layer, Schema } from 'effect'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { notreuiSavedList, notreuiSavedRemove, notreuiSavedSave, SavedCard } from '../contracts.ts'
 import { evaluateProgram } from '../lang/evaluate.ts'
 import { CardChrome, CardState } from './card-chrome.ts'
@@ -27,9 +28,14 @@ const { classes: chromeClasses, expandDialog } = CardChrome
  * (bare, in its comment, or in a ```` ```notreui ```` / ```` ```ui ```` fence), refuses one that draws nothing, and saves it.
  */
 
+/** This panel's shareable state: its search (`p.notreui.<panel>.q`). */
+export const savedUrl = PanelUrl.make({ plugin: 'notreui', fields: { q: Schema.String }, defaults: { q: '' } })
+
 export const SavedMessage = UiSchema.TaggedEnum({
   Loaded: { cards: Schema.Array(SavedCard) },
   Failed: { message: Schema.String },
+  /** The search the address bar carries: as the panel opens, and on Back or Forward. */
+  ReadUrl: { q: Schema.String },
   TypedQuery: { value: Schema.String },
   Retry: {},
   Opened: { id: Schema.String },
@@ -287,11 +293,12 @@ export const SavedNoDeps = SavedDef.make({
       importError: '',
       notice: '',
       error: '',
-    }).run(LoadSaved.make({ search: '' })),
+    }).run(savedUrl.load(values => SavedMessage.ReadUrl(values))),
   update: {
     Loaded: ($, { cards }) => $.set({ ...$.model, cards: [...cards], loading: false, busy: false, error: '' }),
     Failed: ($, { message }) => $.set({ ...$.model, loading: false, busy: false, error: message, notice: '' }),
-    TypedQuery: ($, { value }) => $.set({ ...$.model, query: value, error: '' }).run(LoadSaved.make({ search: value })),
+    ReadUrl: ($, { q }) => $.set({ ...$.model, query: q, error: '' }).run(LoadSaved.make({ search: q })),
+    TypedQuery: ($, { value }) => $.set({ ...$.model, query: value, error: '' }).run(savedUrl.save({ q: value }), LoadSaved.make({ search: value })),
     Retry: $ => $.set({ ...$.model, loading: true, error: '' }).run(LoadSaved.make({ search: $.model.query })),
     Opened: ($, { id }) => $.set({ ...$.model, openId: id }),
     Closed: $ => $.set({ ...$.model, openId: '' }),
@@ -337,6 +344,7 @@ export const SavedNoDeps = SavedDef.make({
         notice: `Saved “${card.title}”.`,
       }),
   },
+  subscriptions: () => [Subscription.make('savedUrl', savedUrl.changes.pipe(Stream.map(values => SavedMessage.ReadUrl(values))))],
   view: (h, model) => {
     const open = cardOf(model, model.openId)
     const filtered = model.query.trim() !== ''

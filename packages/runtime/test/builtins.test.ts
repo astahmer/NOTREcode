@@ -204,6 +204,7 @@ describe('built-in plugins', () => {
               'agent-toolkit',
               'timestamps',
               'diagrams',
+              'notreui',
               'fork-sync',
               'annotations',
               'cli-repl',

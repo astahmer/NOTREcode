@@ -121,7 +121,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       plugins: () => [agentLoopPlugin(options.agentLoop)],
     }),
   ]
-  const base = [...builtinPlugins, ...extra].filter(entry => !(options.without ?? []).includes(entry.id))
+  // NOTREui adds its own paragraph to every thread's instructions; these tests read a prompt that holds only what they put in it.
+  const base = [...builtinPlugins, ...extra].filter(entry => entry.id !== 'notreui' && !(options.without ?? []).includes(entry.id))
   const builtins = options.config === true ? withConfigBuiltin(base) : base
   const runtime = local({ project: null, pluginLoad: 'off', builtins: () => builtins, plugins: options.plugins ?? [] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))

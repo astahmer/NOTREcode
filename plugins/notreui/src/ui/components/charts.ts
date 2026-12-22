@@ -920,7 +920,7 @@ const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
             h.li
               .key(String(i))
               .class(styles.row, tones[i] ?? seriesTones[0])
-              .attr('title', item.members === undefined ? undefined : membersText(item))
+              .attr('data-tip', item.members === undefined ? undefined : membersText(item))
               .children(
                 h.span.class(styles.dot),
                 h.span

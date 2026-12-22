@@ -138,7 +138,7 @@ describe('a closed notreui card', () => {
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Actually, let me think.' }] }).pipe(withInvocation(alice))
       yield* settled(regionCard, 'the region card to close', () => closedOf(regionCard) === 'true')
       assert.strictEqual(regionCard.querySelector('[data-notreui-closed-note]')?.textContent?.startsWith('Closed'), true)
-      assert.include(regionCard.querySelector('[data-notreui-closed-note]')?.getAttribute('title'), 'Locked after a new message')
+      assert.include(regionCard.querySelector('[data-notreui-closed-note]')?.getAttribute('data-tip'), 'Locked after a new message')
       assert.strictEqual(islandOf(regionCard)?.getAttribute('data-notreui-locked'), 'true')
       assert.isTrue(buttonNamed(regionCard, 'Europe').disabled, 'a closed card takes no answer')
       assert.isNull(regionCard.querySelector('[data-notreui-answered]'))

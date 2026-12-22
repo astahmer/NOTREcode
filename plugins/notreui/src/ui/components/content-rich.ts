@@ -509,7 +509,7 @@ export const richNodes = <M>(ctx: RenderContext<M>, segments: ReadonlyArray<Valu
     if (span.href !== null)
       node = Button(h, { props: { type: 'button' }, onPress: ctx.copy(span.href) })
         .class(richStyles.link)
-        .attr('title', span.href)
+        .attr('data-tip', span.href)
         .attr('data-notreui-link', span.href)
         .children(node)
     return [node]

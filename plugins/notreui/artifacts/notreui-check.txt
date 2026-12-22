@@ -2,24 +2,10 @@ $ notre notreui check --source 'root = Card("Deploy", [pick, open, trend])
 pick = Choice("Strategy", ["Canary", "Rolling"])
 open = Metric("Open issues", 12 +)
 trend = Sparkline2([3, 5, 4])'
-{
-  "ok": false,
-  "cardId": null,
-  "components": [
-    "Card",
-    "Choice"
-  ],
-  "unknown": [
-    "Sparkline2"
-  ],
-  "diagnostics": [
-    {
-      "line": 3,
-      "message": "open: unexpected )"
-    },
-    {
-      "line": 1,
-      "message": "unknown name open"
-    }
-  ]
-}
+not ready · draws Card
+not in the catalog: Choice
+not in the catalog: Sparkline2
+line 3 left out: open: unexpected )
+line 1 left out: unknown name open
+warning: Choice is not in NOTREui: a card shows, it does not ask. To ask the person, call questions.ask and wait for the answer.
+warning: Sparkline2 is not a component: did you mean Sparkline?

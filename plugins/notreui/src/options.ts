@@ -12,7 +12,7 @@ export const NotreUiOptions = Schema.Struct({
       "Let an agent ask the installation's judge (`decide.ask`: Jev when `decide.jev` is on, else a cheap model) which components suit its data, with `notreui.suggest`. Nothing is asked when a person sends a message: `decide` only tells agents they may ask when unsure, and each ask sends one sentence describing the data, in five small judge calls. It needs Jev or a model account `decide.ask` can call. Default `off`.",
   }),
   maxSaved: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000 }))).annotate({
-    description: 'Saved (pinned or imported) cards kept; pinning past it is refused with a hint to delete some. Default 500.',
+    description: 'Saved cards kept, pinned or pasted in; pinning past it is refused with a hint to delete some. Default 500.',
   }),
 })
 export type NotreUiOptions = typeof NotreUiOptions.Type

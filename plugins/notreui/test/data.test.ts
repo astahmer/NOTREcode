@@ -176,7 +176,7 @@ describe('notreui data components', () => {
       const donut = textOf(s, Locator.attr('data-notreui-chart', 'donut'))
       assert.include(donut, 'Other (2)G, H', 'the folded entries are named on screen, under the row')
       assert.include(textOf(s, Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.attr('data-notreui-values'))), 'Other (2): G, H')
-      const titled = s.all(Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.tag('li'))).map(row => row.attrs?.['title'])
+      const titled = s.all(Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.tag('li'))).map(row => row.attrs?.['data-tip'])
       assert.deepStrictEqual(
         titled.filter(t => t !== undefined),
         ['Other (2): G, H'],

@@ -93,7 +93,7 @@ scroll inside their own box at phone width.
 Under every card: **Expand** (the same live card in a wide dialog), **Pin / Unpin** (`notreui.saved.save` /
 `notreui.saved.remove`: title, program, public `$` variables, thread) and **Copy program** (the program in its
 `<!--notreui … -->` comment). The **Saved cards** panel (`notreui-saved`) lists pinned and imported cards across
-threads, searches them on the server, opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in its
+threads, searches them on the server (the search stays in the URL), opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in its
 comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing is refused.
 
 ## Options

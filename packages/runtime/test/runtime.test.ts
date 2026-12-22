@@ -161,6 +161,7 @@ describe('local profile', () => {
               'agent-toolkit',
               'timestamps',
               'diagrams',
+              'notreui',
               'fork-sync',
               'annotations',
               'cli-repl',

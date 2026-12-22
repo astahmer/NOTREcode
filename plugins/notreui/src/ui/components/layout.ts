@@ -20,14 +20,8 @@ const { isBinding, isComponent, list, number, text, truthy, unbind } = Coerce
 const focusRing = { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' } as const
 const hairlineAbove = { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } as const
 
-const gridOf = (columns: number, phone: number) =>
-  css.class({
-    display: 'grid',
-    gap: 1.5,
-    minWidth: 0,
-    gridTemplateColumns: `repeat(${String(columns)}, minmax(0, 1fr))`,
-    phone: { gridTemplateColumns: `repeat(${String(phone)}, minmax(0, 1fr))` },
-  })
+// Written out per column count: a computed one is not folded at build time and ships the whole CSS runtime with the page.
+const gridBase = { display: 'grid', gap: 1.5, minWidth: 0 } as const
 
 const styles = {
   card: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '& + &': { ...hairlineAbove, paddingTop: 1.5 } }),
@@ -55,8 +49,18 @@ const styles = {
   sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', lineHeight: 'snug', color: 'fg' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }),
   row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
-  grid: [gridOf(1, 1), gridOf(2, 1), gridOf(3, 1), gridOf(4, 1)] as const,
-  gridTiles: [gridOf(1, 1), gridOf(2, 2), gridOf(3, 2), gridOf(4, 2)] as const,
+  grid: [
+    css.class(gridBase, { gridTemplateColumns: 'minmax(0, 1fr)' }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+  ] as const,
+  gridTiles: [
+    css.class(gridBase, { gridTemplateColumns: 'minmax(0, 1fr)' }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }),
+    css.class(gridBase, { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', phone: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }),
+  ] as const,
   divider: css.class({ width: '100%', margin: 0, borderWidth: 0, ...hairlineAbove }),
   tabs: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }),
   tabList: css.class({
