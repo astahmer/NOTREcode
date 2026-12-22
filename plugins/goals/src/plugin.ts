@@ -81,9 +81,9 @@ export const GoalsOptions = Schema.Struct({
 export type GoalsOptions = typeof GoalsOptions.Type
 
 /**
- * The plugin's UI (`plans/work/plugin-ui.md` §7, row `goals`): one panel kind, drawn by its own Effect UI island, which
- * the shell loads when the panel is first opened, the open thread's goal chip and its `/goal-*` commands, which the web
- * and the TUI both read. Guarded by `whenLoaded`, so a kernel without the layout plugin still loads this one.
+ * The plugin's UI (`plans/work/plugin-ui.md` §7, row `goals`): the goal row above the composer, the open thread's goal
+ * chip and context card, and its `/goal-*` commands, which the web and the TUI both read. It draws no panel. Guarded by
+ * `whenLoaded`, so a kernel without the layout plugin still loads this one.
  */
 const goalsUi = contributeUi({ plugin: 'goals', entries: [goalRowItem, goalStatusItem, goalCard, ...goalCommands] })
 

@@ -1,4 +1,4 @@
-import { settingKindKey } from './settings.ts'
+import { settingKindKey } from './setting-keys.ts'
 import { Schema } from 'effect'
 
 /**
@@ -35,11 +35,43 @@ export const WebServer = Schema.Struct({
 export type WebServer = typeof WebServer.Type
 
 /**
- * Whether two stored addresses name one server: `http://box:7397/` and `http://box:7397` differ only by the slash a
- * person's paste keeps or drops, so `--server` and `--url` resolve either spelling. Nothing else is normalised: two
- * pairings onto one server stay two entries, with their own names and their own tokens.
+ * The address rules two spellings of one server answer to. A pairing is stored as it was pasted, and compared by these:
+ * `--server` and `--url` resolve `HTTP://Box:80/` and `http://box` to one server, while a look-alike host
+ * (`box.example.evil.test`) stays another host and never matches.
  */
-export const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
+export class ServerAddress {
+  /** An address as this contract reads it: the parsed URL when it is http(s), and nothing for any other value. */
+  static readonly of = (value: string): URL | undefined => {
+    try {
+      const url = new URL(value.trim())
+
+      return url.protocol === 'http:' || url.protocol === 'https:' ? url : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * One address, the ways a person writes it: scheme and host lower case, the scheme's default port dropped, no trailing
+   * slash — so `HTTP://Box:80/` and `http://box` are one server. A value that is no http(s) URL keeps only its trimmed
+   * text, because it names no server either way, and two spellings of it are still the one string.
+   */
+  static readonly normal = (value: string): string => {
+    const trimmed = value.trim().replace(/\/+$/u, '')
+    const url = ServerAddress.of(trimmed)
+    if (url === undefined) return trimmed
+
+    return `${url.protocol}//${url.host}${url.pathname === '/' ? '' : url.pathname}${url.search}`
+  }
+
+  /**
+   * Whether two stored addresses name one server: `http://box:7397/` and `http://box:7397` differ only by the slash a
+   * person's paste keeps or drops, and `http://BOX:7397` only by the case its keyboard sent. Nothing else is normalised:
+   * `https://` is not `http://`, and two pairings onto one server stay two entries, with their own names and their own
+   * tokens.
+   */
+  static readonly same = (left: string, right: string) => ServerAddress.normal(left) === ServerAddress.normal(right)
+}
 
 /** The setting `notre servers` writes and `--server` reads: the same entries `web.servers` lists and `web.open` signs into. */
 export const serversConfigKey = 'paired-servers.servers'

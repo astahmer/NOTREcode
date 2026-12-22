@@ -42,6 +42,9 @@ const regions = {
   'thread.rail': ['core:rail'],
 } as const
 
+/** The items a new thread's page leaves out until its first send (`threadOnly` in the threads plugin's regions). */
+const threadOnlyItems: ReadonlySet<string> = new Set(['core:timeline', 'core:run-control'])
+
 /**
  * Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. `start` is the page
  * the snapshot is read on: the new-thread page draws the start bar's region and its wrapper, an open thread neither.
@@ -97,8 +100,9 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
     for (const [name, ids] of Object.entries(regions).filter(([name]) => expected.includes(name)))
       assert.deepStrictEqual(
         (state.items[name] ?? []).filter((id: string | null) => id?.startsWith('core:') === true),
-        // The map names the plugin items beside the core ones (`models.picker`); only the core items are the panel's.
-        ids.filter(id => id.startsWith('core:')),
+        // The map names the plugin items beside the core ones (`models.picker`); only the core items are the panel's. The
+        // timeline and the run card are thread-only: a new thread's page draws neither until its first send.
+        ids.filter(id => id.startsWith('core:') && !(start && threadOnlyItems.has(id))),
         `${name} draws its core items in order`,
       )
     assert.isTrue(state.wrapperless, 'every child of a region is an item')

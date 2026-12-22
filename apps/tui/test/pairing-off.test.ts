@@ -5,6 +5,8 @@ import { tuiMcpBuiltin } from '@notrecode/tui-mcp/builtin'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { FeatureRegistry } from '../src/app/features/index.ts'
+import { TuiModel } from '../src/app/model.ts'
+import { Update } from '../src/app/update.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 
@@ -14,6 +16,34 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
  * feature as unavailable the moment the operation is not there, and nothing raises a banner over it.
  */
 describe('the terminal with no lease plugin', () => {
+  /**
+   * The kernel's generations reach the shell as messages, the boot's own included (`connection.generations` starts with
+   * the value the page booted on). That message clears the features a failure marked unavailable, so each one has to be
+   * asked again where the shell has something to re-earn — a channel it already reported missing lost its mark
+   * otherwise, and `pairing-off`'s screens waited for a frame that never came (main check 2026-12-22).
+   */
+  it('a generation change asks a channel this shell reported missing again, and opens no lease of its own', () => {
+    const start = { ...TuiModel.initial({ width: 100, height: 30, channel: 'local' }), connection: 'ready' as const }
+    const missing = Update.apply({ ...start, unavailable: ['pairing'] }, { _tag: 'Generation', id: 2 })
+    assert.deepStrictEqual(
+      missing.commands.filter(command => command._tag === 'PairOpen'),
+      [{ _tag: 'PairOpen', feature: 'pairing' }],
+    )
+    // A boot's own generation: nothing was marked and no lease is held, so nothing is asked (the `Connected` message opens
+    // the lease once, as before) and the shell does not pair a terminal twice.
+    const fresh = Update.apply(start, { _tag: 'Generation', id: 1 })
+    assert.deepStrictEqual(
+      fresh.commands.filter(command => command._tag === 'PairOpen'),
+      [],
+    )
+    // A terminal that held a pairing opens one again: the generation it opened in ended the lease.
+    const paired = Update.apply({ ...start, pairing: { id: 'pair-1', expiresAt: 1 } }, { _tag: 'Generation', id: 3 })
+    assert.deepStrictEqual(
+      paired.commands.filter(command => command._tag === 'PairOpen'),
+      [{ _tag: 'PairOpen', feature: 'pairing' }],
+    )
+  })
+
   it.layer(NodeServices.layer)(it => {
     it.effect(
       'boots, draws no pairing chip and raises no banner when the channel is off',

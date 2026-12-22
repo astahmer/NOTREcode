@@ -119,9 +119,15 @@ export const capturePicture = (page: Page, viewport: '1280' | '390') =>
  * Every scene also waits for that mark: a scene that presses something to show its state (a diff, a layout, a thread's
  * comments) returns from its draw only once the press drew its result, so the first drawn element is not yet its state.
  */
-export const sceneReady = (page: Page, scene: { readonly state: string }) =>
+export const sceneReady = (page: Page, scene: { readonly id: string; readonly state: string }) =>
   Effect.promise(async () => {
     await waitForMount(page)
     if (scene.state === 'loading') return
-    await page.locator('#scene-frame *').first().waitFor({ state: 'attached', timeout: 10_000 })
+    await page
+      .locator('#scene-frame *')
+      .first()
+      .waitFor({ state: 'attached', timeout: 10_000 })
+      .catch((cause: unknown) => {
+        throw new Error(`${scene.id}: the scene mounted but drew nothing into #scene-frame within 10 s`, { cause })
+      })
   })

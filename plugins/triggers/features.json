@@ -54,7 +54,14 @@
           "desktop": "plugins/triggers/artifacts/desktop-wake-02-scheduled.png",
           "phone": "plugins/triggers/artifacts/phone-wake-02-scheduled.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["triggers-populated", "triggers-reminders-phone"],
+          "screenshots": ["plugins/triggers/artifacts/desktop-wake-02-scheduled.png", "plugins/triggers/artifacts/phone-wake-02-scheduled.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "template-paths",
@@ -121,7 +128,14 @@
           "desktop": "plugins/triggers/artifacts/desktop-wake-01-menu.png",
           "phone": "plugins/triggers/artifacts/phone-wake-01-menu.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["triggers-reminders-populated", "triggers-reminders-phone"],
+          "screenshots": ["plugins/triggers/artifacts/desktop-wake-01-menu.png", "plugins/triggers/artifacts/phone-wake-01-menu.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "pipeline",

@@ -1,5 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
-import { type LandingStatus, LandingQueueBusy } from './contracts.ts'
+import { type LandingStatus, LandingQueueBusy, type LandingQueueUnavailable } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import { StoreModel } from './landing-store-model.ts'
 import { RefusedNote } from './refused.ts'
@@ -53,6 +53,9 @@ export interface LandingLedger<E> {
   readonly wait: (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) => Effect.Effect<WaitResult, E>
   readonly withSeqLock: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2 | LandingQueueBusy, R>
 }
+
+/** The ledger the consumer and its host steps write: the file ledger, or the stored one (`fleet.state: storage`). */
+export type HostLedger = LandingLedger<PlatformError.PlatformError | LandingQueueUnavailable>
 
 /** The ledger's text format, as the shell writes and reads it. */
 export class LedgerFormat {

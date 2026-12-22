@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { vi } from 'vitest'
 import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
@@ -81,6 +81,9 @@ const fixture = Effect.gen(function* () {
       '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
       '  silent) exit 255 ;;',
       `  quiet) exec sleep 30 ;;`,
+      `  held) : >'${root}/started'; while [ ! -f '${root}/release' ]; do sleep 0.1; done`,
+      '    git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
       `  ended-silent) : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
       `  ended-late) : >'${gates}/typecheck.cmd'; echo 0 >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; sleep 4`,
       '    git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
@@ -93,12 +96,34 @@ const fixture = Effect.gen(function* () {
       '',
     ].join('\n'),
   )
+  // A stand-in ssh for a remote lander: it runs the remote command here. `<root>/drop-after` runs the command, then
+  // drops the session (exit 255); `<root>/drop-before` drops it before the command runs. Each marker serves one call.
+  // `<root>/down` is a dead link for as long as it exists: every session fails, and one in progress drops (its command,
+  // its own process group, is ended as sshd ends it on a hang-up).
+  const ssh = path.join(root, 'ssh')
+  yield* fs.writeFileString(
+    ssh,
+    [
+      '#!/usr/bin/env bash',
+      `if [ -f '${root}/drop-before' ]; then rm -f '${root}/drop-before'; exit 255; fi`,
+      `[ -f '${root}/down' ] && exit 255`,
+      'set -m; bash -c "${@: -1}" & c=$!',
+      `while kill -0 $c 2>/dev/null; do if [ -f '${root}/down' ]; then kill -TERM -- -$c 2>/dev/null; exit 255; fi; sleep 0.1; done`,
+      'wait $c; rc=$?',
+      `if [ -f '${root}/drop-after' ]; then rm -f '${root}/drop-after'; exit 255; fi`,
+      'exit $rc',
+      '',
+    ].join('\n'),
+  )
+  yield* fs.chmod(ssh, 0o755)
   const sent: Array<string> = []
   const ledger = yield* makeLandingLedger({ directory: queue })
   const lane = (
     overrides: Partial<typeof limits> = {},
     deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }> = Option.none(),
     spareFailed: Option.Option<(why: string) => Effect.Effect<void>> = Option.none(),
+    /** Reached through the stand-in ssh instead of run here. */
+    remote = false,
   ) =>
     Effect.gen(function* () {
       const pusher = yield* makeLandingPush({
@@ -118,16 +143,28 @@ const fixture = Effect.gen(function* () {
         pusher,
         verdicts: makeLandingVerdicts({ ledger, guard: Option.none(), main: '', spare: Option.isSome(spareFailed) }),
         lane: 1,
-        host: { name: 'host-a', config: '/l/lander.conf', command: `bash ${script}`, ssh: 'host-a', local: true },
+        host: { name: 'host-a', config: '/l/lander.conf', command: `bash ${script}`, ssh: 'host-a', local: !remote },
+        ssh,
         limits: { ...limits, ...overrides },
+        // Only a detached gate's own stop runs: it names the scratch gate by its files under this fixture's root.
         run: remote =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             sent.push(remote)
-            return false
-          }),
+            if (!remote.startsWith('b=') && !remote.startsWith('bash -c ')) return false
+            // A dead link reaches nothing.
+            if (yield* fs.exists(path.join(root, 'down'))) return false
+            const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
+
+            return (yield* handle.exitCode) === 0
+          }).pipe(
+            Effect.scoped,
+            Effect.orElseSucceed(() => false),
+          ),
         read: remote =>
           Effect.gen(function* () {
             sent.push(remote)
+            // A lander that does not answer: its reads come back empty.
+            if (yield* fs.exists(path.join(root, 'mute'))) return ''
             const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore' }))
             const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
             yield* handle.exitCode
@@ -147,8 +184,22 @@ const fixture = Effect.gen(function* () {
   const scenario = (name: string) => fs.writeFileString(path.join(root, 'scenario'), name)
   const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
 
-  return { fs, path, root, queue, gates, git, origin, lander, lane, scenario, events, sent, spawner }
+  return { fs, path, root, queue, gates, git, origin, lander, lane, scenario, events, sent, spawner, ledger }
 })
+
+/** Polls for a file the detached gate (another OS process) writes, at most `seconds`. */
+const appears = (file: string, seconds: number) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const until = (yield* Clock.currentTimeMillis) + seconds * 1000
+    while ((yield* Clock.currentTimeMillis) < until) {
+      if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))) return true
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the gate runs detached in another OS process and its marker file is the only readiness signal; no Deferred or TestClock reaches across it
+      yield* Effect.sleep(Duration.millis(50))
+    }
+
+    return false
+  })
 
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -295,6 +346,220 @@ describe('fleet lane', () => {
         assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
         assert.isFalse(yield* fs.exists(path.join(queue, 'probe', 'host-a')))
         assert.isTrue((yield* fs.readFileString(path.join(queue, 'down', 'host-a'))).endsWith(' ssh 255\n'))
+      }),
+    ),
+  )
+
+  it.live('a launch whose ssh dropped after the gate started follows the gate the lander runs, and pushes it', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, git, origin, lane, scenario, events } = yield* fixture
+        yield* scenario('green')
+        yield* fs.writeFileString(path.join(root, 'drop-after'), '')
+        const trailer = yield* (yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 2, branch: 'l-b' }])
+        assert.isFalse(yield* fs.exists(path.join(root, 'drop-after')), 'the launch never went through the dropping ssh')
+        assert.isTrue(Option.isSome(trailer))
+        assert.deepStrictEqual(yield* events(2), [`pushed (git batch of 1) ${yield* git(origin, ['rev-parse', 'main'])} gate 1m`])
+      }),
+    ),
+  )
+
+  it.live('a launch whose ssh dropped before the gate started is a host failure: the lander says the gate is gone', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, queue, git, origin, lane, scenario, events } = yield* fixture
+        const base = yield* git(origin, ['rev-parse', 'main'])
+        yield* scenario('green')
+        yield* fs.writeFileString(path.join(root, 'drop-before'), '')
+        const trailer = yield* (yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 2, branch: 'l-b' }])
+        assert.isTrue(Option.isNone(trailer))
+        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), base)
+        assert.isFalse(yield* fs.exists(path.join(queue, 'stop', 'host-a')), 'a gate the lander says is gone was kept to stop')
+      }),
+    ),
+  )
+
+  it.live('a launch whose ssh dropped on a lander that then answers nothing is a host failure, and its gate is stopped at the next contact', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, queue, git, origin, lane, scenario, events, spawner } = yield* fixture
+        yield* scenario('held')
+        yield* fs.writeFileString(path.join(root, 'drop-after'), '')
+        yield* fs.writeFileString(path.join(root, 'mute'), '')
+        const remote = yield* lane({}, Option.none(), Option.none(), true)
+        assert.isTrue(Option.isNone(yield* remote.land('selected', [{ seq: 2, branch: 'l-b' }])))
+        assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+        assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the launch that dropped never started its gate')
+        const pending = (yield* fs.readFileString(path.join(queue, 'stop', 'host-a'))).trim()
+        const attach = pending.replace(/^'|'$/gu, '')
+        assert.isFalse(yield* fs.exists(`${attach}.rc`), 'the unanswered gate ended before it was stopped')
+        const held = (yield* fs.readFileString(`${attach}.pid`)).trim()
+        // The lander answers again: the next launch there stops the unanswered gate first, then gates its own line.
+        yield* fs.remove(path.join(root, 'mute'))
+        yield* scenario('green')
+        yield* remote.land('selected', [{ seq: 3, branch: 'l-c' }])
+        const probe = yield* spawner.spawn(ChildProcess.make('bash', ['-c', `kill -0 ${held} 2>/dev/null`], { stdin: 'ignore' }))
+        assert.notStrictEqual(yield* probe.exitCode, 0, 'the unanswered gate was never stopped')
+        assert.isFalse(yield* fs.exists(`${attach}.pid`), 'the stopped gate left its files on the lander')
+        assert.isFalse(yield* fs.exists(path.join(queue, 'stop', 'host-a')))
+        assert.deepStrictEqual(yield* events(3), [`pushed (git batch of 1) ${yield* git(origin, ['rev-parse', 'main'])} gate 1m`])
+      }),
+    ),
+  )
+
+  /**
+   * A follow that ends unanswered: the lander may still run the gate, holding its lock and a slot. The base is kept in
+   * stop/<host> and, once the lander answers again, stopped before the next launch there.
+   */
+  const unansweredFollow = (
+    name: string,
+    cut: (t: { readonly root: string; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => Effect.Effect<void, unknown>,
+    reattach: boolean,
+  ) =>
+    it.live(name, () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, queue, git, origin, lane, scenario, events, ledger, spawner } = yield* fixture
+          yield* scenario('held')
+          yield* ledger.append(2, 'l-b', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
+          let land = Effect.forkChild((yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 2, branch: 'l-b' }]))
+          let running = yield* land
+          assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
+          if (reattach) {
+            // The consumer restarts; the fresh one re-attaches to the gate while the lander no longer answers.
+            const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
+            yield* Fiber.interrupt(running)
+            yield* cut({ root, fs, path })
+            land = Effect.forkChild(
+              (yield* lane({}, Option.none(), Option.none(), true)).land(
+                'selected',
+                [{ seq: 2, branch: 'l-b' }],
+                Option.some({ token, startedAt: Number(at) }),
+              ),
+            )
+            running = yield* land
+          } else yield* cut({ root, fs, path })
+          assert.isTrue(Option.isNone(yield* Fiber.join(running)))
+          assert.deepStrictEqual((yield* events(2)).slice(-2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
+          const kept = (yield* fs.readFileString(path.join(queue, 'stop', 'host-a')).pipe(Effect.orElseSucceed(() => ''))).trim()
+          assert.notStrictEqual(kept, '', 'the unanswered gate was not kept to stop')
+          const attach = kept.split('\n')[0]?.replace(/^'|'$/gu, '') ?? ''
+          const held = (yield* fs.readFileString(`${attach}.pid`)).trim()
+          const alive = Effect.scoped(
+            Effect.flatMap(spawner.spawn(ChildProcess.make('bash', ['-c', `kill -0 ${held} 2>/dev/null`], { stdin: 'ignore' })), handle => handle.exitCode),
+          )
+          assert.strictEqual(yield* alive, 0, 'the unanswered gate ended before the lander answered again')
+          // The link comes back: the next launch there stops the old gate first, then gates its own line.
+          yield* fs.remove(path.join(root, 'down'), { force: true })
+          yield* fs.remove(path.join(root, 'mute'), { force: true })
+          yield* scenario('green')
+          yield* (yield* lane({}, Option.none(), Option.none(), true)).land('selected', [{ seq: 3, branch: 'l-c' }])
+          assert.notStrictEqual(yield* alive, 0, 'the unanswered gate was never stopped')
+          assert.isFalse(yield* fs.exists(`${attach}.pid`), 'the stopped gate left its files on the lander')
+          assert.isFalse(yield* fs.exists(path.join(queue, 'stop', 'host-a')))
+          assert.deepStrictEqual(yield* events(3), [`pushed (git batch of 1) ${yield* git(origin, ['rev-parse', 'main'])} gate 1m`])
+        }),
+      ),
+    )
+  const down = (t: { readonly root: string; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) =>
+    t.fs.writeFileString(t.path.join(t.root, 'down'), '')
+  unansweredFollow(
+    'a follow whose link dies while the gate runs keeps the gate to stop, and the next launch there stops it first',
+    t => Effect.andThen(down(t), t.fs.writeFileString(t.path.join(t.root, 'mute'), '')),
+    false,
+  )
+  unansweredFollow('a follow that dropped five times while the lander says the gate runs keeps the gate to stop', down, false)
+  unansweredFollow(
+    'a re-attached gate whose lander does not answer is kept to stop, and the next launch there stops it first',
+    t => Effect.andThen(down(t), t.fs.writeFileString(t.path.join(t.root, 'mute'), '')),
+    true,
+  )
+
+  it.live('a pid file naming another live process is no gate: probe says gone, and stop signals nothing', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, spawner } = yield* fixture
+        const other = yield* spawner.spawn(ChildProcess.make('sleep', ['30'], { stdin: 'ignore' }))
+        const base = path.join(root, 'reused')
+        yield* fs.writeFileString(`${base}.pid`, `${String(other.pid)}\n`)
+        const bash = (script: string) =>
+          Effect.scoped(
+            Effect.flatMap(spawner.spawn(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore' })), handle =>
+              Effect.zipWith(Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode, out => out.trim()),
+            ),
+          )
+        assert.strictEqual(yield* bash(LaneGate.probe(LaneGate.quote(base))), 'gone')
+        yield* bash(LaneGate.stop(LaneGate.quote(base)))
+        yield* bash(LaneGate.stopAndClear(LaneGate.quote(base)))
+        const ended = Effect.map(Effect.timeoutOption(other.exitCode.pipe(Effect.exit), Duration.millis(500)), Option.isSome)
+        assert.isFalse(yield* ended, 'a process the pid file named but that is no gate was signalled')
+      }),
+    ),
+  )
+
+  it.live("a take-over stops the old owner's detached gates by their pid files, and no other consumer's", () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, spawner } = yield* fixture
+        const gates = path.join(root, 'owner-gates')
+        const bash = (script: string) =>
+          Effect.scoped(
+            Effect.flatMap(
+              spawner.spawn(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })),
+              handle => handle.exitCode,
+            ),
+          )
+        const old = LaneGate.attachBase(gates, '1797887482-777-1-5')
+        const other = LaneGate.attachBase(gates, '1797887482-7770-2-6')
+        yield* bash(LaneGate.launch(old, 'exec sleep 30'))
+        yield* bash(LaneGate.launch(other, 'exec sleep 30'))
+        const unquote = (base: string) => base.replace(/^'|'$/gu, '')
+        assert.isTrue(yield* appears(`${unquote(old)}.pid`, 5))
+        assert.isTrue(yield* appears(`${unquote(other)}.pid`, 5))
+        const otherPid = (yield* fs.readFileString(`${unquote(other)}.pid`)).trim()
+        const oldPid = (yield* fs.readFileString(`${unquote(old)}.pid`)).trim()
+        assert.strictEqual(yield* bash(LaneGate.stopOwnedBy(gates, '777')), 0)
+        assert.notStrictEqual(yield* bash(`kill -0 ${oldPid} 2>/dev/null`), 0, "the old owner's gate still runs")
+        assert.isFalse(yield* fs.exists(`${unquote(old)}.pid`), "the old owner's gate left its files")
+        assert.strictEqual(yield* bash(`kill -0 ${otherPid} 2>/dev/null`), 0, "another consumer's gate was stopped")
+        yield* bash(LaneGate.stopAndClear(other))
+      }),
+    ),
+  )
+
+  it.live("stopping a detached gate ends its whole process group: no child or grandchild of the gate's command survives", () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, spawner } = yield* fixture
+        const base = LaneGate.quote(path.join(root, 'tree'))
+        const command = `bash -c 'sleep 30 & echo $! >${root}/grandchild; wait' & echo $! >${root}/child; wait`
+        const bash = (script: string) =>
+          Effect.scoped(
+            Effect.flatMap(
+              spawner.spawn(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })),
+              handle => handle.exitCode,
+            ),
+          )
+        assert.strictEqual(yield* bash(LaneGate.launch(base, command)), 0)
+        assert.isTrue(yield* appears(path.join(root, 'grandchild'), 5), 'the gate never started its grandchild')
+        const pids = [path.join(root, 'tree.pid'), path.join(root, 'child'), path.join(root, 'grandchild')]
+        const alive = Effect.map(
+          Effect.forEach(pids, file => Effect.flatMap(fs.readFileString(file), pid => bash(`kill -0 ${pid.trim()} 2>/dev/null`))),
+          codes => codes.filter(code => code === 0).length,
+        )
+        assert.strictEqual(yield* alive, 3)
+        yield* bash(LaneGate.stop(base))
+        assert.isTrue(yield* appears(path.join(root, 'tree.rc'), 5), 'the wrapper never wrote its exit code')
+        // A process the TERM ended is reaped by its parent or init a moment later; a survivor still runs after 5 s.
+        const until = (yield* Clock.currentTimeMillis) + 5000
+        let left = yield* alive
+        while (left > 0 && (yield* Clock.currentTimeMillis) < until) {
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the stopped processes are other OS processes; their end is only seen by probing them
+          yield* Effect.sleep(Duration.millis(50))
+          left = yield* alive
+        }
+        assert.strictEqual(left, 0, 'a process of the stopped gate survived')
       }),
     ),
   )
@@ -588,6 +853,95 @@ describe('fleet lane', () => {
           'refused verified commit not pushed twice (token-mismatch)',
         ])
         assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), before)
+      }),
+    ),
+  )
+
+  it.live('a consumer that restarted mid-gate re-attaches to the gate it started, then pushes and records it once', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, queue, git, origin, lane, scenario, events, ledger } = yield* fixture
+        yield* scenario('held')
+        yield* ledger.append(1, 'l-a', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
+        const first = yield* Effect.forkChild((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
+        assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
+        const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
+        // The consumer dies here (a server restart): its follow of the gate ends, the gate on the lander does not.
+        yield* Fiber.interrupt(first)
+        const fresh = yield* lane()
+        assert.strictEqual(yield* fresh.probe(token), 'running')
+        yield* fs.writeFileString(path.join(root, 'release'), '')
+        yield* fresh.land('selected', [{ seq: 1, branch: 'l-a' }], Option.some({ token, startedAt: Number(at) }))
+        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        assert.deepStrictEqual(yield* events(1), ['running batch of 1 on host-a (lane 1) mode=selected', `pushed (git batch of 1) ${pushed} gate 1m`])
+        // Its files on the lander go with the lane: nothing is left to re-attach to.
+        assert.strictEqual(yield* fresh.probe(token), 'gone')
+        assert.isFalse(yield* fs.exists(path.join(queue, 'push.lane1.lock')))
+      }),
+    ),
+  )
+
+  it.live('a consumer whose lease was taken while its gate ran pushes, records and clears nothing; the new owner lands it once', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, queue, git, origin, lane, scenario, events, ledger } = yield* fixture
+        yield* scenario('held')
+        yield* ledger.append(1, 'l-a', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
+        const base = yield* git(origin, ['rev-parse', 'main'])
+        const owner = path.join(queue, 'consumer.lock', 'owner')
+        const first = yield* Effect.forkChild((yield* lane()).land('selected', [{ seq: 1, branch: 'l-a' }]))
+        assert.isTrue(yield* appears(path.join(root, 'started'), 15), 'the gate never started')
+        const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
+        // Its heartbeat stalled and another consumer took the lease; then the gate ends and the first consumer wakes.
+        yield* fs.writeFileString(owner, '5151 host 0 notre serve\n')
+        yield* fs.writeFileString(path.join(root, 'release'), '')
+        assert.isTrue(Option.isNone(yield* Fiber.join(first)))
+        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), base, 'the consumer that lost its lease pushed')
+        assert.deepStrictEqual(yield* events(1), ['running batch of 1 on host-a (lane 1) mode=selected'])
+        assert.isTrue(yield* fs.exists(path.join(queue, 'push.lane1.lock')), 'it released a push lock that is no longer its own')
+        const fresh = yield* lane()
+        assert.strictEqual(yield* fresh.probe(token), 'ended', 'it cleared the gate the new owner follows')
+        // The new owner (here the same pid again, so the fixture's pusher is its) re-attaches and lands it once.
+        yield* fs.writeFileString(owner, `${consumer} host 0 run\n`)
+        yield* fresh.land('selected', [{ seq: 1, branch: 'l-a' }], Option.some({ token, startedAt: Number(at) }))
+        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        assert.notStrictEqual(pushed, base)
+        assert.deepStrictEqual(yield* events(1), ['running batch of 1 on host-a (lane 1) mode=selected', `pushed (git batch of 1) ${pushed} gate 1m`])
+      }),
+    ),
+  )
+
+  it.live('a restart between the push and the ledger write records the pushed gate once, and a second restart records nothing', () =>
+    live(
+      Effect.gen(function* () {
+        const { path, root, queue, gates, git, origin, lander, lane, scenario, events, ledger, spawner, fs } = yield* fixture
+        yield* scenario('green')
+        yield* ledger.append(2, 'l-b', 'running', 'batch of 1 on host-a (lane 1) mode=selected')
+        // What the dead consumer did: it started the gate, the gate ended, its commit was pushed; then the consumer died.
+        const token = `100-${consumer}-1-2`
+        const base = LaneGate.attachBase(gates, token)
+        yield* fs.writeFileString(path.join(queue, 'push.lane1.lock'), `${token}\thost-a\tl-b \t100\t9999\n`)
+        const bash = (script: string) =>
+          Effect.scoped(
+            Effect.flatMap(
+              spawner.spawn(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })),
+              handle => handle.exitCode,
+            ),
+          )
+        assert.strictEqual(yield* bash(LaneGate.launch(base, `LANDQ_TOKEN=${token} bash '${path.join(root, 'land-git.sh')}' l-b`)), 0)
+        assert.strictEqual(yield* bash(LaneGate.watch(base)), 0)
+        yield* git(lander, ['push', '-q', 'origin', '_lander:main'])
+        const pushed = yield* git(origin, ['rev-parse', 'main'])
+        const fresh = yield* lane()
+        assert.strictEqual(yield* fresh.probe(token), 'ended')
+        yield* fresh.land('selected', [{ seq: 2, branch: 'l-b' }], Option.some({ token, startedAt: 100 }))
+        const once = ['running batch of 1 on host-a (lane 1) mode=selected', `pushed (git batch of 1) ${pushed} gate 1m`]
+        assert.deepStrictEqual(yield* events(2), once)
+        assert.strictEqual(yield* git(origin, ['rev-parse', 'main']), pushed)
+        // Restarted again before its files were cleared: the lines are recorded, so nothing is recorded twice.
+        yield* fs.writeFileString(path.join(queue, 'push.lane1.lock'), `${token}\thost-a\tl-b \t100\t9999\n`)
+        yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }], Option.some({ token, startedAt: 100 }))
+        assert.deepStrictEqual(yield* events(2), once)
       }),
     ),
   )

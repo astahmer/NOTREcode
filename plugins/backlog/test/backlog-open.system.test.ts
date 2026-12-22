@@ -181,13 +181,11 @@ describe('a backlog item opens without moving the board', () => {
           // An unclaimed item's head on a phone: breadcrumb with its tracker key, counter, steps and Start agent, each
           // whole and apart (at 390 px the counter sat over the breadcrumb and Start agent read "tart agen").
           const item = yield* opened(browser, `${url}/?scene=backlog-item-phone&viewport=390&scheme=light`, { width: 390, height: 844 })
-          yield* waitFor(item, '#backlog-card-z2q6')
-          yield* Effect.promise(() => item.locator('#backlog-card-z2q6').click())
           yield* waitFor(item, '#backlog-sheet[data-open="page"] #backlog-start')
           assert.deepStrictEqual(yield* sheetHeadFaults(item), [], 'the page head draws every part whole and apart at 390 px')
           yield* shoot(item, 'backlog-phone-14-item-head')
           // The peek, a whole screen on a phone too, adds its expand button to the same head.
-          yield* Effect.promise(() => item.keyboard.press('Escape'))
+          yield* Effect.promise(() => item.locator('#backlog-start').press('Escape'))
           yield* Effect.promise(() => item.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
           yield* Effect.promise(() => item.locator('#backlog-card-z2q6').focus())
           yield* Effect.promise(() => item.keyboard.press(' '))

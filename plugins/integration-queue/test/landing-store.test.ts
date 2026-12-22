@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, type Path, type Scope } from 'effect'
+import { Effect, FileSystem, type Path, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LedgerFormat } from '../src/landing-ledger.ts'
+import { ClaimInput } from '../src/landing-store-model.ts'
 import { makeLocalLandingStore } from '../src/landing-store-local.ts'
 
 /**
@@ -53,6 +54,16 @@ describe('landing store (local ledger)', () => {
         assert.deepStrictEqual(partial._tag === 'Claimed' ? partial.lines.map(line => line.seq) : partial, [1, 3])
       }),
     ),
+  )
+
+  it.effect('refuses a claim from a host with no name, so the lease it records names who holds it', () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(Schema.decodeUnknownEffect(ClaimInput)({ host: '', max: 1, leaseMillis: 60_000 }))
+      assert.strictEqual(refused._tag, 'SchemaError', 'an empty host cannot claim: the ledger line would name nobody')
+      // The same claim with a name decodes, so the refusal is the empty host and not the fixture.
+      const accepted = yield* Schema.decodeUnknownEffect(ClaimInput)({ host: 'm1', max: 1, leaseMillis: 60_000 })
+      assert.strictEqual(accepted.host, 'm1')
+    }),
   )
 
   it.effect('only one lease holds the push turn, and the fence rises with every grant', () =>

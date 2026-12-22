@@ -11,9 +11,11 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
-import { landingLanders, landingStats, landingWait } from '../src/contracts.ts'
+import type { ChildProcessSpawner } from 'effect/process'
+import { landingLanders, landingRefused, landingStats, landingUnlock, landingWait } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { landingExposureEntries } from '../src/landing-exposures.ts'
+import { output } from '../src/landing-host-steps.ts'
 
 const alice = human('alice', { correlationId: 'test' })
 
@@ -60,7 +62,10 @@ const confText = [
 ].join('\n')
 
 const withScratch = <A, E>(
-  body: (context: { readonly kernel: KernelShape; readonly directory: string }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  body: (context: {
+    readonly kernel: KernelShape
+    readonly directory: string
+  }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>,
   options: { readonly conf?: boolean } = {},
 ) =>
   Effect.gen(function* () {
@@ -119,6 +124,74 @@ describe('landing.landers', () => {
             assert.strictEqual(error._tag, 'LandingQueueUnavailable')
             assert.include(error.hint, 'LANDQ_CONFIG')
             assert.include(error.hint, 'setup-lander.ts')
+          }),
+        { conf: false },
+      ),
+    20_000,
+  )
+})
+
+/** landq.conf with its queue folder under the scratch directory, so a test can write the notes and the lock it reads. */
+const localConf = (directory: string) => ['fleet=' + directory, 'host mac-1,config=/m1/lander.conf,cmd=bash /m1/bin/land-git.sh', ''].join('\n')
+
+describe('landing.refused', () => {
+  it.live(
+    'lists the bookmarks a refusal note names, sorted, with the note each one has, and nothing when none has one',
+    () =>
+      withScratch(({ kernel, directory }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          yield* fs.writeFileString(path.join(directory, 'landq.conf'), localConf(directory))
+          assert.deepStrictEqual(yield* kernel.invoke(landingRefused, {}).pipe(withInvocation(alice)), [])
+          const notes = path.join(directory, 'landq', 'refused')
+          yield* fs.makeDirectory(notes, { recursive: true })
+          yield* fs.writeFileString(path.join(notes, 'l-eta.txt'), 'l-eta refused\n')
+          yield* fs.writeFileString(path.join(notes, 'l-beta.txt'), 'l-beta refused\n')
+          yield* fs.writeFileString(path.join(notes, 'scratch.log'), 'not a note\n')
+          assert.deepStrictEqual(yield* kernel.invoke(landingRefused, {}).pipe(withInvocation(alice)), [
+            { bookmark: 'l-beta', note: path.join(notes, 'l-beta.txt') },
+            { bookmark: 'l-eta', note: path.join(notes, 'l-eta.txt') },
+          ])
+        }),
+      ),
+    20_000,
+  )
+})
+
+describe('landing.unlock', () => {
+  it.live(
+    'removes a consumer lock whose heartbeat went silent, and answers unlocked again when no lock is left',
+    () =>
+      withScratch(({ kernel, directory }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          yield* fs.writeFileString(path.join(directory, 'landq.conf'), localConf(directory))
+          const lock = path.join(directory, 'landq', 'consumer.lock')
+          yield* fs.makeDirectory(lock, { recursive: true })
+          // An owner on this host (asked with a local `kill -0`, never ssh) whose beat at the epoch is past any stale limit:
+          // it is silent whatever its pid does.
+          const host = yield* output('hostname', ['-s'])
+          yield* fs.writeFileString(path.join(lock, 'owner'), `4242 ${host} 0 landq run\n`)
+          yield* fs.writeFileString(path.join(lock, 'heartbeat'), '0\n')
+          assert.deepStrictEqual(yield* kernel.invoke(landingUnlock, {}).pipe(withInvocation(alice)), { _tag: 'Unlocked' })
+          assert.isFalse(yield* fs.exists(lock))
+          assert.deepStrictEqual(yield* kernel.invoke(landingUnlock, {}).pipe(withInvocation(alice)), { _tag: 'Unlocked' })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'refuses with the setup hint when no landq.conf is found',
+    () =>
+      withScratch(
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(kernel.invoke(landingUnlock, {}).pipe(withInvocation(alice)))
+            assert.strictEqual(error._tag, 'LandingQueueUnavailable')
+            assert.include(error.hint, 'LANDQ_CONFIG')
           }),
         { conf: false },
       ),

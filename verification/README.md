@@ -54,7 +54,10 @@ fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause
 names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers
 or none takes the job, a `unit` or `typecheck` run refuses by default and names the workers it tried and how to retry;
 `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` explicitly opts into running that unit batch or typecheck on
-this machine instead. The worker keeps each run under
+this machine instead. It is also the only way to typecheck here: on a machine with the worker list configured, every
+typecheck entry — the whole repository, a scoped `-- <pkg>` or `--include` run, `--no-cache` and `typecheck:tsc` — refuses
+before the checker starts and prints `node --run test:remote -- typecheck` ([tooling/typecheck](../tooling/typecheck/README.md)),
+and `node --run check` sends its typecheck step there rather than skipping it. The worker keeps each run under
 `$HOME/.notrecode-test-remote/runs` (not under `~/.cache` or `~/.local`: oxlint obeys every `.gitignore` above the checkout, and a home `.gitignore` often lists those), removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
 the SSH stdin it holds open), and the next run removes any a
 crash left behind for more than 12 hours.

@@ -214,6 +214,38 @@ const targetsWith = (options: {
     target => `${target.kind}:${target.id}`,
   )
 
+/**
+ * The groups a filtered run names that this instance draws nothing for: `retired` when the index still holds targets
+ * for them (a panel removed, renamed or given a param the generator cannot fill), so the run drops them instead of
+ * leaving `captures:check` naming a group nothing can retake; `unknown` when neither knows the group, which is refused.
+ */
+const undrawnGroups = (options: {
+  readonly existing: ReadonlyArray<UiTarget>
+  readonly discovered: ReadonlyArray<UiTarget>
+  readonly groups: ReadonlySet<string>
+}) => {
+  const holds = (targets: ReadonlyArray<UiTarget>, group: string) => targets.some(target => groupOf(target) === group)
+  const undrawn = [...options.groups].filter(group => !holds(options.discovered, group))
+  return {
+    retired: undrawn.filter(group => holds(options.existing, group)),
+    unknown: undrawn.filter(group => !holds(options.existing, group)),
+  }
+}
+
+/** The pictures of retired groups' targets that no drawn target also names: what a run that retires them deletes. */
+const retiredCaptures = (options: {
+  readonly existing: ReadonlyArray<UiTarget>
+  readonly discovered: ReadonlyArray<UiTarget>
+  readonly retired: ReadonlyArray<string>
+}) => {
+  const picturesOf = (target: UiTarget) => {
+    const files = captureFiles(target)
+    return [files.desktop, files.phone].flatMap(file => [file, file.replace(/\.webp$/u, '.png')])
+  }
+  const drawn = new Set(options.discovered.flatMap(picturesOf))
+  return [...new Set(options.existing.filter(target => options.retired.includes(groupOf(target))).flatMap(picturesOf))].filter(file => !drawn.has(file))
+}
+
 /** The generator's plan and the index over it: pure, so a test proves every choice the runner then performs. */
 export class ProofPlans {
   static readonly plan = plan
@@ -221,4 +253,6 @@ export class ProofPlans {
   static readonly groupOf = groupOf
   static readonly only = only
   static readonly targetsWith = targetsWith
+  static readonly undrawnGroups = undrawnGroups
+  static readonly retiredCaptures = retiredCaptures
 }

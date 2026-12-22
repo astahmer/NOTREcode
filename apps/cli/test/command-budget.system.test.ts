@@ -125,9 +125,18 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(project, { recursive: true })
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.writeFileString(config, jjConfig)
+  // The fleet landing queue's two files, pointed at from the config below: the `landing` reads then run against a
+  // configured queue instead of refusing, so their rows measure a read rather than a refusal.
+  const queueFile = path.join(root, 'land-queue.txt')
+  const ledgerFile = path.join(root, 'ledger.tsv')
+  yield* fs.writeFileString(queueFile, '0123456789ab l-budget-line\n')
+  yield* fs.writeFileString(ledgerFile, '1\t2026-12-22 00:00:00\tl-budget-line\tqueued\tfixture\n')
   // The driver this test hands in opens the database, so the seam is exercised by every row the sweep records.
   // The shipped-off built-ins whose reads keep a budget are turned on here, as a person would.
-  const builtin = Object.fromEntries(fixturePlugins.map(id => [id, { enabled: true }]))
+  const builtin = {
+    ...Object.fromEntries(fixturePlugins.map(id => [id, { enabled: true }])),
+    'integration-queue': { config: { fleet: { queue: queueFile, ledger: ledgerFile } } },
+  }
   // The fork reads answer about the checkout the plugin runs from: pointed at nothing, they read the tree this test is
   // checked out in, so a row would measure the developer's remotes, upstream refs and vcs instead of the command.
   const forkSync = { enabled: true, config: { checkout: project } }

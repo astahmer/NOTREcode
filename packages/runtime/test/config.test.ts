@@ -171,7 +171,7 @@ describe('config merge', () => {
 
   // Two boots: each builds the local runtime on a scratch home (SQLite, the config stores, the migration sweep).
   it.live(
-    'the integration queue is opt-in: absent by default, loaded and callable once the installation enables it',
+    'the landing queue is on by default: loaded and callable, and a profile that turns it off still boots everything else',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -179,19 +179,24 @@ describe('config merge', () => {
           const kernel = yield* Kernel
 
           return {
-            ids: (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin,
+            info: yield* kernel.invoke(runtimeInfo, {}),
             listing: yield* Effect.option(kernel.operation('integrations.list')),
+            landing: yield* Effect.option(kernel.operation('landing.enqueue')),
           }
         }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
 
-        const off = yield* boot
-        assert.notInclude(off.ids, 'integration-queue')
-        assert.isTrue(Option.isNone(off.listing), 'its operations are unregistered while the entry is off')
-
-        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'integration-queue': { enabled: true } } } })
         const on = yield* boot
-        assert.include(on.ids, 'integration-queue')
-        assert.isTrue(Option.isSome(on.listing), 'enabling the entry loads the plugin and its operations')
+        assert.include(on.info.plugins.builtin, 'integration-queue', 'a fresh installation loads the queue')
+        assert.isTrue(Option.isSome(on.listing), 'its operations are registered, so a boot can queue a landing')
+        assert.isTrue(Option.isSome(on.landing), 'the one landing operation every Land arrives through is registered')
+
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'integration-queue': { enabled: false } } } })
+        const off = yield* boot
+        // Golden rule 1: the entry off is a smaller runtime, never a broken one.
+        assert.notInclude(off.info.plugins.builtin, 'integration-queue')
+        assert.isTrue(Option.isNone(off.listing), 'its operations are unregistered while the entry is off')
+        assert.isTrue(Option.isNone(off.landing), 'and with them the landing path it implemented')
+        for (const id of ['threads', 'runs', 'inbox', 'plans', 'reviews']) assert.include(off.info.plugins.builtin, id, `${id} still loaded with the queue off`)
       }).pipe(Effect.provide(platform)),
     30_000,
   )

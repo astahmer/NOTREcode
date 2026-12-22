@@ -74,63 +74,9 @@ describe('the flake decision CLI', () => {
         ],
       })
 
-      const passed = yield* call(['decide', '--first', 'first.json', '--retry', 'retry-passed.json', '--quarantine', 'quarantine.json', '--now', '2026-12-14'])
-      assert.strictEqual(passed.exitCode, 0)
-      assert.match(passed.out, /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > /mu)
-      assert.include(passed.out, 'verdict=waived')
-
       // A second failure never reads as a rerun pass: it is quarantined only because an entry covers this signature,
       // and that lane does not refuse the line (it repeats it with a bound instead).
       yield* write('quarantine-empty.json', { entries: [] })
-      const uncovered = yield* call([
-        'decide',
-        '--first',
-        'first.json',
-        '--retry',
-        'retry-failed.json',
-        '--quarantine',
-        'quarantine-empty.json',
-        '--now',
-        '2026-12-14',
-      ])
-      assert.strictEqual(uncovered.exitCode, 1, 'a second failure with no covering entry refuses')
-      assert.match(uncovered.out, /^refused apps\/tui\/test\/pairing\.test\.ts/mu)
-      const covered = yield* call([
-        'decide',
-        '--first',
-        'first.json',
-        '--retry',
-        'retry-failed.json',
-        '--quarantine',
-        'quarantine.json',
-        '--now',
-        '2026-12-14',
-        '--failures',
-        '2',
-        '--runs',
-        '200',
-      ])
-      assert.strictEqual(covered.exitCode, 0, 'a signature an entry covers runs in the non-gating lane instead of refusing the line')
-      assert.match(covered.out, /^waived-quarantine [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > /mu)
-
-      const expired = yield* call([
-        'decide',
-        '--first',
-        'first.json',
-        '--retry',
-        'retry-failed.json',
-        '--quarantine',
-        'quarantine-expired.json',
-        '--now',
-        '2026-12-14',
-      ])
-      assert.strictEqual(expired.exitCode, 1)
-      assert.include(expired.out, 'expired')
-      assert.include(expired.out, 'verdict=refused')
-
-      const usage = yield* call(['decide', '--first', 'first.json'])
-      assert.strictEqual(usage.exitCode, 64, 'a call with no quarantine file is a usage error, never a silent pass')
-
       // The gate shell writes vitest's own JSON report (`--reporter=json --outputFile.json`), not this tool's run shape:
       // one input contract, so the shell never re-implements the failed ids, the first assertion or the frames.
       yield* write('vitest-first.json', {
@@ -153,23 +99,72 @@ describe('the flake decision CLI', () => {
       yield* write('vitest-retry.json', {
         testResults: [{ name: '/tmp/land-wt/apps/tui/test/pairing.test.ts', status: 'passed', assertionResults: [] }],
       })
-      const report = yield* call([
-        'decide',
-        '--first',
-        'vitest-first.json',
-        '--retry',
-        'vitest-retry.json',
-        '--quarantine',
-        'quarantine-empty.json',
-        '--platform',
-        'darwin',
-        '--now',
-        '2026-12-14',
-      ])
-      assert.strictEqual(report.exitCode, 0, 'a vitest report is read as the run it printed')
-      assert.match(report.out, /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > the terminal pairing > shows its lease in the status line$/mu)
-      const noPlatform = yield* call(['decide', '--first', 'vitest-first.json', '--quarantine', 'quarantine-empty.json', '--now', '2026-12-14'])
-      assert.strictEqual(noPlatform.exitCode, 64, 'a vitest report without a platform is a usage error, never a guess')
+
+      // Eight cold node boots, one per decision: 0.4-0.9 s each measured on a loaded host (2026-12-22), which is this
+      // test's whole 10 s budget once a lander shares the machine. The decisions read the files above and write nothing,
+      // so they are asked at once instead of one after another.
+      const decided = yield* Effect.all(
+        {
+          passed: call(['decide', '--first', 'first.json', '--retry', 'retry-passed.json', '--quarantine', 'quarantine.json', '--now', '2026-12-14']),
+          // A second failure never reads as a rerun pass: it is quarantined only because an entry covers this signature,
+          // and that lane does not refuse the line (it repeats it with a bound instead).
+          uncovered: call(['decide', '--first', 'first.json', '--retry', 'retry-failed.json', '--quarantine', 'quarantine-empty.json', '--now', '2026-12-14']),
+          covered: call([
+            'decide',
+            '--first',
+            'first.json',
+            '--retry',
+            'retry-failed.json',
+            '--quarantine',
+            'quarantine.json',
+            '--now',
+            '2026-12-14',
+            '--failures',
+            '2',
+            '--runs',
+            '200',
+          ]),
+          expired: call(['decide', '--first', 'first.json', '--retry', 'retry-failed.json', '--quarantine', 'quarantine-expired.json', '--now', '2026-12-14']),
+          usage: call(['decide', '--first', 'first.json']),
+          report: call([
+            'decide',
+            '--first',
+            'vitest-first.json',
+            '--retry',
+            'vitest-retry.json',
+            '--quarantine',
+            'quarantine-empty.json',
+            '--platform',
+            'darwin',
+            '--now',
+            '2026-12-14',
+          ]),
+          noPlatform: call(['decide', '--first', 'vitest-first.json', '--quarantine', 'quarantine-empty.json', '--now', '2026-12-14']),
+        },
+        { concurrency: 'unbounded' },
+      )
+
+      assert.strictEqual(decided.passed.exitCode, 0)
+      assert.match(decided.passed.out, /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > /mu)
+      assert.include(decided.passed.out, 'verdict=waived')
+
+      assert.strictEqual(decided.uncovered.exitCode, 1, 'a second failure with no covering entry refuses')
+      assert.match(decided.uncovered.out, /^refused apps\/tui\/test\/pairing\.test\.ts/mu)
+      assert.strictEqual(decided.covered.exitCode, 0, 'a signature an entry covers runs in the non-gating lane instead of refusing the line')
+      assert.match(decided.covered.out, /^waived-quarantine [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > /mu)
+
+      assert.strictEqual(decided.expired.exitCode, 1)
+      assert.include(decided.expired.out, 'expired')
+      assert.include(decided.expired.out, 'verdict=refused')
+
+      assert.strictEqual(decided.usage.exitCode, 64, 'a call with no quarantine file is a usage error, never a silent pass')
+
+      assert.strictEqual(decided.report.exitCode, 0, 'a vitest report is read as the run it printed')
+      assert.match(
+        decided.report.out,
+        /^waived-rerun [0-9a-f]{8} apps\/tui\/test\/pairing\.test\.ts > the terminal pairing > shows its lease in the status line$/mu,
+      )
+      assert.strictEqual(decided.noPlatform.exitCode, 64, 'a vitest report without a platform is a usage error, never a guess')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

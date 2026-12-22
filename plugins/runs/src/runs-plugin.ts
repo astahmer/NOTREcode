@@ -1346,6 +1346,18 @@ const makeEngine = (options: {
       })
     })
 
+  /** The pinned plugins a run's owed compensation runs on that this process cannot load; empty when it owes none or can. */
+  const compensationOutOfReach = (row: RunRow): Effect.Effect<ReadonlyArray<string>, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      if (row.compensation !== null || row.pin_identity === (yield* kernel.generation).identity) return []
+      if ((yield* journal.compensableCount(row.run_id)) === 0) return []
+      return yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) }).pipe(
+        Effect.as<ReadonlyArray<string>>([]),
+        Effect.catchTag('PlanDrift', drifted => Effect.succeed(drifted.removed.length > 0 ? drifted.removed : [drifted.expected])),
+      )
+    })
+
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
   const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
@@ -1361,6 +1373,21 @@ const makeEngine = (options: {
           return summary(row)
         }
         return Option.getOrElse(yield* settleDriverless(runId), () => summary(row))
+      }
+      // A cancel on a parked run whose driver is gone settles it without driving the body, so it needs none of the
+      // plugins the run was pinned on. `notre runs stop` boots only the core profile, so driving there refused an agent
+      // turn `notre -p` started (PlanDrift) and left the cancel recorded but never applied.
+      if (isParked(view.state) && (yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')) {
+        const missing = yield* compensationOutOfReach(row)
+        // Settling would mark the run cancelled and then refuse its compensation here; the cancel waits for a process
+        // that loads the plugins its compensation runs on.
+        if (missing.length > 0)
+          return {
+            ...summary(row),
+            reason: `cancel recorded: undoing its finished steps needs ${missing.join(', ')}, which this process does not load; it applies when \`notre serve\` (or the process that started it) runs with them`,
+          }
+        const settled = yield* settleDriverless(runId)
+        if (Option.isSome(settled)) return settled.value
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
         // The drive that asked still holds the run and reads the answer itself: driving it again would start a second

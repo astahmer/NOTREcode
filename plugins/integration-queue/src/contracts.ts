@@ -448,7 +448,12 @@ export const IntegrationQueueOptions = Schema.Struct({
     Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.', default: true }),
   ),
   /** Default false: the queue holds every entry without working them. */
-  paused: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: hold the queue (entries stay queued). Default false.' })),
+  paused: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'true: hold the queue (entries stay queued). With fleet.state storage it also holds the server’s fleet consumer: running gates finish, no new one starts. Default false.',
+    }),
+  ),
   /**
    * Default 2: the attempts one entry gets when the base moves between its rebase and its landing. The first attempt
    * plus one more is enough for a losing race with another landing; a base that keeps moving parks for a person.
@@ -540,7 +545,9 @@ const EnqueueExpectedSourceCommit = Schema.optionalKey(
   }),
 )
 
-const EnqueueThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+const EnqueueThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+  description: 'Thread id, as `notre threads list` prints it.',
+})
 
 /** The commit a revision source lands: exactly 12 lowercase hex characters. */
 const RevisionId12 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u))
@@ -580,8 +587,16 @@ export const integrationsList = defineOperation({
   exposure: ['ui'],
   description: 'Queued and settled integrations in queue order (`enqueued_at`, then insertion order), filtered by thread, target or status. Read-only.',
   input: Schema.Struct({
-    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
-    target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+    thread: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: 'Only the entries of this thread, as `notre threads list` prints it.',
+      }),
+    ),
+    target: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
+        description: 'Only the entries whose target is this `<project>#<base>`, as each entry prints it.',
+      }),
+    ),
     status: Schema.optionalKey(Schema.Array(IntegrationStatus).check(Schema.isMaxLength(8))),
     dismissed: Schema.optionalKey(
       Schema.Boolean.annotate({ description: '`false`: only entries nobody dismissed (`integrations.dismiss`); `true`: only dismissed ones.' }),
@@ -598,7 +613,11 @@ export const integrationsCancel = defineOperation({
   exposure: ['admin'],
   description:
     'Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description: 'The integration id `integrations.list` prints, or a unique prefix of at least 8 characters.',
+    }),
+  }),
   output: IntegrationEntry,
   error: IntegrationError,
 })
@@ -609,8 +628,16 @@ export const integrationsWatch = defineOperation({
   exposure: ['ui'],
   description: 'The matching integrations now, then each change (a new entry, a status move). Read-only.',
   input: Schema.Struct({
-    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
-    target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+    thread: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: 'Only the entries of this thread, as `notre threads list` prints it.',
+      }),
+    ),
+    target: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
+        description: 'Only the entries whose target is this `<project>#<base>`, as each entry prints it.',
+      }),
+    ),
   }),
   output: IntegrationEntry,
   error: IntegrationStorageFailure,
@@ -622,7 +649,11 @@ export const integrationsRetry = defineOperation({
   exposure: ['admin'],
   description:
     'Queues a parked or cancelled integration again (by full id or a unique prefix of at least 8 characters): a new entry for the same thread, with the same description and reviewed-source pin, at the back of its line. A landed entry or one still in flight is refused. Idempotent like `integrations.enqueue`: a thread already queued returns that entry. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description: 'The integration id `integrations.list` prints, or a unique prefix of at least 8 characters.',
+    }),
+  }),
   output: IntegrationEntry,
   error: IntegrationError,
 })
@@ -875,6 +906,26 @@ export const landingLog = defineOperation({
   error: LandingError,
 })
 
+export const landingRefused = defineOperation({
+  id: 'landing.refused',
+  kind: 'query',
+  description:
+    'The fleet lines that are stuck refused: each bookmark with a refusal note in `refused/<bookmark>.txt` beside the configured queue, sorted, with the note’s path. Enqueuing the bookmark again, or its push, clears the note; `landing.log` reads one note and its gate log. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, note: Schema.String })),
+  error: LandingError,
+})
+
+export const landingUnlock = defineOperation({
+  id: 'landing.unlock',
+  kind: 'mutation',
+  description:
+    'Removes the fleet consumer lock (`consumer.lock`) when its owner is gone, unreachable or silent past the stale limit, so the next consumer can take the lease; a live owner’s lock is left alone and named. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Union([Schema.TaggedStruct('Unlocked', {}), Schema.TaggedStruct('Alive', { owner: Schema.String })]),
+  error: LandingError,
+})
+
 export const landingLanders = defineOperation({
   id: 'landing.landers',
   kind: 'query',
@@ -973,6 +1024,8 @@ export const operations = [
   landingLanders,
   landingStats,
   landingWait,
+  landingRefused,
+  landingUnlock,
   landingClaim,
   landingRenew,
   landingPushTurn,

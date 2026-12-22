@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, Schema, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-plugin/testing'
 import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -19,7 +19,6 @@ const ChangeSet = Schema.fromJsonString(
     source: Schema.String,
     files: Schema.Array(Schema.Struct({ path: Schema.String })),
     stats: Schema.Struct({ files: Schema.Number, additions: Schema.Number, deletions: Schema.Number, binary: Schema.Number }),
-    comments: Schema.Array(Schema.Struct({ file: Schema.String })),
     truncated: Schema.Boolean,
     note: Schema.NullOr(Schema.String),
   }),
@@ -32,12 +31,15 @@ describe("notre threads changes: a thread's whole change set from the operation"
       Effect.gen(function* () {
         const dirs = yield* scratch
         // The recording is written only when the run asks for it, like every other golden transcript.
-        const env = (globalThis.process?.env['NOTRECODE_SCREENSHOTS'] ?? '') === '1' ? { NOTRECODE_SCREENSHOTS: '1' } : {}
+        const recording = (globalThis.process?.env['NOTRECODE_SCREENSHOTS'] ?? '') === '1' ? { NOTRECODE_SCREENSHOTS: '1' } : {}
+        // A scratch home has no model, so the turn that creates the thread runs on a scripted one (TurnRouteMissing otherwise).
+        const env = { ...recording, ...(yield* withScript(dirs, [{ text: ['Looking at your changes.'] }])) }
         const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const json = (args: ReadonlyArray<string>) =>
           Effect.map(runCliIn({ home: dirs.home, project: dirs.project, args: [...args, '--json'] }), result => result.stdout)
 
-        assert.isTrue((yield* notre(['chat', 'new', 'Review my changes'])).success)
+        const created = yield* notre(['chat', 'new', 'Review my changes'])
+        assert.isTrue(created.success, created.output)
         const thread = (yield* Schema.decodeUnknownEffect(Threads)(yield* json(['threads', 'list']))).threads[0]?.id ?? ''
 
         const text = yield* notre(['threads', 'changes', thread])

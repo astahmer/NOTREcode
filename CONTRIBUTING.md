@@ -41,7 +41,9 @@ Before every push to a branch (and before opening or updating a pull request), r
 green, or name each red that is already red on main (run the check on main to compare):
 
 1. `node --run check`: the focused checks for what your stack touches (typecheck, changed-file lint, the scoped related
-   tests), stopping at the first red.
+   tests), stopping at the first red. On a machine with fleet workers configured its typecheck step runs on the fleet
+   (`node --run test:remote -- typecheck`), where every local typecheck entry refuses: a scoped run starts the same
+   multi-GiB checker as the whole repository.
 2. `node --run preflight`: every static step a landing gate runs, each to its end, one verdict naming every red step.
    It runs static checks only, no tests, and typechecks the affected packages like the gate (falling back to the whole
    repository only when a change sits outside every package). It runs locally with no secrets or extra setup, so it is

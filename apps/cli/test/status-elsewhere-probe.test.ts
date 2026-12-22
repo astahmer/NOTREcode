@@ -6,6 +6,10 @@ import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/** The builtin plugins this installation loaded, `--json`'s own `plugins.builtin`. */
+const builtinIds = (printed: string) =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(Schema.String) }) })))(printed).plugins.builtin
+
 /** The rows the runs plugin's Elsewhere item printed, as `--json` carries them (`statusItems`). */
 const elsewhereRows = (printed: string) =>
   Schema.decodeUnknownSync(
@@ -160,6 +164,12 @@ describe('notre status --probe', () => {
               tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
               expose: ['@default', '@admin', '@ui'],
             },
+            // `notre status` reads the items a bar offers hidden too, and two of them scan the whole machine: `Processes`
+            // (`processes.running`) and `Leftovers` (`leftovers.count`). On a loaded host either can miss its 2 s budget and
+            // draw `<title> ?`, and then this screen answers the load instead of what the fixture holds (main's check of
+            // 7624e1e9488d went red with both rows unknown on cachyos). Both plugins are off here, so the Activity block
+            // says the same thing on any machine, and the assertion below holds us to it.
+            plugins: { builtin: { leftovers: { enabled: false }, processes: { enabled: false } } },
           }),
         )
         const env = { NOTRECODE_SECRET_ME: 'me-token', NOTRECODE_ELSEWHERE_RECORD: record }
@@ -221,6 +231,10 @@ describe('notre status --probe', () => {
           'live “Run the migration” waiting for you · peer-a · notre threads remote list',
         ])
         assert.notInclude(json.stdout, 'nothing runs here')
+        // The two items whose read depends on how busy the host is are off (the config above): enabled, their 2 s budget is
+        // the one a loaded host misses, and `nothing runs here` above turns into the warning those unknown rows earn.
+        assert.notInclude(builtinIds(json.stdout), 'leftovers')
+        assert.notInclude(builtinIds(json.stdout), 'processes')
 
         // Every peer answered and none of them runs something: that is a different answer from "not checked" and from
         // "somebody did not answer", and the block says which one it is.

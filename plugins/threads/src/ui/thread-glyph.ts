@@ -2,8 +2,8 @@ import { css } from '@notrecode/design/css'
 
 /**
  * The row's state glyph: an amber dot with a halo while a run waits on the person, a still accent dot while a turn
- * works (owner 2026-12-16: no spinner anywhere), a green check once the last turn finished or the thread is done, a red
- * cross when it failed. Its words stay for a screen reader.
+ * works (owner 2026-12-16: no spinner anywhere), a grey hollow ring once the last turn finished, a green check once the thread is
+ * done or settled, a red cross when it failed. Its words stay for a screen reader.
  */
 const style = css.class({
   flex: 'none',
@@ -45,6 +45,18 @@ const style = css.class({
     borderColor: 'warning',
     borderRadius: 'full',
   },
+  // A finished turn is not a done thread: a hollow ring, so the check means done alone (user report 2026-12-21: an idle
+  // thread's check read as done). Grey and thinner than the background jobs' amber ring.
+  '&[data-state="idle"]::before': {
+    content: '""',
+    width: '8px',
+    height: '8px',
+    borderRadius: 'full',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'fg-muted',
+    boxSizing: 'border-box',
+  },
   '&[data-state="failed"]': { color: 'danger-ink' },
   // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour
   // of the unread count too: one colour says "look here" (visual council rounds 2 and 3).
@@ -62,7 +74,7 @@ const marks = {
   working: ['', 'A turn is running'],
   waiting: ['', 'Waiting for you'],
   done: ['✓', 'Done'],
-  idle: ['✓', 'Finished'],
+  idle: ['', 'Finished'],
 } as const
 
 /** The thread state glyph the thread list and the header's breadcrumb share. */

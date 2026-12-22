@@ -332,6 +332,12 @@ describe.concurrent('jj thread workspaces', () => {
         assert.strictEqual(workspace.base, 'main', 'the record names the local bookmark it was created on')
         yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'work\n')
         yield* kernel.invoke(workspacesSnapshot, { thread: 'conflicted', message: 'feature work' })
+        // A contributor's fork is a second remote whose `main` nobody tracks: it is no candidate for the base (2026-12-22, a
+        // repository with two such forks kept failing every one of these reads).
+        const origin = (yield* jj.text(['git', 'remote', 'list'], { cwd: root })).trim().replace(/^origin /u, '')
+        yield* jj.text(['git', 'remote', 'add', 'fork', origin], { cwd: root })
+        yield* jj.text(['git', 'fetch', '--remote', 'fork'], { cwd: root })
+        assert.include(yield* jj.text(['bookmark', 'list', '--all-remotes', 'main'], { cwd: root }), 'main@fork')
         // The repository's local `main` now points at several revisions, and `main@origin` still holds the landed line.
         yield* conflictMain(root, jj, false)
 

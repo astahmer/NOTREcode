@@ -5,7 +5,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import type { NotrecodeConfig } from '@notrecode/runtime/config'
 import { layerEnvSecrets, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
-import { sameAddress } from '@notrecode/runtime-contracts/servers'
+import { ServerAddress } from '@notrecode/runtime-contracts/servers'
 import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 import type { Connection } from '@notrecode/sdk/client'
 import type { ClientInfo } from '@notrecode/transport/client'
@@ -131,7 +131,7 @@ const targetFrom = Effect.fn('target from')(function* (options: {
     // `notre serve --port 0`, and telling that reader to hand-edit `server.tokens` is the one thing not to do. The
     // pairing's token stays `--server`'s to use, so this names that flag rather than reading the secret here.
     const named = options.url
-    const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => sameAddress(entry.url, named))
+    const paired = named === undefined ? undefined : (yield* serversOf(config)).find(entry => ServerAddress.same(entry.url, named))
     return yield* Effect.fail(
       cliErrors.failure(
         'this installation has no server token, so a local command cannot reach its server',

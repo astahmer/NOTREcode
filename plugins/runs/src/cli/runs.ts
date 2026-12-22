@@ -249,9 +249,13 @@ const stop = Effect.fn('runs stop')(function* (options: { readonly runId: string
   if (!accepted)
     return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
   const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with notre runs stop' })
+  // A cancel held back for a process with the run's plugins (its compensation runs there) is recorded, not applied yet.
+  const held = !RunStates.isTerminal(signalled.run.state) && (signalled.run.reason ?? '').startsWith('cancel recorded')
   yield* render(
-    { runId: detail.runId, state: signalled.run.state, stopped: true },
-    out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
+    { runId: detail.runId, state: signalled.run.state, stopped: !held },
+    out.line(
+      held ? `run ${short} is still ${signalled.run.state}, ${signalled.run.reason}` : `stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`,
+    ),
   )
 })
 

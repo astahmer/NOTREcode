@@ -208,4 +208,47 @@ describe('the fleet ledger in plugin storage (R3b)', () => {
       }),
     ),
   )
+
+  it.effect('on boot, the rows an export restored from a backup lacks are appended to it, and the next write follows them', () =>
+    onDatabase(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 22, 12))
+        const w = yield* world
+        yield* script(w.ledger)
+        const full = yield* w.fs.readFileString(w.ledgerFile)
+        // The export put back from a backup two lines long: the table still holds all six.
+        yield* w.fs.writeFileString(w.ledgerFile, `${full.split('\n').slice(0, 2).join('\n')}\n`)
+        assert.strictEqual((yield* w.mirror.compare).agree, false)
+        const reconciled = yield* w.mirror.reconcile
+        assert.strictEqual(reconciled.appended, 4)
+        assert.deepStrictEqual(reconciled.comparison, { agree: true, ordinal: null, file: null, table: null, reason: null })
+        assert.strictEqual(yield* w.fs.readFileString(w.ledgerFile), full)
+        // The import resumes on the appended lines instead of replacing the table with the shorter file.
+        assert.strictEqual((yield* w.mirror.importNow).replaced, false)
+        assert.deepStrictEqual(yield* w.ledger.enqueue('l-gamma', 'lead'), { _tag: 'Queued', seq: 3, branch: 'l-gamma' })
+        assert.deepStrictEqual(yield* w.mirror.compare, { agree: true, ordinal: null, file: null, table: null, reason: null })
+        // Agreeing already, a second boot appends nothing.
+        assert.strictEqual((yield* w.mirror.reconcile).appended, 0)
+      }),
+    ),
+  )
+
+  it.effect('on boot, an export that differs inside the shared lines is named and left as it is', () =>
+    onDatabase(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.UTC(2026, 11, 22, 12))
+        const w = yield* world
+        yield* script(w.ledger)
+        const full = yield* w.fs.readFileString(w.ledgerFile)
+        const edited = full.replace('l-beta', 'l-other')
+        yield* w.fs.writeFileString(w.ledgerFile, `${edited.split('\n').slice(0, 3).join('\n')}\n`)
+        const before = yield* w.fs.readFileString(w.ledgerFile)
+        const reconciled = yield* w.mirror.reconcile
+        assert.strictEqual(reconciled.appended, 0)
+        assert.strictEqual(reconciled.comparison.agree, false)
+        assert.strictEqual(reconciled.comparison.ordinal, 2)
+        assert.strictEqual(yield* w.fs.readFileString(w.ledgerFile), before)
+      }),
+    ),
+  )
 })

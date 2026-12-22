@@ -69,7 +69,7 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
           assert.include(tuiHelp.stdout, '--token-env')
           const tuiRefused = yield* notre(['tui', '--url', 'http://127.0.0.1:1'])
           assert.strictEqual(tuiRefused.exitCode, 2, tuiRefused.stderr)
-          assert.include(tuiRefused.stderr, 'needs a token: this installation has no pairing for that address')
+          assert.include(tuiRefused.stderr, 'is not a server this installation is paired with')
 
           // The verdict depends on the host (a pnpm older than the pin is a `fail`); what the bundle owes is a report.
           const doctor = yield* notre(['doctor', '--json'])

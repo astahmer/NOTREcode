@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { ContentHash } from '@notrecode/kernel/hash'
-import { Effect, FileSystem, Layer, Path, Ref, type Scope } from 'effect'
+import { Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { runMainIn, type Scratch, scratch } from './harness.ts'
 
@@ -132,12 +132,17 @@ const tableFile = (dirs: Scratch) =>
     return path.join(dirs.home, 'cache', 'cli-commands', `${ContentHash.short(path.resolve(dirs.project))}.json`)
   })
 
+/** The two fields of a cached table this test rewrites; the operations list is dropped on purpose. */
+const TableStamp = Schema.Struct({ format: Schema.Int, generation: Schema.String })
+
 const enqueue = (dirs: Scratch) => runMainIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'integrations.enqueue', '{"thread":"t-1"}'], env })
 
 /**
- * `ops run` reads an operation's declared server route (`cli.server`) from the command table. With no current table it
- * falls back to the shipped snapshot, which lists no plugin that is off by default (integration-queue is): "not listed"
- * there must not keep a queue mutation in a one-shot process, where the landing it forks dies with the call.
+ * `ops run` reads an operation's declared server route (`cli.server`) from the command table. A table it cannot read
+ * falls back to the shipped snapshot, which now lists the queue itself (it ships on by default), so a queue mutation
+ * still reaches the live serve without a boot; a table it can read but that is not current (a key that moved) proves
+ * nothing about an operation it does not list, so one boot writes the current table and the route is read from that.
+ * Either way the call never stays in the one-shot process, where the landing it forks dies with the call.
  */
 describe('ops run sends a declared installation route to the live serve', () => {
   live('with no table yet, integrations.enqueue reaches the serve, and the next call reads the written table without a boot', () =>
@@ -162,7 +167,7 @@ describe('ops run sends a declared installation route to the live serve', () => 
     }),
   )
 
-  live('a table of an older format: integrations.enqueue still reaches the serve, and the table is rewritten', () =>
+  live('a table of an older format: integrations.enqueue still reaches the serve, and the shipped snapshot answers it without a boot', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -173,6 +178,7 @@ describe('ops run sends a declared installation route to the live serve', () => 
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       yield* fs.writeFileString(file, JSON.stringify({ format: 10, key: 'old', generation: 'g', operations: [] }))
 
+      const before = resolutions()
       const routed = yield* enqueue(dirs)
       assert.strictEqual(routed.exitCode, 0, routed.stderr)
       assert.deepStrictEqual(
@@ -180,7 +186,32 @@ describe('ops run sends a declared installation route to the live serve', () => 
         ['/invoke/integrations.enqueue'],
         'the call ran on the serve',
       )
-      assert.notInclude(yield* fs.readFileString(file), '"format":10', 'the boot wrote the current table over the old one')
+      assert.strictEqual(resolutions() - before, 0, 'the snapshot lists the queue now, so an unreadable table boots nothing')
+      assert.include(yield* fs.readFileString(file), '"format":10', 'nothing booted, so the older table is left for the next boot')
+    }),
+  )
+
+  live('a current table that is not current for this project: the boot writes the current table over it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const dirs = yield* scratch
+      const server = yield* recordingServer
+      yield* servedHome(dirs, server.url, { queue: true })
+      const file = yield* tableFile(dirs)
+      // A boot writes this project's table (`ops exposed --refresh`); a key that moved and no operations then make it
+      // unreadable as this installation's table, which is the case a fallback to the shipped snapshot cannot answer.
+      const refreshed = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ops', 'exposed', '--refresh'], env })
+      assert.strictEqual(refreshed.exitCode, 0, refreshed.stderr)
+      const written = Schema.decodeUnknownSync(TableStamp)(JSON.parse(yield* fs.readFileString(file)))
+      yield* fs.writeFileString(file, JSON.stringify({ ...written, key: 'old', operations: [] }))
+
+      const served = (yield* server.received).length
+      const before = resolutions()
+      const routed = yield* enqueue(dirs)
+      assert.strictEqual(routed.exitCode, 0, routed.stderr)
+      assert.strictEqual((yield* server.received).length, served + 1, 'the call reached the serve, not this process')
+      assert.strictEqual(resolutions() - before, 1, 'a table that lists no such operation costs one boot')
+      assert.notInclude(yield* fs.readFileString(file), '"key":"old"', 'the boot wrote the current table over the stale key')
     }),
   )
 })

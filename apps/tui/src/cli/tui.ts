@@ -1,13 +1,14 @@
 import { Host } from '@notrecode/host'
-import { defineCliCommand } from '@notrecode/cli-plugin'
+import { cliHost, defineCliCommand } from '@notrecode/cli-plugin'
 import { Effect, Ref, Schema, Terminal } from 'effect'
 import { rawTerminal } from '../raw-terminal.ts'
 
 /**
  * `notre tui` is this package's command: the terminal UI's own manifest declares it as a `cli` row
  * (`apps/tui/package.json` `notrecode.cli`), so the app that draws the screen owns the command that opens it, and the CLI
- * carries only the generated row. What only the CLI can do — boot this installation, resolve the token of one server, find
- * the shared-server slot — comes through `CliHost` (`packages/cli-plugin/src/cli-host.ts`).
+ * carries only the generated row. What only the CLI can do — boot this installation, say whose server one `--url` address
+ * is, resolve the token of one server, find the shared-server slot — comes through `CliHost`
+ * (`packages/cli-plugin/src/cli-host.ts`).
  *
  * This module is the row and the frame: it paints what the last session left, and only then loads the client that runs the
  * loop (`./thin-tui.ts`, `./in-process.ts`). Those reach the TUI's runtime, its kernel connection and its hot source, so a
@@ -52,12 +53,15 @@ export const tuiCommand = Effect.fn('tui command')(function* (options: TuiOption
   )
   // Once the loop runs it leaves the alternate screen itself; leaving it twice would move the cursor back over the hint.
   const loopOwnsScreen = yield* Ref.make(false)
+  const url = options.url
   const rest = Effect.gen(function* () {
+    // A credential travels only to this installation's own server or one `notre servers add` paired: the host answers which
+    // an address is, and refuses any other with the one message that pairs it — before either path below calls it.
+    if (url !== undefined) yield* Effect.flatMap(cliHost, host => host.serverAddress({ url }))
     const thinModule = yield* Effect.promise(() => import('./thin-tui.ts'))
     const inProcess = yield* Effect.promise(() => import('./in-process.ts'))
     // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process. Without
     // `--url` the loop starts before the shared server or the kernel answers (`runLocalTui`).
-    const url = options.url
     const thin =
       options.hot === true
         ? false
@@ -92,7 +96,8 @@ export const tui = defineCliCommand({
   flags: Schema.Struct({
     url: Schema.optionalKey(
       Schema.String.annotate({
-        description: 'Drive a server started with `notre serve` instead of this installation; a server `notre servers add` paired supplies its own token.',
+        description:
+          "Drive a server started with `notre serve` instead of this installation: this machine's own, or one `notre servers add` paired, which supplies its own token; any other address is refused before it is called.",
       }),
     ),
     tokenEnv: Schema.optionalKey(Schema.String.annotate({ description: 'The environment variable holding the server token (default NOTRECODE_TOKEN).' })),

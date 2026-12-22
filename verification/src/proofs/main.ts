@@ -445,12 +445,18 @@ const program = Effect.gen(function* () {
         )
         if (web) {
           const discovered = yield* discoverTargets(state)
-          const unknown = [...parsed.groups].filter(group => !discovered.some(target => ProofPlans.groupOf(target) === group))
-          if (unknown.length > 0)
+          const undrawn = ProofPlans.undrawnGroups({ existing: existing.targets, discovered, groups: parsed.groups })
+          if (undrawn.unknown.length > 0)
             return yield* new ProofsFailed({
-              message: `${unknown.join(', ')} names no panel or Settings section this instance draws`,
+              message: `${undrawn.unknown.join(', ')} names no panel or Settings section this instance draws`,
               hint: 'Run `node --run captures:check` for the groups it names, or `node --run proofs:generate -- --list`.',
             })
+          if (undrawn.retired.length > 0) {
+            const pictures = ProofPlans.retiredCaptures({ existing: existing.targets, discovered, retired: undrawn.retired })
+            yield* Effect.forEach(pictures, file => fs.remove(path.join(root, file), { force: true }), { discard: true })
+            yield* CaptureFreshness.forget({ root, kind: 'panel', plugins: undrawn.retired.map(group => group.replace(/^panel:/u, '')) })
+            yield* Console.log(`retired ${undrawn.retired.join(', ')}: this instance draws none of their targets (${pictures.length} picture(s) removed)`)
+          }
           targets = parsed.groups.size === 0 ? discovered : ProofPlans.targetsWith({ existing: existing.targets, discovered, groups: parsed.groups })
         }
         const plan = planWith(targets)

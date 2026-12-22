@@ -134,7 +134,9 @@
     "verification": {
       // The repository-wide experiments live inside this package now: each script runs by path
       // (`node verification/bench/<experiment>/<script>.ts`), and `.generated/decoders.js` only exists after a run.
-      "entry": ["bench/*/*.ts", "bench/*/*/*.ts", "bench/*/entries/*.{ts,mjs}", "bench/unit-speed/queue/imbalance.mjs"],
+      // `src/scratch/watch.ts` is the watchdog `up` starts beside the dev entry: instance.ts builds its command line, so
+      // no module imports it.
+      "entry": ["bench/*/*.ts", "bench/*/*/*.ts", "bench/*/entries/*.{ts,mjs}", "bench/unit-speed/queue/imbalance.mjs", "src/scratch/watch.ts"],
       // The hard-task fixtures are data a verifier reads, not modules anything imports.
       // The unit-speed boot config is loaded by `--config` and its default export is what vitest reads, not a module API.
       "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts"],

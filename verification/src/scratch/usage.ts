@@ -29,7 +29,9 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            start one; prints its --dir and URL (state in <dir>/state.json, mode 600).
                                            Reaps abandoned instances first (see gc). The owner is --owner, else the nearest
                                            caller that is not a \`sh -c\` wrapper or a script runner (your agent or shell);
-                                           the lease (default 60 min) is renewed by every command that names --dir
+                                           the lease (default 2 h) is renewed by every command that names --dir, and a
+                                           watchdog in the instance's process group stops it once the owner is gone or
+                                           the lease runs out (watch.log says which)
   renew --dir <dir>                        renew the lease without doing anything else (a long browser session)
   gc [--dry-run] [--tmp <dir>]             stop and delete every scratch instance whose owner process is gone or whose
                                            lease expired: exactly its recorded process group, through \`down\`

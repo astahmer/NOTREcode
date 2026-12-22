@@ -89,6 +89,17 @@ export interface LedgerMirror {
   readonly events: Effect.Effect<MirrorEvents, LandingQueueUnavailable>
   readonly rows: Effect.Effect<ReadonlyArray<MirrorRow>, LandingQueueUnavailable>
   readonly compare: Effect.Effect<LedgerComparison, LandingQueueUnavailable>
+  /**
+   * R3b-2's boot step, before the server consumes: the table is the source of truth, so rows the export lacks past its
+   * end are appended to `ledger.tsv`. Run before any import, which would otherwise read the shorter file as a rotation.
+   */
+  readonly reconcile: Effect.Effect<LedgerReconcile, LandingQueueUnavailable>
+}
+
+/** What the boot reconcile did: the lines it appended, and the comparison after them. */
+interface LedgerReconcile {
+  readonly appended: number
+  readonly comparison: LedgerComparison
 }
 
 const MirrorRowView = Schema.Struct({
@@ -401,11 +412,16 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
    * with both sides, so a mismatch names itself instead of hiding behind a count.
    */
   const compareRead = Effect.fn('fleet ledger mirror compare')(function* () {
-    const found = yield* rows()
     const text = yield* fs.readFileString(input.ledger).pipe(Effect.option)
     if (Option.isNone(text))
       return { agree: false, ordinal: null, file: null, table: null, reason: `the ledger ${input.ledger} could not be read` } satisfies LedgerComparison
-    const lines = completeLines(text.value)
+
+    return yield* compareText(text.value)
+  })
+
+  const compareText = Effect.fn('fleet ledger mirror compare text')(function* (text: string) {
+    const found = yield* rows()
+    const lines = completeLines(text)
     const parsed = LandingQueueFiles.parseLedgerReport(lines.length === 0 ? '' : `${lines.join('\n')}\n`)
     const file: ReadonlyArray<MirrorRow> = parsed.lines.map(line => ({
       ordinal: line.ordinal,
@@ -429,5 +445,38 @@ export const makeLedgerMirror = Effect.fn('fleet ledger mirror open')(function* 
     return { agree: false, ordinal: found[shared]?.ordinal ?? null, file: null, table: found[shared] ?? null, reason: null } satisfies LedgerComparison
   })
 
-  return { importNow, write, events, rows: rows(), compare: compareRead() } satisfies LedgerMirror
+  /**
+   * The table ahead of the export (the file restored from a backup, or cut short): the rows past the file's last line are
+   * appended in ordinal order and the cursor moves to them, so the import that follows resumes instead of replacing the
+   * table with the shorter file. It appends only when the shared lines agree, the missing rows follow the file's last
+   * line with no gap, and the file ends on a newline; anything else changes nothing and the comparison names it.
+   */
+  const reconcilePass = Effect.fn('fleet ledger mirror reconcile')(function* () {
+    const text = yield* fs
+      .readFileString(input.ledger)
+      .pipe(
+        Effect.catchTag('PlatformError', error =>
+          error.reason._tag === 'NotFound' ? Effect.succeed('') : Effect.fail(storageFailure(`read ${input.ledger}`)(error)),
+        ),
+      )
+    const before = yield* compareText(text)
+    const lines = completeLines(text).length
+    const missing = (yield* rows()).filter(row => row.ordinal > lines)
+    const contiguous = missing.every((row, index) => row.ordinal === lines + index + 1)
+    const clean = text === '' || text.endsWith('\n')
+    if (before.agree || before.file !== null || missing.length === 0 || !contiguous || !clean)
+      return { appended: 0, comparison: before } satisfies LedgerReconcile
+    const appended = missing.map(row => StoreModel.ledgerLine({ seq: row.seq, at: row.time, branch: row.bookmark, state: row.state, detail: row.detail }))
+    yield* fs.writeFileString(input.ledger, appended.join(''), { flag: 'a' }).pipe(Effect.mapError(storageFailure(`append to ${input.ledger}`)))
+    const info = yield* fs.stat(input.ledger).pipe(Effect.mapError(storageFailure(`read ${input.ledger} back`)))
+    const last = missing.at(-1)
+    if (last !== undefined) yield* writeCursor({ lines: last.ordinal, hash: hashOf((appended.at(-1) ?? '').slice(0, -1)), stamp: stampOf(info) })
+    const after = yield* fs.readFileString(input.ledger).pipe(Effect.mapError(storageFailure(`read ${input.ledger} back`)))
+
+    return { appended: appended.length, comparison: yield* compareText(after) } satisfies LedgerReconcile
+  })
+
+  const reconcile = importing.withPermits(1)(reconcilePass())
+
+  return { importNow, write, events, rows: rows(), compare: compareRead(), reconcile } satisfies LedgerMirror
 })

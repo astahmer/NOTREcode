@@ -30,13 +30,13 @@ const green = (label: string) => `console.log(${JSON.stringify(label)})\n`
 const red = (label: string, code: number) =>
   `console.error(${JSON.stringify(label)})\nconsole.error('a second line the summary does not repeat')\nprocess.exitCode = ${code}\n`
 
-type StepName = 'typecheck' | 'lint:changed' | 'test:select'
+type StepName = 'typecheck' | 'lint:changed' | 'test:select' | 'test:remote'
 
 /**
  * A scratch jj workspace whose three steps are fixture scripts, and the tool run inside it: `jj root` is what tells the
  * tool where the workspace's `package.json` is, so the fixture is a real jj workspace and not just a directory.
  */
-const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, string>>> }) =>
+const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, string>>>; readonly workers?: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -44,7 +44,13 @@ const scratch = (input: { readonly steps: Readonly<Partial<Record<StepName, stri
     // jj reads `JJ_CONFIG` in place of the user's own files: a scratch workspace never needs this machine's identity.
     const config = path.join(root, 'jj-config.toml')
     yield* fs.writeFileString(config, 'user.name = "Check Changed"\nuser.email = "check-changed@example.invalid"\n')
-    const env = { JJ_CONFIG: config }
+    // `NOTRECODE_HOME` is a scratch installation: the tool must read the worker list from it, never this machine's own.
+    const home = path.join(root, 'installation')
+    yield* fs.makeDirectory(home, { recursive: true })
+    if (input.workers === true) yield* fs.writeFileString(path.join(home, 'test-workers.json'), '{"workers":[{"name":"w","ssh":"w"}]}\n')
+    // `CI` is the local-run opt-in (`Orchestrator.allowsLocal`), and a fleet worker exports it: a fixture that decided the
+    // typecheck step's home must say it is not CI, or the case would only prove what the worker's shell exported.
+    const env = { JJ_CONFIG: config, NOTRECODE_HOME: home, CI: '' }
     const jj = (args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const result = yield* Gates.runCommand({ command: 'jj', args, cwd: root, env, timeout: '20 seconds' })
@@ -90,6 +96,7 @@ it('runs typecheck, then lint on the change, then the tests a change selects, in
       changed: [],
       vitest: '/repo/node_modules/.bin/vitest',
       base: 'abc123',
+      fleet: false,
     }),
   ).toEqual([
     { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
@@ -105,6 +112,7 @@ it('falls back to vitest over the changed paths when the package declares no `te
       changed: ['packages/x/src/a.ts', 'plugins/y/b.ts'],
       vitest: '/repo/node_modules/.bin/vitest',
       base: '@-',
+      fleet: false,
     }),
   ).toEqual([
     { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
@@ -119,8 +127,21 @@ it('skips the fallback when there is no changed path to select a test from', () 
     changed: [],
     vitest: '/repo/node_modules/.bin/vitest',
     base: '@-',
+    fleet: false,
   })
   expect(steps[2]).toEqual({ name: 'tests', command: [], skip: 'nothing changed, so nothing to select tests from' })
+})
+
+it('sends the typecheck step to the fleet on a machine that sends its checks to the fleet, and never calls it skipped', () => {
+  const steps = Check.steps({
+    scripts: { typecheck: 'node t.ts', 'lint:changed': 'node l.ts', 'test:select': 'node s.ts' },
+    changed: [],
+    vitest: '/repo/node_modules/.bin/vitest',
+    base: 'abc123',
+    fleet: true,
+  })
+  expect(steps[0]).toEqual({ name: 'typecheck', command: ['node', '--run', 'test:remote', '--', 'typecheck'] })
+  expect(steps).toHaveLength(3)
 })
 
 it.live(
@@ -208,6 +229,9 @@ const stacked = Effect.gen(function* () {
   yield* fs.writeFileString(config, 'user.name = "Check Changed"\nuser.email = "check-changed@example.invalid"\n')
   const env = {
     JJ_CONFIG: config,
+    // A scratch installation with no worker list: this machine's own fleet config never decides what the tool runs.
+    NOTRECODE_HOME: path.join(dir, 'installation'),
+    CI: '',
     GIT_AUTHOR_NAME: 'Check Changed',
     GIT_AUTHOR_EMAIL: 'check-changed@example.invalid',
     GIT_COMMITTER_NAME: 'Check Changed',
@@ -271,6 +295,28 @@ it.live(
       const result = yield* run('--working-copy')
       expect(result.stdout).toContain('lint --base @-')
       expect(result.stdout).toContain('skip tests: nothing changed, so nothing to select tests from')
+      expect(result.code, result.stderr).toBe(0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  'runs the fleet typecheck step, not a local one, on a machine whose worker list is configured',
+  () =>
+    Effect.gen(function* () {
+      const { run } = yield* scratch({
+        steps: {
+          typecheck: green('ran the local typecheck'),
+          'test:remote': green('ran test:remote'),
+          'lint:changed': green('ran lint:changed'),
+          'test:select': green('ran test:select'),
+        },
+        workers: true,
+      })
+      const result = yield* run()
+      expect(result.stdout).toContain('ran test:remote')
+      expect(result.stdout).not.toContain('ran the local typecheck')
+      expect(result.stdout).toMatch(/ok typecheck \d+\.\d s/u)
       expect(result.code, result.stderr).toBe(0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,

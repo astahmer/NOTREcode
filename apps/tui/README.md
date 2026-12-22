@@ -10,6 +10,8 @@ node apps/tui/src/main.ts --help
 
 `notre tui` is the intended entry (the CLI wires it; see "Hook for `notre tui`" below). Flags: `--url`, `--token-env NAME` (default `NOTRECODE_TOKEN`; a token is never taken from argv, so `ps` never shows it), `--home`, `--project`, `--color auto|truecolor|256|16|none`, `--mouse` / `--no-mouse` (default: the `tui.mouse` setting, on), `--measure`.
 
+`notre tui --url` drives one of two servers and refuses every other address before it calls it: this machine's own (a loopback address on the port this installation serves, or the address a `notre serve --port 0` recorded), or a server `notre servers add` paired, whose stored token it uses. The refusal names the address, says it is not paired and prints the `notre servers add <name> <url> --code <code>` that pairs it; no token is printed for an address that is not one of those, and an address that is no URL gets its own message with an example. Proof: [../cli/test/tui-url-paired.test.ts](../cli/test/tui-url-paired.test.ts).
+
 Recorded output: [artifacts/](artifacts/) (`*.txt` plain frames, `*.ansi` the truecolor bytes, `cat` them in a terminal), refreshed with `NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/tui/test/flows.test.ts`. Screens at fixed sizes: [test/\_\_screens\_\_/](test/__screens__/).
 
 ```
@@ -230,8 +232,8 @@ This app owns `notre tui`: its manifest (`package.json` `notrecode.cli`) declare
 is the module it loads — the row and the frame, which paints what the last session left and only then loads
 [src/cli/thin-tui.ts](src/cli/thin-tui.ts) (the thin client) and [src/cli/in-process.ts](src/cli/in-process.ts) (the
 in-process boot, `--url` and the hot source) — and the CLI carries only
-the generated row, and provides what only it can do (boot the installation, the token of one server, the shared-server
-slot) through `CliHost` (`packages/cli-plugin/src/cli-host.ts`). `cli.defaultInterface: tui` makes bare `notre` open the
+the generated row, and provides what only it can do (boot the installation, whose server one `--url` address is, the token
+of one server, the shared-server slot) through `CliHost` (`packages/cli-plugin/src/cli-host.ts`). `cli.defaultInterface: tui` makes bare `notre` open the
 same command with no flags. The command runs:
 
 ```ts

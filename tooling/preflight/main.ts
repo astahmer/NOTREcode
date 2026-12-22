@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Console, Effect, Runtime, Schema } from 'effect'
+import { Array, Console, Effect, Path, Runtime, Schema } from 'effect'
 import { LintAll, type StepOutcome } from '../lint-all/main.ts'
+import { Orchestrator } from '../test-remote/orchestrator.ts'
 import { preflightSteps } from './steps.ts'
 
 /**
@@ -15,6 +16,11 @@ import { preflightSteps } from './steps.ts'
  *
  * The verdict follows the gate: fmt, regen and map are regenerated and committed by the lander (land-git.sh derived_fix),
  * and so is a features red beside one of them, so they are reported as `lander fixes` and never fail the preflight.
+ *
+ * Its typecheck step is this machine's (`stepsFor`): the fleet's whole-repository check where the machine sends its checks
+ * to the fleet, the local affected check everywhere else. A preflight started by `node --run test:remote -- preflight`
+ * runs ON a worker, where no worker list is configured and CI is set: it checks its own tree and never hands the step to
+ * another host.
  */
 
 const generators = new Set(['fmt', 'regen', 'map'])
@@ -59,7 +65,13 @@ const report = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<string> => 
   return [...lines, `${failing}${repaired}`]
 }
 
-export const Preflight = { steps: preflightSteps, judge, report, excerpt }
+/**
+ * The steps this machine runs: the same eight in the same order, with the typecheck command `Orchestrator.typecheckStep`
+ * picks (the one `node --run check` runs there too), so the two runners cannot drift into different homes.
+ */
+const stepsFor = (fleet: boolean) => preflightSteps.map(step => (step.name === 'typecheck' ? { ...step, command: Orchestrator.typecheckStep(fleet) } : step))
+
+export const Preflight = { steps: preflightSteps, stepsFor, judge, report, excerpt }
 
 class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { message: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
@@ -67,7 +79,9 @@ class PreflightRed extends Schema.TaggedError<PreflightRed>()('PreflightRed', { 
 }
 
 const program = Effect.gen(function* () {
-  const outcomes = yield* LintAll.runAll({ steps: preflightSteps, concurrency: 3 })
+  const path = yield* Path.Path
+  const steps = stepsFor(yield* Orchestrator.typechecksOnFleet(path.resolve(import.meta.dirname, '..', '..')))
+  const outcomes = yield* LintAll.runAll({ steps, concurrency: 3 })
   for (const outcome of outcomes) {
     if (outcome.code === 0) continue
     yield* Console.error(`== ${outcome.name} (exit ${outcome.code})\n${excerpt(`${outcome.stdout}\n${outcome.stderr}`)}`)

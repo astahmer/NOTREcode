@@ -143,8 +143,20 @@ const stamp = Effect.fn('capture freshness stamp')(function* (options: {
   }
 })
 
+/** Removes the stamps of groups whose pictures were deleted, so `captures:check` stops naming them. */
+const forget = Effect.fn('capture freshness forget')(function* (options: {
+  readonly root: string
+  readonly kind: Kind
+  readonly plugins: ReadonlyArray<string>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  for (const plugin of new Set(options.plugins)) yield* fs.remove(path.join(options.root, stampsDir, stampFileOf(`${options.kind}:${plugin}`)), { force: true })
+})
+
 export class CaptureFreshness {
   static readonly stampsDir = stampsDir
   static readonly stale = stale
   static readonly stamp = stamp
+  static readonly forget = forget
 }

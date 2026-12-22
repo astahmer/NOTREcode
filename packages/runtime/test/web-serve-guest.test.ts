@@ -6,7 +6,6 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsShare } from '@notrecode/members/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
-import { approvalsPlugin } from '@notrecode/tools-core'
 import { connect } from '@notrecode/transport/client'
 import { webGuestLogin, webLogin, webRedeem } from '@notrecode/web-auth/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Result, Schema } from 'effect'
@@ -301,11 +300,11 @@ describe('a browser guest on a real notre serve', () => {
             ] as const)
               assert.strictEqual(answer.status, 403, `${name} over an ordinary browser token: ${answer.body}`)
           }).pipe(
-            // The built-in approval policy, so both ids exist in this boot's registry: the mount is not what is missing.
+            // The approval policy is part of the boot: the landing queue ships on by default and requires `workspace`,
+            // which requires `tools`, whose entry contributes the `approvals` plugin. Mounting `approvalsPlugin()` here
+            // again would be two implementations of `approvals.getMode` (`ImplConflict`), not a stronger test.
             Effect.provide(
-              server({ project: null, pluginLoad: 'off', plugins: [approvalsPlugin()] }).pipe(
-                Layer.provide(environment({ NOTRECODE_HOME: dirs.home, NOTRECODE_SECRET_ALICE: aliceToken })),
-              ),
+              server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home, NOTRECODE_SECRET_ALICE: aliceToken }))),
             ),
           )
         }).pipe(Effect.scoped),

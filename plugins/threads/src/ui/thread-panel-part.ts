@@ -1046,6 +1046,11 @@ const styles = {
     flexDirection: 'column-reverse',
     minHeight: 0,
     overflowY: 'auto',
+    // A conversation never pans sideways at any width: a row wider than the column scrolls inside its own frame (a
+    // table, a code block, a diff), so no row — a plugin's card included — shifts the whole timeline. `clip` rather
+    // than `hidden`, which computes to `auto` on the other axis and let a wide row drag the timeline with it: the
+    // timeline is not a horizontal scroller at all, so there is no `scrollLeft` to reach and nothing to pan.
+    overflowX: 'clip',
     overscrollBehavior: 'contain',
     // Short content sits at the top through an auto margin, not `justify-content: flex-end`: that one sends a long
     // timeline's overflow past the bottom edge, where it cannot be scrolled to (the approval card ended under the composer).
@@ -1058,8 +1063,6 @@ const styles = {
     // on a phone, measured at 390 × 844): the newest turn's text ends just above the tray, not behind it or far above it.
     'body:has([data-part="context-sheet"]) &': { $raw: { paddingBottom: 'max(0px, calc(50dvh - 240px))' } },
     'body:has([data-part="context-sheet"][data-tall]) &': { $raw: { paddingBottom: 'max(0px, calc(92dvh - 240px))' } },
-    // A phone never pans the conversation sideways: a long unbroken line wraps.
-    phoneLayout: { overflowX: 'hidden' },
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75 }),
   composerColumn: css.class(columnBase, {

@@ -10,7 +10,7 @@ import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
-import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
@@ -26,7 +26,7 @@ import { makeLandingVerdicts } from './landing-verdicts.ts'
  * and the R5b affinity. Every host is reached over ssh with the queue's options; nothing runs a gate on this host.
  */
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 
 const sshOptions = ['-n', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3']
 
@@ -154,6 +154,69 @@ class DriftRules {
     }
 
     return { reasons, main, stale: code === 3, log, broken: code !== 0 && code !== 3 }
+  }
+}
+
+/**
+ * The consumer lock's reader on this host: `landq.sh status` and `unlock`, and the `landing.unlock` operation. It asks
+ * `kill -0` here, or over ssh for an owner on another host.
+ */
+export class ConsumerLockStatus {
+  static readonly of = Effect.fn('landing consumer lock open')(function* (config: QueueConfig, hostname: string) {
+    const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()
+
+    return yield* makeLandingStatus({
+      directory: config.directory,
+      landers: config.landers.join(' '),
+      lanes: config.limits.lanes,
+      limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected },
+      probes: {
+        localHost: hostname,
+        alive: (host, pid) =>
+          Effect.provideContext(
+            Effect.map(
+              host === hostname
+                ? capture('kill', ['-0', pid])
+                : capture('ssh', ['-n', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', host, `kill -0 ${pid}`]),
+              answer => answer.ok,
+            ),
+            context,
+          ),
+      },
+    })
+  })
+}
+
+/** Whether a take-over may signal the old consumer lease's owner on this host. */
+class OwnerSignal {
+  /** `ps -o etime=` (`[[dd-]hh:]mm:ss`) in seconds; none when it reads otherwise. */
+  static elapsed(text: string) {
+    const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/u.exec(text.trim())
+    if (match === null) return Option.none<number>()
+    const [, days = '0', hours = '0', minutes = '0', secs = '0'] = match
+
+    return Option.some(((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(secs))
+  }
+
+  /**
+   * Why the owner (`<pid> <host> <claimed epoch> <kind>`) is left alone, none when it may be signalled: only a `landq run`
+   * owner whose process (`ps -o etime=,command=`) is still `landing-ledger-main.ts … run --pid <pid>` and started before
+   * it claimed the lease (a minute of slack for the launcher's own start).
+   */
+  static refusal(input: { readonly owner: string; readonly ps: string; readonly now: number }) {
+    const [pid = '', , claimed = '', ...kind] = input.owner.trim().split(' ')
+    if (kind.join(' ') !== 'landq run') return Option.some(`the lease names a ${kind.join(' ') || 'consumer of no kind'}, never signalled`)
+    const line = input.ps.trim().split('\n').at(-1)?.trim() ?? ''
+    if (line === '') return Option.some('no such process')
+    const at = line.indexOf(' ')
+    const command = line.slice(at + 1)
+    if (!command.includes('landing-ledger-main.ts') || !new RegExp(`\\brun --pid ${pid}\\b`, 'u').test(command))
+      return Option.some('the pid now runs another command')
+    const elapsed = OwnerSignal.elapsed(line.slice(0, at))
+    if (Option.isNone(elapsed) || !/^\d+$/u.test(claimed) || input.now - elapsed.value > Number(claimed) + 60)
+      return Option.some('the pid started after the lease was claimed')
+
+    return Option.none<string>()
   }
 }
 
@@ -644,7 +707,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }).pipe(Effect.ignore)
 
   /** `lane_land`: the batch on its lander, its verdicts recorded, then the post-record steps on the gate's output. */
-  const lane: ConsumerPorts['lane'] = (number, lander, mode, lines) =>
+  const laneOf = (number: number, lander: string) =>
     local(
       Effect.gen(function* () {
         const host = hostOf(lander)
@@ -694,7 +757,22 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             jjRepo: Option.getOrElse(config.deleteLandedJj, () => ''),
           })),
         })
-        const trailer = yield* landing.land(mode, lines)
+
+        return landing
+      }),
+    )
+
+  const landOn = (
+    number: number,
+    lander: string,
+    mode: 'selected' | 'alone',
+    lines: ReadonlyArray<{ readonly seq: number; readonly branch: string }>,
+    attach: Option.Option<{ readonly token: string; readonly startedAt: number }>,
+  ) =>
+    local(
+      Effect.gen(function* () {
+        const landing = yield* laneOf(number, lander)
+        const trailer = yield* landing.land(mode, lines, attach)
         if (Option.isSome(trailer)) {
           yield* afterRecord(lander, yield* read(trailer.value))
           yield* fs.remove(trailer.value, { force: true }).pipe(Effect.ignore)
@@ -703,47 +781,39 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }).pipe(Effect.catchCause(cause => log(`WARNING landq: lane ${String(number)} on ${lander} stopped: ${String(cause)}`))),
     )
 
+  const lane: ConsumerPorts['lane'] = (number, lander, mode, lines) => landOn(number, lander, mode, lines, Option.none())
+  // The mode only shapes a launch; a re-attached gate was launched already.
+  const attach: ConsumerPorts['attach'] = (number, lander, lines, gate) => landOn(number, lander, 'selected', lines, Option.some(gate))
+  const probeGate: ConsumerPorts['probeGate'] = (lander, token) =>
+    local(Effect.flatMap(laneOf(0, lander), landing => landing.probe(token))).pipe(Effect.orElseSucceed(() => 'unknown' as const))
+
   /**
-   * A take-over's old owner: on each lane's lander, every process whose gate token names its pid (`<start>-<pid>-<lane>-<seq>`)
+   * A take-over's old owner: on each lane's lander, every detached gate whose token names its pid (`<start>-<pid>-<lane>-<seq>`, found by its pid file)
    * is stopped, then the owner and its ssh children here when it still runs with a stale heartbeat.
    * 2026-12-21: the old consumer kept gating on both landers after its lines were requeued to the new one.
    */
-  const stopOwner = Effect.fn('landing stop owner')(function* (owner: string) {
+  const stopOwner = Effect.fn('landing stop owner')(function* (owner: string, keep: ReadonlyArray<string>) {
     const [pid = '', host = ''] = owner.split(' ')
     if (!/^\d+$/u.test(pid)) return
-    // The token lives in each gate process's environment, not its argv: /proc on Linux, `ps eww` on macOS.
-    const token = `LANDQ_TOKEN=[0-9]*-${pid}-`
-    const kill = `if [ -d /proc/self ]; then pids=$(grep -l '${token}' /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); else pids=$(ps eww -axo pid=,command= | grep '${token}' | awk '{print $1}'); fi; [ -n "$pids" ] && kill $pids 2>/dev/null; true`
     for (let n = 1; n <= config.limits.lanes; n++) {
       const [lander = ''] = (yield* read(queueFile(`lane${String(n)}`))).split('\t')
       const name = lander.trim()
-      if (name === '' || name === 'idle') continue
-      yield* remote(name, kill).pipe(Effect.ignore)
+      if (name === '' || name === 'idle' || keep.includes(name)) continue
+      // Its detached gates, by the pid files whose token names it; no process's environment is read.
+      yield* Effect.flatMap(laneOf(n, name), landing => landing.stopOwnedBy(pid)).pipe(Effect.ignore)
       yield* log(`=== take-over: stopped the gates pid ${pid} on ${host} left on ${name} (lane ${String(n)})`)
     }
     if (host !== input.hostname) return
+    // Only a `landq.sh run` owner is signalled, and only while that pid is still the consumer the lease names: a server
+    // owner is `notre serve` with every agent it runs, and a pid read after a reboot may be anyone's.
+    const seen = yield* local(capture('ps', ['-o', 'etime=,command=', '-p', pid]))
+    const refusal = OwnerSignal.refusal({ owner, ps: seen.ok ? seen.output : '', now: yield* seconds })
+    if (Option.isSome(refusal)) return yield* log(`=== take-over: left pid ${pid} on ${host} alone: ${refusal.value}`)
     yield* local(capture('pkill', ['-TERM', '-P', pid])).pipe(Effect.ignore)
     yield* local(capture('kill', ['-TERM', pid])).pipe(Effect.ignore)
   })
 
-  const status = yield* makeLandingStatus({
-    directory: config.directory,
-    landers: config.landers.join(' '),
-    lanes: config.limits.lanes,
-    limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected },
-    probes: {
-      localHost: input.hostname,
-      alive: (host, pid) =>
-        local(
-          Effect.map(
-            host === input.hostname
-              ? capture('kill', ['-0', pid])
-              : capture('ssh', ['-n', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', host, `kill -0 ${pid}`]),
-            answer => answer.ok,
-          ),
-        ),
-    },
-  })
+  const status = yield* local(ConsumerLockStatus.of(config, input.hostname))
 
   /** `import_legacy`: each line people and fleet scripts still append to land-remote.txt is an enqueue. */
   const importLegacy = Effect.gen(function* () {
@@ -915,7 +985,9 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     lineFiles: (host, branch) => local(lanes.lineFiles(host, branch).pipe(Effect.orElseSucceed(() => Option.none<string>()))),
     probeBad,
     ownerAlive: () => local(Effect.flatMap(status.owner, status.alive)).pipe(Effect.orElseSucceed(() => false)),
-    stopOwner: owner => stopOwner(owner),
+    stopOwner: (owner, keep) => stopOwner(owner, keep),
+    probeGate,
+    attach,
     importLegacy: local(importLegacy),
     tick: local(tick),
     expire: local(

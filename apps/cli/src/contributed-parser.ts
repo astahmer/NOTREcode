@@ -83,7 +83,18 @@ export const parserFor = (syntax: CliSyntax) => {
   const flags = fieldsOf(syntax.flags)
   const env = syntax.env ?? {}
   const aliases = syntax.flagAliases ?? {}
+  const aliasesOf = (field: FieldSpec) => aliases[field.key.join('.')] ?? []
   return {
+    /** The flags a word follows: every one but the booleans, whose neighbour is a flag of its own (`--yes -q`). */
+    values: new Set(flags.filter(field => field.type !== 'boolean').map(field => field.flag)),
+    /**
+     * Every word this command answers to as a flag: each `--name` and its `--no-` form (a boolean reads both), and each
+     * alias — one letter is `-f`, a whole word is `--word`. A word this says is a flag is never taken as another flag's
+     * value, so `notre x --title --dry-run` stays the usage error it was.
+     */
+    declared: new Set(
+      flags.flatMap(field => [`--${field.flag}`, `--no-${field.flag}`, ...aliasesOf(field).map(alias => (alias.length === 1 ? `-${alias}` : `--${alias}`))]),
+    ),
     // An argument's environment fallback is declared per Schema field name; a field the row does not name has none.
     args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field, env[field.key.join('.')])])),
     // A flag's short spellings too: `{ follow: ['f'] }` makes `-f` the flag, as a hand-written `Flag.withAlias` did.

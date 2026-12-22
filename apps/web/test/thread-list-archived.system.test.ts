@@ -85,11 +85,14 @@ describe('the thread list archived view', () => {
           const actions = rowOf(page, 'Archived thread').locator('[data-row-actions]')
           yield* pressActions(rowOf(page, 'Archived thread'))
           yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
-          assert.strictEqual(
-            yield* count(page, '#thread-row-menu [role="menuitem"]:visible'),
-            6,
-            'Restore, Purge…, Rename, Show in thread panel, Copy thread link and More',
+          // Plugins add their own entries (`MenuItem` on `thread.row`, code-viewer's Open changes in viewer): only the list's are named.
+          const offered = yield* Effect.promise(() =>
+            page.locator('#thread-row-menu [role="menuitem"]:visible').evaluateAll(items => items.map(item => item.getAttribute('data-row-menu-item'))),
           )
+          for (const own of ['restore', 'purge', 'rename', 'side', 'copy-link', 'more'])
+            assert.include(offered, own, 'Restore, Purge…, Rename, Show in thread panel, Copy thread link and More')
+          for (const refused of ['archive', 'pin', 'unpin', 'done', 'undone', 'snooze'])
+            assert.notInclude(offered, refused, 'an archived row has no marks and no Archive')
           // The menu floats against the row's `⋯`: placed once its anchor is measured, a frame after it opened.
           yield* Effect.promise(() =>
             page.waitForFunction(() => document.getElementById('thread-row-menu')?.parentElement?.style.getPropertyValue('--anchor-width') === '28px', null, {

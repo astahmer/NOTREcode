@@ -1,9 +1,9 @@
-import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
-import type { LedgerRow, makeLandingLedger } from './landing-ledger.ts'
+import type { HostLedger, LedgerRow } from './landing-ledger.ts'
 import type { makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -18,7 +18,7 @@ import { WorkStamp } from './work-stamp.ts'
  * output's copy is left in a trailer file for the shell's post-record steps (hooks, mirror) until S9 moves them.
  */
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 type Pusher = Effect.Success<ReturnType<typeof makeLandingPush>>
 type Verdicts = ReturnType<typeof makeLandingVerdicts>
 
@@ -82,6 +82,8 @@ interface LaneInput {
    * local bookmarks of the line go too (`delete_landed_jj`, empty for none).
    */
   readonly deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }>
+  /** The ssh client a remote lander is reached through; `ssh` unless a test passes a stand-in that drops the session. */
+  readonly ssh?: string | undefined
 }
 
 /** The lane's text rules. */
@@ -202,6 +204,98 @@ export class LaneGate {
     return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || line.startsWith('GATE_RECORD ')).length
   }
 
+  /**
+   * Where a gate's detached run keeps its output, exit code and pid on the lander: beside the gates folder (land-git
+   * empties that one), named by the gate's token. A consumer that restarted finds there the gate its predecessor started
+   * (orchestrator, 2026-12-22: a server restart is normal, the consumer re-attaches instead of requeueing).
+   */
+  static attachBase(gates: string, token: string) {
+    return gates === '' ? `"$HOME/.landq-attach/${token}"` : `'${gates.replace(/\/+$/u, '')}-attach/${token}'`
+  }
+
+  /**
+   * Starts the gate detached from this ssh session: it outlives the consumer, and writes `<base>.rc` when it ends. `set -m`
+   * gives it its own process group, so the end of the launching shell's group (a spawner's kill on scope close, an ssh
+   * hang-up) does not end the gate; `setsid` is not on macOS landers.
+   */
+  static launch(base: string, command: string) {
+    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" && { nohup bash -c 'bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & echo $! >"$b.pid"; }`
+  }
+
+  /**
+   * Follows a detached gate's output until it ends and exits with the gate's code; 254 when the lander says the gate is
+   * gone (no pid file, or its process died without an exit code).
+   */
+  static watch(base: string) {
+    return `${LaneGate.owned(base)}; [ -n "$p" ] || [ -f "$b.rc" ] || exit 254; tail -n +1 -f "$b.out" 2>/dev/null & t=$!; while [ ! -f "$b.rc" ] && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do sleep 0.5; done; kill $t 2>/dev/null; wait $t 2>/dev/null; [ -f "$b.rc" ] && exit "$(cat "$b.rc")"; exit ${String(LaneGate.gone)}`
+  }
+
+  /** The detached gate's whole output, once it ended: what the follow streamed may miss the last lines. */
+  static collect(base: string) {
+    return `b=${base}; cat "$b.out"`
+  }
+
+  /**
+   * Sets `b` to the base and `p` to the gate's pid, or `p` empty when that pid is no longer this gate: after a lander
+   * reboot, or days later through `stop/<host>`, the number in `<base>.pid` may name anyone's process. The wrapper
+   * `launch` starts carries `landq-gate <base>` in its argv, so a pid whose command does not is never signalled nor
+   * reported running.
+   */
+  static owned(base: string) {
+    return `b=${base}; p=$(cat "$b.pid" 2>/dev/null); case "$p" in ''|*[!0-9]*) p= ;; *) case "$(ps -ww -o command= -p "$p" 2>/dev/null)" in *"landq-gate $b "*) ;; *) p= ;; esac ;; esac`
+  }
+
+  /** `running`, `ended` or `gone`: what the lander says of a detached gate. */
+  static probe(base: string) {
+    return `${LaneGate.owned(base)}; if [ -f "$b.rc" ]; then echo ended; elif [ -n "$p" ]; then echo running; else echo gone; fi`
+  }
+
+  /**
+   * Ends a detached gate and every process under it: `launch`'s `set -m` made its wrapper the leader of its own process
+   * group, so the TERM goes to the group (wrapper, `bash -c`, land-git, vitest, tsc), not to the wrapper alone, whose
+   * `bash -c` child left its own children running.
+   */
+  static stop(base: string) {
+    return `${LaneGate.owned(base)}; [ -n "$p" ] && { kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null; }; true`
+  }
+
+  /** Stops a detached gate, waits up to 5 s for its wrapper to end, then removes its files: nothing of it is left. */
+  static stopAndClear(base: string) {
+    return `${LaneGate.stop(base)}; n=0; while [ -n "$p" ] && kill -0 "$p" 2>/dev/null && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done; ${LaneGate.clear([base])}`
+  }
+
+  /**
+   * What a launch that exited non-zero (an ssh drop after the gate started reads the same as a launch that failed)
+   * becomes, from what the lander then says of the token: a gate it runs or ran is followed, a gate it never started is
+   * a host failure, and a lander that does not answer is a host failure whose gate is stopped at the next contact.
+   */
+  static afterLaunch(state: 'running' | 'ended' | 'gone' | 'unknown') {
+    if (state === 'running' || state === 'ended') return 'follow' as const
+    return state === 'gone' ? ('host-failure' as const) : ('stop-at-next-contact' as const)
+  }
+
+  /**
+   * A take-over's old owner `pid`: every detached gate whose token (`<start>-<pid>-<lane>-<seq>`) names it is stopped
+   * and its files removed, found by its pid file; no process's environment is read.
+   */
+  static stopOwnedBy(gates: string, pid: string) {
+    const dir = gates === '' ? '"$HOME/.landq-attach"' : `'${gates.replace(/\/+$/u, '')}-attach'`
+    return `for f in ${dir}/[0-9]*-${pid}-[0-9]*-[0-9]*.pid; do [ -f "$f" ] || continue; ${LaneGate.stopAndClear('"${f%.pid}"')}; done; true`
+  }
+
+  /** Removes a detached gate's files once its verdicts are recorded. */
+  static clear(bases: ReadonlyArray<string>) {
+    return bases.map(base => `b=${base}; rm -f "$b.out" "$b.rc" "$b.rc.tmp" "$b.pid"`).join('; ')
+  }
+
+  /** The exit `watch` gives for a gate the lander no longer runs and left no exit code for. */
+  static readonly gone = 254
+
+  /** One argument for `bash -c`, single-quoted. */
+  static quote(text: string) {
+    return `'${text.replaceAll("'", `'\\''`)}'`
+  }
+
   /** The gate's command line on the lander, byte for byte as the shell builds it. */
   static command(input: {
     readonly token: string
@@ -273,34 +367,89 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.orElseSucceed(() => -1),
     )
 
-  /** The gate: its exit and the budget kill (`OVER`). */
-  const gate = Effect.fnUntraced(function* (token: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, out: string) {
-    const started = yield* seconds
+  /** `bash` argv running a script on the lander (bash here for a local host), its output to `out`. */
+  const onLander = (script: string, out: string) =>
+    host.local
+      ? ['-c', 'exec bash -c "$1" >"$2" 2>&1', 'landq-gate', script, out]
+      : ['-c', 'exec "$1" -o ServerAliveInterval=30 "$2" "$3" >"$4" 2>&1', 'landq-gate', input.ssh ?? 'ssh', host.ssh, `bash -c ${LaneGate.quote(script)}`, out]
+  const attachBase = (token: string) => Effect.map(henv('LANDER_GATES'), gates => LaneGate.attachBase(gates, token))
+
+  /** What the lander says of the detached gate this token started: `unknown` when it did not answer. */
+  const probe = Effect.fn('landing lane probe')(function* (token: string) {
+    const answer = yield* input.read(LaneGate.probe(yield* attachBase(token)))
+
+    return answer === 'running' || answer === 'ended' || answer === 'gone' ? answer : ('unknown' as const)
+  })
+
+  /** A stop script, in bash whatever the lander's login shell is (zsh ends a script at a glob that matches nothing). */
+  const runBash = (script: string) => input.run(`bash -c ${LaneGate.quote(script)}`)
+
+  /** The gates a launch may have started on this lander while it did not answer (`LaneGate.afterLaunch`). */
+  const pendingStops = path.join(input.directory, 'stop', host.name)
+  yield* fs.makeDirectory(path.dirname(pendingStops), { recursive: true }).pipe(Effect.ignore)
+
+  /** At the next contact with the lander, each gate a launch left unanswered is stopped, before anything else starts there. */
+  const stopPending = Effect.gen(function* () {
+    const bases = Array.filter((yield* fs.readFileString(pendingStops).pipe(Effect.orElseSucceed(() => ''))).split('\n'), base => base !== '')
+    if (Array.isReadonlyArrayEmpty(bases)) return
+    if (!(yield* runBash(bases.map(base => LaneGate.stopAndClear(base)).join('; ')))) return
+    yield* remove(pendingStops)
+    yield* appendLog(`=== lane ${String(input.lane)}: stopped ${String(bases.length)} gate(s) on ${host.name} left unanswered`)
+  })
+  /** A gate this consumer can no longer reach: it may still run there, holding the lander's lock and a slot. */
+  const stopLater = (base: string) => fs.writeFileString(pendingStops, `${base}\n`, { flag: 'a' }).pipe(Effect.ignore)
+
+  /**
+   * The gate: its exit and the budget kill (`OVER`). It runs detached on the lander and is followed from here, so a
+   * consumer that restarts re-attaches to it (`attachedAt`: the gate's start, nothing launched) instead of gating again,
+   * and an ssh drop while the lander still runs the gate follows it again instead of failing the host.
+   */
+  const gate = Effect.fnUntraced(function* (token: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, out: string, attachedAt: Option.Option<number>) {
+    const started = Option.isSome(attachedAt) ? attachedAt.value : yield* seconds
     const budget = limits.budget
-    const workItems = yield* Effect.forEach(lines, line =>
-      fs.readFileString(WorkStamp.file({ join: path.join, directory: input.directory, branch: line.branch })).pipe(
-        Effect.map(text => ({ branch: line.branch, items: WorkStamp.read(text) })),
-        Effect.orElseSucceed(() => ({ branch: line.branch, items: [] })),
-      ),
-    )
-    const branches = lines.map(line => line.branch)
-    const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
-    const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop })
-    const argv = host.local
-      ? ['-c', 'exec bash -c "$1" >"$2" 2>&1', 'landq-gate', command, out]
-      : ['-c', 'exec ssh -o ServerAliveInterval=30 "$1" "$2" >"$3" 2>&1', 'landq-gate', host.ssh, command, out]
     const gates = yield* henv('LANDER_GATES')
+    const base = LaneGate.attachBase(gates, token)
+    if (Option.isNone(attachedAt)) {
+      const workItems = yield* Effect.forEach(lines, line =>
+        fs.readFileString(WorkStamp.file({ join: path.join, directory: input.directory, branch: line.branch })).pipe(
+          Effect.map(text => ({ branch: line.branch, items: WorkStamp.read(text) })),
+          Effect.orElseSucceed(() => ({ branch: line.branch, items: [] })),
+        ),
+      )
+      const branches = lines.map(line => line.branch)
+      const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
+      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop })
+      yield* stopPending
+      const launched = yield* shell(onLander(LaneGate.launch(base, command), out))
+      if (launched !== 0) {
+        const after = LaneGate.afterLaunch(yield* probe(token))
+        if (after === 'stop-at-next-contact') yield* stopLater(base)
+        if (after !== 'follow') return { code: launched, over: '', reds: '' }
+        yield* appendLog(`=== lane ${String(input.lane)}: launch on ${host.name} exited ${String(launched)} after gate ${token} started; following it`)
+      }
+    }
+    const follow = Effect.gen(function* () {
+      let again = 0
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one follow at a time: an ssh drop follows the same gate again
+      while (true) {
+        const code = yield* shell(onLander(LaneGate.watch(base), out))
+        if (code !== 255 || host.local) return code
+        const state = yield* probe(token)
+        if ((state === 'running' || state === 'ended') && again < 5) {
+          again += 1
+          continue
+        }
+        // A follow that ends unanswered (five drops, or a lander that no longer answers) is stopped at the next contact,
+        // as a launch that got no reply: the gate may still run there, and nothing else could ever end it.
+        if (state !== 'gone') yield* stopLater(base)
+        return code
+      }
+    })
 
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawner.spawn(ChildProcess.make('bash', argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
         const done = yield* Ref.make(Option.none<number>())
-        yield* Effect.forkScoped(
-          handle.exitCode.pipe(
-            Effect.orElseSucceed(() => 255),
-            Effect.flatMap(code => Ref.set(done, Option.some(code))),
-          ),
-        )
+        const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
         let polled = started
         let gateStarted = started
         let finished = 0
@@ -309,7 +458,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         while (true) {
           yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
           const ended = yield* Ref.get(done)
-          if (Option.isSome(ended)) return { code: ended.value, over: '', reds: '' }
+          if (Option.isSome(ended)) {
+            // The follow may have missed the last lines: the lander's copy is the output, when it still answers.
+            const full = `${out}.full`
+            if (ended.value !== 255 && (yield* shell(onLander(LaneGate.collect(base), full))) === 0) yield* fs.rename(full, out).pipe(Effect.ignore)
+            yield* fs.remove(full, { force: true }).pipe(Effect.ignore)
+            return { code: ended.value, over: '', reds: '' }
+          }
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
@@ -332,7 +487,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const over = LaneGate.over({ budget, running, verdictSeconds: limits.verdictSeconds })
           const reds = LaneGate.redsOf(yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') })))
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
-          yield* handle.kill().pipe(Effect.ignore)
+          if (!(yield* runBash(LaneGate.stop(base)))) yield* stopLater(base)
+          yield* Fiber.interrupt(follower)
           return { code: 143, over, reds }
         }
       }),
@@ -357,7 +513,12 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   })
 
   /** `lane_land`: the batch, start to verdicts; the trailer file when the shell's post-record steps should run. */
-  const land = Effect.fn('landing lane')(function* (mode: GateMode, lines: ReadonlyArray<BatchLine>) {
+  const land = Effect.fn('landing lane')(function* (
+    mode: GateMode,
+    lines: ReadonlyArray<BatchLine>,
+    /** A gate a previous consumer started and the lander still runs (or ran to its end): followed, not launched again. */
+    attach: Option.Option<{ readonly token: string; readonly startedAt: number }> = Option.none(),
+  ) {
     const first = lines[0]
     if (first === undefined) return Option.none<string>()
     const stamp = String(yield* Clock.currentTimeMillis)
@@ -368,11 +529,39 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     let regated = false
     let result = Option.none<string>()
     let token = ''
+    let attached = attach
+    const tokens: Array<string> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
     while (true) {
-      token = yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
-      const ran = yield* gate(token, mode, lines, out)
+      token = Option.isSome(attached)
+        ? attached.value.token
+        : yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
+      tokens.push(token)
+      const ran = yield* gate(
+        token,
+        mode,
+        lines,
+        out,
+        Option.map(attached, gate => gate.startedAt),
+      )
+      // A consumer whose lease was taken while its gate ran leaves the gate, its lock and its lines to the new owner, which
+      // re-attached them: it records, pushes and clears nothing.
+      if (!(yield* input.pusher.owns())) {
+        yield* appendLog(`=== lane ${String(input.lane)}: lease taken over while gate ${token} ran on ${host.name}; left to the new owner`)
+        yield* remove(out)
+
+        return Option.none<string>()
+      }
       const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+      // Recorded exactly once: a re-attached gate whose lines a previous consumer already recorded records nothing again.
+      if (Option.isSome(attached)) {
+        attached = Option.none()
+        const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+        if (!lines.some(line => latest.find(row => row.seq === line.seq)?.state === 'running')) {
+          yield* appendLog(`=== re-attached gate ${token} on ${host.name}: its lines were already recorded; nothing recorded again`)
+          break
+        }
+      }
       // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
       if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
         const why = ran.over === '' ? `lander ${host.name} answered nothing (ssh ${String(ran.code)})` : ran.over
@@ -451,9 +640,17 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     }
     yield* input.pusher.end(token)
     yield* remove(out)
+    // A gate kept to be stopped at the next contact keeps its pid file until that stop: cleared now, it could never be ended.
+    const kept = (yield* fs.readFileString(pendingStops).pipe(Effect.orElseSucceed(() => ''))).split('\n')
+    const gates = yield* henv('LANDER_GATES')
+    const bases = tokens.map(used => LaneGate.attachBase(gates, used)).filter(base => !kept.includes(base))
+    if (!Array.isReadonlyArrayEmpty(bases)) yield* shell(onLander(LaneGate.clear(bases), '/dev/null'))
 
     return result
   })
 
-  return { land, henv }
+  /** A take-over: the gates the old owner `pid` left on this lander, stopped through their pid files. */
+  const stopOwnedBy = (pid: string) => Effect.flatMap(henv('LANDER_GATES'), gates => runBash(LaneGate.stopOwnedBy(gates, pid)))
+
+  return { land, henv, probe, stopOwnedBy }
 })

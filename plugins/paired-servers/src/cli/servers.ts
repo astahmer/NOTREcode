@@ -1,7 +1,7 @@
 import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { secretsRemove } from '@notrecode/runtime-contracts/secret-backends'
-import { ServerList, sameAddress, serversConfigKey, type WebServer } from '@notrecode/runtime-contracts/servers'
+import { ServerAddress, ServerList, serversConfigKey, type WebServer } from '@notrecode/runtime-contracts/servers'
 import { Effect, Schema, type Types } from 'effect'
 import { serversAdd } from '../contracts.ts'
 
@@ -84,7 +84,7 @@ const add = Effect.fn('paired-servers add')(function* (options: {
 const sharedAddresses = (servers: ReadonlyArray<WebServer>): ReadonlyArray<{ readonly address: string; readonly names: ReadonlyArray<string> }> => {
   const groups: Array<{ address: string; names: Array<string> }> = []
   for (const entry of servers) {
-    const group = groups.find(candidate => sameAddress(candidate.address, entry.url))
+    const group = groups.find(candidate => ServerAddress.same(candidate.address, entry.url))
     if (group === undefined) groups.push({ address: entry.url, names: [entry.name] })
     else group.names.push(entry.name)
   }

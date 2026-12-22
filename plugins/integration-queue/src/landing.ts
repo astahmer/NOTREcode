@@ -19,9 +19,11 @@ import {
   landingLanders,
   landingLog,
   landingQueue,
+  landingRefused,
   landingReorder,
   landingRequeue,
   landingStats,
+  landingUnlock,
   landingWait,
   landingClaim,
   landingPushTurn,
@@ -35,7 +37,7 @@ import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import type { LedgerMirror } from './landing-ledger-mirror.ts'
 import { makeStoredLandingLedger } from './landing-ledger-stored.ts'
-import { unpushedBranches } from './landing-host-steps.ts'
+import { ConsumerLockStatus, output, unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup, findConf } from './landing-setup.ts'
@@ -45,6 +47,7 @@ import { makeLocalLandingStore } from './landing-store-local.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
+import { RefusedNote, makeRefusedNotes } from './refused.ts'
 import { WorkStamp } from './work-stamp.ts'
 
 /**
@@ -554,7 +557,7 @@ const historyAnswer = Effect.fn(function* (options: {
 
 const statsLimitDefault = 120
 
-const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: LandingDeps) {
+export const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
   const env = yield* setupEnv
   const conf = yield* findConf({
@@ -722,6 +725,31 @@ export const waitNow = Effect.fn('fleet wait read')(function* (
   return answer({ seq: last.n, bookmark, known: true, event: last })
 })
 
+/** `landq.sh refused`: the bookmarks whose latest verdict left a refusal note, and where each note is. */
+const refusedNow = Effect.fn('fleet refused notes')(function* (deps: LandingDeps) {
+  const { config } = yield* queueConfigOf(deps)
+  const notes = yield* makeRefusedNotes({ directory: config.directory, state: config.state }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+  )
+
+  return (yield* notes.list).map(bookmark => ({ bookmark, note: RefusedNote.file({ path: deps.path, directory: config.directory, branch: bookmark }) }))
+})
+
+/** `landq.sh unlock`: the consumer lock goes only when its owner is gone; a live one is named and kept. */
+const unlockNow = Effect.fn('fleet consumer unlock')(function* (deps: LandingDeps) {
+  const { config } = yield* queueConfigOf(deps)
+  const provide = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, deps.fs),
+      Effect.provideService(Path.Path, deps.path),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
+    )
+  const status = yield* provide(Effect.flatMap(output('hostname', ['-s']), hostname => ConsumerLockStatus.of(config, hostname)))
+
+  return yield* provide(status.unlock())
+})
+
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
   const readHistory = makeHistoryReader(deps)
 
@@ -762,5 +790,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingLanders).impl({ name: 'fleet-config', run: () => landersNow(deps) }),
     contribute(landingStats).impl({ name: 'fleet-ledger', run: input => statsNow(deps, input) }),
     contribute(landingWait).impl({ name: 'fleet-ledger', run: input => waitNow(deps, input) }),
+    contribute(landingRefused).impl({ name: 'fleet-notes', run: () => refusedNow(deps) }),
+    contribute(landingUnlock).impl({ name: 'fleet-lock', run: () => unlockNow(deps) }),
   ]
 }

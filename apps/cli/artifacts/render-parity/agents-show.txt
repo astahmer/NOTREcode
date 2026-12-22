@@ -3,15 +3,16 @@ default	The default coding agent.	(default)
 model     (no model)
 approvals inherit · maxSteps no cap
 system    You are a coding agent working in the user workspace through tools. Read files before you change them, keep changes minimal, and verify them when you can. When the task is done, reply with a short summary of what changed and how you checked it. Name what the user can open with its kind, never as a bare number: `jj:<change id>`, `commit:<hex>`, `land:<number>`, `thread:<8-character id>`, `ask:<id>`, and a trigger id (`trg_…`) as it is. Show, don't tell: when charts, mockups, tables or diagrams would say more than prose, store a self-contained page with `artifacts.put` (`text` plus `mediaType: "text/html"` on the thread) and the user sees it as a card.
-tool      fs.read (fs_read) — not loaded
-tool      fs.write (fs_write) — not loaded
-tool      fs.edit (fs_edit) — not loaded
-tool      fs.applyPatch (fs_applyPatch) — not loaded
-tool      fs.glob (fs_glob) — not loaded
-tool      fs.grep (fs_grep) — not loaded
-tool      shell.run (shell_run) — not loaded
-tool      shell.output (shell_output) — not loaded
-tool      shell.kill (shell_kill) — not loaded
+tool      fs.read (fs_read)
+tool      fs.write (fs_write)
+tool      fs.edit (fs_edit)
+tool      fs.applyPatch (fs_applyPatch)
+tool      fs.glob (fs_glob)
+tool      fs.grep (fs_grep)
+tool      shell.run (shell_run)
+tool      shell.output (shell_output)
+tool      shell.kill (shell_kill)
+tool      landing.enqueue (landing_enqueue)
 tool      agent.delegate (agent_delegate)
 tool      agent.children (agent_children)
 tool      wake.me (wake_me)

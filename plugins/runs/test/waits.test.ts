@@ -3,7 +3,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
 import { runsCancel, runsGet, runsResume, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
@@ -42,6 +44,17 @@ const waitsPlugin = definePlugin({
       run: input =>
         activity('line:before', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'before', idempotencyKey }), {
           output: AppendResult,
+        }).pipe(Effect.andThen(awaitEvent(input.event, { key: 'signal' }))),
+    }),
+    ...runKind({
+      kind: 'fixture.undoableThenEvent',
+      description: 'Appends a line its compensation undoes through fixture-lines, then waits for an event.',
+      input: Schema.Struct({ path: Schema.String, event: Schema.String }),
+      output: WaitOutcome,
+      run: input =>
+        activity('line:done', ({ idempotencyKey }) => invoke(fixtureAppend, { path: input.path, line: 'done', idempotencyKey }), {
+          output: AppendResult,
+          compensate: (_, context) => invoke(fixtureAppend, { path: input.path, line: 'undo:done', idempotencyKey: context.idempotencyKey }),
         }).pipe(Effect.andThen(awaitEvent(input.event, { key: 'signal' }))),
     }),
     ...runKind({
@@ -243,6 +256,78 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
         assert.strictEqual(pinned.state, 'completed', 'the run is never left running with no driver')
       }).pipe(Effect.provide(platform)),
     )
+
+  // 2026-12-22: `notre runs stop` boots only the core profile, so a cancel on a turn `notre -p` parked drove it there,
+  // refused its pin (PlanDrift) and left the cancel recorded but never applied.
+  describe('a cancel from a process on other plugins', () => {
+    const parkOnDependency = (db: string, file: string) =>
+      restart({
+        db,
+        plugins,
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.lineThenEvent', input: { path: file, event: 'never' }, runId: 'stop-1' }),
+      })
+
+    it.effect('settles a parked run whose driver is gone without loading the plugins it was pinned on', () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        assert.strictEqual((yield* parkOnDependency(db, file)).state, 'waiting')
+        const elsewhere = yield* restart({
+          db,
+          version: '2.0.0',
+          plugins,
+          use: session => Effect.andThen(session.kernel.invoke(runsCancel, { runId: 'stop-1' }), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
+        })
+        assert.strictEqual(elsewhere.state, 'cancelled')
+      }).pipe(Effect.provide(platform)),
+    )
+
+    it.effect('leaves a parked run another live process drives to that driver', () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        yield* parkOnDependency(db, file)
+        yield* Effect.scoped(
+          Effect.flatMap(Layer.build(SqlitePlatform.node({ filename: db })), context =>
+            SqlClient.SqlClient.pipe(
+              Effect.provideContext(context),
+              Effect.flatMap(sql => sql`UPDATE runs SET owner = 'a-live-driver', lease_until = ${Number.MAX_SAFE_INTEGER} WHERE run_id = 'stop-1'`),
+            ),
+          ),
+        )
+        const elsewhere = yield* restart({
+          db,
+          version: '2.0.0',
+          plugins,
+          use: session =>
+            Effect.andThen(Effect.exit(session.kernel.invoke(runsCancel, { runId: 'stop-1' })), session.kernel.invoke(runsGet, { runId: 'stop-1' })),
+        })
+        assert.strictEqual(elsewhere.state, 'waiting', 'the cancel is recorded for the live driver, not applied here')
+      }).pipe(Effect.provide(platform)),
+    )
+
+    it.effect('keeps the cancel recorded when the run owes a compensation it cannot run, and a process on its plugins settles it', () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const start = { kind: 'fixture.undoableThenEvent', input: { path: file, event: 'never' }, runId: 'stop-2' }
+        yield* restart({ db, plugins, use: session => session.kernel.invoke(runsStart, start) })
+        const elsewhere = yield* restart({ db, version: '2.0.0', plugins, use: session => session.kernel.invoke(runsCancel, { runId: 'stop-2' }) })
+        assert.strictEqual(elsewhere.run.state, 'waiting', 'never cancelled here and refused (PlanDrift) after')
+        assert.include(elsewhere.run.reason ?? '', 'cancel recorded')
+        assert.deepStrictEqual(
+          (yield* fileLines(file)).map(line => line.split('\t')[1]),
+          ['done'],
+        )
+
+        const pinned = yield* restart({ db, plugins, use: session => session.kernel.invoke(runsCancel, { runId: 'stop-2' }) })
+        assert.strictEqual(pinned.run.state, 'cancelled')
+        assert.deepStrictEqual(pinned.run.compensation, { state: 'done', error: null })
+        assert.deepStrictEqual(
+          (yield* fileLines(file)).map(line => line.split('\t')[1]),
+          ['done', 'undo:done'],
+          'compensated once',
+        )
+      }).pipe(Effect.provide(platform)),
+    )
+  })
 
   it.effect('an event wait with a timeout ends TimedOut when nothing arrives', () =>
     Effect.gen(function* () {

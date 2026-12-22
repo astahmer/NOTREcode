@@ -255,7 +255,7 @@ const program = Effect.gen(function* () {
     const remoteScript = (sha: string, ageFlag: string) =>
       [
         ...prepareScript({ sha, w: mwt, o: mout }),
-        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record${ageFlag} >"$O.out" 2>&1`,
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 SHARD_COVERAGE=0 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record${ageFlag} >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,

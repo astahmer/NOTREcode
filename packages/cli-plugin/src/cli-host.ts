@@ -29,6 +29,17 @@ export interface CliHostServer {
   readonly build: string
 }
 
+/**
+ * One server a command may send a credential to: this machine's own, or a server `notre servers add` paired. It is read
+ * through {@link CliHostShape.serverAddress}, so nothing imports it by name.
+ */
+interface CliHostAddress {
+  /** The address as this installation knows it: the pairing's stored URL, or the one the command named for its own server. */
+  readonly url: string
+  /** The name `--server` answers to when a pairing holds this address; `undefined` for this machine's own server. */
+  readonly paired: string | undefined
+}
+
 /** One shared-server slot this home's daemons left on disk: the newest start is the one `notre logs` reads. */
 export interface CliHostSlot {
   readonly directory: string
@@ -52,9 +63,17 @@ export interface CliHostShape {
    */
   readonly withRuntime: <A, E>(use: (runtime: CliHostRuntime) => Effect.Effect<A, E, PlatformServices | Output>) => Effect.Effect<A, E | CliFailure>
   /**
-   * The token one server authenticates with: the `--token-env` variable's value when set, else the pairing whose address
-   * this `url` is, else this installation's own first token. Secret references are resolved on this machine; only that
-   * server's token comes back, and it is redacted.
+   * The server one address names, when this installation may send it a credential: this machine's own (a loopback host on
+   * the port its `notre serve` serves) or one `notre servers add` paired, compared through the pairing store's own address
+   * rule. Any other address — a look-alike host, another port, another scheme, a value that is no URL — fails with the
+   * one message that pairs it, which is what lets `notre tui --url` refuse before it opens a connection. No credential is
+   * sent to, or printed for, an address this does not answer for.
+   */
+  readonly serverAddress: (options: { readonly url: string }) => Effect.Effect<CliHostAddress, CliFailure>
+  /**
+   * The token one server authenticates with, for an address {@link serverAddress} answers for: the `--token-env`
+   * variable's value when set, else the pairing's own token, else this installation's own first token for its own server.
+   * Secret references are resolved on this machine; only that server's token comes back, and it is redacted.
    */
   readonly serverToken: (options: {
     readonly url: string

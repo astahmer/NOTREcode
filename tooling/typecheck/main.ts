@@ -24,6 +24,10 @@ import { Orchestrator } from '../test-remote/orchestrator.ts'
  *
  * `node --run typecheck:all` is the whole-repository run the landing checklist and CI use. Both read their answer from
  * `tooling/gate-cache`: a green run whose inputs did not move is skipped, and a red run is never cached.
+ *
+ * On a machine with fleet workers configured (the orchestrator that hosts the agent threads) every entry refuses before
+ * anything starts and names `node --run test:remote -- typecheck`, which runs the whole repository on a fleet host: a
+ * scoped run there starts the same multi-GiB checker and competes with the threads the machine hosts.
  */
 
 const usage = [
@@ -32,11 +36,13 @@ const usage = [
   '`node --run typecheck`: typecheck the packages a change can reach, plus the incremental state tsrs keeps for them.',
   '`node --run typecheck -- <pkg>`: typecheck one workspace package (full name, short name or directory).',
   '`node --run typecheck:all`: typecheck the whole repository, as CI and `node --run land` do.',
+  'On a machine with fleet workers configured every one of them refuses and names the fleet command instead: one checker',
+  'here slows every agent thread that machine hosts (`--allow-local` or NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1 runs it here).',
   '',
   '--all        typecheck the whole repository',
   '--include    typecheck these repo-relative directories (comma separated), as the result cache names the units that moved',
   '--no-cache   run tsrs even when no input changed',
-  '--allow-local run the whole repository on the orchestrator (a machine with fleet workers configured), which it refuses by default',
+  '--allow-local run it here on the orchestrator (a machine with fleet workers configured), which refuses every typecheck by default',
   '<pkg>...     workspace package name (@notrecode/acp), short name (acp) or directory (plugins/a)',
   '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
   '',
@@ -276,6 +282,9 @@ const program = Effect.gen(function* () {
   const host = yield* Host
   const root = yield* repoRoot
   const options = yield* parse((yield* (yield* Stdio.Stdio).args).filter(arg => arg !== ''))
+  // Every entry refuses here before it reads a config, a scope or the result cache: whole, scoped, --include, --no-cache
+  // and a run with tsrs flags each start the same checker, and the fleet command covers every one of them.
+  yield* Orchestrator.refuseLocalTypecheck({ cwd: root, allowLocal: options.allowLocal })
   const env = yield* host.env
   const override = checkersOverride(env['NOTRECODE_TYPECHECK_CHECKERS'])
   if (Option.isNone(override) && env['NOTRECODE_TYPECHECK_CHECKERS'] !== undefined && env['NOTRECODE_TYPECHECK_CHECKERS'] !== '')
@@ -344,17 +353,8 @@ const program = Effect.gen(function* () {
   const buildInfo = path.join(store, `${scope}.tsbuildinfo`)
   const stateDirectory = TypecheckState.directoryOf(env)
   const cacheFile = stateDirectory === undefined ? undefined : path.join(stateDirectory, `${scope}.tsbuildinfo`)
-  // A whole-repository run that would really start tsrs (a cached green answer costs nothing) waits for the fleet.
-  const guard = Orchestrator.refuseWholeRepo({
-    cwd: root,
-    what: 'typecheck',
-    fleet: 'node --run test:remote -- typecheck',
-    scoped: 'node --run typecheck -- <package>',
-    allowLocal: options.allowLocal,
-  })
   const run = (extra: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      if (chosen.mode === 'all' || extra.length > 0) yield* guard
       if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
       const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
       if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })

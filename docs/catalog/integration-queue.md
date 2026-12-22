@@ -2,7 +2,7 @@
 readme: plugins/integration-queue/README.md
 ---
 
-An opt-in queue that lands thread workspaces one at a time per target: each entry rebases the thread onto the current base, runs the project's checks on the rebased tree, then lands it — or parks and posts what to do next into the thread. Without it, `workspaces.integrate` rebases and moves the base in one call, so two threads landing at once race and nothing checks the result.
+A queue that lands thread workspaces one at a time per target, on by default: each entry rebases the thread onto the current base, runs the project's checks on the rebased tree, then lands it — or parks and posts what to do next into the thread. A Land arrives through `landing.enqueue`, which this plugin implements, so an installation without it could not land anything; `notre plugins disable integration-queue` turns it off. Without the queue's path, `workspaces.integrate` rebases and moves the base in one call, so two threads landing at once race and nothing checks the result.
 
 ## Use cases
 

@@ -147,4 +147,24 @@ describe('proofs plan', () => {
     expect(after.features['other/other']).toEqual(before.features['other/other'])
     expect(after.targets.filter(target => target.plugin === 'other')).toEqual(before.targets.filter(target => target.plugin === 'other'))
   })
+
+  /**
+   * The group `captures:check` names after its panel left (removed, renamed, or given a param the generator cannot
+   * fill): the run that names it drops its targets, pictures and stamp instead of refusing, so the check stops naming a
+   * group nothing can retake. A group neither the index nor this instance knows is still a typo the run refuses.
+   */
+  it('a filtered run retires a group this instance no longer draws, and still refuses one nobody knows', () => {
+    const groups = new Set(['panel:backlog', 'panel:missing'])
+    const discovered = [targets[2]]
+    expect(ProofPlans.undrawnGroups({ existing: targets, discovered, groups })).toEqual({ retired: ['panel:backlog'], unknown: ['panel:missing'] })
+    expect(ProofPlans.targetsWith({ existing: targets, discovered, groups })).toEqual([targets[2]])
+
+    const renamedInto = { kind: 'panel', plugin: 'review', id: 'backlog-board', title: 'Board', threadView: false } as const
+    expect(ProofPlans.retiredCaptures({ existing: targets, discovered: [renamedInto], retired: ['panel:backlog'] })).toEqual([
+      'apps/web/artifacts/generated/settings-backlog-settings-desktop.webp',
+      'apps/web/artifacts/generated/settings-backlog-settings-desktop.png',
+      'apps/web/artifacts/generated/settings-backlog-settings-phone.webp',
+      'apps/web/artifacts/generated/settings-backlog-settings-phone.png',
+    ])
+  })
 })

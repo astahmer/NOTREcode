@@ -43,7 +43,14 @@
           "file": "plugins/reviews/test/notification.test.ts",
           "test": "a settled review closes its row as the reviews producer, by the same dedupe key"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-card", "reviews-card-phone"],
+          "screenshots": ["plugins/reviews/artifacts/desktop-review-01-card.png", "plugins/reviews/artifacts/phone-review-01-card.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "changes",
@@ -87,7 +94,14 @@
           "desktop": "plugins/reviews/artifacts/desktop-review-03-accepted.png",
           "phone": "plugins/reviews/artifacts/phone-review-03-accepted.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-card-decided", "reviews-card-phone"],
+          "screenshots": ["plugins/reviews/artifacts/desktop-review-03-accepted.png", "plugins/reviews/artifacts/phone-review-03-accepted.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "line-comments",
@@ -126,7 +140,14 @@
           "desktop": "plugins/reviews/artifacts/desktop-review-02-comment.png",
           "phone": "plugins/reviews/artifacts/phone-review-02-comment.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-thread-diff", "reviews-thread-diff-phone"],
+          "screenshots": ["plugins/reviews/artifacts/desktop-review-02-comment.png", "plugins/reviews/artifacts/phone-review-02-comment.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "thread-diff",

@@ -92,6 +92,24 @@ const test = (
     options.timeout,
   )
 
+/** The pairings `notre servers add` writes: `paired-servers.servers`, name, address and a `secret:` reference. */
+const paired = (world: World, servers: ReadonlyArray<{ readonly name: string; readonly url: string }>) =>
+  world.dirs.writeFile(
+    `${world.dirs.home}/config.json`,
+    JSON.stringify(
+      { plugins: { builtin: { 'paired-servers': { enabled: true, config: { servers: servers.map(entry => ({ ...entry, token: 'secret:PROBE_TOKEN' })) } } } } },
+      null,
+      2,
+    ),
+  )
+
+/** What `serverAddress` answers for one address: the pairing's name, `'own'` for this machine's server, or the refusal. */
+const addressOf = (url: string) =>
+  drive(host => host.serverAddress({ url })).pipe(
+    Effect.map(found => found.paired ?? 'own'),
+    Effect.catch(error => Effect.succeed(`refused: ${error.code}`)),
+  )
+
 test('home: the installation this command runs in, resolved without booting it', world =>
   Effect.gen(function* () {
     assert.strictEqual(yield* drive(host => host.home), world.dirs.home)
@@ -127,7 +145,7 @@ test(
   'serverToken: the variable --token-env names wins, and the token comes back redacted',
   () =>
     Effect.gen(function* () {
-      const token = yield* drive(host => host.serverToken({ url: 'http://box:7340', tokenEnv: 'PROBE_TOKEN', envToken: 'probe-from-env' }))
+      const token = yield* drive(host => host.serverToken({ url: 'http://127.0.0.1:7340', tokenEnv: 'PROBE_TOKEN', envToken: 'probe-from-env' }))
       assert.strictEqual(Redacted.value(token), 'probe-from-env')
       assert.strictEqual(String(token), '<redacted>', 'a command that prints the value prints no credential')
     }),
@@ -139,12 +157,16 @@ test(
   world =>
     Effect.gen(function* () {
       const probe = 'probe-token-9f3a'
-      const token = yield* drive(host => host.serverToken({ url: 'http://box:7340', tokenEnv: 'PROBE_TOKEN', envToken: 'secret:PROBE_TOKEN' }))
+      const token = yield* drive(host => host.serverToken({ url: 'http://127.0.0.1:7340', tokenEnv: 'PROBE_TOKEN', envToken: 'secret:PROBE_TOKEN' }))
       assert.strictEqual(Redacted.value(token), probe, 'the alias resolved to the value the secret store holds')
-      // The same command, on a server this home has no token for: the failure names the address and the variable, never a token.
+      // A server this home paired answers with the pairing's own token, whichever way its address is written.
+      yield* paired(world, [{ name: 'vps', url: 'http://127.0.0.1:7397' }])
+      const stored = yield* drive(host => host.serverToken({ url: 'http://127.0.0.1:7397/', tokenEnv: 'PROBE_TOKEN', envToken: undefined }))
+      assert.strictEqual(Redacted.value(stored), probe, 'the pairing answered for its own address')
+      // The same command, on an address this home never paired: the failure names the address and the command that pairs it.
       const refused = yield* drive(host => host.serverToken({ url: 'http://nowhere:7340', tokenEnv: 'PROBE_TOKEN', envToken: undefined })).pipe(Effect.flip)
       assert.strictEqual(refused.code, 'invalid_value')
-      assert.match(refused.message, /http:\/\/nowhere:7340 needs a token/u)
+      assert.match(refused.message, /http:\/\/nowhere:7340 is not a server this installation is paired with/u)
       for (const line of [refused.message, refused.hint, yield* world.out.text, yield* world.out.stderr])
         assert.notInclude(line, probe, 'neither the failure nor the transcript carries the token')
     }),
@@ -203,6 +225,48 @@ test('serverSlots: every slot this home’s daemons left, with the log a command
       [{ directory, log: `${directory}/server.log`, build: slot.build, pid: slot.pid, startedAt: slot.startedAt }],
     )
   }))
+
+test(
+  'serverAddress: a paired address and this machine’s own server answer, and no other address does',
+  world =>
+    Effect.gen(function* () {
+      yield* paired(world, [
+        { name: 'vps', url: 'http://Worker-A.example:3000/' },
+        { name: 'plain', url: 'http://box' },
+      ])
+      // The several ways a person writes one address: host case, a default port, a trailing slash.
+      assert.strictEqual(yield* addressOf('http://worker-a.example:3000'), 'vps')
+      assert.strictEqual(yield* addressOf('HTTP://WORKER-A.EXAMPLE:3000//'), 'vps')
+      assert.strictEqual(yield* addressOf('http://box:80'), 'plain')
+      // This machine's own server: loopback on the port the installation serves (7340 when nothing configures one).
+      assert.strictEqual(yield* addressOf('http://127.0.0.1:7340'), 'own')
+      assert.strictEqual(yield* addressOf('http://localhost:7340/'), 'own')
+      // A look-alike host, another port, another scheme and a value that is no URL are none of those.
+      for (const look of [
+        'http://worker-a.example.evil.test:3000',
+        'http://worker-a.example:3001',
+        'https://worker-a.example:3000',
+        'http://127.0.0.1:7341',
+        'worker-a.example:3000',
+      ])
+        assert.strictEqual(yield* addressOf(look), 'refused: invalid_value', `${look} is not a server this home may call`)
+    }),
+  { timeout: 120_000 },
+)
+
+test(
+  'serverAddress: the refusal names the address, says it is not paired and gives the command that pairs it',
+  world =>
+    Effect.gen(function* () {
+      const refused = yield* drive(host => host.serverAddress({ url: 'http://worker-a.example:3000' })).pipe(Effect.flip)
+      assert.strictEqual(refused.code, 'invalid_value')
+      assert.match(refused.message, /http:\/\/worker-a\.example:3000 is not a server this installation is paired with/u)
+      assert.match(refused.hint, /notre servers add <name> http:\/\/worker-a\.example:3000 --code <code>/u)
+      assert.match(refused.hint, /notre web login/u)
+      assert.notInclude(refused.message, world.dirs.home, 'no path is a command a person can copy')
+    }),
+  { timeout: 120_000 },
+)
 
 it.effect('a command run outside `notre` gets the next step as a typed failure, never a crash', () =>
   Effect.gen(function* () {

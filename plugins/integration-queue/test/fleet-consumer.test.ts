@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Array, Deferred, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from '../src/landing-checkout.ts'
 import { type ConsumerPorts, makeLandingConsumer, runConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
@@ -47,7 +47,14 @@ const fixture = Effect.gen(function* () {
     lineFiles: (_host, branch) => Effect.succeed(Option.some(`${branch}.ts`)),
     probeBad: () => Effect.succeed(false),
     ownerAlive: () => Effect.succeed(false),
-    stopOwner: owner => note(`stop ${owner}`),
+    stopOwner: (owner, keep) => note(keep.length === 0 ? `stop ${owner}` : `stop ${owner} keeping ${keep.join(',')}`),
+    probeGate: () => Effect.succeed('gone'),
+    // A re-attached gate that ends green: its lines pushed.
+    attach: (lane, lander, lines, gate) =>
+      Effect.gen(function* () {
+        yield* note(`attach ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')} ${gate.token} ${String(gate.startedAt)}`)
+        yield* Effect.forEach(lines, line => ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+      }).pipe(Effect.orDie),
     importLegacy: Effect.void,
     expire: Effect.void,
     tick: note('tick'),
@@ -64,6 +71,8 @@ const fixture = Effect.gen(function* () {
     stopWhenEmpty = true,
     selfUpdate = Option.none<SelfUpdate>(),
     landers: ReadonlyArray<string> = ['m1', 'cachy'],
+    drain?: Effect.Effect<boolean>,
+    pid = '777',
   ) =>
     makeLandingConsumer({
       directory,
@@ -76,9 +85,10 @@ const fixture = Effect.gen(function* () {
       pollMillis: 5,
       heartbeatSeconds: 60,
       stopWhenEmpty,
-      pid: '777',
+      pid,
       hostname: 'here',
       selfUpdate: Option.map(selfUpdate, self => ({ every: 0, ...self })),
+      drain,
     })
   const details = (branch: string) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.branch === branch).map(row => `${row.state} ${row.detail}`))
   const notes = (branch: string) =>
@@ -134,6 +144,137 @@ describe('the landing consumer', () => {
       assert.deepStrictEqual(rows.slice(2), ['queued requeued: consumer 123 there gone', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
       assert.include(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
       assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane2')), 'idle\n')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  describe('take-over of a consumer whose heartbeat stopped, its gate left on the lander', () => {
+    /** A dead owner (`123 there`) that ran `a` on lane 1 on m1, its gate's token in the lane's push lock. */
+    const orphaned = (t: Effect.Success<typeof fixture>) =>
+      Effect.gen(function* () {
+        const lock = t.path.join(t.directory, 'consumer.lock')
+        yield* t.fs.makeDirectory(lock)
+        yield* t.fs.writeFileString(t.path.join(lock, 'owner'), '123 there 0 landq run\n')
+        const { seq } = yield* t.ledger.enqueue('a', 'me')
+        yield* t.ledger.append(seq, 'a', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+        yield* t.fs.writeFileString(t.path.join(t.directory, 'lane1'), `m1\t1797887482\t${String(seq)}:a\n`)
+        yield* t.fs.writeFileString(t.path.join(t.directory, 'push.lane1.lock'), '1797887482-123-1-1\tm1\ta \t1797887482\t1797889000\n')
+      })
+    const pushLock = (t: Effect.Success<typeof fixture>) => t.fs.exists(t.path.join(t.directory, 'push.lane1.lock'))
+
+    for (const state of ['running', 'ended', 'unknown'] as const) {
+      it.live(`re-attaches to a gate the lander says is ${state}: no requeue, no gate stopped, recorded once`, () =>
+        Effect.gen(function* () {
+          const t = yield* fixture
+          yield* orphaned(t)
+          let lockKept = false
+          const consumer = yield* t.consumer({
+            probeGate: (lander, token) => t.note(`probe ${lander} ${token}`).pipe(Effect.as(state)),
+            attach: (lane, lander, lines, gate) =>
+              Effect.gen(function* () {
+                lockKept = yield* pushLock(t).pipe(Effect.orElseSucceed(() => false))
+                yield* t.note(`attach ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')} ${gate.token} ${String(gate.startedAt)}`)
+                yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+              }).pipe(Effect.orDie),
+          })
+          assert.isTrue(Option.isNone(yield* consumer.run()))
+          assert.deepStrictEqual((yield* t.details('a')).slice(1), [
+            'running batch of 1 on m1 (lane 1) mode=selected',
+            `running re-attached to its gate on m1 (lane 1): consumer 123 there gone, the gate still ${state}`,
+            'pushed abc',
+          ])
+          const calls = yield* Ref.get(t.calls)
+          assert.include(calls, 'probe m1 1797887482-123-1-1')
+          assert.include(calls, 'stop 123 there 0 landq run keeping m1')
+          assert.deepStrictEqual(
+            Array.filter(calls, call => call.startsWith('attach') || call.startsWith('lane ') || call.startsWith('sync')),
+            ['attach 1 m1 a 1797887482-123-1-1 1797887482'],
+          )
+          assert.isTrue(lockKept, 'the push lock holding the gate token was cleaned up before the lane re-attached')
+          assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.directory, 'lane1')), 'idle\n')
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      )
+    }
+
+    it.live('requeues only when the lander says the gate is gone, and stops what the old owner left there', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* orphaned(t)
+        const consumer = yield* t.consumer({})
+        assert.isTrue(Option.isNone(yield* consumer.run()))
+        assert.deepStrictEqual((yield* t.details('a')).slice(1), [
+          'running batch of 1 on m1 (lane 1) mode=selected',
+          'queued requeued: consumer 123 there gone',
+          'running batch of 1 on m1 (lane 1) mode=selected',
+          'pushed abc',
+        ])
+        const calls = yield* Ref.get(t.calls)
+        assert.include(calls, 'stop 123 there 0 landq run')
+        assert.isFalse(calls.some(call => call.startsWith('attach')))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('two servers taking over at once: one consumer re-attaches, the gate is recorded once', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* orphaned(t)
+        // Each server reads the other as alive: only the dead owner is taken over.
+        const overrides = {
+          probeGate: () => Effect.succeed('running' as const),
+          ownerAlive: (owner: string) => Effect.succeed(!owner.startsWith('123 ') && owner !== ''),
+        }
+        const [one, two] = yield* Effect.all([
+          t.consumer(overrides, 2, true, Option.none(), ['m1', 'cachy'], undefined, '777'),
+          t.consumer(overrides, 2, true, Option.none(), ['m1', 'cachy'], undefined, '778'),
+        ])
+        yield* Effect.all([one.run(), two.run()], { concurrency: 'unbounded' })
+        const calls = yield* Ref.get(t.calls)
+        assert.lengthOf(
+          Array.filter(calls, call => call.startsWith('attach')),
+          1,
+        )
+        assert.isFalse(
+          calls.some(call => call.startsWith('lane ')),
+          'a second consumer gated the re-attached line again',
+        )
+        const rows = yield* t.details('a')
+        assert.lengthOf(
+          Array.filter(rows, row => row.startsWith('pushed')),
+          1,
+        )
+        assert.lengthOf(
+          Array.filter(rows, row => row.startsWith('running re-attached')),
+          1,
+        )
+        assert.isFalse(rows.some(row => row.startsWith('queued requeued')))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  })
+
+  it.live('drains: once asked, it starts no batch, lets the running lane finish, then gives the lease back', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      const started = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const draining = yield* Ref.make(false)
+      const lane: ConsumerPorts['lane'] = (_lane, _lander, _mode, lines) =>
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(release)
+          yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+        }).pipe(Effect.orDie)
+      yield* t.ledger.enqueue('a', 'me')
+      const consumer = yield* t.consumer({ lane }, 1, false, Option.none(), ['m1'], Ref.get(draining))
+      const run = yield* Effect.forkChild(consumer.run())
+      yield* Deferred.await(started)
+      yield* Ref.set(draining, true)
+      yield* t.ledger.enqueue('b', 'me')
+      // Still gating: the lease is kept while the lane runs.
+      assert.isTrue(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
+      yield* Deferred.succeed(release, undefined)
+      assert.isTrue(Option.isNone(yield* Fiber.join(run)))
+      assert.deepStrictEqual((yield* t.details('a')).at(-1), 'pushed abc')
+      assert.deepStrictEqual(yield* t.details('b'), ['queued by=me'])
+      assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

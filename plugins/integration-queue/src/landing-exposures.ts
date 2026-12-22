@@ -15,6 +15,8 @@ import {
   landingRequeue,
   landingStats,
   landingWait,
+  landingRefused,
+  landingUnlock,
   landingSettle,
 } from './contracts.ts'
 
@@ -89,6 +91,70 @@ const enqueueLines = {
   ],
 } as const
 
+/**
+ * `landing.entry`: one ledger number as a person reads it — the bookmark, where it stands, who queued it — and the
+ * verdict's gate and first red once it settled. A number the ledger does not hold says so on one line.
+ */
+const entryLines = {
+  _tag: 'Text',
+  lines: [
+    '{n|missing:the ledger holds no landing by that number}',
+    {
+      when: '{n}',
+      lines: [
+        'landing {n}\t{bookmark}\t{status}\t{at}[[\tby {by}]][[\tgate {verdict.gateText}]][[\t{verdict.lander}]]',
+        { when: '{verdict.firstRed}', lines: [{ status: '   first red: {verdict.firstRed|brief:140}' }] },
+      ],
+    },
+  ],
+} as const
+
+/**
+ * The four shared-store lease writes answer a landing worker, not a person, so each one prints the decision it makes:
+ * the lines it holds, the expiry it renewed, the push turn it took, or the verdict that closed it. A `Lost` or `Fenced`
+ * answer is the one that must never read as success.
+ */
+const claimLines = {
+  _tag: 'Text',
+  lines: [
+    {
+      when: '{_tag|map:Claimed=yes,*=}',
+      lines: ['claimed {lines|count} line(s) on lease {lease|head:8}, held until {expiresAt|time}'],
+    },
+    { when: '{lines}', lines: [{ each: 'lines', lines: ['  {seq}\t{branch}\t{state}\t{detail|firstLine|brief:120}'] }] },
+    { when: '{_tag|map:Empty=yes,*=}', lines: ['nothing was queued to claim'] },
+  ],
+} as const
+
+const renewLines = {
+  _tag: 'Text',
+  lines: [
+    { when: '{_tag|map:Renewed=yes,*=}', lines: ['renewed until {expiresAt|time}'] },
+    { when: '{_tag|map:Lost=yes,*=}', lines: ['the lease expired: its lines are queued again, so stop landing them'] },
+  ],
+} as const
+
+const pushTurnLines = {
+  _tag: 'Text',
+  lines: [
+    { when: '{_tag|map:Granted=yes,*=}', lines: ['push turn granted, fence {fence}: settle with it'] },
+    { when: '{_tag|map:Busy=yes,*=}', lines: ['push turn held by lease {lease|head:8} on {host}'] },
+    { when: '{_tag|map:Lost=yes,*=}', lines: ['the lease expired: another lease owns the push now, so do not push'] },
+  ],
+} as const
+
+const settleLines = {
+  _tag: 'Text',
+  lines: [
+    { when: '{_tag|map:Settled=yes,*=}', lines: ['settled: the lease ended with its verdict'] },
+    {
+      when: '{_tag|map:Fenced=yes,*=}',
+      lines: ['another lease owns the push now (fence {fence}): do not report this push as this host’s'],
+    },
+    { when: '{_tag|map:Lost=yes,*=}', lines: ['the lease expired: its lines are queued again'] },
+  ],
+} as const
+
 const landerLine = '{name|pad:16} {state|pad:7}[[\t{seq}:{bookmark} lane {lane}]][[\t{never|map:true=never-lands}]]'
 
 const landersLines = {
@@ -103,6 +169,16 @@ const statsLines = {
 
 const waitLine = '{bookmark|default:-}\t{status}[[\tgate {verdict.gateText}]][[\t{verdict.firstRed|firstLine|brief:120}]]\texit {exitCode}'
 
+const refusedLines = {
+  _tag: 'Text',
+  lines: [{ each: '', lines: ['{bookmark|pad:28}\t{note}'], empty: 'no refused line has a note' }],
+} as const
+
+const unlockLines = {
+  _tag: 'Text',
+  lines: ['{_tag|map:Unlocked=unlocked,Alive=the consumer is alive}[[: {owner}]]'],
+} as const
+
 const waitLines = {
   _tag: 'Text',
   lines: [waitLine],
@@ -111,7 +187,7 @@ const waitLines = {
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
-  { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
+  { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] }, render: entryLines },
   {
     _tag: 'Tool',
     operation: landingEnqueue.id,
@@ -125,10 +201,12 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
   { _tag: 'Tool', operation: landingStats.id, render: statsLines },
   { _tag: 'Tool', operation: landingWait.id, render: waitLines },
-  { _tag: 'Tool', operation: landingClaim.id },
-  { _tag: 'Tool', operation: landingRenew.id },
-  { _tag: 'Tool', operation: landingPushTurn.id },
-  { _tag: 'Tool', operation: landingSettle.id },
+  { _tag: 'Tool', operation: landingRefused.id, render: refusedLines },
+  { _tag: 'Tool', operation: landingUnlock.id, render: unlockLines },
+  { _tag: 'Tool', operation: landingClaim.id, render: claimLines },
+  { _tag: 'Tool', operation: landingRenew.id, render: renewLines },
+  { _tag: 'Tool', operation: landingPushTurn.id, render: pushTurnLines },
+  { _tag: 'Tool', operation: landingSettle.id, render: settleLines },
   {
     _tag: 'View',
     operation: landingFleetSetup.id,

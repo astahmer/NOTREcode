@@ -93,13 +93,6 @@
     },
     {
       "kind": "panel",
-      "plugin": "goals",
-      "id": "goals",
-      "title": "Goals",
-      "threadView": false
-    },
-    {
-      "kind": "panel",
       "plugin": "host-monitor",
       "id": "host",
       "title": "Host",
@@ -174,20 +167,6 @@
       "id": "pull-request",
       "title": "Pull request",
       "threadView": true
-    },
-    {
-      "kind": "panel",
-      "plugin": "reviews",
-      "id": "review",
-      "title": "Review",
-      "threadView": true
-    },
-    {
-      "kind": "panel",
-      "plugin": "reviews",
-      "id": "reviews",
-      "title": "Reviews",
-      "threadView": false
     },
     {
       "kind": "panel",
@@ -401,13 +380,6 @@
     },
     {
       "kind": "settings",
-      "plugin": "triggers",
-      "id": "triggers",
-      "title": "Triggers",
-      "threadView": false
-    },
-    {
-      "kind": "settings",
       "plugin": "usage",
       "id": "usage",
       "title": "Usage",
@@ -441,17 +413,6 @@
         ],
         "from": [
           "op:messages.send"
-        ]
-      }
-    },
-    "activity/panel": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-activity-desktop.webp",
-          "apps/web/artifacts/generated/panel-activity-phone.webp"
-        ],
-        "from": [
-          "panel:activity"
         ]
       }
     },
@@ -1319,37 +1280,6 @@
           "op:goals.create",
           "op:goals.get",
           "op:goals.list"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.webp",
-          "apps/web/artifacts/generated/panel-goals-phone.webp"
-        ],
-        "from": [
-          "panel:goals"
-        ]
-      }
-    },
-    "goals/goal-row": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.webp",
-          "apps/web/artifacts/generated/panel-goals-phone.webp"
-        ],
-        "from": [
-          "panel:goals"
-        ]
-      }
-    },
-    "goals/pause-and-resume": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-goals-desktop.webp",
-          "apps/web/artifacts/generated/panel-goals-phone.webp"
-        ],
-        "from": [
-          "panel:goals"
         ]
       }
     },
@@ -2265,32 +2195,6 @@
           "op:reviews.requestChanges",
           "op:reviews.changes"
         ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.webp",
-          "apps/web/artifacts/generated/panel-review-phone.webp",
-          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
-          "apps/web/artifacts/generated/panel-reviews-phone.webp"
-        ],
-        "from": [
-          "panel:review",
-          "panel:reviews"
-        ]
-      }
-    },
-    "reviews/line-comments": {
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.webp",
-          "apps/web/artifacts/generated/panel-review-phone.webp",
-          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
-          "apps/web/artifacts/generated/panel-reviews-phone.webp"
-        ],
-        "from": [
-          "panel:review",
-          "panel:reviews"
-        ]
       }
     },
     "reviews/review-gates": {
@@ -2306,18 +2210,6 @@
           "op:reviews.list",
           "op:reviews.submit",
           "op:reviews.mode"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/panel-review-desktop.webp",
-          "apps/web/artifacts/generated/panel-review-phone.webp",
-          "apps/web/artifacts/generated/panel-reviews-desktop.webp",
-          "apps/web/artifacts/generated/panel-reviews-phone.webp"
-        ],
-        "from": [
-          "panel:review",
-          "panel:reviews"
         ]
       }
     },
@@ -2804,22 +2696,6 @@
         ]
       }
     },
-    "threads/share-and-handoff": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/threads.share.txt",
-          "apps/cli/artifacts/generated/threads.unshare.txt",
-          "apps/cli/artifacts/generated/threads.access.txt",
-          "apps/cli/artifacts/generated/threads.handoff.txt"
-        ],
-        "from": [
-          "op:threads.share",
-          "op:threads.unshare",
-          "op:threads.access",
-          "op:threads.handoff"
-        ]
-      }
-    },
     "triggers/sources": {
       "cli": {
         "files": [
@@ -2842,15 +2718,6 @@
           "op:triggers.sources",
           "op:triggers.remove"
         ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/settings-triggers-desktop.webp",
-          "apps/web/artifacts/generated/settings-triggers-phone.webp"
-        ],
-        "from": [
-          "settings:triggers"
-        ]
       }
     },
     "triggers/wake-me": {
@@ -2864,15 +2731,6 @@
           "op:wake.me",
           "op:triggers.list",
           "op:triggers.disable"
-        ]
-      },
-      "web": {
-        "files": [
-          "apps/web/artifacts/generated/settings-triggers-desktop.webp",
-          "apps/web/artifacts/generated/settings-triggers-phone.webp"
-        ],
-        "from": [
-          "settings:triggers"
         ]
       }
     },

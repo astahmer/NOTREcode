@@ -110,5 +110,18 @@ describe('capture freshness', () => {
         assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
       }).pipe(Effect.scoped),
     )
+
+    it.effect('a retired group loses its stamp, and a group with no stamp file is a no-op', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root } = yield* scratch
+        yield* CaptureFreshness.stamp({ root, kind: 'panel', plugins: ['demo'] })
+        const stampFile = path.join(root, CaptureFreshness.stampsDir, 'panel.demo.txt')
+        assert.isTrue(yield* fs.exists(stampFile))
+        yield* CaptureFreshness.forget({ root, kind: 'panel', plugins: ['demo', 'never-stamped'] })
+        assert.isFalse(yield* fs.exists(stampFile))
+      }).pipe(Effect.scoped),
+    )
   })
 })

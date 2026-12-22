@@ -187,13 +187,15 @@ check. A conflicted map is regenerated this way, never merged by hand. Never edi
 2. `up` returns while the instance keeps running (detached process group). Always end with `down`; `smoke` does it for
    you, also when a step fails.
 3. **Owner and lease.** `up` records an owner, the nearest caller that is not a `sh -c` wrapper or a script runner (your
-   agent or shell), or `--owner <pid>`, and a lease (default 60 min, `--lease-minutes`) that `doctor`, `notre`, `shot` and
-   `renew` refresh. `gc`, and every `up` and `smoke` before it starts, stop and delete each instance whose owner process
-   is gone (pid and command line both checked) or whose lease ran out, through `down`, and print what they reaped and
-   why (`gc --dry-run` only lists). A crashed helper's server is therefore gone at the next scratch run: on 2026-12-05 one
-   kept answering the owner's Discord messages as the same bot. Driving the browser for more than an hour without a
-   scratch command? Run `renew`. The server does not watch its owner itself: the agent's caller often outlives a crashed
-   helper (one harness process runs many agents), so only the lease would catch it, and `gc` already reads it.
+   agent or shell), or `--owner <pid>`, and a lease (default 2 h, `--lease-minutes`) that `doctor`, `notre`, `shot` and
+   `renew` refresh. The dev entry carries a **watchdog** in its own process group (`verification/src/scratch/watch.ts`):
+   it stops the server within one poll (30 s) once the owner process is gone (pid and command line both checked) or the
+   lease ran out, writes why to `<scratch>/watch.log`, and never signals a pid it cannot prove is that instance's dev
+   entry. So nothing survives its owner any more, even when no `down` and no `gc` ever runs: on 2026-12-22 three scratch
+   servers on the owner's Mac had been up 14 to 36 hours with their parent gone. Driving the browser for more than the
+   lease without a scratch command? Run `renew` (or `up --lease-minutes` a longer one). `down` still stops the group and
+   deletes the directory; `gc`, and every `up` and `smoke` before it starts, reap what a watchdog could not reach, and
+   print what they reaped and why (`gc --dry-run` only lists).
 4. The CLI shares the instance's SQLite home: a thread made with `notre` shows up in the web list.
 5. Paths are canonical (`/private/var/…` on macOS); the transcript replaces them with `<scratch>`, ports with
    `<web-url>`/`<ws-url>`, ids with `<id>`.

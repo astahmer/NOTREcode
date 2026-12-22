@@ -60,6 +60,9 @@ const codeBlockBase = {
   fontSize: 'sm',
   lineHeight: 'code',
   '& code': { font: 'inherit' },
+  // The browser already makes a block that overflows its frame a Tab stop of its own (the markup adds no `tabindex`:
+  // that would stop a keyboard reader at every short block too); the ring says where the arrow keys land.
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
 } as const
 
 export const codeBlock = css.class(codeBlockBase)
@@ -124,6 +127,10 @@ export const tableFrame = css.class({
 export const tableScroll = css.class({
   maxWidth: '100%',
   overflowX: 'auto',
+  // The browser already makes a table that overflows its frame a Tab stop of its own (the markup adds no `tabindex`:
+  // that would stop a keyboard reader at every small table too), so its last column is reachable by keys, and the ring
+  // says where they land.
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   phone: { fontSize: 'sm' },
 })
 

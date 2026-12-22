@@ -76,6 +76,8 @@ describe('the shipped default profile', () => {
       'self-improve',
       'host-open',
       'project-scripts',
+      // Land arrives through `landing.enqueue`, which only this plugin implements: off, a fresh install could not land.
+      'integration-queue',
     ])
       assert.isTrue(on(id), `${id} is part of the daily core`)
   })
@@ -87,7 +89,6 @@ describe('the shipped default profile', () => {
     for (const id of ['members', 'invites']) assert.isTrue(on(id), `${id} backs sign-in and guest links, so the shipped default keeps it on`)
     for (const id of [
       'swarm',
-      'integration-queue',
       'evals',
       'chat-bridge',
       'pairing',

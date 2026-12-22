@@ -1,7 +1,7 @@
 import { Array, Clock, Effect, FileSystem, Option, Path } from 'effect'
-import { LedgerFormat, type LedgerRow, type makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type LedgerRow, type HostLedger } from './landing-ledger.ts'
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 
 /**
  * The guarded requeue (land-10x R2, once `tooling/land-queue/landq-guard.sh`) in TypeScript, decision for decision

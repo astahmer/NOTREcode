@@ -38,7 +38,14 @@
           "desktop": "plugins/goals/artifacts/desktop-01-paused.png",
           "phone": "plugins/goals/artifacts/phone-01-paused.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["goals-card", "goals-card-phone"],
+          "screenshots": ["plugins/goals/artifacts/desktop-01-paused.png", "plugins/goals/artifacts/phone-01-paused.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "goal-row",
@@ -93,7 +100,14 @@
           "desktop": "plugins/goals/artifacts/desktop-02-hover.png",
           "phone": "plugins/goals/artifacts/phone-02-tapped.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["goals-card", "goals-card-phone"],
+          "screenshots": ["plugins/goals/artifacts/desktop-02-hover.png", "plugins/goals/artifacts/phone-02-tapped.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "goal-card",
@@ -229,7 +243,14 @@
           "desktop": "plugins/goals/artifacts/desktop-04-complete.png",
           "phone": "plugins/goals/artifacts/phone-04-complete.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["goals-card", "goals-card-phone"],
+          "screenshots": ["plugins/goals/artifacts/desktop-04-complete.png", "plugins/goals/artifacts/phone-04-complete.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "budgets",

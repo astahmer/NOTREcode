@@ -1714,7 +1714,11 @@ const update = (model: Model, msg: Msg): Next => {
        * A plugin generation changed: every catalog read is stale, nothing the user owns is. The draft, the timeline's
        * scroll, the open palette and the selected thread stay as they are; the reads that were done run again.
        */
-      // A new generation ends every lease: the pairing is reopened when this terminal had one.
+      // A new generation ends every lease and clears what was unavailable: what this shell has already reported missing
+      // is asked again rather than assumed, and a pairing it held is opened again. Only the two cases that had something
+      // to re-earn are asked: an unavailable lease feature (the generation may have brought its plugin), and a held
+      // pairing. A boot's own generation therefore opens no lease of its own; without this, a channel that is off lost
+      // its mark when a generation landed after the refusal and never earned it again.
       const next: Model = {
         ...model,
         unavailable: [],
@@ -1723,8 +1727,11 @@ const update = (model: Model, msg: Msg): Next => {
         overlay: model.overlay._tag === 'Screen' ? { ...model.overlay, confirming: null } : model.overlay,
       }
       const commands: Array<Command> = []
-      const lease = leaseFeature()
-      if (model.pairing !== null && lease !== undefined) commands.push({ _tag: 'PairOpen', feature: lease })
+      commands.push(
+        ...FeatureRegistry.ofKind('lease')
+          .filter(entry => model.pairing !== null || model.unavailable.includes(entry.feature))
+          .map(entry => ({ _tag: 'PairOpen', feature: entry.feature }) as const),
+      )
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
       commands.push({ _tag: 'LoadSharing' })

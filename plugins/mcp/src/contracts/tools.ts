@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { ToolDescriptor, ToolsListInput } from '@notrecode/runtime-contracts/exposure'
-import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
+import { settingSourceKey } from '@notrecode/runtime-contracts/setting-keys'
 
 /** Tool listing, describing, calling and surfaces: what MCP and WebMCP channels serve, which the browser SDK never calls. */
 

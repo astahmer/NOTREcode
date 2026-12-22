@@ -155,6 +155,13 @@ describe('notre servers: pairing a remote serve instead of hand-building a home'
         const noCode = yield* notre(client, ['servers', 'add', 'bad', url])
         assert.isFalse(noCode.success)
         assert.include(noCode.failure?.message ?? '', 'no one-time code')
+        // A one-time code is opaque: half of them start with a dash, and one whose letters held `h` set the help flag
+        // instead, so the command printed its own help and exited 0 without pairing anything (main check 2026-12-22).
+        const dashed = yield* notre(client, ['servers', 'add', 'dashed', url, '--code', '-hnotacode0123456789abcdef'])
+        assert.isFalse(dashed.success, dashed.output)
+        assert.include(dashed.failure?.message ?? '', 'refused the code')
+        assert.notInclude(dashed.stdout, 'DESCRIPTION', 'the code reaches its flag, so no help is printed')
+        assert.deepStrictEqual(Schema.decodeUnknownSync(Servers)((yield* notre(client, ['servers', 'list', '--json'])).stdout).servers, [])
         const unknown = yield* notre(client, ['servers', 'remove', 'nope', '--yes'])
         assert.isFalse(unknown.success)
         assert.include(unknown.failure?.message ?? '', 'no server is named nope')

@@ -4,15 +4,23 @@
 `node --run typecheck -- <pkg>` checks one workspace package. Timings and memory are in
 [verification/bench/typecheck](../../verification/bench/typecheck/README.md).
 
-## Whole repository on the orchestrator
+## No local typecheck on the orchestrator
 
 A machine with fleet workers configured (`NOTRECODE_TEST_REMOTE_WORKERS`, `.notrecode/test-workers.json` or
-`$NOTRECODE_HOME/test-workers.json`, the signal `node --run land` and `test:remote` read) hosts the agent threads. On it a
-whole-repository run (`--all`, an affected run widened to everything, or tsrs flags after `--`) refuses before tsrs
-starts and prints `node --run test:remote -- typecheck`. `node --run lint` does the same for its whole-tree steps
-(oxlint without a file list, knip) and prints `node --run test:remote -- preflight`. A cached green answer, one package,
-`--include` and CI still run; `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` runs it here anyway
+`$NOTRECODE_HOME/test-workers.json`, the signal `node --run land` and `test:remote` read) hosts the agent threads. On it
+**every** typecheck entry refuses before tsrs or tsc starts and prints `node --run test:remote -- typecheck`: the whole
+repository (`--all`), a scoped run (`-- <pkg>`, `--include`, an affected run), `--no-cache` and `typecheck:tsc` all start
+the same multi-GiB checker, so a scoped run there is not cheaper for the threads the machine hosts. CI, a fleet host, a
+machine with no worker configured, `--allow-local` and `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` run everything as before
 (`tooling/test-remote/orchestrator.ts`).
+
+`node --run lint` refuses only its whole-tree steps (oxlint without a file list, knip) and prints
+`node --run test:remote -- preflight`; `node --run lint:changed` stays local. `node --run check` sends its typecheck step
+to the fleet on such a machine (`node --run test:remote -- typecheck`) and reports that command's result, so it is never
+green for a typecheck it did not run.
+
+`typecheck:tsc` runs through `tooling/typecheck/tsc.ts` for the same reason: the guard has to answer before tsc starts.
+It sets `GOMEMLIMIT` (default `4GiB`) for the Go binary.
 
 ## One package
 

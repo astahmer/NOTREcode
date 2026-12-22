@@ -1,4 +1,4 @@
-import { settingKindKey } from '@notrecode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/setting-keys'
 import { Schema } from 'effect'
 
 /**

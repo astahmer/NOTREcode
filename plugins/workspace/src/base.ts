@@ -119,8 +119,9 @@ const failureOf = (failure: Option.Option<JjCommandFailed>, command: string, hin
   )
 
 /**
- * The remote bookmarks a local bookmark has (`main@origin`), the git backend's own ref left out: a local move racing a
- * git import is one side of the conflict, not another remote to choose from. A read that cannot answer names none.
+ * The remote bookmarks a local bookmark tracks (`main@origin`), the git backend's own ref left out: a local move racing a
+ * git import is one side of the conflict, not another remote to choose from. A fork added to read a contributor's branch
+ * has a `main` too, but nothing tracks it, so it is no candidate. A read that cannot answer names none.
  */
 const trackedRemotes = Effect.fn('workspace base tracked remotes')(function* (jj: Jj, cwd: string, bookmark: string) {
   const listed = yield* jj
@@ -129,9 +130,9 @@ const trackedRemotes = Effect.fn('workspace base tracked remotes')(function* (jj
         'log',
         '--no-graph',
         '-r',
-        `remote_bookmarks(exact:${JSON.stringify(bookmark)})`,
+        `tracked_remote_bookmarks(exact:${JSON.stringify(bookmark)})`,
         '-T',
-        'remote_bookmarks.map(|b| stringify(b.name() ++ "@" ++ b.remote())).join("\\n") ++ "\\n"',
+        'remote_bookmarks.filter(|b| b.tracked()).map(|b| stringify(b.name() ++ "@" ++ b.remote())).join("\\n") ++ "\\n"',
       ],
       { cwd, ignoreWorkingCopy: true },
     )

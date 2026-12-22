@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
  * `node --run check`: the three checks a change needs, in the order that makes the cheapest one speak first.
@@ -13,6 +14,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * step is one `node --run` (or the vitest binary, never `pnpm run`, which reinstalls the workspace first — AGENTS Toolchain 5),
  * the run stops at the first red because the next step's output is noise while the one before it is broken, and the exit code
  * is the code of the red step itself.
+ *
+ * A machine with fleet workers configured sends the typecheck step to the fleet instead of running it here, and reports
+ * its result as that command's: the step is never skipped, so the run is never green for a typecheck it did not run.
  *
  * The full set stays `pnpm run test` and `node --run typecheck:all`, which is what `node --run land` runs before it pushes: a
  * change reads this while it is being written, not instead of the gate. One summary line per step (`ok typecheck 3.1 s`,
@@ -45,8 +49,13 @@ const checkSteps = (input: {
   readonly vitest: string
   /** The revision the change is read against: the stack's fork point with main, or `@-` for the working copy alone. */
   readonly base: string
+  /**
+   * This machine sends its checks to the fleet: the typecheck step becomes `node --run test:remote -- typecheck`, because
+   * a local one there is refused and a checker beside the agent threads it hosts is what that guard exists to stop.
+   */
+  readonly fleet: boolean
 }): ReadonlyArray<CheckStep> => [
-  { name: 'typecheck', command: ['node', '--run', 'typecheck'] },
+  { name: 'typecheck', command: Orchestrator.typecheckStep(input.fleet) },
   { name: 'lint:changed', command: ['node', '--run', 'lint:changed', '--', '--base', input.base] },
   input.scripts['test:select'] !== undefined
     ? { name: 'tests', command: ['node', '--run', 'test:select', '--', '--run', '--base', input.base] }
@@ -188,7 +197,7 @@ const program = Effect.gen(function* () {
           .map(line => line.trim())
           .filter(line => line !== '')
 
-  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }), base })
+  const steps = checkSteps({ scripts, changed, vitest: yield* vitestOf({ root, checkout }), base, fleet: yield* Orchestrator.typechecksOnFleet(root) })
   const outcomes: Array<CheckOutcome> = []
   let stop = ''
 

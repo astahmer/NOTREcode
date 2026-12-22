@@ -2125,6 +2125,9 @@ const fullAccess = definePlugin({
   ]),
 })
 
+/** The integration queue requires `workspace`, which loads the real `approvals.getMode` beside the fixture's. */
+const withoutApprovals = ['integration-queue']
+
 describe('a delegation over a turn’s MCP gateway', () => {
   // 2026-12-18: under warm sessions a Claude Code turn's gateway names only its thread, so agent.delegate arrived as
   // participant `mcp:claude-code` with a random correlation id, found no calling turn, and the child had no model.
@@ -2160,6 +2163,8 @@ describe('a delegation over a turn’s MCP gateway', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
+          {},
+          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its child.
@@ -2213,6 +2218,8 @@ describe('the model a delegation hands its child', () => {
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), fullAccess],
+          {},
+          withoutApprovals,
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its children.

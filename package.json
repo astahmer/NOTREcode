@@ -17,7 +17,7 @@
     "burst:tally": "node tooling/burst/main.ts tally",
     "typecheck": "node tooling/typecheck/main.ts",
     "typecheck:all": "node tooling/typecheck/main.ts --all",
-    "typecheck:tsc": "GOMEMLIMIT=4GiB tsc --noEmit --checkers 4 -p tsconfig.json",
+    "typecheck:tsc": "node tooling/typecheck/tsc.ts",
     "lint": "node tooling/lint-all/main.ts",
     "lint:boundaries": "vitest run --project unit tooling/plugin-boundaries/test",
     "lint:changed": "node tooling/lint-changed/main.ts",

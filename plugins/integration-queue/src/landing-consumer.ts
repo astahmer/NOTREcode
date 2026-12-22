@@ -1,6 +1,6 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from './landing-checkout.ts'
-import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
 
 /**
  * The consumer (integration-queue-step2 S9b), decision for decision as `landq.sh run`: the consumer lease (one owner, a
@@ -15,7 +15,7 @@ import { LedgerFormat, type makeLandingLedger } from './landing-ledger.ts'
  * the module that implements it (`landing-host-steps.ts`), and no shell function stands behind them.
  */
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 
 interface BatchLine {
   readonly seq: number
@@ -51,8 +51,15 @@ export interface ConsumerPorts {
   readonly probeBad: (host: string) => Effect.Effect<boolean>
   /** `owner_alive`: the lease's owner runs and its heartbeat is fresh. */
   readonly ownerAlive: (owner: string) => Effect.Effect<boolean>
-  /** Before a take-over: stop the gates the old owner (`<pid> <host> …`) still runs, so two gates never share a lander. */
-  readonly stopOwner: (owner: string) => Effect.Effect<void>
+  /**
+   * Before a take-over: stop the gates the old owner (`<pid> <host> …`) still runs, so two gates never share a lander;
+   * the landers in `keep` run a gate this consumer re-attaches to, and are left alone.
+   */
+  readonly stopOwner: (owner: string, keep: ReadonlyArray<string>) => Effect.Effect<void>
+  /** What a lander says of the detached gate a token started (`unknown`: it did not answer). */
+  readonly probeGate: (lander: string, token: string) => Effect.Effect<'running' | 'ended' | 'gone' | 'unknown'>
+  /** `lane_land` on a gate a previous consumer started: followed to its end, then verified, pushed and recorded. */
+  readonly attach: (lane: number, lander: string, lines: ReadonlyArray<BatchLine>, gate: OrphanGate) => Effect.Effect<void>
   readonly importLegacy: Effect.Effect<void>
   readonly expire: Effect.Effect<void>
   /** Once per turn: the periodic main-check, so a direct push refreshes the test map without waiting on a landing. */
@@ -78,9 +85,21 @@ interface ConsumerSettings {
    * idles instead: a line enqueued while it slept was landing with no consumer running at all (R2 wake).
    */
   readonly stopWhenEmpty: boolean
+  /**
+   * Read each turn: once true, no new batch starts and the run ends as soon as no lane runs, keeping its lease until then.
+   * The server's consumer drains this way when its plugin generation is replaced (make-before-break): the next
+   * generation's consumer takes the lease the moment the old one's lanes are done, and no gate is cut off.
+   */
+  readonly drain?: Effect.Effect<boolean> | undefined
   /** This consumer, as the lease names it (`<pid> <host>`). */
   readonly pid: string
   readonly hostname: string
+  /**
+   * What owns the lease, written into it so a take-over never infers it from a pid: `landq run` (the default) is a
+   * consumer process a take-over may stop; `notre serve` is a server it never signals (it stops by itself once its lease
+   * reads foreign).
+   */
+  readonly kind?: 'landq run' | 'notre serve' | undefined
   /**
    * The consumer's own checkout, read every `every` seconds while work waits: once it is behind main@origin no new batch
    * starts, and when both lanes are idle the checkout moves and the run ends. None in tests and when turned off.
@@ -91,6 +110,19 @@ interface ConsumerSettings {
     /** Why the checkout stayed where it was; none once it moved. */
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
   }>
+}
+
+/** A gate a dead consumer left on a lander: its token (`push.lane<n>.lock`) and when it started. */
+interface OrphanGate {
+  readonly token: string
+  readonly startedAt: number
+}
+
+interface Orphan {
+  readonly lane: number
+  readonly lander: string
+  readonly lines: ReadonlyArray<BatchLine>
+  readonly gate: OrphanGate
 }
 
 interface RunningLane {
@@ -143,6 +175,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   /** The queued line the handover row went to: the successor's row goes there too. */
   const handoverLine = yield* Ref.make(Option.none<BatchLine>())
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
+  const kind = input.kind ?? 'landq run'
   const file = (name: string) => path.join(input.directory, name)
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
   const read = (name: string) => fs.readFileString(file(name)).pipe(Effect.orElseSucceed(() => ''))
@@ -150,37 +183,111 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   // A held line (main red on what it touches) is still pending: the consumer stays up to wake it when main recovers.
   const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued' || row.state === 'held').length)
 
+  /** The gates a take-over re-attaches to, consumed by the loop's first turn. */
+  const orphans = yield* Ref.make<ReadonlyArray<Orphan>>([])
+
+  /**
+   * A dead owner's lane whose gate is still the lander's: the lane file names the lander and lines, its push lock the
+   * gate's token and start. None when the lane was idle, its lock is gone or names another lander, or the lander says the
+   * gate is gone; a lander that did not answer keeps the gate (requeue only on the lander's word).
+   */
+  const orphanOf = Effect.fnUntraced(function* (lane: number) {
+    const [lander = '', , items = ''] = (yield* read(`lane${String(lane)}`)).trim().split('\t')
+    if (lander === '' || lander === 'idle') return Option.none<Orphan & { readonly state: string }>()
+    const [token = '', lockLander = '', , at = ''] = (yield* read(`push.lane${String(lane)}.lock`)).trim().split('\t')
+    const startedAt = Number(at)
+    if (token === '' || lockLander !== lander || !Number.isInteger(startedAt)) return Option.none()
+    const lines = ConsumerRules.batch(`selected\n${items.split(' ').join('\n')}`).lines
+    if (Array.isReadonlyArrayEmpty(lines)) return Option.none()
+    const state = yield* ports.probeGate(lander, token)
+    if (state === 'gone') return Option.none()
+
+    return Option.some({ lane, lander, lines, gate: { token, startedAt }, state })
+  })
+
+  const claim = Effect.gen(function* () {
+    yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} ${kind}\n`)
+    yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
+  })
+
+  /**
+   * A dead owner's lease, taken over. A gate the dead owner started runs detached on its lander: this consumer re-attaches
+   * to it, and only the lines whose gate the lander says is gone (or that never reached one) go back to the queue. Runs
+   * under `consumer.takeover`, so two servers that found the same dead owner never both take it over.
+   */
+  const takeOver = Effect.fnUntraced(function* (owner: string) {
+    // Another taker finished first: its lease is the one to respect.
+    const now = (yield* read('consumer.lock/owner')).trim()
+    if (now !== owner) return Option.some(now)
+    const gone = owner.split(' ').slice(0, 2).join(' ')
+    const found = Array.getSomes(yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), orphanOf))
+    yield* ports.stopOwner(
+      owner,
+      found.map(orphan => orphan.lander),
+    )
+    const kept = new Set(found.flatMap(orphan => orphan.lines.map(line => line.seq)))
+    yield* Effect.forEach(
+      Array.filter(yield* ledger.latest, row => row.state === 'running' && !kept.has(row.seq)),
+      row => ledger.append(row.seq, row.branch, 'queued', `requeued: consumer ${gone} gone`).pipe(Effect.ignore),
+      { discard: true },
+    )
+    // Its lane files still name the batches it ran: the picker reads them as running and skips those lines with no note
+    // (2026-12-21: 2889 sat at the queue front while a new batch took the four lines behind it).
+    const adopted = new Set(found.map(orphan => orphan.lane))
+    yield* Effect.forEach(
+      Array.filter(Array.range(1, Math.max(input.lanes, 1)), n => !adopted.has(n)),
+      n => write(`lane${String(n)}`, 'idle\n'),
+      { discard: true },
+    )
+    yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
+    const again = yield* fs.makeDirectory(lock).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    if (!again) return Option.some(owner)
+    yield* claim
+    yield* Ref.set(orphans, found)
+    yield* Effect.forEach(
+      found,
+      orphan =>
+        events(
+          orphan.lines,
+          'running',
+          `re-attached to its gate on ${orphan.lander} (lane ${String(orphan.lane)}): consumer ${gone} gone, the gate still ${orphan.state}`,
+        ),
+      { discard: true },
+    )
+
+    return Option.none<string>()
+  })
+
   /** `take_lock`: the lease, or the owner that holds it. */
   const take = Effect.fnUntraced(function* () {
     const made = yield* fs.makeDirectory(lock).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     )
-    if (!made) {
-      const owner = (yield* read('consumer.lock/owner')).trim()
-      if (yield* ports.ownerAlive(owner)) return Option.some(owner)
-      // Taken over: whatever the dead owner left running did not finish, so it goes back to the queue.
-      const gone = owner.split(' ').slice(0, 2).join(' ')
-      yield* ports.stopOwner(owner)
-      yield* Effect.forEach(
-        Array.filter(yield* ledger.latest, row => row.state === 'running'),
-        row => ledger.append(row.seq, row.branch, 'queued', `requeued: consumer ${gone} gone`).pipe(Effect.ignore),
-        { discard: true },
-      )
-      // Its lane files still name the batches it ran: the picker reads them as running and skips those lines with no note
-      // (2026-12-21: 2889 sat at the queue front while a new batch took the four lines behind it).
-      yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), n => write(`lane${String(n)}`, 'idle\n'), { discard: true })
-      yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
-      const again = yield* fs.makeDirectory(lock).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      )
-      if (!again) return Option.some(owner)
+    if (made) {
+      yield* claim
+      return Option.none<string>()
     }
-    yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} landq run\n`)
-    yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
+    const owner = (yield* read('consumer.lock/owner')).trim()
+    if (yield* ports.ownerAlive(owner)) return Option.some(owner)
+    const mutex = file('consumer.takeover')
+    const mine = yield* fs.makeDirectory(mutex).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    if (!mine) {
+      // A taker that died half-way leaves its folder: once it is older than two heartbeats, the next try clears it.
+      const info = yield* fs.stat(mutex).pipe(Effect.option)
+      const stamp = Option.flatMap(info, found => found.mtime)
+      const stale = Option.isSome(stamp) && (yield* Clock.currentTimeMillis) - stamp.value.getTime() > 2000 * input.heartbeatSeconds
+      if (stale) yield* fs.remove(mutex, { recursive: true }).pipe(Effect.ignore)
+      return Option.some(owner)
+    }
 
-    return Option.none<string>()
+    return yield* takeOver(owner).pipe(Effect.ensuring(fs.remove(mutex, { recursive: true }).pipe(Effect.ignore)))
   })
 
   /** The heartbeat beside the landing: it keeps the lease, and re-takes it when consumer.lock went missing. */
@@ -205,7 +312,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       return 'foreign' as const
     }
     yield* fs.makeDirectory(lock).pipe(Effect.ignore)
-    yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} landq run\n`)
+    yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} ${kind}\n`)
     yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
     yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} consumer.lock was missing: pid ${input.pid} re-took its lease`)
 
@@ -222,8 +329,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const cleanup = Effect.gen(function* () {
     for (const name of ['down', 'lanefiles', '.mirror.lock', 'push.mutex']) yield* fs.remove(file(name), { recursive: true }).pipe(Effect.ignore)
     const names = yield* fs.readDirectory(input.directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    // A re-attached gate's push lock holds its token: the lane verifies the gate's output against it.
+    const keep = new Set((yield* Ref.get(orphans)).map(orphan => `push.lane${String(orphan.lane)}.lock`))
     yield* Effect.forEach(
-      Array.filter(names, name => name.startsWith('.verify-fails.') || /^push\.lane\d+\.lock$/u.test(name)),
+      Array.filter(names, name => !keep.has(name) && (name.startsWith('.verify-fails.') || /^push\.lane\d+\.lock$/u.test(name))),
       name => fs.remove(file(name)).pipe(Effect.ignore),
       { discard: true },
     )
@@ -268,6 +377,17 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     return { lander, lines, driftOk, done } satisfies RunningLane
   })
 
+  /** A re-attached gate on its lane: no sync, no launch; its lane file stays as the dead owner wrote it. */
+  const resume = Effect.fnUntraced(function* (orphan: Orphan) {
+    const done = yield* Ref.make(false)
+    yield* Effect.forkDetach(ports.attach(orphan.lane, orphan.lander, orphan.lines, orphan.gate).pipe(Effect.ensuring(Ref.set(done, true))))
+    yield* ports.log(
+      `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} take-over: re-attached lane ${String(orphan.lane)} to gate ${orphan.gate.token} on ${orphan.lander}`,
+    )
+
+    return { lander: orphan.lander, lines: orphan.lines, driftOk: false, done } satisfies RunningLane
+  })
+
   const loop = Effect.gen(function* () {
     const lanes: Array<RunningLane | undefined> = Array.makeBy(Math.max(input.lanes, 1) + 1, () => undefined)
     const extraLanes = input.lanes >= 2 ? Array.range(2, input.lanes) : []
@@ -284,6 +404,9 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     while (true) {
       if (yield* Ref.get(lost)) return
       if ((yield* assertLease()) === 'foreign') return
+      const stopping = input.drain === undefined ? false : yield* input.drain
+      // The take-over's re-attached gates, on the first turn this consumer holds the lease.
+      for (const orphan of yield* Ref.getAndSet(orphans, [])) lanes[orphan.lane] = yield* resume(orphan)
       yield* ports.importLegacy
       yield* ports.expire
       yield* ports.tick
@@ -322,7 +445,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         }
       }
       // First lane: the queue's FIFO batch on a drift-checked lander, none while the consumer drains for its self-update.
-      if (lanes[1] === undefined && Option.isNone(draining)) {
+      if (lanes[1] === undefined && Option.isNone(draining) && !stopping) {
         stalled = false
         lastTry = 0
         const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.none()))
@@ -360,7 +483,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       if (Option.isSome(free) && first !== undefined && first.driftOk) {
         for (const host of input.landers) if (!holding.includes(host) && !(yield* ports.probeBad(host))) other = true
       }
-      if (other && Option.isSome(free) && (yield* pending) >= input.laneMinPending && (yield* seconds) - lastTry >= input.laneTrySeconds) {
+      if (other && !stopping && Option.isSome(free) && (yield* pending) >= input.laneMinPending && (yield* seconds) - lastTry >= input.laneTrySeconds) {
         lastTry = yield* seconds
         const candidate = ConsumerRules.batch(`selected\n${(yield* ports.queued)[0] ?? ''}`).lines[0]
         const chosen = candidate === undefined ? Option.none<string>() : yield* ports.chooseSecond(candidate.seq, candidate.branch, holding)
@@ -394,6 +517,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       // A stalled queue keeps ending the consumer (no lander can land it), an empty one does not: the next enqueue may
       // arrive a second later, and a queued line with no consumer waits for nobody.
       if (!alive && stalled) return
+      if (!alive && stopping) return
       if (!alive && input.stopWhenEmpty && (yield* pending) === 0) return
       yield* Effect.sleep(Duration.millis(input.pollMillis))
     }

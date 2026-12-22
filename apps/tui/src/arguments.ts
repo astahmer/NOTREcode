@@ -43,7 +43,8 @@ export const usage = `NOTREcode TUI
   notre tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
           [--color auto|truecolor|256|16|none] [--[no-]mouse] [--hot] [--measure]
 
-  --url        drive a server started with \`notre serve\` (token from $NOTRECODE_TOKEN or --token-env)
+  --url        drive this machine's own server or one \`notre servers add\` paired, never another address
+               (a pairing supplies its own token; a plain \`notre serve\` takes $NOTRECODE_TOKEN or --token-env)
   --color      color depth; auto reads NO_COLOR, COLORTERM and TERM
   --no-mouse   no mouse reporting (default on, \`tui.mouse\`): plain drag selects text;
                with it on, shift+drag selects (option+drag in iTerm2, fn+drag in Terminal.app)

@@ -241,7 +241,8 @@ describe('reading a status item that never answers', () => {
       const kernel = yield* makeKernel([uiHostPlugin(), demo])
       assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { timeoutMillis: 20 }), [
         { id: 'demo.quick', text: 'quick 1', tone: null },
-        { id: 'demo.stuck', text: 'Stuck ?', tone: null },
+        // `unknown` marks the row a read that did not answer draws: `notre status` counts it as no work, not as activity.
+        { id: 'demo.stuck', text: 'Stuck ?', tone: null, unknown: true },
       ])
     }).pipe(Effect.scoped),
   )

@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
@@ -56,6 +57,7 @@ import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, waitNow } from './landing.ts'
 import { makeLedgerMirror } from './landing-ledger-mirror.ts'
+import { startServerConsumer } from './landing-server-consumer.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
@@ -303,7 +305,7 @@ const recoveryText = (entry: IntegrationEntry) =>
       : failedText(entry, entry.note)
 
 /**
- * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
+ * The integration queue: on by default (`enabledByDefault: true` at the builtin). `integrations.enqueue` records an entry and
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
  * lands with `expectedBaseCommits` from the rebase. A conflict or a failing check parks the entry and posts the
@@ -342,6 +344,17 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const submitOnly = (yield* HostLifetime).submitOnly === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
+      // R3b-2: with the fleet ledger in plugin storage, the long-lived server is the fleet's consumer (under the same lease
+      // `landq.sh run` takes). A one-shot boot never consumes, and a host with no Host service (a worker) cannot probe pids.
+      // `paused` is the cutover's freeze: setting it replaces this generation, whose consumer drains (running gates finish
+      // and record), and the next one starts none, so queued lines stay queued until it is unset.
+      if (settings.fleet?.state === 'storage' && !submitOnly && !paused) {
+        const host = yield* Effect.serviceOption(Host)
+        if (Option.isSome(host))
+          yield* startServerConsumer({ deps: landingDeps, pid: String(host.value.pid) }).pipe(
+            Effect.catchCause(cause => Effect.logWarning('integration queue: the server consumer did not start; landq.sh run still consumes', cause)),
+          )
+      }
       // Attempts one entry gets when the base moves under it: two by default, the first attempt and one more.
       const maxAttempts = settings.maxAttempts ?? 2
       // How many queued entries of one target the queue stacks and gates together: four by default, 1 lands one at a time.

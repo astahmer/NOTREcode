@@ -54,6 +54,7 @@
     "./servers": "./src/servers.ts",
     "./services": "./src/services.ts",
     "./setting-controls": "./src/setting-controls.ts",
+    "./setting-keys": "./src/setting-keys.ts",
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",
     "./shared-server": "./src/shared-server.ts",

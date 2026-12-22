@@ -50,22 +50,41 @@ const ledgerLine = (row: { readonly seq: number; readonly at: string; readonly b
 const Verdict = Schema.Literals(['pushed', 'refused', 'host-failed'])
 
 export const EnqueueInput = Schema.Struct({ branch: Schema.NonEmptyString, by: Schema.String })
+const leaseHostDescription = 'The host taking (or holding) the lease: its fleet name, as `landing.landers` lists it and the ledger records it.'
+
+/**
+ * `claim` refuses a host with no name: the lease it opens and the ledger line it writes both record who holds the batch,
+ * so an unnamed claim would leave a running line nobody owns. The later writes carry the lease id, which only a claim
+ * answers, and keep the plain string they always accepted there.
+ */
+const ClaimHost = Schema.NonEmptyString.annotate({ description: leaseHostDescription })
+const LeaseHost = Schema.String.annotate({ description: leaseHostDescription })
+
+/** The lease id `claim` answered: the token a worker renews, takes the push turn and settles with. */
+const LeaseId = Schema.String.annotate({
+  description: 'The lease `landing.claim` answered: the token to renew, to take the push turn and to settle with.',
+})
+
 export const ClaimInput = Schema.Struct({
-  host: Schema.NonEmptyString,
+  host: ClaimHost,
   max: Seq,
   leaseMillis: Millis,
   /** The exact lines a worker chose from `snapshot` (LaneRules.batch); granted only where still queued, never topped up. */
   seqs: Schema.optionalKey(Schema.Array(Seq)),
 })
-export const RenewInput = Schema.Struct({ lease: Schema.String, host: Schema.String, leaseMillis: Millis })
-export const PushTurnInput = Schema.Struct({ lease: Schema.String, host: Schema.String })
+export const RenewInput = Schema.Struct({ lease: LeaseId, host: LeaseHost, leaseMillis: Millis })
+export const PushTurnInput = Schema.Struct({ lease: LeaseId, host: LeaseHost })
 export const SettleInput = Schema.Struct({
-  lease: Schema.String,
-  host: Schema.String,
-  verdict: Verdict,
-  detail: Schema.String,
+  lease: LeaseId,
+  host: LeaseHost,
+  verdict: Verdict.annotate({
+    description: 'The outcome: `pushed` (needs the current fence) and `refused` end the lines, `host-failed` queues them again.',
+  }),
+  detail: Schema.String.annotate({
+    description: 'One line the ledger keeps with the verdict: the gate time, the first failing test, or why this host failed.',
+  }),
   /** The fence `pushTurn` granted: required for `pushed`. */
-  fence: Schema.optionalKey(Schema.Int),
+  fence: Schema.optionalKey(Schema.Int.annotate({ description: 'The fence `landing.pushTurn` granted: required for `pushed`, refused when it moved.' })),
 })
 export const CancelInput = Schema.Struct({ key: Schema.String, by: Schema.String })
 

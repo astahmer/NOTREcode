@@ -118,6 +118,11 @@ export const StatusItemText = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   tone: Schema.NullOr(StatusTone),
+  /**
+   * The row a query that did not answer in time draws (`<title> ?`): a read this installation could not finish, never a
+   * fact about what runs, so a screen that answers "what runs here" counts the other rows only.
+   */
+  unknown: Schema.optionalKey(Schema.Boolean),
   section: Schema.optionalKey(Schema.NonEmptyString),
   lines: Schema.optionalKey(Schema.Array(Schema.String)),
   hidden: Schema.optionalKey(Schema.Boolean),
@@ -173,8 +178,9 @@ const read = <E>(
           if (item.hiddenByDefault === true && options.includeHidden !== true) return Effect.succeed([])
           const input = queryInput({ query: item.query, threadId: options.threadId, probe: options.probe === true })
           if (input === undefined) return Effect.succeed([])
-          const rowOf = (shown: string, rowTone: StatusItemText['tone'], lines: ReadonlyArray<string> | undefined) => {
+          const rowOf = (shown: string, rowTone: StatusItemText['tone'], lines: ReadonlyArray<string> | undefined, unknown = false) => {
             const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: rowTone }
+            if (unknown) row.unknown = true
             if (item.section !== undefined) row.section = item.section
             if (lines !== undefined) row.lines = lines
             if (item.hiddenByDefault === true) row.hidden = true
@@ -188,7 +194,7 @@ const read = <E>(
             }),
             Effect.orElseSucceed(() => []),
             Effect.timeoutOption(options.timeoutMillis ?? defaultItemTimeoutMillis),
-            Effect.map(answered => Option.getOrElse(answered, () => rowOf(`${item.title} ?`, null, undefined))),
+            Effect.map(answered => Option.getOrElse(answered, () => rowOf(`${item.title} ?`, null, undefined, true))),
           )
         },
         { concurrency: 'unbounded' },
@@ -212,7 +218,7 @@ export const uiStatusItems = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`). Read-only.",
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`, the row `unknown: true`). Read-only.",
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String),
     probe: Schema.optionalKey(Schema.Boolean),

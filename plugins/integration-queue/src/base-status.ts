@@ -1,5 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
-import { LedgerFormat, type LedgerRow, type makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type LedgerRow, type HostLedger } from './landing-ledger.ts'
 
 /**
  * The tree-health circuit breaker (refusal-drop C1): one record per main sha of what is red there, and the hold that
@@ -278,7 +278,7 @@ export const makeBaseStatusStore = Effect.fnUntraced(function* (input: { readonl
   return { read, write, record, importKnownReds }
 })
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 type Store = Effect.Success<ReturnType<typeof makeBaseStatusStore>>
 
 /**

@@ -9,6 +9,7 @@ import { contributedIndex } from './contributed.gen.ts'
 import { type ContributedParsers, contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
+import { withFlagValues } from './flag-values.ts'
 import { helpTiers } from './help-tiers.ts'
 import { cliLogger } from './log-line.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
@@ -1525,7 +1526,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
       // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
       const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
-      return yield* Command.runWith(command, { version: versionLabel })(runArgs).pipe(
+      // A value pasted starting with a dash is data, not flags: the parser would read it as a cluster of short flags.
+      const argued = withFlagValues({ args: runArgs, words: words ?? [], parsers })
+      return yield* Command.runWith(command, { version: versionLabel })(argued).pipe(
         Effect.catchIf(CliError.isCliError, error => {
           if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `notre --help`.', 'invalid_value'))
           if (error.errors.length === 0) return Effect.void

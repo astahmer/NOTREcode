@@ -236,6 +236,8 @@ const drawn = {
         })
         // The Feed layout, opened with the layout's own button.
         if (feed) yield* pressUntilShown(box, { press: '[data-backlog-layout="feed"]', shows: '#backlog-capture' })
+        // The unclaimed mirrored item, opened on its page: the head the scene names, with Start agent.
+        if (scene === 'backlog-item-phone') yield* pressUntilShown(box, { press: '#backlog-card-z2q6', shows: '#backlog-sheet #backlog-start' })
       }),
   },
   workstream: {
@@ -356,7 +358,9 @@ const drawn = {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@notrecode/compositions/ui/operations'))
-        yield* mountIsland({ component: module.Operations, events: module.OperationsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+        // The browser reads the operation to focus from `IslandParams`: a scene opens the registry focused on none.
+        const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+        yield* mountIsland({ component: module.Operations, events: module.OperationsEvents, props: {}, element, layer, onEvent: () => {} })
       }),
   },
   skills: {
@@ -746,12 +750,17 @@ const drawn = {
       Effect.gen(function* () {
         if (scene.startsWith('artifacts-card-')) {
           const card = yield* loading(() => import('@notrecode/artifacts/ui/render-card'))
+          // The slot hands the card its `artifacts.put` result as `output`: the one the scene's tool row answered.
+          const output = JSON.stringify({
+            id: `sha256:${'c'.repeat(64)}`,
+            ...(scene === 'artifacts-card-diagram' ? { mediaType: 'text/vnd.mermaid', name: null } : { mediaType: 'text/html', name: 'release-plan.html' }),
+          })
           return yield* mountIsland({
             component: card.ArtifactRenderCard,
             events: card.RenderCardEvents,
             props: {},
             element,
-            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-card' })),
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-card', output })),
             onEvent: () => {},
           })
         }

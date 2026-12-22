@@ -285,6 +285,13 @@ a pulsing icon. A command's tip holds at most 3 lines or 240 characters. `test/t
 the real page through a burst. Not built yet: a minimum time a label stays (about 400 ms) and a "+N lines" label for a
 heredoc.
 
+A conversation never pans sideways, at any width: the timeline clips its inline axis, so a row wider than the column
+scrolls inside its own frame and never drags the conversation with it. The browser already makes a table or a code block
+that overflows its frame a Tab stop of its own, so a keyboard reaches its last column without the markup adding a
+`tabindex` (which would stop a keyboard reader at every short block too); the frame draws the focus ring inside itself,
+where the arrow keys land. `plugins/threads/test/timeline-hscroll.system.test.ts` measures every wide row at 1440 px, in a
+400 px pane and at 390 px, and walks real Tab presses through the reply.
+
 ## Small add-flows
 
 A short task tied to one control (at most three steps, reversible, nothing destructive) opens in a popover anchored on

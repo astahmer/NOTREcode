@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { checksGet } from '@notrecode/project-checks/contracts'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Logger, Tracer } from 'effect'
-import { integrationsCancel, integrationsEnqueue, integrationsList } from '../src/contracts.ts'
+import { integrationsCancel, integrationsEnqueue, integrationsList, landingEnqueue } from '../src/contracts.ts'
 import { queueParkedKind } from '../src/notification.ts'
 import {
   alice,
@@ -15,6 +15,8 @@ import {
   initRepo,
   jj,
   platform,
+  executable,
+  git,
   preparedThread,
   recordingTracer,
   runSettled,
@@ -155,6 +157,80 @@ describe('integration queue (real jj)', () => {
           .join('\n')
         assert.include(text, 'the checks could not run', 'the thread is told the checks crashed')
         assert.include(text, 'notre integrations enqueue', 'the thread is told how to recover')
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a project with no remote, no declared checks and no fleet lands through landing.enqueue: it lands locally and has nowhere to push',
+    () =>
+      Effect.gen(function* () {
+        const { root, command } = yield* initRepo
+        // The plugin's own defaults, which is what a fresh installation runs: no `fleet`, no `remote`, no declared checks.
+        const kernel = yield* boot({ filename: yield* database })
+        const thread = yield* preparedThread(kernel, { root, title: 'plain', file: 'plain.txt', content: 'plain\n', message: 'adds plain.txt' })
+        const mainBefore = yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root)
+
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(landingEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+        const entry = [...outcome.latest.values()][0]
+
+        assert.strictEqual(entry?.status, 'landed', 'the thread landed with nothing configured')
+        // No declared checks is data, not a refusal: the gate skips and the entry says why it landed untested.
+        assert.include(entry?.note ?? '', 'declares no checks')
+        // The base moved in this repository, and there is no remote for anything to have been pushed to.
+        assert.notStrictEqual(yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root), mainBefore, 'main advanced locally')
+        assert.include(
+          yield* jj(command, ['log', '--no-graph', '-r', '::main', '-T', 'description.first_line() ++ "\n"'], root),
+          'adds plain.txt',
+          "the thread's revision is on main",
+        )
+        assert.strictEqual(yield* jj(command, ['git', 'remote', 'list'], root), '', 'no remote exists, so nothing was published')
+      }).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'a project whose origin holds main lands locally and leaves origin where it was: remote and fleet unset push nothing',
+    () =>
+      Effect.gen(function* () {
+        const { root, command } = yield* initRepo
+        const gitCommand = yield* executable('git')
+        // A real remote: a bare repository the project's `origin` names, seeded with the base this landing starts from.
+        const origin = `${root}-origin.git`
+        yield* git(gitCommand, ['init', '--bare', '--initial-branch=main', origin], root)
+        yield* jj(command, ['git', 'remote', 'add', 'origin', origin], root)
+        yield* jj(command, ['git', 'push', '--bookmark', 'main'], root)
+        const publishedBefore = yield* git(gitCommand, ['--git-dir', origin, 'rev-parse', 'refs/heads/main'], root)
+        assert.strictEqual(
+          publishedBefore,
+          yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root),
+          'the fixture starts with origin and the local base at one commit',
+        )
+
+        // The plugin's own defaults again: `remote` and `fleet` unset, so a landing is local and publishes nothing.
+        const kernel = yield* boot({ filename: yield* database })
+        const thread = yield* preparedThread(kernel, { root, title: 'origin', file: 'origin.txt', content: 'origin\n', message: 'adds origin.txt' })
+        const watched = yield* collect(kernel, 1)
+        yield* kernel.invoke(landingEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
+        const outcome = yield* Fiber.join(watched)
+        const entry = [...outcome.latest.values()][0]
+
+        assert.strictEqual(entry?.status, 'landed', 'the thread landed with a remote configured')
+        // The local base moved to the thread's revision.
+        assert.notStrictEqual(yield* jj(command, ['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], root), publishedBefore, 'main advanced locally')
+        assert.include(
+          yield* jj(command, ['log', '--no-graph', '-r', '::main', '-T', 'description.first_line() ++ "\n"'], root),
+          'adds origin.txt',
+          "the thread's revision is on the local base",
+        )
+        // And the remote still holds the commit it had: no push happened anywhere.
+        assert.strictEqual(
+          yield* git(gitCommand, ['--git-dir', origin, 'rev-parse', 'refs/heads/main'], root),
+          publishedBefore,
+          'origin was not moved: a landing with `remote` unset publishes nothing',
+        )
       }).pipe(Effect.provide(platform)),
     60_000,
   )

@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Portal, type PortalListed, portalsList } from '@notrecode/portals/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Effect, Fiber, Ref, type Scope, Schema } from 'effect'
+import { Clock, Effect, Fiber, Ref, type Scope, Schema, Schedule } from 'effect'
 import { HttpServer } from 'effect/http'
 import * as Terminal from 'effect/Terminal'
 import { runTui, Lists, Slash, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, localConnection } from '@notrecode/cli-plugin/testing/tui'
@@ -154,6 +154,14 @@ const typePalette = (term: Effect.Success<ReturnType<typeof makeTestTerminal>>, 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/**
+ * The next wall-clock millisecond after `at`. `threads.list` lists `updatedAt` newest first with the id as its documented
+ * tie-break (`page-merge.ts`), and a thread id is a random UUID: two threads made in one millisecond listed in id order,
+ * which is neither creation order nor something a snapshot can pin — the sidebar's two rows swapped there on main's
+ * check of 7624e1e9488d (2026-12-22). So the fixture gives each row a distinct time.
+ */
+const laterThan = (at: number) => Clock.currentTimeMillis.pipe(Effect.repeat({ schedule: Schedule.spaced('1 millis'), until: now => now > at }))
+
 describe('the portals screen', () => {
   live(
     'opens from the slash name and the palette on the selected thread only, and hands no portal action of its own',
@@ -170,6 +178,7 @@ describe('the portals screen', () => {
         })
         yield* Effect.addFinalizer(() => connection.close)
         const thread = yield* connection.invoke(threadsCreate, { title: 'Portals screen' })
+        yield* laterThan(yield* Clock.currentTimeMillis)
         const other = yield* connection.invoke(threadsCreate, { title: 'No portals here' })
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

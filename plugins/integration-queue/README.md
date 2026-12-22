@@ -1,15 +1,20 @@
 # @notrecode/integration-queue
 
-An opt-in queue that lands thread workspaces **one batch at a time per target**. `workspaces.integrate` rebases a thread
-and moves its base in one call, so two threads integrating at once race, and nothing runs the project's checks on the
-rebased tree. The queue claims up to `batchSize` queued entries (four by default), stacks them on one scratch bookmark at
+A queue that lands thread workspaces **one batch at a time per target**, on by default. `workspaces.integrate` rebases a
+thread and moves its base in one call, so two threads integrating at once race, and nothing runs the project's checks on
+the rebased tree. The queue claims up to `batchSize` queued entries (four by default), stacks them on one scratch bookmark at
 the target (`workspaces.stack`), runs the project checks **once** on the stack, then advances the base to the whole stack
 in one move. A batch whose gate fails is bisected by prefix, so the culprit costs O(log N) gate runs and every other
 entry still lands; an entry that conflicts with the stack is taken out and landed alone afterwards. A single entry, or
 `batchSize: 1`, is the old behavior: one durable run per entry that rebases, gates and lands.
 
-Off by default (`plugins.builtin.integration-queue.enabled: true` turns it on; the runtime built-in wires it). Gap row
-5.6 of [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
+On by default. It implements `landing.enqueue`, which every Land arrives through: an installation without the queue
+could not land anything, so landing through a queue is no longer a workflow choice a person opts into. It needs no fleet
+and no declared checks to land a plain project — `remote` and `fleet` unset means the landing is local and nothing is
+pushed — and a queue with nothing queued and no fleet configured does no recurring work and spawns nothing.
+Turn it off with `notre plugins disable integration-queue` (`plugins.builtin.integration-queue.enabled: false`); every
+surface still boots then, and `landing.enqueue` answers that it has no implementation instead of running a landing.
+Gap row 5.6 of [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
 
 ## What it provides
 
@@ -488,7 +493,7 @@ which is the difference between a timed landing and a published one.
    `checks.done` reports the receipt stale and the landing is refused. Declare read-only checks (typecheck, lint, test
    in a clean tree) for the queue.
 3. Only `workspaces.integrate` moved behind the queue. `reviews.accept` (with `integrate`) and the backlog's item flow
-   still integrate immediately; routing them through the queue when it is enabled is open work
+   still integrate immediately; routing them through the queue is open work
    ([plans/14-gap-audit.md](../../plans/14-gap-audit.md) row 5.6).
 4. One target is one `project#base` pair: two bases of the same project (a release branch next to `main`) land in
    parallel, on purpose.

@@ -70,6 +70,7 @@ const hostOf = (options: { readonly home: string | undefined; readonly slots: Re
     home: Effect.succeed(options.home),
     serverSlots: Effect.succeed(options.slots),
     withRuntime: () => Effect.fail(notBooted),
+    serverAddress: () => Effect.fail(notBooted),
     serverToken: () => Effect.fail(notBooted),
     sharedServer: () => Effect.succeed(Option.none()),
     daemonBuild: () => Effect.succeed(Option.none()),

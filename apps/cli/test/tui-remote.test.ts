@@ -59,20 +59,20 @@ describe('notre tui drives a paired server without an exported token', () => {
   )
 
   live(
-    'an address this installation never paired names the command that pairs it',
+    'an address this installation never paired is refused, naming the command that pairs it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const unpaired = 'http://127.0.0.1:2'
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['tui', '--url', unpaired] })
         assert.isFalse(result.success)
-        assert.include(result.failure?.message ?? '', 'needs a token')
+        assert.include(result.failure?.message ?? '', 'is not a server this installation is paired with')
         assert.include(result.failure?.message ?? '', unpaired)
         assert.include(result.failure?.hint ?? '', 'notre servers add')
         assert.include(result.failure?.hint ?? '', 'notre web login')
         assert.strictEqual(result.failure?.code, 'invalid_value')
       }),
-    // One in-process `notre` command, booted to read the pairing (there is none).
+    // One in-process `notre` command that reads the pairing store (there is no pairing) before it calls anything.
     30_000,
   )
 

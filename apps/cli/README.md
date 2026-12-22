@@ -362,9 +362,14 @@ Recorded output: `artifacts/generated-command.txt`, `artifacts/generated-help.tx
 `artifacts/backlog-{list,get,move,sync}.txt` (`test/backlog.test.ts`).
 
 `notre tui` opens the full-screen terminal UI ([apps/tui](../tui/README.md)) on this command's booted kernel, or on a
-`notre serve` with `--url`: the token is the pairing whose address that is (what `notre servers add` stored, resolved from
-its `secret:ALIAS` here), else `$NOTRECODE_TOKEN` / `--token-env`, else this installation's own `server.tokens`. `cli.defaultInterface: tui` in config.json makes
-bare `notre` on a terminal open it instead of the REPL (a prompt, `--agent`, `--model` or `--resume` keep the REPL).
+`notre serve` with `--url` — but only on this machine's own server (a loopback address on `server.port`, or the one a
+`notre serve --port 0` recorded) or one `notre servers add` paired, compared through the pairing store's own rule (scheme,
+host case, default port, trailing slash). Any other address is refused before a connection is opened, in one message that
+names it, says it is not paired and prints the `notre servers add <name> <url> --code <code>` that pairs it; a value that
+is no URL gets its own message with an example, and no token is printed or sent to either. For an address that passes, the
+token is `$NOTRECODE_TOKEN` / `--token-env` when set, else the pairing's (resolved from its `secret:ALIAS` here), else this
+installation's own `server.tokens`. `cli.defaultInterface: tui` in config.json makes bare `notre` on a terminal open it
+instead of the REPL (a prompt, `--agent`, `--model` or `--resume` keep the REPL).
 
 ## JSON contract and exit codes
 

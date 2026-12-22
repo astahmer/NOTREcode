@@ -46,7 +46,7 @@ export const alice = human('alice', { correlationId: 'test' })
 export const asThread = (thread: string): Invocation => ({ ...alice, scope: { thread } })
 
 /** The absolute path of an installed binary: a spawned command gets one, which keeps these tests fast on Nix. */
-const executable = (name: string) =>
+export const executable = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -69,6 +69,21 @@ export const jj = (command: string, args: ReadonlyArray<string>, cwd: string) =>
         )
         const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
         if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
+
+        return stdout.trim()
+      }),
+    )
+  })
+
+/** `git <args>` in `cwd`, with the test identity in the child environment. Dies on a non-zero exit. */
+export const git = (command: string, args: ReadonlyArray<string>, cwd: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env: gitEnvironment, extendEnv: true }))
+        const [exitCode, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
+        if (Number(exitCode) !== 0) return yield* Effect.die(new Error(`git ${args.join(' ')} exited ${Number(exitCode)}: ${stdout}`))
 
         return stdout.trim()
       }),
@@ -230,8 +245,13 @@ export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repo-' })
-  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
-  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
+  // A thread workspace defaults to the sibling `<root>-threads`, and a bare `origin` a test adds sits at
+  // `<root>-origin.git`: neither is under the scoped temporary directory, so each is removed here.
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach([`${root}-threads`, `${root}-origin.git`], directory => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore), {
+      discard: true,
+    }),
+  )
   yield* jj(command, ['git', 'init'], root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* jj(command, ['describe', '-m', 'base'], root)

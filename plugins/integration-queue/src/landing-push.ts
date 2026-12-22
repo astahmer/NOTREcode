@@ -102,13 +102,19 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return token
   })
 
+  /** The consumer lock still names this consumer: a consumer whose lease was taken over records and pushes nothing. */
+  const owns = Effect.fn('landing consumer lease owns')(function* () {
+    const owner = yield* fs.readFileString(path.join(input.directory, 'consumer.lock', 'owner')).pipe(Effect.option)
+
+    return Option.isSome(owner) && owner.value.split(' ')[0] === input.consumerPid
+  })
+
   /** `push_lock_ours`: the lane's lock still names this token and the consumer lock still names this consumer. */
   const ours = Effect.fn('landing push lock ours')(function* (token: string) {
     const lock = yield* fs.readFileString(lockFile).pipe(Effect.option)
     if (Option.isNone(lock) || lock.value.split('\t')[0] !== token) return false
-    const owner = yield* fs.readFileString(path.join(input.directory, 'consumer.lock', 'owner')).pipe(Effect.option)
 
-    return Option.isSome(owner) && owner.value.split(' ')[0] === input.consumerPid
+    return yield* owns()
   })
 
   const end = Effect.fn('landing push lock end')(function* (token: string) {
@@ -192,6 +198,8 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   const pushVerified = Effect.fn('landing push publish')(function* (sha: string): Effect.fn.Return<Option.Option<PushWhy>> {
     if (!(yield* ensureRepo())) return Option.some('no-push-repo')
     if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', 'main'])).ok) return Option.some('cannot-fetch-origin')
+    // Already on main: a consumer that restarted between its push and its ledger write verifies the same gate again.
+    if ((yield* inRepo(['merge-base', '--is-ancestor', sha, 'origin/main'])).ok) return Option.none()
     if (!(yield* inRepo(['merge-base', '--is-ancestor', 'origin/main', sha])).ok) return Option.some('main-moved')
     if (!(yield* inRepo(['push', '-q', 'origin', `${sha}:refs/heads/main`])).ok) return Option.some('push-refused')
 
@@ -222,5 +230,5 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, output: LandedOutput.promote(output, pushed) }
   })
 
-  return { begin, ours, end, acquire, release, fetchVerified, pushVerified, verify }
+  return { begin, owns, ours, end, acquire, release, fetchVerified, pushVerified, verify }
 })

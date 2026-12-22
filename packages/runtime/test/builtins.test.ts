@@ -167,7 +167,12 @@ describe('built-in plugins', () => {
               'code-viewer',
               'agent-loop',
               'replay',
+              // The landing queue ships on by default and requires `workspace`, which requires `tools`: a requirement
+              // turns a shipped-off entry on, so the file and shell tools and the workspace operations load here too.
+              'tools',
+              'workspace',
               'workflows',
+              'integration-queue',
               'agent-mail',
               'thread-notify',
               'artifacts',

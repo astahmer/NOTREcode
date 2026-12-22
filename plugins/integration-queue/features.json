@@ -209,6 +209,31 @@
           "test": "takes a conflicting entry out of the batch and lands it alone afterwards"
         }
       ]
+    },
+    {
+      "id": "default-on",
+      "title": "On by default, and cheap while nothing lands",
+      "summary": "A fresh installation loads the queue, because every Land arrives through landing.enqueue and this plugin implements it; `notre plugins disable integration-queue` turns it off and every surface still boots, with landing.enqueue answering that it has no implementation. Its own defaults need nothing configured: a plain jj project with no declared checks and no fleet lands locally and pushes nothing, and a queue with no entry and no fleet does no recurring work and starts no child process.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue", "landing.queue"],
+      "vision": ["5.6"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/queue.system.test.ts",
+          "test": "a project whose origin holds main lands locally and leaves origin where it was: remote and fleet unset push nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/idle.test.ts",
+          "test": "does no recurring work and spawns nothing: no pump, no run, no claim, and the fleet reads stay uncalled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/builtin.test.ts",
+          "test": "ships on by default and loads from an empty config, so a fresh installation can land a thread"
+        }
+      ]
     }
   ]
 }

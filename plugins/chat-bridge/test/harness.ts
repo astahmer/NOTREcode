@@ -265,7 +265,8 @@ export const session = <A, E>(
       project: null,
       pluginLoad: 'off',
       builtins: distribution => [
-        ...distribution.filter(entry => entry.id !== 'chat-bridge'),
+        // The integration queue brings `workspace` with it, and a turn here has no folder to run in.
+        ...distribution.filter(entry => !['chat-bridge', 'integration-queue'].includes(entry.id)),
         builtin({
           id: 'models',
           description: 'Scripted models.',

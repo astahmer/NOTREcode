@@ -71,18 +71,52 @@ const verdictSection = 'Verdict'
 /** The block of this screen a plugin's item joins: one of the screen's own, or a heading of the plugin's. */
 const coreSections = ['Installation', 'Model & approvals', 'Activity']
 
-/**
- * The plugins' status items by the block they print under, in declared order: an item with no `section` joins
- * `Activity`, and each other heading keeps the order its first item came in. An item with `lines` prints them, one row
- * each (a thread, a process, a place elsewhere), instead of its bar text.
- */
-export const statusSections = (items: ReadonlyArray<StatusItemText>): ReadonlyArray<{ readonly title: string; readonly lines: ReadonlyArray<string> }> => {
-  const sections = new Map<string, Array<string>>()
-  for (const item of items) {
-    const title = item.section ?? 'Activity'
-    sections.set(title, [...(sections.get(title) ?? []), ...(item.lines ?? [item.text]).map(line => `  ${line}`)])
+/** What the Activity block answers: the rows to print and what the screen says about them. */
+export type ActivityRead =
+  | { readonly _tag: 'Work'; readonly rows: ReadonlyArray<string> }
+  | { readonly _tag: 'Idle' }
+  | { readonly _tag: 'Unread'; readonly rows: ReadonlyArray<string> }
+
+export class StatusScreen {
+  /**
+   * The plugins' status items by the block they print under, in declared order: an item with no `section` joins
+   * `Activity`, and each other heading keeps the order its first item came in. An item with `lines` prints them, one row
+   * each (a thread, a process, a place elsewhere), instead of its bar text.
+   */
+  static readonly sections = (items: ReadonlyArray<StatusItemText>): ReadonlyArray<{ readonly title: string; readonly lines: ReadonlyArray<string> }> => {
+    const sections = new Map<string, Array<string>>()
+    for (const item of items) {
+      const title = item.section ?? 'Activity'
+      sections.set(title, [...(sections.get(title) ?? []), ...(item.lines ?? [item.text]).map(line => `  ${line}`)])
+    }
+    return [...sections].filter(([, lines]) => lines.length > 0).map(([title, lines]) => ({ title, lines }))
   }
-  return [...sections].filter(([, lines]) => lines.length > 0).map(([title, lines]) => ({ title, lines }))
+
+  /**
+   * Whether an item's row is work this machine is doing: a row whose read did not answer in time (`unknown`, drawn
+   * `<title> ?`) is a fact about a slow plugin, and so is a row another block owns, and an item whose rows are an empty
+   * list prints nothing at all. Counting any of those as work left the screen with neither a row nor the idle line.
+   */
+  static readonly countsAsWork = (item: StatusItemText): boolean =>
+    item.unknown !== true &&
+    (item.section === undefined || item.section === 'Activity') &&
+    // An item whose rows are an empty list prints nothing at all: it is neither work nor a line on the screen.
+    (item.lines ?? [item.text]).length > 0
+
+  /**
+   * What the Activity block answers, from the items' own rows: `Work` when something answered as work (every Activity row
+   * prints, as it always has), `Idle` only when every row answered and none of them is work, and `Unread` when nothing
+   * answered as work while at least one row did not answer at all. Unknown is never absent (golden rule 19): an item that
+   * timed out may be the one naming the runs in flight, so that case says what it could not read instead of claiming the
+   * machine is idle.
+   */
+  static readonly activity = (items: ReadonlyArray<StatusItemText>): ActivityRead => {
+    const rows = items.filter(item => (item.section === undefined || item.section === 'Activity') && (item.lines ?? [item.text]).length > 0)
+    const printed = (of: ReadonlyArray<StatusItemText>) => of.flatMap(item => (item.lines ?? [item.text]).map(line => `  ${line}`))
+    if (rows.some(StatusScreen.countsAsWork)) return { _tag: 'Work', rows: printed(rows) }
+    const unread = rows.filter(item => item.unknown === true)
+    return unread.length > 0 ? { _tag: 'Unread', rows: printed(unread) } : { _tag: 'Idle' }
+  }
 }
 
 /** An item's tone as the status vocabulary's role, so a verdict reads with the glyph and colour every screen uses. */
@@ -135,7 +169,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
           const block = (entries: ReadonlyArray<{ readonly key: string; readonly value: string | null }>) =>
             presentation.keyValues(entries, { width, indent: '  ', column })
           const print = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
-          const sections = statusSections((statusItems ?? []).filter(item => item.section !== verdictSection))
+          const sections = StatusScreen.sections((statusItems ?? []).filter(item => item.section !== verdictSection))
           const sectionLines = (title: string) => sections.find(section => section.title === title)?.lines ?? []
 
           // What a person needs first: can this installation do its work, and if not, the one command that changes that.
@@ -188,16 +222,24 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
             yield* print(columns(builtin, width, '  '))
           }
 
-          // What this machine is doing right now, each line naming the command that shows more of it.
-          const activity = sectionLines('Activity')
+          // What this machine is doing right now, each line naming the command that shows more of it. The choice is one
+          // pure function: an item whose read did not answer in time draws `<title> ?` (`ui.statusItems`), and unknown is
+          // never absent (golden rule 19) — that row may be the one naming the runs in flight, so the screen says what it
+          // could not read instead of claiming the machine is idle (main's check of 7624e1e9488d, 2026-12-22).
+          const activity = StatusScreen.activity(statusItems ?? [])
           yield* out.line('')
-          if (activity.length > 0) {
+          if (activity._tag !== 'Idle' && activity.rows.length > 0) {
             yield* out.line('Activity')
-            yield* print(activity)
-          } else if (statusItems === null)
+            yield* print(activity.rows)
+          }
+          if (statusItems === null)
             // Nothing was readable: say that, never that nothing runs — the two are different answers.
             yield* out.line(presentation.statusLabel('warning', { color: settings.color, word: 'activity is unreadable: ui.statusItems is not served here' }))
-          else yield* out.line(presentation.statusLabel('idle', { color: settings.color, word: 'nothing runs here' }))
+          else if (activity._tag === 'Idle') yield* out.line(presentation.statusLabel('idle', { color: settings.color, word: 'nothing runs here' }))
+          else if (activity._tag === 'Unread')
+            yield* out.line(
+              presentation.statusLabel('warning', { color: settings.color, word: 'part of the activity did not answer: run `notre status` again' }),
+            )
 
           // Every other block a plugin's item names (`Elsewhere`…), in the order the plugins declared them.
           for (const section of sections.filter(each => !coreSections.includes(each.title))) {

@@ -543,3 +543,58 @@ Megacook run; research and references in [research/context-column-cards-2026-12-
 | C2-1 | ✓     | DECIDED: the column's cards are arranged from one head button into an edit list (grip, ↑/↓, kit switch), saved once on Done with Reset, in `web.regions` under `context.cards` (`{order, hidden}`), not a new store. A card never placed goes after its old neighbour; a hidden card that needs the person still shows. Page command `context.arrange`. |
 | C2-2 | ✓     | DECIDED: the Branch map card draws one row per state that holds a branch (mark, name, count at the end), urgency order, from `branchMap.counts`' `states`; chips declined. Rows open the map unfiltered: a per-state filter is open (VISION 57). |
 | C2-3 | ✓     | DECIDED: a card action with `head: true` ends the card's title row from a 21rem card container, an icon with its name as tip unless it is the primary verb; narrower, the footer. Changes (Land, Review, VCS graph) and Branch map's open opt in. |
+
+## Fewer bands over the composer (2026-12-22)
+
+Owner ask (2026-12-22): "sometimes we have too many folded banner above the chat composer which makes it hard to read the
+actual chat view.. im not exactly sure on how we could focus more on the chat like a reading mode or w/e but we need it".
+Megacook run. Rows marked DECIDED carry the owner's answer of 2026-12-22 14:10; the others are the design run's proposal.
+Nothing is built, and the build waits until the four running plans have landed.
+
+The owner on the mock-ups: "i like that we basically collapsed all folded banners into a single line tho that line should
+contain a tiny bit more info like goals/automations counts; and it should be somth that is accessible easily wihtout having
+to go into zen mode", "always collapse everything into that single line & expand it on click? could work i guess". At 13:22
+the same day they had said "we dont wanna touch anything outside of zen mode; i love it all", so whether the line replaces
+the bands by default is asked once more (RM-2).
+
+Why zen mode does not solve it: zen lives in the layout (`plugins/docklayout/src/ui/view.ts`, `zenView`). It hides the
+other panels and draws the thread panel unchanged, so every band stays; the thread panel never reads the zen state.
+
+| Row  | State | Decision |
+| ---- | ----- | -------- |
+| RM-1 | ○     | PROPOSED: only a request the run is parked on (question, approval; the host checks it, a plugin cannot claim it) is drawn whole on the composer, in every mode and at every scroll position. Several share one card, "1 of 3", at most 40dvh, scrolling inside. |
+| RM-2 | ○     | OPEN (is it the default outside zen: asked 2026-12-22): every other band folds into one borderless line, the last row of the messages: the timeline's own "Working for 12s" row (`timeline-component.ts`), which today repeats the Working band, takes over the context strip's facts. One row, not a third. Scrolling up takes it away with the text: that is the reading mode, with nothing to turn on. No fact and no queue: no line. |
+| RM-3 | ○     | DECIDED (owner, 2026-12-22, the counts): the right end of the line counts what is quiet, in plain words: "1 goal paused · 2 automations · 3 queued"; a zero is left out. PROPOSED (the rest): the host picks the facts at the left, two at most and one on a phone: failed (red square), needs you (amber diamond), running (accent dot). "N more" counts only such facts and reads "N need you" when the hidden ones do. Too narrow for every count: the goal goes first, then automations, the queue stays; what was dropped is in Status. |
+| RM-4 | ○     | PROPOSED: amber needs a named action the person has not taken: a goal out of budget is amber, a goal they paused is quiet. While a request card is up, the facts of the same run are dropped. A question that does not park the run is an amber fact, answered in Status; this changes where VISION 64 shows it. |
+| RM-5 | ○     | DECIDED (owner, 2026-12-22): reachable without zen mode. PROPOSED (how): the line opens **Status**, an overlay above it (a sheet on a phone) with one row per band and its actions; the messages do not move, facts come first, text wraps. A Status button on the composer's control row opens it in every mode, so a goal can be resumed or a process stopped in zen and with no line (the turn's own Stop stays in the composer). Also a palette command and a rebindable key (`Ctrl+Alt+I` proposed: no binding in the source uses it, no keyboard layout was tried); Escape closes it and returns focus. |
+| RM-6 | ○     | PROPOSED: scrolled up, the back-to-newest button sits in a reserved gutter on the composer's top edge, never over text or a draft, and says "2 new". While something failed or needs the person, a second button names it and opens Status; in zen that one shows at the newest message too. Each is announced once to screen readers, elapsed time never. |
+| RM-7 | ○     | PROPOSED: no second mode. Zen also drops the line and the usage line, and its composer is one row until focused or holding a draft. The 44 px way out zen already has stays. |
+| RM-8 | ○     | PROPOSED: a band declares data: `summary`, and checks for `live`, `needs` (with its reason), `failed` and `settled`, in the context cards' format. No priority field: the host orders by state. A band that declares nothing is a quiet row with its title. The person can Quiet a band; a new failure or need breaks through once per incident. |
+| RM-9 | ○     | PROPOSED: the composer keeps what it already says: "Queue a message for after this turn" with Stop, and the "Answering" chip during a question. One fix: a draft already in the field when a question arrives stays a message, with the chip off until the person turns it on. Today `send` in `composer-component.ts` would post that draft as the answer (read in the source, not reproduced). |
+| RM-10 | ○    | PROPOSED, except its last sentence: "Since you left" is the divider in the messages and a row in Status; its bar goes. No setting restores the old stack. With `triggers.threadAutomations` at `both` (owner, 2026-12-17) the banner becomes the Status row and the card stays, so on a phone or a narrow pane paused goals and automations stay out of sight until Status is opened, but for their count: DECIDED (owner, 2026-12-22, "yes!"). |
+
+Message area, measured in the mock-ups (not the app), today → after: 1440×900 457 → 661 px, 520 px pane 449 → 653, 390 px
+phone 391 → 622 (scrolled up 598, zen 694). Today's frames were checked against the committed captures
+`apps/web/artifacts/stack-banners/`, `plugins/goals/artifacts/phone-01-paused.png` and
+`plugins/catch-up/artifacts/phone-landed.png`; none of them holds all five bands at once.
+
+References: opencode's `composer-lane.tsx` (every pill shares one row in a lane the timeline reserves at its tail, so coming
+and going never moves the text; a waiting request takes the composer's place, which we do not copy: a person may still
+queue a message); t3code's `ThreadNow` (state as the last rows of the timeline) and `ComposerBannerStack` (only notices about
+sending stay on the composer); VS Code's Zen and status bar guidelines; Android Live Updates (the app asks, the system
+promotes, the person demotes); WCAG 2.4.11 (a sticky footer never hides the focused item).
+
+Council, three rounds, Claude Opus and GPT Astra: 6/7, 7/8, 7/8. The last median, 7.5, is under the bar of 8. Its
+findings are folded into RM-3, RM-5 and RM-9 and drawn, then the drawing was corrected against the app's captures (the
+composer's Stop, the timeline's Working row, the phone's bottom bar). No seat scored that last drawing: the built screen goes back to a
+visual council before it lands. Declined: leaving out facts the context column already shows (the line is where the eyes
+are), and dropping the fold mark.
+
+Slices, in order:
+
+1. Contract: band data on the dock's `SlotItem` (`packages/runtime-contracts/src/ui-contribution.ts`, `ui.ts`, reusing `context-cards.ts`), and the host's pick as a pure function with its tests.
+2. The line and Status: `apps/web/src/web/views/context-column-component.ts`, `plugins/threads/src/ui/thread-panel-part.ts`, `thread-regions.ts`, `timeline-component.ts` (its Working row), `packages/web-plugin/src/stack-card.ts`; command, key and Quiet.
+3. Each band declares its data in its `ui-metadata.ts` (processes, agent-plan, goals, triggers, workstream, and agent-loop for Questions and the Working rows), plus `plugins/chat-bridge/src/plugin.ts`; `plugins/catch-up/src/ui/bar.ts` goes, its divider stays.
+4. Back-to-newest control and announcements: `thread-panel-part.ts`. The draft fix: `composer-component.ts`. The request card and its parked-run check: `plugins/agent-loop/src/ui/question-card.ts`.
+5. Zen reaches the thread panel: `plugins/docklayout/src/ui/view.ts`, `apps/web/src/web/shell-actions.ts`, `apps/web/src/web/shell/shell-view.ts`.
+6. Proof: 1440, narrow and 390 px screenshots, keyboard only, two panels with independent state, a visual council at 8 or more.

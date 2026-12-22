@@ -1,6 +1,6 @@
 import { Array, Effect, Option } from 'effect'
 import type { makeLandingGuard } from './landing-guard.ts'
-import type { makeLandingLedger } from './landing-ledger.ts'
+import type { HostLedger } from './landing-ledger.ts'
 
 /**
  * Verdict recording (integration-queue-step2 S6a): what one lander output means for each line of its batch, decision for
@@ -15,7 +15,7 @@ import type { makeLandingLedger } from './landing-ledger.ts'
  * lone re-gate ran the same selection on the same budget and timed out again, one wasted gate per chunk).
  */
 
-type Ledger = Effect.Success<ReturnType<typeof makeLandingLedger>>
+type Ledger = HostLedger
 type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 
 const capPattern = /the next batch takes at most (\d+)$/u
