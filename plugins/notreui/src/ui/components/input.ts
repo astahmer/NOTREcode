@@ -11,13 +11,13 @@ import type { BindingValue, Json, Value } from '../../lang/types.ts'
 import type { RenderContext, Renderer, Renderers } from '../render-types.ts'
 import { Forms } from './forms.ts'
 
-const { formatNumber, isAction, isBinding, isComponent, isList, isOptions, list, number, text, truthy, unbind } = Coerce
+const { formatNumber, isAction, isBinding, isList, list, number, text, truthy, unbind } = Coerce
 
 /**
- * The input and choice components, ported from `rune-betterui` `components.js` (MIT): buttons, choices, fields, the
- * form and the wizard. Every press is one message from the context: `act` runs an action (or replies), `bind` writes a
+ * The input components, ported from `rune-betterui` `components.js` (MIT): buttons, suggestions and fields. Upstream's
+ * `Choice`, `Form` and `Wizard` are not ported (an agent asks with `questions.ask`). Every press is one message from the context: `act` runs an action (or replies), `bind` writes a
  * `$var` / `@var`, `setUi` keeps an unbound control's draft. A locked card disables every control with the native
- * `disabled` attribute and keeps the picked option marked.
+ * `disabled` attribute and keeps the pressed button marked.
  */
 
 // ---------------------------------------------------------------- styles
@@ -26,14 +26,9 @@ const touch = { minHeight: '44px' } as const
 
 const styles = {
   column: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
-  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
   row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
   muted: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
-  option: css.class({ width: '100%', minWidth: 0 }),
-  optionLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }),
-  optionTitle: css.class({ flex: '1', minWidth: 0, overflowWrap: 'anywhere' }),
-  pickMark: css.class({ flex: 'none', color: 'accent-ink' }),
   chip: css.class({ borderRadius: 'full' }),
   segmentedTrack: css.class({
     display: 'inline-flex',
@@ -117,51 +112,6 @@ const styles = {
   track: css.class({ height: '4px', width: '100%', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   fill: css.class({ height: '100%', backgroundColor: 'accent' }),
   fillDone: css.class({ height: '100%', backgroundColor: 'success' }),
-  steps: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
-  step: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 'sm', color: 'fg' }),
-  stepDone: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 'sm', color: 'fg-muted' }),
-  dot: css.class({
-    display: 'inline-grid',
-    placeContent: 'center',
-    width: '22px',
-    height: '22px',
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-  }),
-  dotNow: css.class({
-    display: 'inline-grid',
-    placeContent: 'center',
-    width: '22px',
-    height: '22px',
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'accent',
-    color: 'accent-ink',
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-  }),
-  dotDone: css.class({
-    display: 'inline-grid',
-    placeContent: 'center',
-    width: '22px',
-    height: '22px',
-    borderRadius: 'full',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'accent',
-    backgroundColor: 'accent',
-    color: 'accent-fg',
-    fontSize: 'xs',
-  }),
-  stepLine: css.class({ width: '18px', height: '1px', backgroundColor: 'border-strong' }),
-  nav: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }),
-  navStart: css.class({ marginInlineEnd: 'auto' }),
   // Inherits the button's own ink (a primary button is filled), only quieter.
   host: css.class({ marginInlineStart: '6px', opacity: 0.75, fontSize: 'xs' }),
 }
@@ -253,26 +203,6 @@ const variantClass = (variant: string): string => {
   }
 }
 
-/** A choice card: its title over its description, the pick mark once chosen. */
-const optionCard = <M>(
-  ctx: RenderContext<M>,
-  input: { readonly label: string; readonly desc: string; readonly pressed: boolean; readonly onPress: M | undefined },
-) => {
-  const { h } = ctx
-  return KitButton(h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : input.onPress })
-    .class(classes(buttonClasses.choice, styles.option))
-    .attr('aria-pressed', String(input.pressed))
-    .children(
-      h.span
-        .class(styles.optionLine)
-        .children(
-          h.span.class(styles.optionTitle).children(input.label),
-          ...(input.pressed ? [h.span.class(styles.pickMark).attr('aria-hidden', 'true').children('✓')] : []),
-        ),
-      ...(input.desc === '' ? [] : [h.span.class(buttonClasses.choiceHint).children(input.desc)]),
-    )
-}
-
 /** A checkbox row (kit `Checkbox`): the box, then the title over its description. */
 const tickRow = <M>(
   ctx: RenderContext<M>,
@@ -293,8 +223,6 @@ const tickRow = <M>(
   })
 }
 
-const heading = <M>(ctx: RenderContext<M>, title: string) => ctx.h.p.class(styles.heading).children(title)
-
 // ---------------------------------------------------------------- buttons
 
 /** `Button(label, action?, variant?, icon?)`: runs its action, or replies its label. */
@@ -313,25 +241,13 @@ const Button: Renderer = (ctx, args) => {
     .children(...labelled(ctx, label, told.host))
 }
 
-/**
- * `Submit(label = "Send", action?, icon?)`: in a `Form`, checks the form's fields first. While a required field is bad it
- * reads as disabled but a press still shows every field's error (upstream `keepPress`) and sends nothing.
- */
-const Submit: Renderer = (ctx, rawArgs) => {
-  const { args, mark } = Forms.peelSubmitMark(rawArgs)
+/** `Submit(label = "Send", action?, icon?)`: a primary button that runs its action, or replies its label. */
+const Submit: Renderer = (ctx, args) => {
   const label = text(args[0]) || 'Send'
   const action = args[1]
   const chosen = ctx.locked && picked(ctx, label)
-  if (mark !== null && mark.required && !ctx.locked)
-    return ctx.h.button
-      .attr('type', 'button')
-      .attr('aria-disabled', 'true')
-      .class(buttonClasses.primary)
-      .on('click', () => ctx.setUi(Forms.attemptKey(mark.scope), true))
-      .children(label)
-  const onPress = mark !== null && mark.any ? ctx.setUi(Forms.attemptKey(mark.scope), true) : press(ctx, action, label)
   const told: Foretold = ctx.locked ? { tip: '', host: '' } : foretell(ctx, action, label)
-  return KitButton(ctx.h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : onPress })
+  return KitButton(ctx.h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : press(ctx, action, label) })
     .class(buttonClasses.primary)
     .attr('data-picked', chosen ? '' : undefined)
     .attr('data-tip', told.tip === '' ? undefined : told.tip)
@@ -344,71 +260,6 @@ const Actions: Renderer = (ctx, args) =>
     .class(styles.row)
     .attr('role', 'group')
     .children(...ctx.render(args[0], '0'))
-
-// ---------------------------------------------------------------- choices
-
-/** One-press option cards: a press runs the option's action or replies its title. */
-const optionCards = <M>(ctx: RenderContext<M>, items: ReadonlyArray<Value>, title: string) => {
-  const { h } = ctx
-  const cards = items.map(item => {
-    const option = Forms.optionOf(item)
-    return optionCard(ctx, { label: option.label, desc: option.desc, pressed: picked(ctx, option.label), onPress: press(ctx, option.action, option.label) })
-  })
-  return h.div
-    .class(styles.column)
-    .attr('role', 'group')
-    .attr('aria-label', title === '' ? undefined : title)
-    .children(...(title === '' ? [] : [heading(ctx, title)]), ...cards)
-}
-
-/** `Choice(title?, [options], {multi: true})`: toggle cards, then Send replies the picks joined with `, `. */
-const multiChoice = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
-  const { h } = ctx
-  let title: string | null = null
-  let binding: BindingValue | null = null
-  const items: Array<Value> = []
-  for (const arg of args) {
-    const value = unbind(arg)
-    if (isBinding(arg)) binding = arg
-    else if (isList(value) && items.length === 0) items.push(...value)
-    else if (title === null && typeof value === 'string') title = value
-  }
-  const options = items.map(Forms.optionOf).filter(option => option.label !== '')
-  const selection = binding !== null ? strings(binding.value) : strings(ctx.ui(`${ctx.path}:sel`) ?? [])
-  const write = (next: ReadonlyArray<string>) => (binding !== null ? ctx.bind(binding, next) : ctx.setUi(`${ctx.path}:sel`, next))
-  const cards = options.map(option => {
-    const on = selection.includes(option.label)
-    return optionCard(ctx, {
-      label: option.label,
-      desc: option.desc,
-      pressed: on,
-      onPress: write(on ? selection.filter(label => label !== option.label) : [...selection, option.label]),
-    })
-  })
-  const message = options
-    .map(option => option.label)
-    .filter(label => selection.includes(label))
-    .join(', ')
-  const disabled = ctx.locked || message === ''
-  const send = KitButton(h, { props: { disabled }, onPress: disabled ? undefined : ctx.act({ action: null, fallback: message, label: message }) })
-    .class(buttonClasses.primary)
-    .children('Send')
-  return h.div
-    .class(styles.column)
-    .attr('role', 'group')
-    .attr('aria-label', title ?? undefined)
-    .children(...(title === null ? [] : [heading(ctx, title)]), ...cards, h.div.class(styles.nav).children(send))
-}
-
-const Choice: Renderer = (ctx, rawArgs) => {
-  const { args, opts } = Forms.peelOpts(rawArgs)
-  const multi = opts?.['multi']
-  if (multi === true || multi === 'true' || multi === 1) return multiChoice(ctx, args)
-  const hasTitle = typeof unbind(args[0]) === 'string' && args.length > 1
-  return optionCards(ctx, list(hasTitle ? args[1] : args[0]), hasTitle ? text(args[0]) : '')
-}
-
-const Option: Renderer = (ctx, args) => optionCards(ctx, [{ _tag: 'Component', name: 'Option', args }], '')
 
 /** `Suggestions([texts])`: chips that reply their own text. */
 const Suggestions: Renderer = (ctx, args) => {
@@ -475,19 +326,20 @@ const nativeInputType = (type: string): string => {
   }
 }
 
-const textField = <M>(ctx: RenderContext<M>, rawArgs: ReadonlyArray<Value>, multiline: boolean) => {
+const textField = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>, multiline: boolean) => {
   const { h } = ctx
-  const { args, mark } = Forms.peelFieldMark(rawArgs)
   const spec = Forms.inputArgs(args)
-  const base = Forms.fieldBase(ctx.path, mark)
+  const base = ctx.path
   const draft = Forms.draftKey(base, ctx.answered.length)
   const value = spec.binding !== null ? text(spec.binding.value) : uiText(ctx, draft)
   const type = spec.rules?.type ?? ''
   const secret = type === 'password'
   const error = Forms.validateValue(value, spec.rules)
-  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base) ? error : ''
   const id = domId(base)
   const write = (next: string) => (spec.binding !== null ? ctx.bind(spec.binding, next) : ctx.setUi(draft, next))
+  /** Leaving a field marks it touched, so a bound field shows its error without a form to submit. */
+  const touch = (): M | undefined => (ctx.locked || Forms.errorShown(ctx.ui, base) ? undefined : ctx.setUi(Forms.touchedKey(base), true))
   /** Unbound, Enter sends the text as the reply (a password is never sent as text) and the field starts over. */
   const submit = (): M | undefined => {
     if (ctx.locked || spec.binding !== null) return undefined
@@ -512,6 +364,7 @@ const textField = <M>(ctx: RenderContext<M>, rawArgs: ReadonlyArray<Value>, mult
         .value(value)
         .on('input', ({ value: next }) => (ctx.locked ? undefined : write(next)))
         .on('keydown', ({ key, ctrl, meta, composing }) => (key === 'Enter' && (ctrl || meta) && !composing ? submit() : undefined))
+        .on('blur', touch)
     : KitInput(h, { props: { value, disabled: ctx.locked }, onUpdate: ({ value: next }) => write(next) })
         .class(classes(Ui.input, styles.field))
         .attrs(common)
@@ -520,6 +373,7 @@ const textField = <M>(ctx: RenderContext<M>, rawArgs: ReadonlyArray<Value>, mult
         .attr('autocomplete', secret ? 'off' : undefined)
         .attr('data-notreui-secret', secret && spec.binding !== null ? spec.binding.name : undefined)
         .on('keydown', ({ key, shift, composing }) => (key === 'Enter' && !shift && !composing ? submit() : undefined))
+        .on('blur', touch)
   return field(ctx, { id, label: spec.label, error: shown, control })
 }
 
@@ -527,21 +381,19 @@ const Input: Renderer = (ctx, args) => textField(ctx, args, false)
 const TextArea: Renderer = (ctx, args) => textField(ctx, args, true)
 
 /**
- * `Select(label?, [options or [label, value]], $bind?, {rules})`: a native select. Unbound, a pick replies the value; in
- * a `Form` it keeps the pick as the form's draft instead, so the form's Submit sends it.
+ * `Select(label?, [options or [label, value]], $bind?, {rules})`: a native select. Unbound, a pick replies the value.
  */
-const Select: Renderer = (ctx, rawArgs) => {
+const Select: Renderer = (ctx, args) => {
   const { h } = ctx
-  const { args, mark } = Forms.peelFieldMark(rawArgs)
   const spec = Forms.selectArgs(args)
-  const base = Forms.fieldBase(ctx.path, mark)
+  const base = ctx.path
   const answer = lastAnswer(ctx)
   const value =
     spec.binding !== null
       ? text(spec.binding.value)
-      : uiText(ctx, `${base}:v`) || (mark === null && spec.options.some(option => option.value === answer) ? answer : '')
+      : uiText(ctx, `${base}:v`) || (spec.options.some(option => option.value === answer) ? answer : '')
   const error = Forms.validateValue(value, spec.rules)
-  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base) ? error : ''
   const id = domId(base)
   const control = h.select
     .class(classes(Ui.input, styles.field))
@@ -556,7 +408,6 @@ const Select: Renderer = (ctx, rawArgs) => {
     .on('change', ({ value: next }) => {
       if (ctx.locked) return undefined
       if (spec.binding !== null) return ctx.bind(spec.binding, next)
-      if (mark !== null) return ctx.setUi(`${base}:v`, next)
       return ctx.act({ action: null, fallback: next, label: next })
     })
     .children(
@@ -696,15 +547,14 @@ const Checklist: Renderer = (ctx, args) => {
 }
 
 /** `MultiSelect(label, options, $list, {min, max})`: checkboxes that store the picked values, summed up as chips. */
-const MultiSelect: Renderer = (ctx, rawArgs) => {
+const MultiSelect: Renderer = (ctx, args) => {
   const { h } = ctx
-  const { args, mark } = Forms.peelFieldMark(rawArgs)
   const spec = Forms.multiSelectArgs(args)
-  const base = Forms.fieldBase(ctx.path, mark)
+  const base = ctx.path
   const selection = spec.binding !== null ? strings(spec.binding.value) : strings(ctx.ui(`${base}:sel`) ?? [])
   const full = spec.max !== undefined && selection.length >= spec.max
   const error = spec.min > 0 && selection.length < spec.min ? Forms.messages.minPick(spec.min) : ''
-  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base) ? error : ''
   const id = domId(base)
   const write = (next: ReadonlyArray<string>) => (spec.binding !== null ? ctx.bind(spec.binding, next) : ctx.setUi(`${base}:sel`, next))
   const rows = spec.options.map((option, index) => {
@@ -736,16 +586,15 @@ const MultiSelect: Renderer = (ctx, rawArgs) => {
 // ---------------------------------------------------------------- numbers
 
 /** `Stepper(label, $n, min?, max?, step?, {rules})`: − and + clamp to the bounds and round to 3 decimals. */
-const Stepper: Renderer = (ctx, rawArgs) => {
+const Stepper: Renderer = (ctx, args) => {
   const { h } = ctx
-  const { args, mark } = Forms.peelFieldMark(rawArgs)
   const spec = Forms.stepperArgs(args)
-  const base = Forms.fieldBase(ctx.path, mark)
+  const base = ctx.path
   const local = ctx.ui(`${base}:n`)
   const current = spec.binding !== null ? number(spec.binding.value) : local !== undefined ? number(local) : number(spec.initial)
   const raw = spec.binding !== null ? spec.binding.value : (local ?? unbind(spec.initial))
   const error = Forms.validateValue(raw, spec.rules)
-  const shown = error !== '' && (Forms.errorShown(ctx.ui, base, mark) || (spec.binding === null && local !== undefined)) ? error : ''
+  const shown = error !== '' && (Forms.errorShown(ctx.ui, base) || (spec.binding === null && local !== undefined)) ? error : ''
   const id = domId(base)
   const set = (next: number) => {
     const n = Math.max(spec.min, Math.min(spec.max, Math.round(next * 1000) / 1000))
@@ -838,158 +687,14 @@ const Slider: Renderer = (ctx, rawArgs) => {
   )
 }
 
-// ---------------------------------------------------------------- forms
-
-/** `Form(title?, subtitle?, …children)`: its Submit checks the fields inside it first. */
-const Form: Renderer = (ctx, args) => {
-  const { h } = ctx
-  let start = 0
-  let title: string | null = null
-  let subtitle: string | null = null
-  if (typeof args[0] === 'string' && args.length > 1) {
-    title = args[0]
-    start = 1
-    if (typeof args[1] === 'string' && args.length > 2) {
-      subtitle = args[1]
-      start = 2
-    }
-  }
-  const scoped = Forms.scopeFields(args.slice(start), ctx.path, { ui: ctx.ui, answered: ctx.answered.length })
-  return h.div
-    .class(styles.form)
-    .attr('role', 'group')
-    .attr('aria-label', title ?? undefined)
-    .children(
-      ...(title === null ? [] : [heading(ctx, title)]),
-      ...(subtitle === null ? [] : [h.p.class(styles.muted).children(subtitle)]),
-      ...ctx.render(scoped.value, 'k'),
-    )
-}
-
-interface WizardStep {
-  readonly title: string
-  readonly desc: string | null
-  readonly children: Value
-}
-
-/** `Step(title, desc?|children, children?)`, `[title, …]`, `{title, children}` or a bare title. */
-const wizardStep = (raw: Value): WizardStep => {
-  const value = unbind(raw)
-  let desc: string | null = null
-  let children: Value = null
-  const take = (candidate: Value | undefined) => {
-    if (candidate === undefined || candidate === null) return
-    const inner = unbind(candidate)
-    if (Array.isArray(inner) || isComponent(inner)) children = candidate
-    else if (desc === null) desc = text(inner)
-  }
-  if (isComponent(value) && value.name === 'Step') {
-    take(value.args[1])
-    take(value.args[2])
-    return { title: text(value.args[0]), desc, children }
-  }
-  if (isList(value)) {
-    take(value[1])
-    take(value[2])
-    return { title: text(value[0]), desc, children }
-  }
-  if (isOptions(value)) {
-    const body = value['children'] ?? value['kids'] ?? value['body'] ?? null
-    const note = value['subtitle'] ?? value['description']
-    return { title: text(value['title'] ?? value['label']), desc: note === undefined || note === null ? null : text(note), children: body }
-  }
-  return { title: text(value), desc: null, children: null }
-}
-
-/**
- * `Wizard(title?, [steps], $step?, finalAction)`: only the current step is drawn. Next checks the step's fields first;
- * the last step's Send runs the final action. The step index lives in the binding or the presentation state.
- */
-const Wizard: Renderer = (ctx, args) => {
-  const { h } = ctx
-  let title: string | null = null
-  let start = 0
-  const second = unbind(args[1])
-  if (typeof unbind(args[0]) === 'string' && args.length > 1 && (Array.isArray(second) || isComponent(second))) {
-    title = text(args[0])
-    start = 1
-  }
-  const steps = list(args[start]).map(wizardStep)
-  if (steps.length === 0) return null
-  let binding: BindingValue | null = null
-  let finalAction: Value | undefined
-  for (const arg of args.slice(start + 1)) {
-    if (binding === null && isBinding(arg)) binding = arg
-    else finalAction = arg
-  }
-  const stored = binding !== null ? number(binding.value) : number(ctx.ui(`${ctx.path}:step`) ?? 0)
-  const index = Math.max(0, Math.min(steps.length - 1, Number.isFinite(stored) ? Math.floor(stored) : 0))
-  const step = steps[index]
-  if (step === undefined) return null
-  const scope = `${ctx.path}:s${String(index)}`
-  const scoped = Forms.scopeFields(step.children, scope, { ui: ctx.ui, answered: ctx.answered.length })
-  const last = index === steps.length - 1
-  const goTo = (n: number) => (binding !== null ? ctx.bind(binding, n) : ctx.setUi(`${ctx.path}:step`, n))
-  /** Next shows the step's errors while one fails, moves on, or on the last step runs the final action. */
-  const advance = () => {
-    if (scoped.any) return ctx.setUi(Forms.attemptKey(scope), true)
-    if (!last) return goTo(index + 1)
-    if (finalAction === undefined) return undefined
-    return isAction(finalAction) ? ctx.act({ action: finalAction }) : ctx.act({ action: null, fallback: text(finalAction) })
-  }
-  const next = advance()
-  const header = h.ol.class(styles.steps).children(
-    ...steps.map((item, at) => {
-      const done = at < index
-      const now = at === index
-      return h.li
-        .class(done ? styles.stepDone : styles.step)
-        .attr('aria-current', now ? 'step' : undefined)
-        .children(
-          h.span
-            .class(done ? styles.dotDone : now ? styles.dotNow : styles.dot)
-            .attr('aria-hidden', 'true')
-            .children(done ? '✓' : String(at + 1)),
-          item.title,
-          ...(at < steps.length - 1 ? [h.span.class(styles.stepLine).attr('aria-hidden', 'true')] : []),
-        )
-    }),
-  )
-  const previous =
-    index > 0
-      ? [
-          KitButton(h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : goTo(index - 1) })
-            .class(classes(buttonClasses.ghost, styles.navStart))
-            .children('Previous'),
-        ]
-      : []
-  const forward = KitButton(h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : next })
-    .class(buttonClasses.primary)
-    .children(last ? 'Send' : 'Next')
-  return h.div
-    .class(styles.form)
-    .attr('role', 'group')
-    .attr('aria-label', title ?? undefined)
-    .children(
-      ...(title === null ? [] : [heading(ctx, title)]),
-      header,
-      ...(step.desc === null || step.desc === '' ? [] : [h.p.class(styles.muted).children(step.desc)]),
-      ...ctx.render(scoped.value, `s${String(index)}`),
-      h.div.class(styles.nav).children(...previous, forward),
-    )
-}
-
 /** A `Step(…)` on its own draws as a one-step `Steps` list, as upstream does. */
 const Step: Renderer = (ctx, args) => ctx.render({ _tag: 'Component', name: 'Steps', args: [[{ _tag: 'Component', name: 'Step', args }]] }, 'steps')
 
 export const inputRenderers: Renderers = {
-  Choice,
-  Option,
   Suggestions,
   Actions,
   Button,
   Submit,
-  Form,
   Input,
   TextArea,
   Select,
@@ -1001,6 +706,5 @@ export const inputRenderers: Renderers = {
   Stepper,
   Slider,
   Checklist,
-  Wizard,
   Step,
 }

@@ -127,7 +127,7 @@ const buttonNamed = (element: Element, name: string): HTMLButtonElement => {
 }
 
 const choice = `root = Card("Deploy strategy", [pick])
-pick = Choice([Option("Canary", "5% first"), Option("Rolling", "One pod at a time")])`
+pick = Actions([Button("Canary"), Button("Rolling")])`
 
 describe('the notreui card island', () => {
   it.live('draws a program through the catalog, with the lines it left out folded', () =>
@@ -169,7 +169,7 @@ describe('the notreui card island', () => {
       assert.deepStrictEqual(sent, [{ thread: 't1', text: 'Canary' }])
       assert.deepStrictEqual(runs, ['t1'])
       assert.strictEqual(element.querySelector('[data-notreui-answered]')?.getAttribute('data-notreui-answered'), 'Canary')
-      assert.isTrue(buttonNamed(element, 'Rolling').disabled, 'a locked card disables its options')
+      assert.isTrue(buttonNamed(element, 'Rolling').disabled, 'a locked card disables its buttons')
 
       const cardKey = yield* CardState.key(choice)
       const stored = yield* kernel.invoke(notreuiStateGet, { threadId: 't1', cardKey })
@@ -238,8 +238,8 @@ describe('the notreui card island', () => {
   it('never writes a password field’s variable', () => {
     const root = {
       _tag: 'Component',
-      name: 'Form',
-      args: [[{ _tag: 'Component', name: 'Input', args: ['PIN', { _tag: 'Binding', name: 'pin', scope: 'card', value: '' }, '', { type: 'Password' }] }]],
+      name: 'Card',
+      args: ['Sign in', [{ _tag: 'Component', name: 'Input', args: ['PIN', { _tag: 'Binding', name: 'pin', scope: 'card', value: '' }, '', { type: 'Password' }] }]],
     } as const
     assert.deepStrictEqual(CardState.secrets(root as never), ['pin'])
     assert.deepStrictEqual(CardState.withoutSecrets({ pin: '1234', name: 'Ada' }, ['pin']), { name: 'Ada' })

@@ -76,7 +76,7 @@ const loaded = (id: string) =>
   })
 
 describe('the notreui scenes', () => {
-  it('declares the entry states, the wizard and answered checkpoints, and a phone viewport', () => {
+  it('declares the entry states, the answered checkpoint, and a phone viewport', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/notreui/ui/scenes.ts', scenes }]), [
       'notreui-building',
       'notreui-empty',
@@ -86,7 +86,6 @@ describe('the notreui scenes', () => {
       'notreui-phone-answered',
       'notreui-populated',
       'notreui-populated-answered',
-      'notreui-populated-wizard',
       'notreui-saved',
       'notreui-saved-phone',
     ])
@@ -151,25 +150,16 @@ describe('the notreui scenes', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.live('wizard: the first step shows its fields and a Next button', () =>
-    Effect.gen(function* () {
-      const element = yield* loaded('notreui-populated-wizard')
-      assert.include(element.textContent, 'People')
-      assert.notInclude(element.textContent, 'Allergies')
-      assert.isDefined([...element.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Next'))
-    }).pipe(Effect.scoped),
-  )
-
-  it.live('answered: the choice is locked, its pick named in the strip, and Change is offered', () =>
+  it.live('answered: the card is locked, the pressed button named in the strip, and Change is offered', () =>
     Effect.gen(function* () {
       const element = yield* loaded('notreui-populated-answered')
       assert.strictEqual(element.querySelector('[data-notreui-card-island]')?.getAttribute('data-notreui-locked'), 'true')
       const buttons = [...element.querySelectorAll('button')]
-      assert.isTrue(buttons.find(button => button.textContent?.includes('Blue-green'))?.disabled)
+      assert.isTrue(buttons.find(button => button.textContent?.includes('Roll back'))?.disabled)
       const change = buttons.find(button => button.textContent?.trim() === 'Change')
       assert.isDefined(change)
       assert.isFalse(change?.disabled)
-      assert.include(element.textContent, 'Canary')
+      assert.include(element.querySelector('[data-notreui-answered]')?.getAttribute('data-notreui-answered'), 'Promote to 100%')
     }).pipe(Effect.scoped),
   )
 
@@ -178,7 +168,7 @@ describe('the notreui scenes', () => {
       const { element, kernel } = yield* mountScene('notreui-saved', 'saved')
       yield* settled(element, () => element.querySelectorAll('[data-notreui-saved-list] > li').length === 3)
       assert.deepStrictEqual(kernel.refusedCalls(), [])
-      for (const title of ['Weekly revenue', 'Deploy strategy', 'Release checklist']) assert.include(element.textContent, title)
+      for (const title of ['Weekly revenue', 'Canary deploy', 'Release checklist']) assert.include(element.textContent, title)
     }).pipe(Effect.scoped),
   )
 })

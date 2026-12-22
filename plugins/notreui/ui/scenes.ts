@@ -3,8 +3,8 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
 /**
  * One hidden `<!--notreui … -->` comment as the timeline draws it (`plugins/notreui/src/ui/card.ts`): a comment still
  * streaming (the "Building view…" placeholder), an empty program, the card waiting on its stored state, a program with
- * lines left out, a dashboard (metrics, chart, table) on a desktop and on a phone, a booking wizard, and a choice already
- * answered once, locked until Change (also on a phone). The viewer hands each card scene the params `paramsOf` gives
+ * lines left out, a dashboard (metrics, chart, table) on a desktop and on a phone, and a card whose button already replied
+ * once, locked until Change (also on a phone). The viewer hands each card scene the params `paramsOf` gives
  * (`apps/web/sandbox/islands.ts`); every card scene but the loading and building ones answers the card's two reads.
  * The `notreui-saved` scenes draw the Saved cards panel (`src/ui/saved.ts`) instead, on a desktop and on a phone.
  */
@@ -25,20 +25,8 @@ export const programs = {
   ].join('\n'),
   'notreui-populated': dashboard(),
   'notreui-phone': dashboard(),
-  'notreui-populated-wizard': [
-    'root = Card("Book a table", "Friday evening", [wiz], {card: true})',
-    '$step = 0',
-    '$people = 2',
-    '$time = "20:00"',
-    '$name = ""',
-    '$notes = ""',
-    'when = Step("When", [Stepper("People", $people, 1, 12), Segmented("Time", ["19:30", "20:00", "20:30"], $time)])',
-    'who = Step("Who", [Input("Name", $name, "Your name", {required: true}), TextArea("Notes", $notes, "Allergies, a high chair…")])',
-    'check = Step("Confirm", [KeyValue([["People", $people], ["Time", $time], ["Name", $name]])])',
-    'wiz = Wizard("Booking", [when, who, check], $step, reply("Booking request for Friday: " + $people + " people at " + $time + " for " + $name))',
-  ].join('\n'),
-  'notreui-populated-answered': deployChoice(),
-  'notreui-phone-answered': deployChoice(),
+  'notreui-populated-answered': canaryNext(),
+  'notreui-phone-answered': canaryNext(),
 } satisfies Readonly<Record<string, string>>
 
 /** The scenes whose comment has not closed yet: the renderer hands their card `open: 'true'`. */
@@ -51,10 +39,11 @@ export const paramsOf = (scene: string) => ({
   open: String(streaming.has(scene)),
 })
 
-function deployChoice(): string {
+function canaryNext(): string {
   return [
-    'root = Card("Deploy strategy", "How should v2.4 roll out?", "rocket", [pick])',
-    'pick = Choice([Option("Canary", "5% first, watch errors for 15 min", "flask"), Option("Blue-green", "Instant rollback, 2x capacity", "refresh"), Option("Rolling", "One pod at a time", "cube")])',
+    'root = Card("Canary deploy", "v2.4 at 5% for 15 min", "rocket", [health, next])',
+    'health = Metrics([Metric("Error rate", "0.4%", "-0.1%"), Metric("p95 latency", "212 ms", "+4 ms")])',
+    'next = Actions([Button("Promote to 100%", null, "primary"), Button("Watch 15 more min"), Button("Roll back", null, "danger")])',
   ].join('\n')
 }
 
@@ -91,8 +80,8 @@ const savedCards = {
     { id: 's3', title: 'Weekly revenue', source: dashboard(), vars: {}, threadId: 't1', createdAt: Date.UTC(2026, 11, 20, 9, 30) },
     {
       id: 's2',
-      title: 'Deploy strategy',
-      source: 'root = Card("Deploy strategy", [pick])\npick = Choice("How should 4.2 roll out?", ["Canary", "Blue-green", "Rolling"])',
+      title: 'Canary deploy',
+      source: canaryNext(),
       vars: {},
       threadId: 't2',
       createdAt: Date.UTC(2026, 11, 18, 16, 5),
@@ -142,21 +131,20 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: reads(),
     },
-    { id: 'notreui-populated-wizard', label: 'A booking wizard on its first step', state: 'populated', viewport: 'desktop', fixtures: reads() },
     {
       id: 'notreui-populated-answered',
-      label: 'A choice answered once: locked, the pick marked, Change to answer again',
+      label: 'A card answered once: locked, the pressed button marked, Change to answer again',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: reads(stored({ locked: true, answered: ['Canary'] })),
+      fixtures: reads(stored({ locked: true, answered: ['Promote to 100%'] })),
     },
     { id: 'notreui-phone', label: 'The same dashboard on a phone', state: 'phone', viewport: 'phone', fixtures: reads() },
     {
       id: 'notreui-phone-answered',
-      label: 'The answered choice on a phone',
+      label: 'The answered card on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: reads(stored({ locked: true, answered: ['Canary'] })),
+      fixtures: reads(stored({ locked: true, answered: ['Promote to 100%'] })),
     },
     { id: 'notreui-saved', label: 'Saved cards: two pinned from threads and one imported', state: 'populated', viewport: 'desktop', fixtures: savedReads },
     { id: 'notreui-saved-phone', label: 'Saved cards on a phone', state: 'phone', viewport: 'phone', fixtures: savedReads },

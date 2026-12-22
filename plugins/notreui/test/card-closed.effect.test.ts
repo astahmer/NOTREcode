@@ -92,9 +92,9 @@ const buttonNamed = (element: Element, name: string): HTMLButtonElement => {
 }
 
 const plan = `root = Card("Plan", [pick])
-pick = Choice([Option("Starter", "Small team"), Option("Team", "Up to 50")])`
+pick = Actions([Button("Starter"), Button("Team")])`
 const region = `root = Card("Region", [pick])
-pick = Choice([Option("Europe", "Paris"), Option("America", "Virginia")])`
+pick = Actions([Button("Europe"), Button("America")])`
 
 const islandOf = (element: Element) => element.querySelector('[data-notreui-card-island]')
 const closedOf = (element: Element) => islandOf(element)?.getAttribute('data-notreui-closed')

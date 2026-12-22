@@ -26,14 +26,19 @@ const aliases = new Map([
   ['Donut', 'DonutChart'],
   ['PieChart', 'DonutChart'],
   ['ColumnChart', 'BarChart'],
-  ['Options', 'Choice'],
-  ['OptionList', 'Choice'],
   ['FollowUps', 'Suggestions'],
   ['TextField', 'Input'],
   ['Switch', 'Toggle'],
   ['RadioGroup', 'Radio'],
   ['Board', 'Kanban'],
 ])
+
+/**
+ * Upstream's question components, left out on purpose: a card shows, and an agent that needs an answer asks with
+ * `questions.ask`, which waits for it, lists it in the inbox and relays a subagent's question. `notreui.check` names the
+ * way to ask instead of guessing a near name.
+ */
+const notPorted: ReadonlyArray<string> = ['Choice', 'Option', 'Options', 'OptionList', 'Form', 'Wizard']
 
 /** The canonical name a program's name resolves to, or `null` outside the catalog. */
 const canonicalName = (name: string): string | null => {
@@ -54,4 +59,5 @@ export class Catalog {
   static readonly canonicalName = canonicalName
   static readonly rendererOf = rendererOf
   static readonly names = catalogNames
+  static readonly notPorted = notPorted
 }

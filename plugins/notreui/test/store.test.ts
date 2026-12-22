@@ -56,6 +56,13 @@ describe('notreui.check', () => {
         'totl is not a name this program defines: did you mean total?',
       ])
 
+      const asks = yield* kernel.invoke(notreuiCheck, { source: 'root = Card("T", [Choice(["A", "B"]), Form([Input("Name", $name)])])\n$name = ""' })
+      assert.deepStrictEqual(asks.unknown, ['Choice', 'Form'])
+      assert.deepStrictEqual(asks.warnings, [
+        'Choice is not in NOTREui: a card shows, it does not ask. To ask the person, call questions.ask and wait for the answer.',
+        'Form is not in NOTREui: a card shows, it does not ask. To ask the person, call questions.ask and wait for the answer.',
+      ])
+
       const ignored = yield* kernel.invoke(notreuiCheck, {
         source:
           'root = Card("T", [Badge("Live", "#22c55e"), LineChart(["a"], [Series("1", [1]), Series("2", [1]), Series("3", [1]), Series("4", [1]), Series("5", [1]), Series("6", [1]), Series("7", [1])])], {theme: "ocean"})',
@@ -201,7 +208,7 @@ describe('the notreui skill', () => {
       const fs = yield* FileSystem.FileSystem
       const skill = yield* fs.readFileString(decodeURIComponent(new URL('../skill/notreui/SKILL.md', import.meta.url).pathname))
       const programs = [...skill.matchAll(/^<!--notreui\n([\s\S]*?)^-->$/gmu)].map(match => match[1] ?? '')
-      assert.isAbove(programs.length, 10)
+      assert.isAbove(programs.length, 8)
       assert.notMatch(skill, /^```notreui$/mu, 'the skill teaches the comment, never a fence')
       for (const source of programs) {
         const result = ProgramCheck.check(source)

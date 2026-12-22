@@ -8,7 +8,7 @@ import type { ActionValue, BindingValue, ComponentValue, Json, Value } from '../
 import { previewOf } from '../src/ui/preview.ts'
 
 /**
- * The input and choice components through `previewOf`: every press is logged as one JSON line on `data-notreui-log`,
+ * The input components through `previewOf`: every press is logged as one JSON line on `data-notreui-log`,
  * so each test reads what a control would send. Bindings are not written back by the preview, so a test that needs a
  * bound value passes it in the binding.
  */
@@ -25,43 +25,18 @@ const button = (name: string) => Locator.inside(preview, Locator.text(name))
 const scene = (root: Value, options: { readonly locked?: boolean; readonly answered?: ReadonlyArray<string> } = {}) =>
   HtmlScene.make(previewOf(root, options), {})
 
-describe('notreui input and choice components', () => {
-  it.effect('a choice replies its title, or runs its action with the title as fallback', () =>
+describe('notreui input components', () => {
+  it.effect('an answered, locked card keeps the pressed button marked and every button disabled', () =>
     Effect.gen(function* () {
-      const s = yield* scene(c('Choice', 'Ship it?', ['Yes', c('Option', 'Later', 'after review', null, action('defer'))]))
-      s.expect(Locator.attr('aria-label', 'Ship it?'))
-        .toExist()
-        .click(button('Yes'))
-        .click(button('Later'))
-        .expect(preview)
-        .toHaveAttribute('data-notreui-log', log(reply('Yes'), { act: 'defer', fallback: 'Later', label: 'Later' }))
-    }),
-  )
-
-  it.effect('an answered, locked choice keeps its pick marked and every option disabled', () =>
-    Effect.gen(function* () {
-      const s = yield* scene(c('Choice', ['Yes', 'No']), { locked: true, answered: ['No'] })
-      s.expect(Locator.attr('aria-pressed', 'true'))
+      const s = yield* scene(c('Actions', [c('Button', 'Yes'), c('Button', 'No')]), { locked: true, answered: ['No'] })
+      s.expect(Locator.attr('data-picked'))
         .toHaveText(/No/u)
         .expect(Locator.inside(preview, Locator.tag('button')))
         .toHaveCount(2)
-        .expect(Locator.attr('aria-pressed', 'true'))
+        .expect(Locator.inside(preview, Locator.text('Yes')))
         .toBeDisabled()
-        .expect(Locator.attr('aria-pressed', 'false'))
+        .expect(Locator.attr('data-picked'))
         .toBeDisabled()
-    }),
-  )
-
-  it.effect('a multi choice toggles cards and Send replies the picks', () =>
-    Effect.gen(function* () {
-      const s = yield* scene(c('Choice', 'Toppings', ['Ham', 'Olives', 'Basil'], { multi: true }))
-      s.expect(button('Send'))
-        .toBeDisabled()
-        .click(button('Basil'))
-        .click(button('Ham'))
-        .click(button('Send'))
-        .expect(preview)
-        .toHaveAttribute('data-notreui-log', log(reply('Ham, Basil')))
     }),
   )
 
@@ -172,61 +147,31 @@ describe('notreui input and choice components', () => {
     }),
   )
 
-  it.effect('a form blocks Submit while a required field is empty and shows why under the field', () =>
+  it.effect('a required field shows why only once it was left', () =>
     Effect.gen(function* () {
-      const s = yield* scene(c('Form', 'Sign up', [c('Input', 'Email', bound('email', ''), { required: true }), c('Submit', 'Join', action('join'))]))
-      s.expect(button('Join'))
-        .toHaveAttribute('aria-disabled', 'true')
-        .expect(Locator.text('This field is required.'))
+      const s = yield* scene(c('Input', 'Email', bound('email', ''), { required: true }))
+      s.expect(Locator.text('This field is required.'))
         .toBeAbsent()
-        .click(button('Join'))
+        .blur(Locator.attr('id', 'notreui-root'))
         .expect(Locator.text('This field is required.'))
         .toExist()
         .expect(Locator.attr('aria-invalid', 'true'))
         .toHaveAttribute('aria-describedby', /-error$/u)
+    }),
+  )
+
+  it.effect('an unbound email field refuses a bad address on Enter and replies a valid one', () =>
+    Effect.gen(function* () {
+      const field = Locator.attr('placeholder', 'you@example.com')
+      const s = yield* scene(c('Input', 'Email', 'you@example.com', { type: 'email' }))
+      s.type(field, 'nope')
+        .keydown(field, 'Enter')
+        .expect(Locator.text('Enter a valid email.'))
+        .toExist()
         .expect(preview)
         .toHaveAttribute('data-notreui-log', '')
-    }),
-  )
-
-  it.effect('a form with a bad email shows the message; a valid one submits its action', () =>
-    Effect.gen(function* () {
-      const bad = yield* scene(c('Form', [c('Input', 'Email', bound('email', 'nope'), { type: 'email' }), c('Submit', 'Join', action('join'))]))
-      bad.click(button('Join')).expect(Locator.text('Enter a valid email.')).toExist().expect(preview).toHaveAttribute('data-notreui-log', '')
-      const good = yield* scene(
-        c('Form', [c('Input', 'Email', bound('email', 'a@b.co'), { type: 'email', required: true }), c('Submit', 'Join', action('join'))]),
-      )
-      good
-        .click(button('Join'))
-        .expect(preview)
-        .toHaveAttribute('data-notreui-log', log({ act: 'join', fallback: 'Join', label: 'Join' }))
-    }),
-  )
-
-  it.effect('a wizard blocks Next on a bad field, goes back and forth, and the last step submits', () =>
-    Effect.gen(function* () {
-      const wizard = (name: string) =>
-        c(
-          'Wizard',
-          'Setup',
-          [c('Step', 'Who', [c('Input', 'Name', bound('name', name), { required: true })]), c('Step', 'Done', ['All set'])],
-          action('finish'),
-        )
-      const blocked = yield* scene(wizard(''))
-      blocked.click(button('Next')).expect(Locator.text('This field is required.')).toExist().expect(Locator.attr('aria-current', 'step')).toHaveText(/Who/u)
-      const s = yield* scene(wizard('Ada'))
-      s.click(button('Next'))
-        .expect(Locator.attr('aria-current', 'step'))
-        .toHaveText(/Done/u)
-        .expect(Locator.text('All set'))
-        .toExist()
-        .click(button('Previous'))
-        .expect(Locator.attr('aria-current', 'step'))
-        .toHaveText(/Who/u)
-        .click(button('Next'))
-        .click(button('Send'))
-        .expect(preview)
-        .toHaveAttribute('data-notreui-log', log({ act: 'finish', fallback: null, label: null }))
+      const good = yield* scene(c('Input', 'Email', 'you@example.com', { type: 'email' }))
+      good.type(field, 'a@b.co').keydown(field, 'Enter').expect(preview).toHaveAttribute('data-notreui-log', log(reply('a@b.co')))
     }),
   )
 

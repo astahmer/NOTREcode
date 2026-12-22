@@ -32,7 +32,7 @@ export interface RenderContext<M> {
   readonly setUi: (key: string, value: Json) => M
   /**
    * The message a press sends: runs `action` when there is one, otherwise sends `fallback` as the person's reply (an
-   * `Option` without an action replies its own title). `label` marks what was pressed, so the card can show the pick.
+   * `Button` without an action replies its own label). `label` marks what was pressed, so the card can show the pick.
    */
   readonly act: (input: { readonly action: ActionValue | null; readonly fallback?: string | undefined; readonly label?: string | undefined }) => M
   /**
@@ -44,7 +44,7 @@ export interface RenderContext<M> {
   readonly bind: (binding: BindingValue, value: Json) => M
   /** The message that copies text through the page's clipboard (Code, DiffCard, Copy CSV, Link, Sources). */
   readonly copy: (text: string) => M
-  /** Labels this card already replied with, newest last: a `Choice` marks the picked option, `Suggestions` the chip. */
+  /** Labels this card already replied with, newest last: a `Button` marks its own press, `Suggestions` the chip. */
   readonly answered: ReadonlyArray<string>
 }
 

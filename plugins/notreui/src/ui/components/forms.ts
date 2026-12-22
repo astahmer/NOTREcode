@@ -1,18 +1,12 @@
-import { Record } from 'effect'
 import { Coerce } from '../../lang/coerce.ts'
-import type { BindingValue, ComponentValue, Json, Value } from '../../lang/types.ts'
+import type { BindingValue, Json, Value } from '../../lang/types.ts'
 
-const { formatNumber, isBinding, isComponent, isList, isOptions, isRecord, list, number, text, unbind } = Coerce
+const { formatNumber, isBinding, isComponent, isList, isOptions, number, text, unbind } = Coerce
 
 /**
- * Field rules, validation and the form wiring the input components share, ported from `rune-betterui`
- * `components.js` (`peelOpts`, `valOpts`, `parseStrictNumber`, `validateValue`, the form stack; MIT).
- *
- * Upstream fields register themselves in a mutable form stack while they draw, so a `Submit` can re-check its siblings
- * when pressed. A renderer here is pure, so a `Form` (or a `Wizard` step) rewrites its own subtree as data before
- * drawing it: every field below it gets a {@link FieldMark} as an extra last argument (its scope and its id, so its
- * unbound draft lives under a key the form can read), and every `Submit` gets a {@link SubmitMark} with the validity the
- * form computed from those fields. Nested forms and wizards keep their own scope.
+ * Field rules and validation the input components share, ported from `rune-betterui` `components.js` (`peelOpts`,
+ * `valOpts`, `parseStrictNumber`, `validateValue`; MIT). Upstream's `Form` and `Wizard` are not ported: a card shows,
+ * and an agent asks with `questions.ask`. A field checks itself and shows its error once touched.
  */
 
 /** The validation options a field takes in its trailing map (`{required: true, type: "email", min: 1}`). */
@@ -25,58 +19,12 @@ export interface Rules {
   readonly maxLen: number | undefined
 }
 
-const FIELD_MARK = '__notreuiField'
-const SUBMIT_MARK = '__notreuiSubmit'
-
-/** What a `Form` or `Wizard` tells a field below it: the scope whose submit attempt shows its error, and its id. */
-export interface FieldMark {
-  readonly scope: string
-  readonly id: string
-}
-
-/** What a `Form` tells its `Submit`: whether any field is invalid, whether a required one is, and the form's scope. */
-export interface SubmitMark {
-  readonly scope: string
-  readonly any: boolean
-  readonly required: boolean
-}
-
-/** The components a form checks: upstream registers these (with rules) in every enclosing form. */
-const FIELD_NAMES = new Set(['Input', 'TextField', 'TextArea', 'Select', 'Stepper', 'MultiSelect'])
-const SCOPE_NAMES = new Set(['Form', 'Wizard'])
-
-/** Arguments with a form's mark split off, when there was one. */
-interface Marked<Mark> {
-  readonly args: ReadonlyArray<Value>
-  readonly mark: Mark | null
-}
-
 // ---------------------------------------------------------------- arguments
 
 /** A trailing plain map is the options bag (required/type/min/max/minLen/maxLen, multi, …). */
 const peelOpts = (args: ReadonlyArray<Value>): { readonly args: ReadonlyArray<Value>; readonly opts: { readonly [key: string]: Value } | null } => {
   const last = args[args.length - 1]
   return args.length > 0 && isOptions(last) ? { args: args.slice(0, -1), opts: last } : { args, opts: null }
-}
-
-/** The mark under `key` when `value` is a map holding only it, else `null`. */
-const markOf = (value: Value | undefined, key: string) => {
-  if (!isOptions(value) || Object.keys(value).length !== 1) return null
-  const raw = value[key]
-  return isRecord(raw) ? raw : null
-}
-
-/** Splits off the mark a form appended, before a field reads its own options. */
-const peelFieldMark = (args: ReadonlyArray<Value>): Marked<FieldMark> => {
-  const raw = markOf(args[args.length - 1], FIELD_MARK)
-  if (raw === null) return { args, mark: null }
-  return { args: args.slice(0, -1), mark: { scope: text(raw['scope']), id: text(raw['id']) } }
-}
-
-const peelSubmitMark = (args: ReadonlyArray<Value>): Marked<SubmitMark> => {
-  const raw = markOf(args[args.length - 1], SUBMIT_MARK)
-  if (raw === null) return { args, mark: null }
-  return { args: args.slice(0, -1), mark: { scope: text(raw['scope']), any: raw['any'] === true, required: raw['required'] === true } }
 }
 
 /** `valOpts`: the rules in an options map, `null` without one. */
@@ -197,7 +145,7 @@ export interface Choice {
   readonly desc: string
 }
 
-/** `optionOf`: a `Choice` / `Radio` / `Checklist` item as its title, description, icon and own action. */
+/** `optionOf`: a `Radio` / `Checklist` item as its title, description, icon and own action. */
 const optionOf = (raw: Value | undefined) => {
   const value = unbind(raw)
   if (isComponent(value)) {
@@ -269,9 +217,6 @@ const stepperArgs = (args: ReadonlyArray<Value>) => {
 
 // ---------------------------------------------------------------- presentation keys
 
-/** The key a field's presentation state lives under: its form id when a form tagged it, else its own path. */
-const fieldBase = (path: string, mark: FieldMark | null): string => mark?.id ?? path
-
 /**
  * The key an unbound field's draft lives under. A text draft is keyed by how many replies the card has, so the field
  * reads empty again once its own Enter replied (upstream clears the editor in the same press).
@@ -279,113 +224,13 @@ const fieldBase = (path: string, mark: FieldMark | null): string => mark?.id ?? 
 const draftKey = (base: string, answered: number): string => `${base}:draft${String(answered)}`
 
 const touchedKey = (base: string): string => `${base}:touched`
-const attemptKey = (scope: string): string => `${scope}:submitTry`
 
-/** Whether a field's error shows: once it was touched, or once its form's submit was tried. */
-const errorShown = (ui: (key: string) => Json | undefined, base: string, mark: FieldMark | null): boolean =>
-  ui(touchedKey(base)) === true || (mark !== null && ui(attemptKey(mark.scope)) === true)
+/** Whether a field's error shows: once it was touched. */
+const errorShown = (ui: (key: string) => Json | undefined, base: string): boolean => ui(touchedKey(base)) === true
 
-// ---------------------------------------------------------------- the form walk
-
-interface Lookup {
-  readonly ui: (key: string) => Json | undefined
-  readonly answered: number
-}
-
-/** A field's current error (`''` when it passes) and whether it is required. */
-interface FieldCheck {
-  readonly error: string
-  readonly required: boolean
-}
-
-/** A field's current error and whether it is required, read the way the field itself reads its value. */
-const fieldError = (component: ComponentValue, base: string, lookup: Lookup): FieldCheck => {
-  const args = peelFieldMark(component.args).args
-  switch (component.name) {
-    case 'Input':
-    case 'TextField':
-    case 'TextArea': {
-      const field = inputArgs(args)
-      if (!hasRules(field.rules)) return { error: '', required: false }
-      const value = field.binding !== null ? field.binding.value : (lookup.ui(draftKey(base, lookup.answered)) ?? '')
-      return { error: validateValue(value, field.rules), required: field.rules.required }
-    }
-    case 'Select': {
-      const field = selectArgs(args)
-      if (!hasRules(field.rules)) return { error: '', required: false }
-      const value = field.binding !== null ? field.binding.value : (lookup.ui(`${base}:v`) ?? '')
-      return { error: validateValue(value, field.rules), required: field.rules.required }
-    }
-    case 'Stepper': {
-      const field = stepperArgs(args)
-      if (!hasRules(field.rules)) return { error: '', required: false }
-      const value = field.binding !== null ? field.binding.value : (lookup.ui(`${base}:n`) ?? unbind(field.initial))
-      return { error: validateValue(value, field.rules), required: field.rules.required }
-    }
-    case 'MultiSelect': {
-      const field = multiSelectArgs(args)
-      if (field.min <= 0) return { error: '', required: false }
-      const picked = field.binding !== null ? list(field.binding.value) : list(lookup.ui(`${base}:sel`) ?? [])
-      return { error: picked.length < field.min ? messages.minPick(field.min) : '', required: true }
-    }
-    default:
-      return { error: '', required: false }
-  }
-}
-
-export interface Scoped {
-  /** The subtree with every field and `Submit` marked. */
-  readonly value: Value
-  /** Whether any field fails, and whether a required one does. */
-  readonly any: boolean
-  readonly required: boolean
-}
-
-/**
- * Marks the fields below `value` with `scope` and works out their validity, then marks every `Submit` with it. Nested
- * `Form` and `Wizard` values are left as they are: they mark their own subtree when they draw.
- */
-const scopeFields = (value: Value, scope: string, lookup: Lookup): Scoped => {
-  let count = 0
-  let any = false
-  let required = false
-  const fields = (node: Value): Value => {
-    if (isList(node)) return node.map(fields)
-    if (isComponent(node)) {
-      if (SCOPE_NAMES.has(node.name)) return node
-      if (FIELD_NAMES.has(node.name)) {
-        const id = `${scope}:f${String(count++)}`
-        const checked = fieldError(node, id, lookup)
-        if (checked.error !== '') {
-          any = true
-          if (checked.required) required = true
-        }
-        return { ...node, args: [...node.args, { [FIELD_MARK]: { scope, id } }] }
-      }
-      return { ...node, args: node.args.map(fields) }
-    }
-    if (isOptions(node)) return Record.map(node, item => fields(item))
-    return node
-  }
-  const marked = fields(value)
-  const submits = (node: Value): Value => {
-    if (isList(node)) return node.map(submits)
-    if (isComponent(node)) {
-      if (SCOPE_NAMES.has(node.name)) return node
-      if (node.name === 'Submit') return { ...node, args: [...node.args, { [SUBMIT_MARK]: { scope, any, required } }] }
-      return { ...node, args: node.args.map(submits) }
-    }
-    if (isOptions(node)) return Record.map(node, item => submits(item))
-    return node
-  }
-  return { value: submits(marked), any, required }
-}
-
-/** The field rules, validation and form wiring the input components share. */
+/** The field rules and validation the input components share. */
 export class Forms {
   static readonly peelOpts = peelOpts
-  static readonly peelFieldMark = peelFieldMark
-  static readonly peelSubmitMark = peelSubmitMark
   static readonly rulesOf = rulesOf
   static readonly hasRules = hasRules
   static readonly parseStrictNumber = parseStrictNumber
@@ -397,11 +242,7 @@ export class Forms {
   static readonly selectArgs = selectArgs
   static readonly multiSelectArgs = multiSelectArgs
   static readonly stepperArgs = stepperArgs
-  static readonly fieldBase = fieldBase
   static readonly draftKey = draftKey
   static readonly touchedKey = touchedKey
-  static readonly attemptKey = attemptKey
   static readonly errorShown = errorShown
-  static readonly fieldError = fieldError
-  static readonly scopeFields = scopeFields
 }

@@ -67,6 +67,8 @@ const typoHints = (unknown: ReadonlyArray<string>, diagnostics: ReadonlyArray<{ 
   const hints = unknown
     .filter(name => /^[A-Z]/u.test(name))
     .map(name => {
+      if (Catalog.notPorted.includes(name))
+        return `${name} is not in NOTREui: a card shows, it does not ask. To ask the person, call questions.ask and wait for the answer.`
       const near = closest(name, Catalog.names())
       return near === null ? `${name} is not a component: see the notreui skill for the catalog.` : `${name} is not a component: did you mean ${near}?`
     })

@@ -2,7 +2,7 @@
 
 An agent answers with an interactive card instead of a wall of text. A hidden `<!--notreui … -->` comment in an answer
 holds a tiny declarative program; the page hides the comment and draws the program as a card where it stands (layout,
-text, metrics, charts, tables, forms, choices, wizards, kanban…) whose presses set local state or reply in the thread as
+text, metrics, charts, tables, fields, buttons, kanban…) whose presses set local state or reply in the thread as
 the person.
 
 A port of [rune-betterui](https://github.com/anak1n-twelf/rune-betterui) v0.7.3 (MIT, © 2026 Anak1n, TWELF Tech and Design;
@@ -38,14 +38,14 @@ outside the catalog, and every line left out.
 
 ## Catalog
 
-102 component names (upstream's full set, aliases included), registered in `src/ui/registry.ts`:
+96 component names (upstream's set without its question components, aliases included), registered in `src/ui/registry.ts`:
 
 | Group                                                | Components                                                                                                                                                                                                                                                              |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Layout (`ui/components/layout.ts`)                   | Card, Section, Row, Columns, Grid, Stack, Group, Surface, Divider, Spacer, Tabs, Accordion, Panel, Disclosure, Kanban / Board                                                                                                                                           |
 | Content (`content*.ts`)                              | Text, Title, Heading, Header, Caption, Markdown, Rich, Code, DiffCard, Quote, Notice, Alert, Callout, Badge, Status, Tags, KeyValue, Facts, Comparison, List, Item, Timeline, Event, Steps, Step, Avatar, Image, Gallery, Carousel, Video, Link, Sources                |
 | Data and charts (`data.ts`, `charts.ts`, `table.ts`) | Metric(s), Stat(s), Progress, Meter, Ring, Gauge, LineChart, AreaChart, BarChart, ColumnChart, StackedBarChart, DonutChart / Donut / PieChart, FunnelChart, ScatterChart, Heatmap, Sparkline, BarList, ShareBar, Series, Table, DataTable, ProductCard, Ticker, Weather |
-| Input and choice (`input.ts`, `forms.ts`)            | Choice, Option(s), OptionList, Suggestions, FollowUps, Chips, Button, Actions, Submit, Input, TextField, TextArea, Select, MultiSelect, Segmented, Radio, RadioGroup, Toggle, Switch, Checkbox, Checklist, Stepper, Slider, Form, Wizard                                |
+| Input (`input.ts`, `forms.ts`)                       | Suggestions, FollowUps, Chips, Button, Actions, Submit, Input, TextField, TextArea, Select, MultiSelect, Segmented, Radio, RadioGroup, Toggle, Switch, Checkbox, Checklist, Stepper, Slider                                                                             |
 
 Charts are inline SVG with a `viewBox`, a `<title>` and a visually hidden table of their numbers; series take the
 `graph-1…6` tokens and positive / negative / warning the status tokens, so light and dark both read. Tables and boards
@@ -106,6 +106,10 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
   the thread, so it inherits the app theme, and authors choose meaning, not colour, with status tones and the chart
   inks `graph-1` … `graph-6`. A per-card palette would clash with the reader's theme and with the cards around it.
   `notreui.check` warns about a `theme` option or a hex colour.
+- `Choice`, `Option(s)`, `OptionList`, `Form` and `Wizard`. A card shows; it does not ask. NOTREcode already asks with
+  `questions.ask`: the turn waits for the answer, the question reaches the inbox and notifications, it can time out,
+  carries a recommended option and relays a subagent's question. A choice card did none of that, so agents ask there
+  and `notreui.check` points a program that uses one of these names to `questions.ask`.
 - Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
 
 ## Proof
@@ -116,5 +120,5 @@ real kernel: replies, locking, Change, pin, copy), `test/card-closed.effect.test
 plugin), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
 `test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).
 
-Captures from the running app: `artifacts/live-notreui-*` (a dashboard and a choice, dark and light, desktop and a
-390 px phone) and `artifacts/showcase-*` (revenue, traffic, deploy, plan, meeting, table, calendar, phone).
+Captures from the running app: `artifacts/live-notreui-*` (a dashboard, dark and light, desktop and a 390 px
+phone) and `artifacts/showcase-*` (revenue, traffic, deploy, table, calendar, phone).

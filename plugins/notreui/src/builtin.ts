@@ -7,7 +7,7 @@ import { NotreUiOptions } from './options.ts'
  */
 export const notreuiBuiltin = {
   id: 'notreui',
-  description: 'Interactive answers: a hidden <!--notreui … --> comment draws as a card with charts, tables, forms and choices that reply.',
+  description: 'Interactive answers: a hidden <!--notreui … --> comment draws as a card with charts, tables, fields and buttons that reply.',
   enabledByDefault: true,
   config: NotreUiOptions,
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'NOTREui' },

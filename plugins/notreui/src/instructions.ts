@@ -16,7 +16,7 @@ export const instructionsText = (): string =>
     '## NOTREui cards',
     '',
     'Your replies can draw interactive cards: put a NOTREui program in a hidden HTML comment that starts with `<!--notreui` on its own line and ends with `-->` on its own line, at the end of the reply. The page hides the comment and draws the card where it stands; never put the program in a code fence. Write no `-->` inside the program (in a string, `--\\>` reads as `-->`).',
-    'Use one when the answer is structured data (tables, metrics, charts), when you ask the person to choose between options or fill a small form, or when a dashboard summarises state better than prose. A button can send its label back as the next message, so a choice card replaces "reply with 1, 2 or 3".',
+    'Use one when the answer is structured data (tables, metrics, charts) or when a dashboard summarises state better than prose. A card shows; it does not ask: to have the person choose, confirm or fill something in, call `questions.ask` and wait for the answer. A button or a suggestion chip can send its label back as a follow-up.',
     'Do not use one for ordinary explanations, code, short answers, or anything the person must copy as text; never ask for passwords or secrets in a card.',
     'Read the `notreui` skill for the language and the catalog before writing your first card, and validate a program with the `notreui.check` tool before sending it: it lists unknown components and every line left out.',
     'Cards follow the app theme, so use no hex colour or `theme`: a tone (`success`, `danger`…) marks a status, and `graph-1` … `graph-6` tell categories apart. Give the same thing the same `graph-N` in every card of the thread.',

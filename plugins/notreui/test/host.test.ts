@@ -73,7 +73,7 @@ const action = (element: Element, name: string, within: ParentNode = element): H
 
 const titles = (element: Element) => [...element.querySelectorAll('[data-notreui-saved] p:first-child')].map(node => node.textContent)
 
-const deploy = 'root = Card("Deploy strategy", [Choice([Option("Canary"), Option("Rolling")])])'
+const deploy = 'root = Card("Deploy strategy", [Actions([Button("Canary"), Button("Rolling")])])'
 
 describe('the notreui saved cards panel', () => {
   it.live('starts empty, refuses a paste that draws nothing, and imports a program pasted in its comment', () =>
@@ -141,10 +141,10 @@ describe('the notreui saved cards panel', () => {
       yield* settled(element, () => titles(element).length === 1)
       action(element, 'open', element.querySelector('[data-notreui-saved]')!).click()
       yield* settled(document.body, () => document.querySelector('[data-notreui-saved-open] button') !== null)
-      const options = [...document.querySelectorAll<HTMLButtonElement>('[data-notreui-saved-open] button')]
-      assert.isAbove(options.length, 0)
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-notreui-saved-open] button')]
+      assert.isAbove(buttons.length, 0)
       assert.isTrue(
-        options.every(button => button.disabled),
+        buttons.every(button => button.disabled),
         'a saved card opens locked',
       )
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
