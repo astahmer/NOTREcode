@@ -15,11 +15,11 @@ type CliKind = Exclude<AccountKind, 'api'>
 
 export const maintainedModelIds = {
   /**
-   * `claude --help` (Claude Code 2.1.314): `--model` takes "an alias for the latest model (e.g. 'fable', 'opus', or
+   * `claude --help` (Claude Code 2.1.355): `--model` takes "an alias for the latest model (e.g. 'fable', 'opus', or
    * 'sonnet') or a model's full name"; https://code.claude.com/docs/en/model-config adds `haiku`. The aliases follow
-   * each new release on their own; the full names are the current ones of each tier (models.dev, 2026-12-06).
+   * each new release on their own; the full names are the current ones of each tier (its `initialize` model list, read 2026-12-22).
    */
-  claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+  claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'],
   /** `codex app-server` `model/list`, its visible models (codex-cli 0.177.4, read 2026-12-13). */
   codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
   /**
@@ -120,5 +120,5 @@ export const maintainedModelIds = {
  * row per model before any read answers. A read the CLI answers brings its own (Claude Code's `resolvedModel`).
  */
 export const maintainedAliases = {
-  claude: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' },
+  claude: { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' },
 } satisfies Partial<Readonly<Record<CliKind, Readonly<Record<string, string>>>>>
