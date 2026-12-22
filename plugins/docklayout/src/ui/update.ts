@@ -1187,6 +1187,14 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (shown !== undefined && shown.length === next.length && shown.every((path, index) => path === next[index])) return step(model)
         return commit(model, { ...model.layout, projects: next })
       },
+      SetApps: ({ apps }) => {
+        const { apps: ordered, ...rest } = model.layout
+        if (apps === null) return ordered === undefined ? step(model) : commit(model, rest)
+        // Each kind once, in the order given: a list that names an app twice would draw it twice.
+        const next = [...new Set(apps)]
+        if (ordered !== undefined && ordered.length === next.length && ordered.every((kind, index) => kind === next[index])) return step(model)
+        return commit(model, { ...model.layout, apps: next })
+      },
       ToggledDock: message =>
         commit(
           { ...model, menu: null },

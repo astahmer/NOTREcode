@@ -37,6 +37,14 @@ export const layoutProjectScopeAttribute = 'data-layout-project-scope'
 export const layoutProjectsAttribute = 'data-layout-projects'
 
 /**
+ * The order of the project's apps in the layout shown (owner, 2026-12-22), a JSON array of panel kinds in their order:
+ * present while the bubbles show (`data-layout-project-scope`) and the layout names an order, absent otherwise (the
+ * registry's order). The shell writes it from the layout in the pass that writes the scope, so a layout preset applied
+ * changes both together; the project's apps read it (`./scoped-project`, `pageScope.layoutApps`).
+ */
+export const layoutAppsAttribute = 'data-layout-apps'
+
+/**
  * The panel kinds the page shows now, space-separated: the focused tab's and each side dock's shown view (not folded).
  * The shell writes it beside the focused thread; the bubblify plugin's apps read it to mark the app whose view is
  * shown (VP8), as the rail marks its own.

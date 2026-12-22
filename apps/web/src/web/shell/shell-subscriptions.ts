@@ -9,6 +9,7 @@ import {
   focusedDraftProjectAttribute,
   focusedThreadAttribute,
   followingAttribute,
+  layoutAppsAttribute,
   layoutProjectsAttribute,
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
@@ -521,13 +522,17 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     // The bubbles the layout names (VP18, `projects`, absent: every project) go on the page in this same pass, so a layout
     // preset applied changes the scope and its bubbles together, and only while the bubbles show.
     const bubbles = model.panels.layout.projects
+    const apps = model.panels.layout.apps
     if (Regions.scopesProject(options.registry, model)) {
       if (bubbles === undefined) document.documentElement.removeAttribute(layoutProjectsAttribute)
       else document.documentElement.setAttribute(layoutProjectsAttribute, JSON.stringify(bubbles))
+      if (apps === undefined) document.documentElement.removeAttribute(layoutAppsAttribute)
+      else document.documentElement.setAttribute(layoutAppsAttribute, JSON.stringify(apps))
       document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
     } else {
       document.documentElement.removeAttribute(layoutProjectScopeAttribute)
       document.documentElement.removeAttribute(layoutProjectsAttribute)
+      document.documentElement.removeAttribute(layoutAppsAttribute)
       document.documentElement.removeAttribute(scopedProjectAttribute)
     }
     const draft =

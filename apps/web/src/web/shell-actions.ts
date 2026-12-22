@@ -2426,6 +2426,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjects({ projects: call.input.projects ?? null }) })],
   }),
   action({
+    name: 'layout.apps',
+    affects: ['layout.panels'],
+    paletteless: 'the project apps run it: a drag or Alt with an arrow on an app',
+    webmcpLocal: true,
+    title: 'Order the project apps',
+    description:
+      "Sets the order of the project apps (the views that follow the project beside the bubbles) as panel kinds; the layout keeps it, so a saved layout brings it back. Left out, the registry's order returns. Run only when the user asked.",
+    input: Schema.Struct({ apps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetApps({ apps: call.input.apps ?? null }) })],
+  }),
+  action({
     name: 'presence.follow',
     // Follow mode (M2): it moves the focused tab's thread and scroll, never the layout (D2).
     affects: [WebPaths.place, 'follow'],

@@ -209,6 +209,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   SetProjectScope: { on: Schema.Boolean },
   /** The projects the bubbles show, in order (VP18): `null` removes the list, so every project shows again. */
   SetProjects: { projects: Schema.NullOr(Schema.Array(Schema.NonEmptyString)) },
+  /** The project apps' order (owner, 2026-12-22): `null` removes it, back to the registry's order. */
+  SetApps: { apps: Schema.NullOr(Schema.Array(Schema.NonEmptyString)) },
   /** `collapsed` omitted flips the dock; true hides it, false shows it. */
   ToggledDock: { side: DockSide, collapsed: Schema.optionalKey(Schema.Boolean) },
   PressedDockSplitter: { side: DockSide, ...point },

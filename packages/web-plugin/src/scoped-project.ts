@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   focusedDraftProjectAttribute,
   focusedThreadAttribute,
+  layoutAppsAttribute,
   layoutProjectsAttribute,
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
@@ -97,12 +98,18 @@ const focusedTab = (): FocusedTab => ({
 
 const shownKinds = (): ReadonlyArray<string> => (page()?.getAttribute(shownPanelKindsAttribute) ?? '').split(' ').filter(kind => kind !== '')
 
-const decodeProjects = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 
 /** The project paths the layout's bubbles show, in order; `undefined` while it names none (every project shows). */
 const layoutProjects = (): ReadonlyArray<string> | undefined => {
   const value = page()?.getAttribute(layoutProjectsAttribute)
-  return value === null || value === undefined ? undefined : Option.getOrUndefined(decodeProjects(value))
+  return value === null || value === undefined ? undefined : Option.getOrUndefined(decodeStrings(value))
+}
+
+/** The panel kinds the layout's project apps name, in order; `undefined` while it names none (the registry's order). */
+const layoutApps = (): ReadonlyArray<string> | undefined => {
+  const value = page()?.getAttribute(layoutAppsAttribute)
+  return value === null || value === undefined ? undefined : Option.getOrUndefined(decodeStrings(value))
 }
 
 /** What the layout shown asks of the projects column: whether it turns project scope on, and the projects it names. */
@@ -133,6 +140,13 @@ export const pageScope = {
    * mount's own read and its subscription. A reader ignores a value equal to its own.
    */
   layoutProjectsChanges: watched([layoutProjectsAttribute], layoutProjects, projects => (projects === undefined ? '\u0000' : projects.join('\n'))),
+  /** The project apps' order the layout names (`undefined`: it names none, the registry's order), written by the shell. */
+  layoutApps,
+  /**
+   * The layout's project apps now, then each change: the value at subscription too, since the shell may write it
+   * between a mount's own read and its subscription. A reader ignores a value equal to its own.
+   */
+  layoutAppsChanges: watched([layoutAppsAttribute], layoutApps, apps => (apps === undefined ? '\u0000' : apps.join('\n'))),
   /**
    * The layout's scope and its projects now, then each change of either, as one value: a layout applied changes them in
    * one pass of the shell, and a reader sees them together. The value at subscription comes too (a mount may have read
