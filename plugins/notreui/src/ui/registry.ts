@@ -60,4 +60,6 @@ export class Catalog {
   static readonly rendererOf = rendererOf
   static readonly names = catalogNames
   static readonly notPorted = notPorted
+  /** Each other name a program may write, with the component it draws. */
+  static readonly aliases: ReadonlyMap<string, string> = aliases
 }

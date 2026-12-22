@@ -5,7 +5,7 @@ description: 'Load this BEFORE writing a reply in NOTREcode that shows several p
 
 # Interactive cards (NOTREui)
 
-In NOTREcode, a NOTREui program renders as an interactive card. Write prose as usual and put the program in a hidden HTML comment that starts with `<!--notreui` on its own line and ends with `-->` on its own line, at the end of the reply. The page doesn't show the comment; the card draws where it stands, and while the reply is still streaming a "Building view…" placeholder holds its place. Don't put the program in a code fence: a fence stays code.
+In NOTREcode, a NOTREui program renders as an interactive card. Write prose as usual and put the program in a hidden HTML comment that starts with `<!--notreui` on its own line and ends with `-->` on its own line, at the end of the reply. The page doesn't show the comment; the card draws where it stands and fills in as you write it, so put `root` first and define its parts in reading order below it. Its buttons and fields wait until the comment closes. Don't put the program in a code fence: a fence stays code.
 
 ```text
 <!--notreui
@@ -107,7 +107,7 @@ Content
 - `Badge("text", tone?)`, `Status("Deploying", tone?)` (the dot blinks when the text or tone says working, running, building, deploying, loading, syncing or in progress), `Tags(["a", "b"], tone?)`
 - `KeyValue([["Owner", "Ana"], ["Status", "In review", "warning"]])`
 - `List("Title"?, [Item(title, subtitle?, trailing?, icon|name|imageUrl?, action?)])`
-- `Timeline([Event(title, time?, detail?, tone?)])`, `Steps(["Plan", "Build", "Ship"], currentIndex)`
+- `Timeline([Event(title, time?, detail?, tone?)])`, `Steps(["Plan", "Build", Step("Ship", "detail?")], currentIndex)`
 - `Avatar("Ana Ruiz", "Design")`, `Image("https://…", "caption"?)`, `Gallery([urls], cols?)`
 - `Link("Docs", "https://…")` — an inline chip that copies the URL
 - `Sources([["Title", "https://…", "extract?"]])` — source list with domain; tapping copies the URL
@@ -143,7 +143,7 @@ Actions and input
 - Once the card is locked (answered in `once` mode), every control — `Toggle`, `Checkbox`, `Radio`, `Stepper`, `Slider`, `Checklist`, `Input`, `Kanban`, `ProductCard` and the rest — is disabled. `Tabs` stay switchable, to read the card.
 - Aliases: `Callout`/`Alert` = `Notice`, `Chips` = `Tags`, `Facts` = `KeyValue`, `Stat`/`Stats` = `Metric`/`Metrics`, `Meter` = `Progress`, `Donut`/`PieChart` = `DonutChart`, `ColumnChart` = `BarChart`, `FollowUps` = `Suggestions`, `TextField` = `Input`, `Switch` = `Toggle`, `RadioGroup` = `Radio`, `Board` = `Kanban`, `Stack` = `Group`, `Comparison(pairs)` = `KeyValue` of label/value pairs.
 
-Not in the catalog: `Choice`, `Option`, `Form` and `Wizard`. A card shows; to ask, call `questions.ask` (`notreui.check` says so too).
+Not in the catalog: `Choice`, `Option`, `Options`, `OptionList`, `Form` and `Wizard`. A card shows; to ask, call `questions.ask` (`notreui.check` says so too).
 
 Tones: `success`, `warning`, `danger`, `info`, `accent`, `neutral` (also `done`, `pending`, `error`, `risk`…).
 Icons (optional): `chart`, `globe`, `code`, `terminal`, `shield`, `flask`, `cube`, `branch`, `checklist`, `photo`, `audio`, `video`, `file`, `search`, `settings`, `lock`, `refresh`, `brain`, `rocket`, `chat`.
