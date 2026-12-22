@@ -18,6 +18,8 @@ import {
   RemoveRule,
   RevokeInvitation,
   SaveRole,
+  AskRemoveMember,
+  RemoveMember,
 } from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
 import { membersSettingsSection } from '../src/ui-metadata.ts'
@@ -81,6 +83,43 @@ describe('Settings › Members: a refused read is not an empty installation', ()
       s.expect(Locator.attr('data-members-empty', '')).toExist()
       s.expect(createOrganization).toExist()
       s.expect(HtmlLocator.role('alert')).toHaveText('scene')
+    }),
+  )
+})
+
+describe('Settings › Members: removing someone asks first', () => {
+  const alice = {
+    org: 'acme',
+    participant: 'alice',
+    name: null,
+    source: 'token' as const,
+    role: 'member',
+    project: null,
+    reportsTo: null,
+    addedBy: 'local',
+    addedAt: 1,
+  }
+  const acme = { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'local', createdAt: 1 }
+  const removeAlice = Locator.attr('aria-label', 'Remove alice')
+
+  it.effect('scene: Remove asks, and only a yes removes; Cancel leaves the roster usable', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [alice], roles: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      s.click(removeAlice)
+      s.expectExact(AskRemoveMember.make({ org: 'acme', participant: 'alice' }))
+      s.resolve(AskRemoveMember, MembersMessage.Cancelled())
+
+      s.click(removeAlice)
+      s.expectExact(AskRemoveMember.make({ org: 'acme', participant: 'alice' }))
+      s.resolve(AskRemoveMember, MembersMessage.RemoveConfirmed({ org: 'acme', participant: 'alice' }))
+      s.expectExact(RemoveMember.make({ org: 'acme', participant: 'alice' }))
+      s.resolve(RemoveMember, MembersMessage.Changed())
+      s.expectExact(LoadMembers.make({ org: 'acme' }))
+      s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
     }),
   )
 })

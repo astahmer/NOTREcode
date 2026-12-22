@@ -136,11 +136,10 @@ const bootModules = [
 ]
 
 /**
- * The two view tables (`view-manifest.ts`): the module that defines each and the fixed file it is served as, so a changed
- * view rewrites its table without renaming it, and the entry that imports the table keeps its own name.
+ * The view table (`view-manifest.ts`): the module that defines it and the fixed file it is served as, so a changed view
+ * rewrites its table without renaming it, and the entry that imports the table keeps its own name.
  */
 const viewTables = [
-  { kind: 'island', module: '/apps/web/src/web/effect-ui/island-loaders.ts', fileName: `${ViewManifests.tableDirectory}/island-loaders.js` },
   { kind: 'plugin', module: '/apps/web/src/web/plugin-islands.gen.ts', fileName: `${ViewManifests.tableDirectory}/plugin-islands.js` },
 ] as const
 

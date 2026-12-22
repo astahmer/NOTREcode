@@ -9,8 +9,8 @@ import { Text } from '../src/render/text.ts'
  * the one scene the arrow keys select, and the frame the picker draws. Pure and Node-safe — no terminal, no Effect — so a
  * test proves the list, the selection and the frame without running the TUI.
  *
- * A scene names its plugin, so a scene opens the screen whose id is that plugin: `plugins/observability/ui/scenes.ts`
- * declares the `health` scenes and `plugins/observability/src/tui/health.ts` is the real screen they preview. A screen
+ * A scene names its plugin, so a scene opens the screen whose id is that plugin: `plugins/health/ui/scenes.ts` (Health) and `plugins/usage/ui/scenes.ts` (Usage)
+ * declares the `health` scenes and `plugins/health/src/tui/health.ts` is the real screen they preview. A screen
  * nobody declared scenes for is listed as uncovered: the picker never hides a screen it can open. The viewer lists the
  * plugin screens a scene names (it loads their modules first), then the screens TUI core registers.
  */

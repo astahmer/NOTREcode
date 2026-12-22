@@ -423,6 +423,8 @@ export interface CliQuestion {
 export interface CliAnswer {
   readonly selected: ReadonlyArray<string>
   readonly custom: string | null
+  /** The question was withdrawn while its batch waited: the tool result names it `withdrawn` instead of an empty answer. */
+  readonly withdrawn?: boolean
 }
 
 /** One call a CLI asks permission for mid-turn: the row's call id, tool name and what the call would do. */

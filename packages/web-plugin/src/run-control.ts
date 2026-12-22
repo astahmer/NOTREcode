@@ -90,6 +90,8 @@ export const WaitingQuestion = Schema.Struct({
   options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
   multiSelect: Schema.Boolean,
   allowCustom: Schema.Boolean,
+  /** The ask asked several questions in one form: its count, never a single question's choices. */
+  batch: Schema.optionalKey(Schema.Struct({ total: Schema.Int })),
 })
 export type WaitingQuestion = typeof WaitingQuestion.Type
 

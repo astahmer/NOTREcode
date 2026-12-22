@@ -175,6 +175,26 @@ describe('M3 static diff', () => {
     assert.include(decision.why, 'cycles')
   })
 
+  it("a cycles red names its cycle: main's same cycle is excused, another cycle in the same step is refused", () => {
+    const cyclesRed = (...findings: ReadonlyArray<string>) =>
+      [...findings, 'lint steps: cycles 0.4 s', "lint: 1 of 7 steps red: cycles. Each red step's own findings are above; fix them all before landing."].join(
+        '\n',
+      )
+    const mainCycle = 'cycle: @notrecode/a → @notrecode/b → @notrecode/a'
+    const main = StaticDiff.scanOf('lint', cyclesRed(mainCycle, 'unused: @notrecode/c → @notrecode/d'))
+    assert.isTrue(main.complete, main.why)
+    const base = StaticDiff.baseFromRecord({ step: 'lint', sha: 'e5637780', diagnostics: StaticDiff.renderFindings('lint', main.fingerprints).split('\n') })
+    const same = StaticDiff.decide({ step: 'lint', candidate: StaticDiff.scanOf('lint', cyclesRed(mainCycle)), base })
+    assert.strictEqual(same.decision, 'pass', same.why)
+    const other = StaticDiff.decide({
+      step: 'lint',
+      candidate: StaticDiff.scanOf('lint', cyclesRed(mainCycle, 'cycle: @notrecode/e → @notrecode/f → @notrecode/e')),
+      base,
+    })
+    assert.strictEqual(other.decision, 'refuse', other.why)
+    assert.match(other.difference.new.map(row => row.message).join('\n'), /@notrecode\/e/u)
+  })
+
   it('a lint log cut shorter than the errors oxlint counted is unknown, never a pass (#2874: 3 errors, the log kept 1)', () => {
     const text = [
       '  x effect-traits-ui(render-optional-children-with-and): Write `!condition && child` instead of a ternary with an empty branch.',

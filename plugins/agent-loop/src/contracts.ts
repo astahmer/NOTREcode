@@ -246,9 +246,17 @@ export const agentRun = defineOperation({
       description:
         'Run the last turn again when nothing is pending, instead of refusing with NothingToRun; an external CLI resumes its session with the latest input. A thread with no input is still refused.',
     }),
-    message: Schema.optionalKey(Schema.Struct({ parts: Schema.Array(MessagePart) })).annotate({
+    message: Schema.optionalKey(
+      Schema.Struct({
+        parts: Schema.Array(MessagePart),
+        /** Default true; false leaves the message unposted when the call joins a running turn instead of starting one. */
+        postWhenJoined: Schema.optionalKey(Schema.Literal(false)).annotate({
+          description: 'Set to false to leave this message unposted when the call joins a running turn instead of starting one.',
+        }),
+      }),
+    ).annotate({
       description:
-        'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way.',
+        'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way; a goal round sets `postWhenJoined: false` to wait for its own turn.',
     }),
     idempotencyKey: idempotencyKeyField,
   }),
@@ -435,7 +443,7 @@ export const AgentEvent = Schema.Union([
   /** A failed model attempt's streamed partial is dropped from live previews before the step is retried. */
   Schema.TaggedStruct('PartialDropped', EventBase),
   Schema.TaggedStruct('ToolCalled', { ...EventBase, callId: Schema.String, operationId: Schema.String, input: Schema.Json }),
-  Schema.TaggedStruct('ToolFinished', { ...EventBase, callId: Schema.String, isError: Schema.Boolean }),
+  Schema.TaggedStruct('ToolFinished', { ...EventBase, callId: Schema.String, isError: Schema.Boolean, interrupted: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct('ApprovalNeeded', { ...EventBase, callId: Schema.String, reason: Schema.String }),
   Schema.TaggedStruct('Compacted', { ...EventBase, pruned: Count, summarizedThrough: Schema.NullOr(Count) }),
   Schema.TaggedStruct('StepFinished', { ...EventBase, finishReason: Schema.String, messageSeq: Schema.NullOr(Count) }),
@@ -577,3 +585,5 @@ export const operations = [
  * when the turn itself failed: the thread's queue sends its next message after such a turn as after a completed one.
  */
 export const deliveryUncertain = 'delivery uncertain'
+
+export { liveGoalRounds } from './goal-rounds.ts'

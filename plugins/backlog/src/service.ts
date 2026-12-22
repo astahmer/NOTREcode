@@ -1211,6 +1211,51 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     })
 
   /**
+   * A run whose gate was skipped: `reviews.open` answers `Off` for a run that changed nothing (and for a config that
+   * turns reviews off), so no review will ever move the item. It is settled by the rule `reconcileRuns` already applies
+   * to a completed run with no review — review, flagged for a person, never done by itself — and the attempt's claim is
+   * released: nothing holds the item any more, and a claim left on it kept every pick away from it while the `doing` item
+   * held an auto-start slot forever.
+   *
+   * A run that changed nothing is also just a question in a thread, so only the item's own attempt settles it: the run
+   * has to be in the thread the item was last started in, the item has to be in doing or still claimed, and an open
+   * review, a closed item or work a person already settled stays as it is. Anything else changes nothing on the item,
+   * not even its run links: `reconcileRuns` reads the last run link as the attempt.
+   */
+  const onReviewSkipped = (input: { readonly threadId: string; readonly runId: string }) =>
+    Effect.gen(function* () {
+      const items = yield* ofThread(input.threadId)
+      yield* Effect.forEach(
+        items,
+        item =>
+          Effect.gen(function* () {
+            yield* receipt(item, input.runId, input.threadId)
+            yield* serialized(
+              Effect.gen(function* () {
+                const latest = yield* load(item.id)
+                // A question in an old thread: another attempt holds the item, and this run is not that attempt.
+                const attemptThread = latest.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
+                if (attemptThread?.target !== input.threadId) return
+                // Finished work stays finished, an open review waits for a person, and an open item nobody claimed (a
+                // rejected attempt, a person's move) is not this run's to reopen.
+                const category = board.categoryOf(latest.status)
+                if (category === 'review' || category === 'done' || category === 'dropped') return
+                if (category !== 'doing' && latest.claim === null) return
+                const at = yield* Clock.currentTimeMillis
+                const withRun = withLink(latest, { type: 'run', target: input.runId, relation: 'attempt', at })
+                yield* move(withRun, 'review', backlogService, `run ${input.runId} completed without a review gate`, {
+                  claim: null,
+                  attention: 'review',
+                  attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
+                })
+              }),
+            )
+          }),
+        { discard: true },
+      )
+    })
+
+  /**
    * Whether the accepted attempt's work is on its base, for `doneWhen: integrated`. The integration `reviews.accept`
    * already ran is reused; otherwise the thread workspace is integrated here, as the person who accepted.
    */
@@ -1516,6 +1561,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     release,
     start,
     onReviewOpened,
+    onReviewSkipped,
     onReviewDecided: onReviewObserved,
     onMessage,
     reconcileRuns,

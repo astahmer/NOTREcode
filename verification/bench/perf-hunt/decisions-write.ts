@@ -14,7 +14,7 @@ import { Verdict } from '@notrecode/kernel/contribution'
 import { DecisionLog } from '@notrecode/kernel/explain'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { sqlDecisionRing } from '../../../plugins/observability/src/decisions-sql.ts'
+import { sqlDecisionRing } from '../../../plugins/decisions/src/decisions-sql.ts'
 
 const decisions = Number(process.argv[2] ?? 2000)
 

@@ -5,8 +5,9 @@ Status: `OPEN` — S1 done; the repo's `land-line.sh` became `landq.sh stage`
 waits on its seq; the runner and after-land probes look for the staging process; the deployer's probe was already gone.
 The 52 retired lead files are deleted, with no archive kept (owner's call). 2026-12-21: S2 rules in `AGENTS.md` (Delegation and recovery 5–8) and `fleet-machine-change`; S3
 `docs/incidents/README.md`, the quality-report rule (Plans 8) and the two 12-12 reports moved; S4 and S5 were already
-on main. Resume here: S6 (lock and untracked-dir repair as `notre doctor` rows); S7 lives in
-[integration-queue-step2](integration-queue-step2.md), S8 follows it.
+on main. 2026-12-22: S6 — a stale `packed-refs.lock` is the `git-lock` leftovers kind (removed only on a person's
+confirm) and a `git-lock` row in `notre doctor`; the lander's untracked package dirs were already repaired by
+`tooling/land-queue/land-git.sh`. Resume here: S7 lives in [integration-queue-step2](integration-queue-step2.md), S8 follows it.
 
 `lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three
@@ -26,9 +27,9 @@ names a machine or a personal path"), accounts from the installation's `ai-accou
 | `precheck-line.ts` | fast pre-queue fmt/regen/map/lint:changed on a shard host | `tooling/land-queue/precheck.sh`, `plugins/project-checks` `checks.select` | repo tooling: precheck is the only copy; delete the `.ts` |
 | `land-runner.sh` | one consumer; pops, batches, hands to the lander; bisects a red stack | `tooling/fleet-lead/land-runner.ts` (`landBatches`, `bisectLanding`), `tooling/land-queue/landq.sh run` | repo tooling already, then step 2: the plugin's pump owns the consumer; the lead's script retires with `landq.sh` |
 | `land-line.sh`, `land.sh`, `land-after.sh` | rebase line, resolve, push, hand to lander; `land.sh` pins paths/`LAND_LINE_AFTER_LAND`; `land-after.sh` waits for idle | `tooling/land-line/land-line.sh` (versioned, same job) | `land-line.sh` → repo tooling only. `land.sh` stays personal (paths, ssh, `notre-live`). `land-after.sh` → `landing.enqueue { whenIdle }` |
-| `classify.sh`, `resolve.sh`, `merge-tool.ts` | conflict policy per path; resolve one file; jj merge driver | `tooling/land-line/` has the renamed feature map and scripted jj flags; merge driver identical | delete the lead's copies; the repo's are the ones `land-git.sh` deploys (`tooling/land-queue/land-git.sh:541`) |
+| `classify.sh`, `resolve.sh`, `merge-tool.ts` | conflict policy per path; resolve one file; jj merge driver | `tooling/land-line/` has the renamed feature map and scripted jj flags; merge driver identical | delete the lead's copies; the repo's are the ones `tooling/land-queue/land-git.sh` deploys (`tooling/land-queue/land-git.sh:541`) |
 | `stamps-resolve.py`, `stamps-split.py` | resolve the old flat capture-stamps file | stamps are per group now; `proofs:generate`, `tooling/capture-freshness` | delete: obsolete, nothing to port |
-| `deploy-lander.sh`, `deploy-lander.ts` | put main's `land-git.sh` on every lander, `--when-idle`, `--drift` | `tooling/land-queue/setup-lander.sh` (first install only), no deploy/drift check | repo tooling: `tooling/land-queue/deploy-lander.ts`, hosts from config; `fleet-machine-change` skill points at it |
+| `deploy-lander.sh`, `deploy-lander.ts` | put main's `tooling/land-queue/land-git.sh` on every lander, `--when-idle`, `--drift` | `tooling/land-queue/setup-lander.sh` (first install only), no deploy/drift check | repo tooling: `tooling/land-queue/deploy-lander.ts`, hosts from config; `fleet-machine-change` skill points at it |
 | `lock-reaper.sh` | drop a stale `.git/packed-refs.lock` | nothing (`plugins/doctor`-style repair absent) | repo tooling: a `notre doctor` repair op or `plugins/project-checks` guard; repo root from `jj workspace root`, never a literal path |
 | `mem-guard.sh` | kill a >3 GB local tsc/tsrs/vitest on the 24 GB Mac | rule already in `AGENTS.md:109` (batches go remote) | stays personal: host policy, no repo code |
 | `clean-stale-pkgdirs.sh` | remove untracked package dirs in a lander clone | `plugins/disk`, `plugins/leftovers` (owner-aware cleanup), `tooling/land-queue/setup-lander.sh` | plugin: a `leftovers`/`disk` action over ssh, or fold into the lander setup; not a shell loop |
@@ -70,7 +71,7 @@ still describes the script.
 S5 — **repo tooling: deploy and drift.** Port `deploy-lander.ts` to `tooling/land-queue/deploy-lander.ts` with hosts from
 `landq.conf`/config and the source read from `main@origin`; `--drift` feeds `landq.sh landers`. Tests: a sorted host list
 with one unreachable and one busy host, a broken script refused before any host is touched. This closes the real gap the
-lead's copy papers over: a lander on an older `land-git.sh` than main's copy runs a gate with the wrong budget
+lead's copy papers over: a lander on an older `tooling/land-queue/land-git.sh` than main's copy runs a gate with the wrong budget
 (`tooling/land-queue/landq.sh:184` already tells a caller to deploy main).
 
 S6 — **repo tooling: stale locks and lander hygiene.** A small `tooling/land-queue` repair (stale `packed-refs.lock`
@@ -84,7 +85,7 @@ is a plugin (step 2)". S7 is that step, and it is what retires `landq.sh`, `qadd
 together: `landing.enqueue` ports `qadd.ts`'s refusals and `precheck-line.ts`'s precheck, the plugin's pump takes
 `land-runner.sh`'s batching and bisect (the logic already exists in `tooling/fleet-lead/land-runner.ts`), `landing.*`
 serves `status`/`cancel`/`wait`, and `hostLockPath` keeps one landing per host. Order matters: S5/S6 land first because
-the deployed `land-git.sh` must keep matching main while the consumer changes. No `plans/work/integration-queue-step2.md`
+the deployed `tooling/land-queue/land-git.sh` must keep matching main while the consumer changes. No `plans/work/integration-queue-step2.md`
 exists today — this slice should be written as its own plan when it starts, with the resume table `plans/09` asks for.
 
 S8 — **council seats as skill data.** Seat argv (provider, model, effort, image rules) belongs in `ask-council` /

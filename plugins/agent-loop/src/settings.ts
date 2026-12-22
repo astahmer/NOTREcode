@@ -256,7 +256,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     )
   }
 
-  const interruptibleTools = new Set(settings.steering?.interruptibleTools ?? [])
+  const interruptibleTools = new Set(settings.steering?.interruptibleTools ?? ['shell.run'])
   const steering = {
     interruptible: (operation: { readonly id: string; readonly kind: string }) => operation.kind === 'query' || interruptibleTools.has(operation.id),
   }

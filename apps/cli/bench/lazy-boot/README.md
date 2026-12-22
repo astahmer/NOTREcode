@@ -119,7 +119,7 @@ build off the device's web step and is identical on both sides). Fresh home and 
 
 The command is flat, and the reason is exact: every entry D moved to `load:` is on by default (`usage`, `decisions`,
 `health`, `agent-presets`, `secret-stores`, and the activity/leftovers docklayout UI reader), so those modules load at
-boot either way, and `profiles.ts` imports the `@notrecode/observability` barrel for its store layers. What D shrinks is
+boot either way, and `profiles.ts` imports the `@notrecode/usage` barrel for its store layers. What D shrinks is
 the **static** closure: what a boot that leaves an entry off pays for. `packages/runtime/test/builtin-imports.test.ts`
 pins it (no static value import of a bare package or an implementation subpath), and chunk F's narrowed boot is where it
 shows up.

@@ -261,6 +261,8 @@ export const ThreadViewModel = Schema.Struct({
   draft: Schema.String,
   /** The last draft this draw received from the composer field itself, not from a command or another page. */
   composerTyped: Schema.Boolean,
+  /** How many times a non-keystroke update replaced the draft (a send cleared it, a command typed it, a recall restored it). */
+  draftReplaces: Schema.Number,
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
   sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
   /**
@@ -3124,11 +3126,13 @@ const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = update(model, message)
-  const edited = updated.model
+  const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
+  const edited = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1 } : updated.model
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
+  const drawn = replaced ? { ...updated, model: edited } : updated
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
-  const next = message._tag !== 'ComposerTyped' && updated.model.composerTyped ? { ...updated, model: { ...updated.model, composerTyped: false } } : updated
+  const next = message._tag !== 'ComposerTyped' && drawn.model.composerTyped ? { ...drawn, model: { ...drawn.model, composerTyped: false } } : drawn
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
     ? next
     : { ...next, model: { ...next.model, errorTag: '' } }
@@ -3503,6 +3507,7 @@ const emptyModel: ThreadViewModel = {
   messages: [],
   draft: '',
   composerTyped: false,
+  draftReplaces: 0,
   sending: null,
   queuing: [],
   ownSend: null,
@@ -4053,6 +4058,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     draft: model.draft,
+    draftReplaces: model.draftReplaces,
     draftCaret: model.draftCaret ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,

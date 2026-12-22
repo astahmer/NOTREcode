@@ -21,7 +21,6 @@
     "packages/runtime → @notrecode/members",
     "packages/runtime → @notrecode/models",
     "packages/runtime → @notrecode/notification-routing",
-    "packages/runtime → @notrecode/observability",
     "packages/runtime → @notrecode/pairing",
     "packages/runtime → @notrecode/relay",
     "packages/runtime → @notrecode/runs",

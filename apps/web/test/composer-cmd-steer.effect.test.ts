@@ -21,6 +21,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   scope: '',
   threadId: 't1',
   draft: '',
+  draftReplaces: 0,
   recalling: false,
   busy: false,
   subagentWorking: false,
@@ -60,11 +61,11 @@ const SeatHost = (model: ThreadViewModel) =>
   })
 
 describe('holding Cmd/Ctrl while a turn runs', () => {
-  it.effect('switches the icon to steer, steers on Cmd+Enter, queues on Enter, and restores Queue on keyup', () =>
+  it.effect('switches the icon to steer, steers now on Cmd+Enter, queues on Enter, and restores Queue on keyup', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-cmd-steer', { busy: true, runId: 'r1', draft: 'more' })
       s.keydown(field, 'Meta', { meta: true }).emitted(ComposerEvents.ModifierHeld({ held: true }))
-      s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.Submitted())
+      s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.fire(field, 'keyup', { key: 'Meta', meta: false }).emitted(ComposerEvents.ModifierHeld({ held: false }))
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
     }),
@@ -74,7 +75,7 @@ describe('holding Cmd/Ctrl while a turn runs', () => {
     Effect.gen(function* () {
       const s = yield* opened('p-ctrl-steer', { busy: true, runId: 'r1', draft: 'more' })
       s.keydown(field, 'Control', { ctrl: true }).emitted(ComposerEvents.ModifierHeld({ held: true }))
-      s.keydown(field, 'Enter', { ctrl: true }).emitted(ComposerEvents.Submitted())
+      s.keydown(field, 'Enter', { ctrl: true }).emitted(ComposerEvents.SubmittedNow())
       s.blur(field).emitted(ComposerEvents.ModifierHeld({ held: false }))
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
     }),
@@ -99,7 +100,7 @@ describe('holding Cmd/Ctrl while a turn runs', () => {
       const steered = yield* HtmlScene.make(SeatHost(running({ modifierHeld: true })), {})
       steered
         .expect(Locator.attr('id', 'send'))
-        .toHaveAttribute('aria-label', 'Steer at the next step (⌘/Ctrl+Enter)')
+        .toHaveAttribute('aria-label', 'Steer now (⌘/Ctrl+Enter)')
         .expect(Locator.inside(Locator.attr('id', 'send'), Locator.attr('aria-hidden', 'true')))
         .toHaveAttribute('class', iconMasks.steer)
 

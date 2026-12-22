@@ -17,6 +17,8 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
     behind: 0,
     ahead: 0,
     restart: 0,
+    notRunning: [],
+    restartPlan: null,
     incoming: [],
     files: 0,
     installs: false,
@@ -31,27 +33,81 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
 })
 
 describe('auto-restart after an update', () => {
-  it('restarts only after an update that moved the checkout and built', () => {
-    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({}), hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' }), hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ to: 'a1b2c3d4' }), hot: false }))
-  })
+  const covered = (value: boolean) => () => Effect.succeed(value)
 
-  it('never restarts for a land that changed no code the server runs', () => {
-    const docs = applied({ files: ['plans/31-deferred.md', 'plugins/runs/README.md', 'plugins/runs/test/runs.test.ts', 'verification/bench/x.ts'] })
-    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: false }))
-    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: true }))
-    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({ files: null }), hot: true }), 'unlisted files count as touching everything')
-  })
+  it.effect('restarts only after an update that moved the checkout and built', () =>
+    Effect.gen(function* () {
+      assert.isTrue(yield* LandPolicy.restartsAfter({ applied: applied({}), hot: false, covers: covered(false) }))
+      assert.isFalse(
+        yield* LandPolicy.restartsAfter({
+          applied: applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' }),
+          hot: false,
+          covers: covered(false),
+        }),
+      )
+      assert.isFalse(yield* LandPolicy.restartsAfter({ applied: applied({ to: 'a1b2c3d4' }), hot: false, covers: covered(false) }))
+    }),
+  )
 
-  it('leaves a plugin or web land to a --hot server, and restarts a bundle or a core land', () => {
-    const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts', 'plans/x.md'] })
-    assert.equal(LandPolicy.reach({ files: plugins.files, hot: true }), 'in-place')
-    assert.isFalse(LandPolicy.restartsAfter({ applied: plugins, hot: true }))
-    assert.isTrue(LandPolicy.restartsAfter({ applied: plugins, hot: false }))
-    for (const core of ['packages/kernel/src/kernel.ts', 'apps/cli/src/main.ts', 'pnpm-lock.yaml', 'plugins/runs/package.json'])
-      assert.equal(LandPolicy.reach({ files: ['plugins/runs/src/runs-plugin.ts', core], hot: true }), 'restart', core)
-  })
+  it.effect('never restarts for a land that changed no code the server runs', () =>
+    Effect.gen(function* () {
+      const docs = applied({ files: ['plans/31-deferred.md', 'plugins/runs/README.md', 'plugins/runs/test/runs.test.ts', 'verification/bench/x.ts'] })
+      assert.isFalse(yield* LandPolicy.restartsAfter({ applied: docs, hot: false, covers: covered(false) }))
+      assert.isFalse(yield* LandPolicy.restartsAfter({ applied: docs, hot: true, covers: covered(false) }))
+      assert.isTrue(
+        yield* LandPolicy.restartsAfter({
+          applied: applied({ files: null }),
+          hot: true,
+          covers: covered(true),
+        }),
+        'unlisted files count as touching everything',
+      )
+    }),
+  )
+
+  it.effect('leaves a plugin or web land to a --hot server, and restarts a bundle or a core land', () =>
+    Effect.gen(function* () {
+      const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts', 'plans/x.md'] })
+      assert.equal(yield* LandPolicy.reachOf({ files: plugins.files, hot: true, covers: covered(true) }), 'in-place')
+      assert.isFalse(yield* LandPolicy.restartsAfter({ applied: plugins, hot: true, covers: covered(true) }))
+      assert.isTrue(yield* LandPolicy.restartsAfter({ applied: plugins, hot: false, covers: covered(true) }))
+      for (const core of ['packages/kernel/src/kernel.ts', 'apps/cli/src/main.ts', 'pnpm-lock.yaml', 'plugins/runs/package.json'])
+        assert.equal(yield* LandPolicy.reachOf({ files: ['plugins/runs/src/runs-plugin.ts', core], hot: true, covers: covered(true) }), 'restart', core)
+    }),
+  )
+
+  it.effect('restarts for a plugin or web land a --hot server does not watch every file of', () =>
+    Effect.gen(function* () {
+      const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts'] })
+      assert.equal(yield* LandPolicy.reachOf({ files: plugins.files, hot: true, covers: covered(false) }), 'restart')
+      assert.isTrue(yield* LandPolicy.restartsAfter({ applied: plugins, hot: true, covers: covered(false) }), 'a bundle with hot still restarts')
+      assert.isFalse(yield* LandPolicy.restartsAfter({ applied: plugins, hot: true, covers: covered(true) }), 'a watcher that covers them serves in place')
+    }),
+  )
+
+  it.effect('asks the hot watchers only about the served files: a test, a doc and a UI scene stay inert, an unwatched package restarts', () =>
+    Effect.gen(function* () {
+      const watched = ['plugins/runs/src']
+      let asked: ReadonlyArray<string> = []
+      const covers = (served: ReadonlyArray<string>) => {
+        asked = served
+        return Effect.succeed(served.every(file => watched.some(directory => file.startsWith(`${directory}/`))))
+      }
+      const files = ['plugins/runs/src/runs-plugin.ts', 'plugins/runs/test/runs.test.ts', 'plugins/runs/README.md', 'plans/x.md']
+      assert.equal(yield* LandPolicy.reachOf({ files, hot: true, covers }), 'in-place')
+      assert.deepStrictEqual(asked, ['plugins/runs/src/runs-plugin.ts'], 'the watcher sees only the served source')
+      assert.equal(
+        yield* LandPolicy.reachOf({
+          files: ['plugins/runs/ui/scenes.ts'],
+          hot: true,
+          covers: () => Effect.die('the watcher is not asked about a dev-only scene'),
+        }),
+        'nothing',
+      )
+      assert.equal(yield* LandPolicy.reachOf({ files: [...files, 'plugins/other/src/other-plugin.ts'], hot: true, covers }), 'restart')
+      assert.deepStrictEqual(asked, ['plugins/runs/src/runs-plugin.ts', 'plugins/other/src/other-plugin.ts'])
+    }),
+  )
 
   it.effect('idle waits until no run is driving, then restarts once', () =>
     Effect.gen(function* () {
@@ -165,6 +221,20 @@ describe('auto-restart after an update', () => {
       { batchSeconds: 0, minimumUptimeMinutes: 0, longestWaitMinutes: 60 },
       'zero turns a wait off',
     )
+  })
+
+  it('says when the server restarts by itself: by the window, or when idle', () => {
+    const minute = 60_000
+    const updates = { batchSeconds: 90, minimumUptimeMinutes: 10, coalesceMinutes: 20 }
+    const pending = { oldestLandAt: 60 * minute, newestLandAt: 60 * minute }
+    assert.isNull(LandPolicy.restartPlan({ mode: 'off', updates, startedAt: 0, pending }))
+    assert.isNull(LandPolicy.restartPlan({ mode: 'coalesce', updates, startedAt: 0, pending: null }))
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'idle', updates, startedAt: 0, pending }), { by: null, whenIdle: true })
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'coalesce', updates, startedAt: 0, pending }), { by: 80 * minute, whenIdle: false })
+    assert.deepStrictEqual(LandPolicy.restartPlan({ mode: 'immediately', updates, startedAt: 0, pending }), {
+      by: 61.5 * minute,
+      whenIdle: false,
+    })
   })
 
   it.effect('immediately restarts with runs still driving', () =>

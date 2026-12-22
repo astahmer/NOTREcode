@@ -135,6 +135,16 @@ describe('the timeline draws the rows the thread view publishes', () => {
           },
           {
             _tag: 'Tool',
+            key: 'call-interrupted',
+            callId: 'call-interrupted',
+            tool: 'shell.run',
+            input: { command: 'sleep 30' },
+            result: { output: { status: 'interrupted', error: 'interrupted: the user sent a message' }, isError: true },
+            status: 'interrupted',
+            at: 0,
+          },
+          {
+            _tag: 'Tool',
             key: 'call-parked',
             callId: 'call-parked',
             tool: 'shell.run',
@@ -145,9 +155,10 @@ describe('the timeline draws the rows the thread view publishes', () => {
           },
         ],
       })
-      // The quiet dot alone told a person nothing: the two states that need them say so in words.
-      s.expect(Locator.attr('data-part', 'tool-status')).toHaveCount(2)
+      // The quiet dot alone told a person nothing: the states that need them say so in words.
+      s.expect(Locator.attr('data-part', 'tool-status')).toHaveCount(3)
       s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.attr('data-part', 'tool-status'))).toHaveText('Failed')
+      s.expect(Locator.inside(Locator.attr('data-status', 'interrupted'), Locator.attr('data-part', 'tool-status'))).toHaveText('Interrupted')
       s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-status'))).toHaveText('Waiting for approval')
       // Once, and not a second time in screen-reader text beside it: the label a person reads is the only one.
       s.expect(Locator.text('Waiting for approval')).toHaveCount(1)

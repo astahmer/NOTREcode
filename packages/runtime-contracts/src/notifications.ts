@@ -682,3 +682,26 @@ export class NotificationRoutes {
   static readonly resolveAudience = resolveNotificationAudience
   static readonly route = routeNotification
 }
+
+/**
+ * One background failure that reached its notification threshold. The payload names which health entry, how long its
+ * streak is and whether the check measures a condition, so a later report updates the row instead of stacking another.
+ * Never the recorded error: the readable text is the notification's own title and body.
+ */
+export const healthFindingKind = NotificationKinds.define({
+  id: 'health.finding',
+  title: 'A health check fails',
+  version: 1,
+  producer: 'observability',
+  severity: 'failed',
+  payload: Schema.Struct({
+    key: Schema.String.check(Schema.isMaxLength(400)),
+    count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    windowed: Schema.Boolean,
+  }),
+})
+
+/** The health kind the center accepts from its producer, registered by whoever composes it with the center. */
+export const healthNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: healthFindingKind, owner: { id: 'observability', kind: 'service', installation: null } },
+]

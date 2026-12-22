@@ -43,7 +43,7 @@ settings surfaces.
 4. **Lifecycle = unread/read.** No archive, snooze, resolve-by-producer (only run rows get removed, `plugin.ts:265`),
    expiry, or grouping. `inbox.markRead/markAllRead` are the only inbox state changes; agent-mail additionally calls
    those ops for its own behavior and cannot simply drop its inbox dependency.
-5. **Audience is one participant, chosen ad hoc per writer:** health → `local` (`observability/src/health-plugin.ts:33`),
+5. **Audience is one participant, chosen ad hoc per writer:** health → `local` (`plugins/health/src/health-plugin.ts:33`),
    budgets → owner/caller/both (`budgets/src/engine.ts:300`), ask-access → configured owner, reviews/goals/questions →
    thread creator. No "owner", "team" or "thread participants" resolution.
 6. **Preferences are not per participant.** The original de89f9e4 inventory found `inbox.categories` and
@@ -397,7 +397,7 @@ after the team feature lands, not against a fabricated target `@` implementation
 | I independent channel adapters | Z; serialize with any existing notify branch | Existing/new `plugins/inbox/src/desktop-notifications.ts` migration to `plugins/notification-desktop/**`, web-push adapter `plugins/notification-web-push/**` or reconcile landed `plugins/inbox/src/web-push/**`, NEW `plugins/notification-terminal/**`, `apps/cli/src/repl-loop.ts`, SW and channel tests. Never require inbox; router supplies allowed per-recipient projection. Deliver-only test without center. Account/device binding, tap-to-thread, focus behavior; durable delay/outbox per §2.4. |
 | J retention and scheduler | Z | NEW `plugins/inbox/src/center/retention.ts`, tests, platform scheduling/DO-alarm files as identified; serialize edits to `builtins.ts`/config registry after Z. Hostless restart + protected-overflow proof. |
 | W1 runs + mentions | Z | `plugins/runs/src/**`, `plugins/threads/src/**`, tests; then serialized edit to `plugins/inbox/src/plugin.ts` removes old observers **only after** equivalent neutral events/reconciliation are live. |
-| W2 health + doctor | Z | `plugins/observability/src/health-plugin.ts`, `packages/runtime/src/doctor-plugin.ts`, tests; authoritatively discover available doctor operations. |
+| W2 health + doctor | Z | `plugins/health/src/health-plugin.ts`, `plugins/doctor/src/plugin.ts`, tests; authoritatively discover available doctor operations. |
 | W3 budgets + quota | Z | `plugins/budgets/src/engine.ts`, `plugins/ai-accounts/src/**`, tests; explicit scheduled-reset owner, no invented API. |
 | W4 access requests | Z + x-web-ask-access landed | `plugins/web-app/src/**`, tests; preserve match-code ceremony and request TTL, reconcile pending, no duplicate legacy event. |
 | W5 invites + team + portals | Z; after E | `plugins/invites/src/**`, `plugins/team/src/**`, `plugins/portals/src/**`, tests; verify actual event triggers and target operations. |

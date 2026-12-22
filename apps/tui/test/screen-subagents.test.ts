@@ -102,8 +102,9 @@ describe('the subagents screen', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
-          // The coordinator's turn, the child's answer, then the turn the report wakes.
-          scripted: [{ text: ['Ready.'] }, { text: ['apples: 3'] }, { text: ['Both answered.'] }],
+          // The coordinator's turn, the child's answer, the judge's pass on that answer (delegation.handbackAdvice
+          // defaults to decide), then the turn the report wakes.
+          scripted: [{ text: ['Ready.'] }, { text: ['apples: 3'] }, { text: ['{"verdict":"pass"}'] }, { text: ['Both answered.'] }],
         })
         yield* Effect.addFinalizer(() => connection.close)
 

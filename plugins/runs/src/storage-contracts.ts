@@ -48,7 +48,11 @@ export const runsCompactDatabase = defineOperation({
   exposure: ['admin'],
   description:
     'Rewrites the whole database once with a full VACUUM and switches it to `auto_vacuum = INCREMENTAL`, so the daily `runs.reclaimSpace` can return freed pages in short steps from then on. The rewrite holds the database for its whole length (about 20 s for 1.5 GB), so it is refused while a run is running or when the disk has less than twice the database free, and with the installation default it runs only behind a verified backup younger than a day. Without `confirm: true` it only reports the file. Runs only when the user asked.',
-  input: Schema.Struct({ confirm: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    confirm: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Rewrite the database now and switch it to incremental vacuum; without it, only report the file.' }),
+    ),
+  }),
   output: DatabaseCompaction,
   error: JournalError,
 })
@@ -70,8 +74,16 @@ export const runsReclaimSpace = defineOperation({
   description:
     "Returns the database's free pages to the disk with `PRAGMA incremental_vacuum`, `pagesPerStep` (default 2048, 8 MB) at a time, until none are left or `budgetMillis` (default 30 000) has passed, then truncates the write-ahead log. Each step holds writers for milliseconds. Skipped while a run is running and until `runs.compactDatabase` has switched the file. The runs housekeeping calls it daily after the prune.",
   input: Schema.Struct({
-    budgetMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600_000 }))),
-    pagesPerStep: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 262_144 }))),
+    budgetMillis: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600_000 })).annotate({
+        description: 'How long one reclaim pass may run before it stops, in milliseconds; default 30 000.',
+      }),
+    ),
+    pagesPerStep: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 262_144 })).annotate({
+        description: 'Pages to return per step, default 2048 (8 MB); each step holds writers for milliseconds.',
+      }),
+    ),
   }),
   output: ReclaimedSpace,
   error: JournalError,

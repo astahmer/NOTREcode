@@ -148,8 +148,8 @@ const goalsScreen: ScreenSpec = {
       operation: 'goals.resume',
       input: row => ({ id: idOf(row) }),
       confirm: false,
-      // Resuming is the person's own decision (`goals.resume` is human-only on the server): no second press, but an agent
-      // paired with this terminal is refused it all the same.
+      // Resuming from the terminal is the person's own decision: no second press, but a driver that is not the person
+      // at the terminal is refused it (an agent of the goal's own thread resumes it through `goals.resume` itself).
       human: true,
       after: 'reload',
     },

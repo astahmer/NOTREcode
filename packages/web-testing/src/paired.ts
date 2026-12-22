@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { click, openMenu } from './act.ts'
 import type { Viewport } from './viewports.ts'
 
@@ -20,6 +20,18 @@ const PageToolsReply = Schema.Struct({
   ),
 })
 const PageCallReply = Schema.Struct({ text: Schema.String, structuredContent: Schema.optionalKey(Schema.Json) })
+const RefusalError = Schema.Struct({ error: Schema.Struct({ message: Schema.String }) })
+const FlatRefusal = Schema.Struct({ message: Schema.String })
+const decodeRefusalError = Schema.decodeUnknownOption(RefusalError)
+const decodeFlatRefusal = Schema.decodeUnknownOption(FlatRefusal)
+
+/** The server's own refusal message, for a reply the client would otherwise fail to decode. */
+const refusalMessage = (body: Schema.Json): string => {
+  const nested = decodeRefusalError(body)
+  if (Option.isSome(nested)) return nested.value.error.message
+  const flat = decodeFlatRefusal(body)
+  return Option.isSome(flat) ? flat.value.message : JSON.stringify(body)
+}
 
 /** A caller of one origin: one `POST /invoke/<operation>` per call, the input as its JSON body. */
 export const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
@@ -51,7 +63,11 @@ const pairPage = Effect.fn('page pair')(function* (page: Page, viewport: Viewpor
 
 /** `page.tools` / `page.call` on one pairing, through `request`; a refused call answers `isError` with the server's body. */
 export const pairingTools = (request: ReturnType<typeof callerAt>, pairing: string) => {
-  const list = request('page.tools', { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(PageToolsReply)(reply.body).tools))
+  const list = request('page.tools', { pairing }).pipe(
+    Effect.flatMap(reply =>
+      reply.ok ? Effect.sync(() => Schema.decodeUnknownSync(PageToolsReply)(reply.body).tools) : Effect.die(new Error(refusalMessage(reply.body))),
+    ),
+  )
   const call = (tool: string, input: Schema.Json = {}) =>
     request('page.call', { pairing, tool, input }).pipe(
       Effect.map(reply => {

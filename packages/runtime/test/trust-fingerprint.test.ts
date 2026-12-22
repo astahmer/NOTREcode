@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FileStamp, FileStamps } from '@notrecode/host'
-import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeProjectTrust } from '../src/index.ts'
 import { environment } from './harness.ts'
@@ -168,6 +168,21 @@ describe('project trust fingerprint', () => {
         const second = yield* trust.status(dirs.project)
         assert.strictEqual(reads.count, names.length, 'the second call hashes 0 files')
         assert.strictEqual(second.fingerprint, first.fingerprint)
+      }).pipe(Effect.provide(environment({}))),
+    )
+
+    it.live('a stamp ahead of the wall clock is granularity, not an edit: no racy window reuses the hashes', () =>
+      Effect.gen(function* () {
+        const real = yield* FileStamp
+        // The wall clock the racy window is measured against is read to the millisecond, stamps are not, and Linux
+        // stamps from a coarse clock that runs up to a tick ahead of it: a file written a moment ago can look 50 ms old.
+        const ahead = Layer.succeed(FileStamp, {
+          stamp: file => real.stamp(file).pipe(Effect.map(Option.map(stamp => ({ ...stamp, ctimeNs: stamp.ctimeNs + 50_000_000n })))),
+        })
+        const { trust, dirs, names, reads } = yield* counted({ racyWindowMillis: 0, stamps: ahead })
+        yield* trust.status(dirs.project)
+        yield* trust.status(dirs.project)
+        assert.strictEqual(reads.count, names.length, 'a stamp the truncated clock has not reached yet is reused')
       }).pipe(Effect.provide(environment({}))),
     )
 

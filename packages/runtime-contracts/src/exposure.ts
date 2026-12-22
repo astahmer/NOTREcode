@@ -166,24 +166,23 @@ export const ResourceDescriptor = Schema.Struct({
 export type ResourceDescriptor = typeof ResourceDescriptor.Type
 
 export const ToolsListInput = Schema.Struct({
-  operations: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these operation ids (repeatable).' }),
+  operations: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Operation ids to list (repeatable).' }),
   scope: Schema.optionalKey(Schema.Literals(['exposed', 'all'])).annotate({
-    description: '`exposed` (default): what plugins marked plus `include`; `all`: every unary operation in the registry.',
+    description: 'exposed (default) or all unary operations.',
   }),
   include: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
-    description: 'Extra operation ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).',
+    description: 'Extra ids or `prefix.*` patterns (repeatable).',
   }),
-  exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Ids or `prefix.*` patterns to leave out (repeatable).' }),
+  exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Ids or `prefix.*` patterns to omit (repeatable).' }),
   /** Page size: at most this many tools. Omitted: every match. */
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
-    description: 'Page size: at most this many tools. Omitted: every match.',
+    description: 'Page size; omitted returns all.',
   }),
   /** The `nextCursor` of the previous page; omitted: the first page. */
-  cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `nextCursor` of the previous page; omit for the first page.' }),
+  cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `nextCursor` of the previous page.' }),
   /** Only the tools this channel reaches: a tool whose `omit` names it is left out. Omitted: every exposed tool. */
   channel: Schema.optionalKey(ToolChannel).annotate({
-    description:
-      'Only the tools this channel reaches (`cli`, `mcp`, `palette`, `tools`): a tool whose exposure omits it is left out. Omitted: every exposed tool.',
+    description: 'Only tools this channel reaches (`cli`, `mcp`, `palette`, `tools`).',
   }),
 })
 export type ToolsListInput = typeof ToolsListInput.Type

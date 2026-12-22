@@ -1,7 +1,9 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Fiber, Option, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import type { ThreadSubagent } from '../src/contracts.ts'
 import { RecallRowSubagents, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 import { RecallCard } from '../src/ui/subagents-card.ts'
@@ -107,5 +109,40 @@ describe('the page’s one source of a thread’s subagents', () => {
       assert.strictEqual(recalled._tag, 'Recalled')
       assert.lengthOf(recalled._tag === 'Recalled' ? recalled.rows : [], 6)
     }),
+  )
+
+  // Live :7340 2026-12-21: 10 `delegation.subagentsWatch` of one thread each at boot, as the shell gives each island its own client.
+  it.effect('rows on islands with their own copy of the page’s client follow through one subscription', () =>
+    Effect.gen(function* () {
+      const watched: Array<unknown> = []
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: operation => Effect.die(`no ${operation.id} in this test`),
+        invokeById: operation => Effect.die(`no ${operation} in this test`),
+        stream: (operation, input) =>
+          Stream.suspend(() => {
+            watched.push(input)
+
+            return operation.id === 'delegation.subagentsWatch' ? Stream.never : Stream.die(`no ${operation.id} in this test`)
+          }),
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      for (const threadId of ['row-a', 'row-b', 'row-c']) {
+        yield* ThreadSubagentsSource.follow(threadId).pipe(
+          Stream.runDrain,
+          Effect.provideService(KernelClient, KernelClient.of(Connection.derived({ base: client, derived: { ...client } }))),
+          Effect.forkScoped,
+        )
+      }
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }))
+      yield* TestClock.adjust('1 second')
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 10 }))
+      assert.deepStrictEqual(watched, [{ threads: ['row-a', 'row-b', 'row-c'] }])
+    }).pipe(Effect.scoped),
   )
 })

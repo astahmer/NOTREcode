@@ -188,12 +188,12 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   if (empty) return [seat(stop)]
   const steer: ButtonSpec = {
     id: queues ? 'steer' : 'send',
-    label: spoken(`Steer at the next step (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
+    label: spoken(`Steer now (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
     busy: preparing,
     icon: iconMasks.steer,
     tone: queues ? styles.alternative : styles.send,
     disabled: noRun,
-    message: ThreadViewMessage.Submitted({}),
+    message: ThreadViewMessage.SubmittedNow(),
   }
   return [
     iconButton(h, forced ? stop : { ...stop, tone: styles.alternative }, wrap),

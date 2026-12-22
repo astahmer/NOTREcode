@@ -37,10 +37,13 @@ cat >"$S/bin/pnpm" <<'EOF'
 host=${FAKE_HOST:-local}; files=()
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }; for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
-red=0
+reds=()
 for f in "${files[@]}"; do
-  if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1)); else echo " ✓ |unit| $f (1 test) 3ms"; fi
+  if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " ❯ |unit| $f (1 test | 1 failed) 3ms"; reds+=("$f"); else echo " ✓ |unit| $f (1 test) 3ms"; fi
 done
+red=${#reds[@]}
+# vitest names a red only in its failure summary, opened by the header the lander's parser reads.
+[ "$red" = 0 ] || { echo "⎯⎯⎯ Failed Tests $red ⎯⎯⎯"; for f in "${reds[@]}"; do echo " FAIL  |unit| $f > it works"; done; }
 echo " Test Files  $red failed | $((${#files[@]} - red)) passed (${#files[@]})"
 [ "$red" = 0 ]
 EOF
@@ -93,7 +96,7 @@ export LANDER_CONFIG=$S/lander.conf
 mkdir -p "$S/home/fleet"; printf 'main %s now\nchecked *\n' "$(git rev-parse origin/main)" >"$S/home/fleet/known-reds.txt"
 triage_run() { # triage_run <rules> → TESTNOTE / rc / new / flakes
   printf '%s' "$1" >"$S/rules"; rm -rf "$S/g"; mkdir -p "$S/g"
-  printf ' FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$S/g/tests.log"; echo 1 >"$S/g/tests.rc"
+  printf '⎯⎯⎯ Failed Tests 2 ⎯⎯⎯\n FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$S/g/tests.log"; echo 1 >"$S/g/tests.rc"
   HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"LINE=\$(lander red-line tests \$G)\"" 2>&1
 }
 out=$(triage_run $'local a.test.ts\nlocal b.test.ts\n')

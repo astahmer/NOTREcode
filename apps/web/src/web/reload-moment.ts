@@ -1,3 +1,5 @@
+import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
+
 /**
  * When a page that `web.reloadOnUpdate` lets reload onto a newer build does it (owner 2026-12-19: "auto-reload the page
  * instead of showing a notification, only when needed"). A reload keeps the address, the layout and the composer's draft
@@ -115,8 +117,9 @@ const read = (options: { readonly document: Document; readonly startedAt: number
 
 /** Reloads onto the newer build, noting it so a reload that lands on the same skew asks instead of looping. */
 const reload = (options: { readonly wallClockMs: number }): void => {
+  saveBeforeReload()
   globalThis.sessionStorage.setItem(reloadedAtKey, String(options.wallClockMs))
   globalThis.location.reload()
 }
 
-export const ReloadMoment = { decide, read, followInput, reload, awayPauseMs, longestWaitMs }
+export const ReloadMoment = { decide, read, followInput, reload, saveBeforeReload, awayPauseMs, longestWaitMs }

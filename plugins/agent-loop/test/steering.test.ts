@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelMessage, ModelRequest } from '@notrecode/models/contracts'
 import { type RunEventBody, runsGet, runsWatch, type RunState } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Fiber, Option, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Schedule, type Scope, Stream } from 'effect'
 import { type AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
 import { fixtureTools, modelHold, scratch, session } from './harness.ts'
 
@@ -140,8 +140,44 @@ describe('steering', () => {
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.deepStrictEqual(roles(seen[0]), ['user', 'assistant', 'tool', 'user'], 'results first, then the message: a call never splits from its result')
           const [cancelled] = toolOutputs(seen[0])
-          assert.include(cancelled ?? '', 'cancelled: the user sent a message')
+          assert.include(cancelled ?? '', 'interrupted: the user sent a message')
           assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'stop waiting' })
+        }),
+      )
+    }),
+  )
+
+  live('`now` interrupts a long shell tool without waiting for it, and reports the cut as interrupted', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const seen: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['shell.run'] }] },
+          turns: [
+            { toolCalls: [{ name: 'shell_run', params: { command: 'echo started > started.flag; sleep 30' } }] },
+            request => {
+              seen.push(request)
+              return { text: ['stopped the command'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('run a long command')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Effect.repeat(dirs.exists('started.flag'), { schedule: Schedule.spaced('50 millis'), until: value => value }).pipe(Effect.timeout('5 seconds'))
+          // The shell is running `sleep 30`: only the cut lets the turn finish before the test's 10 s budget.
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'stop that command', mode: 'now' })
+          assert.deepInclude(steer, { runId: run.runId, delivered: 'next-step', mode: 'now' })
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+          assert.deepStrictEqual(roles(seen[0]), ['user', 'assistant', 'tool', 'user'])
+          assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'stop that command' })
+          const [result] = toolOutputs(seen[0])
+          assert.include(result ?? '', 'interrupted')
+          assert.notInclude(result ?? '', 'failed')
         }),
       )
     }),

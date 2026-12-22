@@ -685,7 +685,8 @@ export const RunControl = RunControlDef.make({
     const agent = pending.request?.agent ?? null
     const account = pending.request?.account ?? null
     const whereText = [agent, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
-    const question = facts.asksQuestion ? facts.question : null
+    // A batch is answered in its timeline card: this card keeps only the count and Skip all, never a second form.
+    const question = facts.asksQuestion && facts.question !== null && facts.question.batch === undefined ? facts.question : null
     const where =
       whereText === '' || facts.asksQuestion
         ? []
@@ -853,7 +854,12 @@ export const RunControl = RunControlDef.make({
       const main = each.primary && question === null
       if (question !== null && each.formLabel !== '')
         return { label: each.formLabel, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint, icon: iconMasks.list }
-      if (facts.asksQuestion && each.quiet) return { label: each.label, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint }
+      if (facts.asksQuestion && each.quiet)
+        return {
+          label: facts.question?.batch !== undefined && each.label === 'Skip' ? 'Skip all' : each.label,
+          style: buttonClasses.ghost,
+          tip: each.hint === '' ? undefined : each.hint,
+        }
       if (main) return { label: each.label, style: buttonClasses.primarySm, tip: each.hint === '' ? `${each.label} (⌘/Ctrl+Enter)` : each.hint }
       return { label: each.label, style: each.quiet ? buttonClasses.ghostSm : buttonClasses.secondarySm, tip: each.hint === '' ? undefined : each.hint }
     }
@@ -920,7 +926,7 @@ export const RunControl = RunControlDef.make({
                 .class(styles.title)
                 .children(
                   ...(declared !== null
-                    ? [question?.text ?? ApprovalQuestions.text({ text: pending.reason, agent })]
+                    ? [question?.text ?? facts.question?.text ?? ApprovalQuestions.text({ text: pending.reason, agent })]
                     : targetText === ''
                       ? [reading.noun === '' ? reading.verb : `${reading.verb} ${reading.noun}`]
                       : [reading.verb, ' ', h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]),

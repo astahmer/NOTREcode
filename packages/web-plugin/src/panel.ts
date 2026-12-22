@@ -221,6 +221,8 @@ export const panelClasses = {
     display: 'inline-flex',
     alignItems: 'center',
     flexWrap: 'wrap',
+    // Wrapped rows keep their height in a flex column: never shrink into the field below.
+    flex: 'none',
     // As wide as its segments, also as a form field's child (a column that would stretch it).
     width: 'fit-content',
     maxWidth: '100%',

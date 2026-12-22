@@ -4,11 +4,10 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { SyncSnapshot } from '@notrecode/transport/sync-snapshot'
 import { Effect, Schema, Stream } from 'effect'
-import type { IslandModule } from '../effect-ui/island.ts'
 import { KernelClient } from '../kernel-client.ts'
 
 /**
- * The sync inspector (dev builds only, `effect-ui/islands.ts`): every read this page's connection holds, by its canonical
+ * The sync inspector (dev builds only, the shell's `sync-inspector` panel kind): every read this page's connection holds, by its canonical
  * key, with its subscribers, the requests open for it, its kernel generation and revision, its bytes over the last
  * minute and the last write or `invalidate` that dropped it. It reads the transport's memory (`TransportClient.inspect`)
  * once a second while it is open and sends nothing to the server, so it adds no traffic open or closed.
@@ -112,6 +111,4 @@ export const SyncInspectorNoDeps = SyncInspectorDef.make({
       ),
 })
 
-const SyncInspector = SyncInspectorNoDeps.pipe(Component.provide([ReadSync.layer], { local: true }))
-
-export default { component: SyncInspector, events: IslandEvents } satisfies IslandModule<typeof IslandEvents.Type>
+export const SyncInspector = SyncInspectorNoDeps.pipe(Component.provide([ReadSync.layer], { local: true }))

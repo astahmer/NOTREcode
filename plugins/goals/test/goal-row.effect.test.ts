@@ -3,6 +3,8 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { Effect } from 'effect'
 import { goalRowItem } from '../src/ui-metadata.ts'
 import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, ReadGoalHistory, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
@@ -23,6 +25,7 @@ const goal = (seed: Partial<Fields> = {}): Fields => ({
   rounds: 2,
   maxRounds: 5,
   reason: null,
+  verdict: null,
   ...seed,
 })
 
@@ -85,9 +88,49 @@ describe('the Ongoing Goal row of the composer stack', () => {
     }),
   )
 
+  it.effect(
+    'keeps the shared banner frame, marks its phase with the status dot, and expands into rows with a clamped objective, its round and its last judge verdict',
+    () =>
+      Effect.gen(function* () {
+        const long =
+          'Ship the unified composer banner stack: Working, Goal, Automations and Since you left share one border, radius, padding and row geometry, modelled on the Automations banner'
+        const s = yield* withGoal({
+          phase: 'paused',
+          rounds: 4,
+          objective: long,
+          verdict: { status: 'unmet', residual: 'judge: tests still failing in the queue', receiptId: null, flaky: [], at: 1_000 },
+        })
+        const rowClass = s.get(row)?.attrs?.['class'] ?? ''
+        assert.include(rowClass, stackCard)
+        assert.include(rowClass, stackBanner.card)
+        s.expect(Locator.attr('data-goal-dot', '')).toHaveAttribute('class', statusDot.warning)
+        s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+        s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+        s.expect(part('whole')).toHaveText(long)
+        s.expect(part('whole')).toHaveAttribute('data-clamped', '')
+        s.expect(part('more')).toHaveText('more')
+        s.expect(part('rounds')).toHaveText('4/5')
+        s.expect(part('round')).toBeAbsent()
+        s.expect(part('judge')).toHaveText(/Judge.*tests still failing in the queue.*unmet/u)
+        const judgeText = Locator.textOf(s.get(part('judge'))) ?? ''
+        assert.notInclude(judgeText, 'judge:', 'the judge prefix is stripped')
+        s.expect(part('judge')).toHaveAttribute('class', stackBanner.row)
+        s.expect(part('actions')).toExist()
+        s.expect(action('edit')).toExist()
+        s.expect(action('stop')).toExist()
+        s.expect(action('resume')).toExist()
+        s.click(part('more'))
+        s.expect(part('more')).toHaveText('less')
+        s.expect(part('whole')).toHaveAttribute('data-clamped', false)
+      }),
+  )
+
   it.effect('edits the objective in place with goals.update, and Escape keeps it', () =>
     Effect.gen(function* () {
       const s = yield* withGoal()
+      s.click(action('fold'))
+        .expectHas(ReadGoalHistory.make({ id: 'g1' }))
+        .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
       s.click(action('edit'))
       s.expect(part('field')).toHaveValue('Ship the queue')
       s.keydown(part('field'), 'Escape')
@@ -104,6 +147,9 @@ describe('the Ongoing Goal row of the composer stack', () => {
   it.effect('the trash stops the goal only through the page dialog; a no keeps it', () =>
     Effect.gen(function* () {
       const s = yield* withGoal()
+      s.click(action('fold'))
+        .expectHas(ReadGoalHistory.make({ id: 'g1' }))
+        .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
       s.click(action('stop')).expectHas(StopGoal.make({ id: 'g1', objective: 'Ship the queue' }))
       s.resolve(StopGoal, GoalRowMessage.KeptGoal())
       s.expect(action('stop')).toBeDisabled(false)
@@ -131,14 +177,14 @@ describe('the Ongoing Goal row of the composer stack', () => {
       s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 2 started', age: '3m' }, evidence: null }))
       s.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
       s.expect(part('whole')).toHaveText('Ship the queue')
-      s.expect(part('round')).toHaveText('Round 2 of 5')
+      s.expect(part('rounds')).toHaveText('2/5')
       s.expect(part('last')).toHaveText('Round 2 started · 3m')
       s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ rounds: 3 }) }))
       s.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 3 started', age: 'now' }, evidence: null }),
       )
-      s.expect(part('round')).toHaveText('Round 3 of 5')
+      s.expect(part('rounds')).toHaveText('3/5')
       s.expect(part('last')).toHaveText('Round 3 started · now')
       s.click(action('fold'))
       s.expect(part('body')).toBeAbsent()
@@ -153,7 +199,17 @@ describe('the Ongoing Goal row of the composer stack', () => {
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: 'cancelled: turn t9 was cancelled', age: '1m' }, evidence: null }),
       )
-      s.expect(part('last')).toHaveText('cancelled: turn t9 was cancelled · 1m')
+      s.expect(part('last')).toHaveText('turn t9 was cancelled · 1m')
+      s.expect(part('stopped')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a goal paused by a person says who paused it and when in one row', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal({ phase: 'paused', reason: { code: 'user', message: 'paused by web-dev' } })
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: 'paused', age: 'now' }, evidence: null }))
+      s.expect(part('last')).toHaveText('paused by web-dev · now')
       s.expect(part('stopped')).toBeAbsent()
     }),
   )
@@ -167,7 +223,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
         ReadGoalHistory,
         GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: `cancelled: turn ${full} was cancelled`, age: '2m' }, evidence: null }),
       )
-      s.expect(part('last')).toHaveText('cancelled: turn a23a92d1 was cancelled · 2m')
+      s.expect(part('last')).toHaveText('turn a23a92d1 was cancelled · 2m')
       s.expect(part('stopped')).toBeAbsent()
     }),
   )
@@ -176,6 +232,9 @@ describe('the Ongoing Goal row of the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* withGoal({ phase: 'paused', rounds: 4 })
       s.expect(row).toHaveText(/Goal paused.*4\/5/u)
+      s.click(action('fold'))
+        .expectHas(ReadGoalHistory.make({ id: 'g1' }))
+        .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
       s.click(action('resume')).expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
       s.expect(action('resume')).toBeDisabled()
       s.resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal({ phase: 'active', rounds: 4 }) }))
@@ -185,6 +244,8 @@ describe('the Ongoing Goal row of the composer stack', () => {
       s.expect(part('error')).toHaveText('The kernel is gone.')
       // A complete goal has nothing to press.
       s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ phase: 'complete', rounds: 5 }) }))
+        .expectHas(ReadGoalHistory.make({ id: 'g1' }))
+        .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
       s.expect(row).toHaveText(/Goal done.*5\/5/u)
       s.expect(action('edit')).toBeAbsent()
       s.expect(action('pause')).toBeAbsent()

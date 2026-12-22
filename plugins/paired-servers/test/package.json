@@ -13,12 +13,12 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/members": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/paired-servers": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
-    "@notrecode/transport": "workspace:*"
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/usage": "workspace:*"
   }
 }

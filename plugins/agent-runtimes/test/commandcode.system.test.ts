@@ -11,7 +11,7 @@ import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/r
 import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalAccount, agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
 import { commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
 import { detailOf, live, scratch, spawns, threadWith, type Scratch } from './harness.ts'
 
@@ -169,12 +169,21 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
+/** An accounts plugin that declares the account seams but answers no `accounts.list`. */
+const accountSeamsOnly = definePlugin({
+  id: 'fixture-account-seams',
+  version: '1.0.0',
+  operations: [agentExternalAccount, agentExternalAccountFailed],
+  setup: Effect.succeed([]),
+})
+
 /** The `accounts.list` answer ai-accounts gives, over the rows this test names. */
 const accountsFixture = (accounts: ReadonlyArray<AccountView>) =>
   definePlugin({
     id: 'fixture-ai-accounts',
     version: '1.0.0',
-    operations: [accountsListFixture],
+    // The real ai-accounts plugin declares the account seams; the Command Code runtime only contributes their impls.
+    operations: [accountsListFixture, agentExternalAccount, agentExternalAccountFailed],
     setup: Effect.succeed([
       contribute(accountsListFixture).impl({
         name: 'fixture',
@@ -348,6 +357,28 @@ describe('Command Code (`cmd -p --output-format json`)', () => {
 
   live(
     'an accounts plugin that answers no list refuses instead of running with the ambient login',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const runtime = withServices(commandcodeRuntime(notInstalled), NodeServices.layer)
+        yield* boot(
+          { dirs, runtime, plugins: [accountSeamsOnly] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('go')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = yield* reasonOf(started.runId)
+            assert.match(reason, /accounts.list/)
+            assert.notInclude(reason, 'could not start cmd')
+          }),
+        )
+      }),
+    spawns(0),
+  )
+
+  live(
+    'no accounts plugin at all refuses instead of running with the ambient login',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

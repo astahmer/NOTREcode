@@ -33,6 +33,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@simplewebauthn/server": "14.2.1",
     "effect": "catalog:",
     "uqr": "0.1.3"
   },

@@ -24,13 +24,13 @@ const pluginScreens = {
   accounts: { plugin: 'ai-accounts', module: './tui/accounts', file: './src/tui/accounts.ts' },
   checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
   elsewhere: { plugin: 'runs', module: './tui/elsewhere', file: './src/tui/elsewhere.ts' },
-  health: { plugin: 'observability', module: './tui/health', file: './src/tui/health.ts' },
+  health: { plugin: 'health', module: './tui/health', file: './src/tui/health.ts' },
   plugins: { plugin: 'plugin-manager', module: './tui/plugins', file: './src/tui/plugins.ts' },
   portals: { plugin: 'portals', module: './tui/portals', file: './src/tui/portals.ts' },
   processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
-  usage: { plugin: 'observability', module: './tui/usage', file: './src/tui/usage.ts' },
+  usage: { plugin: 'usage', module: './tui/usage', file: './src/tui/usage.ts' },
   workspaces: { plugin: 'workspace', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
 } satisfies Record<string, { readonly plugin: string; readonly module: string; readonly file: string }>
 

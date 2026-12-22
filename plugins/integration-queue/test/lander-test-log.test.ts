@@ -23,6 +23,10 @@ const gateLog = [
   '     ✓ a working plan is archived as a snapshot under plans/work/ 1ms',
   '     × every relative link in AGENTS.md resolve 10ms',
   ` ${esc}[31m×${esc}[39m |system| plugins/y/test/y.system.test.tsx 3ms`,
+  'stdout | tooling/land-shard/test/shard-unit.test.ts > the queue stub prints a fake run',
+  ' FAIL  |unit| b.test.ts > it works',
+  '',
+  '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯',
   failLine('tooling/composition/test/apps-no-plugin.test.ts > apps reach plugins only through the kernel (G1, G2) > G2: frozen count'),
   failLine('tooling/agents-md/test/agents-md.test.ts > AGENTS.md checks > every relative link in AGENTS.md resolve'),
   failLine('tooling/agents-md/test/agents-md.test.ts > AGENTS.md checks > every relative link in AGENTS.md resolve'),
@@ -33,12 +37,14 @@ const gateLog = [
   '',
 ].join('\n')
 
-const lander = (input: { readonly args: ReadonlyArray<string> }) =>
+const lander = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-    const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...input.args], { stdin: 'ignore' }))
+    const child = yield* spawner.spawn(
+      ChildProcess.make('node', [main, ...input.args], { stdin: 'ignore', ...(input.cwd === undefined ? {} : { cwd: input.cwd }) }),
+    )
     const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
       concurrency: 2,
     })
@@ -55,6 +61,30 @@ describe('the lander reads a vitest log', () => {
       'tooling/composition/test/apps-no-plugin.test.ts > apps reach plugins only through the kernel (G1, G2) > G2: frozen count',
       'tooling/x/test/slow.test.ts > slow > times out',
     ])
+  })
+
+  it("names no red from FAIL lines outside vitest's failure summary: the queue stub's fake run is not vitest", () => {
+    const stubRun = [' FAIL  |unit| b.test.ts > it works', ' ✓ |unit| a.test.ts (1 test) 3ms', ' Test Files  1 failed | 1 passed (2)', ''].join('\n')
+    assert.deepStrictEqual(LanderTestLog.failingIds(stubRun), [])
+  })
+
+  it("names every red when an error text prints ` Test Files ` inside vitest's summary and closes it early", () => {
+    const nested = [
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯',
+      failLine('apps/a.test.ts > red on main'),
+      'AssertionError: expected the stub run to pass',
+      ' Test Files  1 failed (1)',
+      failLine('apps/b.test.ts > new red'),
+      ' Test Files  2 failed (2)',
+      '',
+    ].join('\n')
+    assert.deepStrictEqual(LanderTestLog.failingIds(nested), ['apps/a.test.ts > red on main', 'apps/b.test.ts > new red'])
+  })
+
+  it('keeps the ids a summary cut off mid-block names: a killed run never reaches its Test Files line', () => {
+    const cut = ['⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯', failLine('apps/a.test.ts > first'), failLine('apps/b.test.ts > second'), ''].join('\n')
+    assert.deepStrictEqual(LanderTestLog.failingIds(cut), ['apps/a.test.ts > first', 'apps/b.test.ts > second'])
+    assert.isFalse(LanderTestLog.complete(cut))
   })
 
   it('names the test files that ran, with or without pipes around the project, and no test case line', () => {
@@ -82,8 +112,18 @@ describe('the lander reads a vitest log', () => {
         yield* fs.writeFileString(log, gateLog)
         yield* fs.writeFileString(partial, fileLine({ mark: '✓', project: 'system', file: 'plugins/z/test/z.system.test.ts' }))
 
-        const failing = yield* lander({ args: ['failing-ids', log] })
-        assert.deepStrictEqual(failing, { stdout: `${LanderTestLog.failingIds(gateLog).join('\n')}\n`, stderr: '', code: 0 })
+        const inTree = LanderTestLog.failingIds(gateLog).filter(id => !id.startsWith('tooling/x/test/slow.test.ts'))
+        yield* Effect.forEach(inTree, id =>
+          Effect.gen(function* () {
+            const file = path.join(root, id.split(' > ')[0] ?? id)
+            yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+            yield* fs.writeFileString(file, '')
+          }),
+        )
+        const failing = yield* lander({ args: ['failing-ids', log], cwd: root })
+        assert.deepStrictEqual({ stdout: failing.stdout, code: failing.code }, { stdout: `${inTree.join('\n')}\n`, code: 0 })
+        assert.include(failing.stderr, 'not counted, no such file')
+        assert.include(failing.stderr, 'tooling/x/test/slow.test.ts > slow > times out')
         const ran = yield* lander({ args: ['ran-files', log, path.join(root, 'missing.log'), partial] })
         assert.deepStrictEqual(ran.stdout.trim().split('\n'), [...LanderTestLog.ranFiles(gateLog), 'plugins/z/test/z.system.test.ts'].toSorted())
         assert.deepStrictEqual(yield* lander({ args: ['failing-ids', path.join(root, 'missing.log')] }), { stdout: '', stderr: '', code: 0 })

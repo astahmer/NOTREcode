@@ -510,15 +510,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'inset 2px 0 0 var(--notre-color-success)',
     count: 1,
   },
-  // The timeline review card, moved out of the shell into its plugin: it keeps `cardTones.accent`'s edge, which a plugin
-  // cannot import from the app; an inset shadow draws the 2 px edge without shifting the card's content as a border would.
-  {
-    file: '../../plugins/reviews/src/ui/review-card.ts',
-    recipe: 'styles.card',
-    property: 'boxShadow',
-    value: 'inset 2px 0 0 var(--notre-color-accent)',
-    count: 1,
-  },
   {
     file: '../../packages/web-plugin/src/card-tones.ts',
     recipe: 'cardTones.warning',

@@ -25,6 +25,24 @@ const script = JSON.stringify(
   variants.flatMap(viewport => [{ toolCalls: [{ name: 'demo_write', params: { text: `Notes for ${viewport.name}` } }] }, { text: ['Wrote the notes.'] }]),
 )
 
+const boxInsideReviewCard = (page: Parameters<typeof pairedTools>[0], selector: string) =>
+  Effect.promise(() =>
+    page.evaluate(target => {
+      const card = document.querySelector('[data-review-card]')
+      const box = document.querySelector(target)
+      if (!(card instanceof HTMLElement) || !(box instanceof HTMLElement)) return null
+      const cardRect = card.getBoundingClientRect()
+      const cardStyle = getComputedStyle(card)
+      const boxRect = box.getBoundingClientRect()
+      return {
+        left: boxRect.left,
+        right: boxRect.right,
+        contentLeft: cardRect.left + Number.parseFloat(cardStyle.borderLeftWidth) + Number.parseFloat(cardStyle.paddingLeft),
+        contentRight: cardRect.right - Number.parseFloat(cardStyle.borderRightWidth) - Number.parseFloat(cardStyle.paddingRight),
+      }
+    }, selector),
+  )
+
 const Layout = Schema.Struct({
   layout: Schema.Struct({ groups: Schema.Array(Schema.Struct({ panels: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) })) }),
 })
@@ -84,7 +102,17 @@ describe('page actions: the palette and WebMCP share one list', () => {
             yield* Effect.promise(() => page.locator('#approve').click())
             yield* seeAttached(page, '[data-review-card][data-status="pending"]')
             yield* shoot('03-review-by-agent')
+            yield* Effect.promise(() => page.locator('[data-review-card] [data-review-part="toggle"]').click())
             yield* seeText(page, '[data-review-card] [data-review-part="summary"]', 'Wrote the notes.')
+            yield* Effect.promise(() => page.locator('[data-review-card] [data-review-part="diff-toggle"]').click())
+            yield* Effect.promise(() => page.locator('[data-review-card] [data-review-part="diff"] [data-line] button').first().click())
+            yield* seeAttached(page, '[data-review-card] [data-review-part="comment-draft"]')
+            for (const part of ['changes', 'comment-draft'] as const) {
+              const box = yield* boxInsideReviewCard(page, `[data-review-card] [data-review-part="${part}"]`)
+              if (box === null) return yield* Effect.die(new Error(`${viewport.name}: the ${part} box is missing`))
+              assert.isAtMost(box.right, box.contentRight + 0.5, `${viewport.name}: the ${part} box stays inside the card's right content edge`)
+              assert.isAtLeast(box.left, box.contentLeft - 0.5, `${viewport.name}: the ${part} box stays inside the card's left content edge`)
+            }
             assert.isTrue((yield* call('reviews.accept', { confirm: true })).isError)
             yield* Effect.promise(() => page.locator('[data-review-card] [data-review-action="accept"]').click())
             yield* seeText(page, '[data-review-card] [data-review-part="decided"]', 'accepted by web-dev')

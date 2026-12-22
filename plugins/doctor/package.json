@@ -10,7 +10,6 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

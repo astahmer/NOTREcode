@@ -1776,13 +1776,13 @@ const stripText = (cards: Cards, phone: boolean) => {
   // A need or a summary that starts with a count ("3 wait", "1 running") names no subject: the strip, with no header,
   // adds its card's name. What is new rides with its need ("Questions · 3 wait · 2 new"), as the card's header says it.
   const named = (card: Cards[number], text: string) => (/^\d/u.test(text) ? `${card.title} · ${text}` : text)
+  const inStrip = (card: Cards[number]) => card.strip === 'always' || (card.strip === 'phone' && phone)
   const needing = cards
-    .filter(card => card.needs !== null)
+    .filter(card => card.needs !== null && inStrip(card))
     .map(card => {
       const need = named(card, card.needs ?? '')
       return card.delta === null ? need : `${need} · ${card.delta}`
     })
-  const inStrip = (card: Cards[number]) => card.strip === 'always' || (card.strip === 'phone' && phone)
   // A settled card's summary ("answered") names no subject: it gets its card's name, as a need does.
   const lines = cards
     .filter(card => card.needs === null && inStrip(card) && card.summary !== null)
@@ -2174,8 +2174,9 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   // While the run card asks in place it sits right above the strip: "1 waiting" there would only repeat it.
   const cards = ordered(model, props).filter(card => !(props.answering && card.answeredInPlace !== undefined))
   if (cards.length === 0) return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
-  const needs = cards.some(card => card.needs !== null)
   const strip = stripText(cards, props.phone)
+  if (strip.whole === '') return h.div.attr('data-part', 'context-strip').attr('data-empty', '')
+  const needs = cards.some(card => card.needs !== null && (card.strip === 'always' || (card.strip === 'phone' && props.phone)))
   const text = strip.whole
   // "since Sun 19:54, your last visit": what the strip's "new" counts from, in its name and its tip, as the card says it.
   const anchor = cards.find(card => card.needs !== null && card.deltaTip !== null)?.deltaTip ?? null

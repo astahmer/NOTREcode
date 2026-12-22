@@ -82,6 +82,8 @@ One script per revision; add the TS implementation and parity test in that revis
 | P15 | `tooling/land-line/land-line.sh` → `plugins/integration-queue/src/landing-staging.ts` | `refactor(landing): port line staging into the queue` | `test:remote -- system plugins/integration-queue/test/fleet-intake.system.test.ts` |
 | P16 | `tooling/land-queue/land-git.sh` → `plugins/integration-queue/src/lander-main.ts` + lander modules | `refactor(landing): port the fleet lander to TypeScript` | `test:remote -- system tooling/land-queue/test/land-git-batch.system.test.ts` + `plugins/integration-queue/test/fleet-lane.system.test.ts` |
 
+Progress (2026-12-20): P1–P16 done, each TypeScript target on main@origin 8a5dbe88; `landq.sh` and `land-git.sh` remain for R8.
+
 ## 5. Landed-copy rule decision
 
 **Adopt path containment plus generated-path exclusion, with guards; not title-only and not whole-tree equality.**

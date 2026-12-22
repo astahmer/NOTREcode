@@ -65,6 +65,23 @@ const heading = (page: Page, title: string) =>
     }, title),
   )
 
+/** The origin switch's rows against the Filter sections field below it: none of its wrapped rows may run under the field. */
+const switchClear = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const group = document.querySelector('[role="group"][aria-label="Which sections"]')
+      const filter = document.querySelector('#settings-sections-filter')
+      if (group === null || filter === null) return null
+      const rows = [...group.querySelectorAll('[data-settings-origin-filter]')]
+      const filterTop = filter.getBoundingClientRect().top
+      return {
+        groupBottom: group.getBoundingClientRect().bottom,
+        rowsBottom: Math.max(...rows.map(row => row.getBoundingClientRect().bottom)),
+        filterTop,
+      }
+    }),
+  )
+
 describe('Settings’ nav group headings', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     for (const viewport of viewports)
@@ -81,12 +98,26 @@ describe('Settings’ nav group headings', () => {
             assert.isNotNull(agents, 'the Agents & models group draws a heading under the General group’s rows')
             if (agents === null) return
 
-            // DSH's heading (fa6801be4, `groupTitle` in settings-sections-component.ts): sentence case, medium, muted, sm.
+            // DSH's heading (fa6801be4, `groupTitle` in `plugins/config/src/ui/settings-sections-component.ts`): sentence case, medium, muted, sm.
             assert.strictEqual(agents.transform, 'none', 'the heading reads as DSH’s: sentence case')
             assert.strictEqual(agents.weight, '500', `the heading reads as DSH’s: medium (${agents.weight})`)
             assert.notStrictEqual(agents.color, agents.rowColor, `the heading is muted against its rows (${agents.color} on rows of ${agents.rowColor})`)
             assert.isAtMost(agents.size, agents.rowSize, `the heading is no larger than its rows (${agents.size}px against ${agents.rowSize}px)`)
             assert.isAtLeast(agents.gapAbove, 12, `a group starts at least 12 px under the previous group’s last row (${agents.gapAbove}px)`)
+
+            const cleared = yield* switchClear(page)
+            if (cleared !== null) {
+              assert.isAtMost(
+                cleared.groupBottom,
+                cleared.filterTop + 1,
+                `the origin switch keeps the height its wrapped rows need before the filter field (${cleared.groupBottom}px against ${cleared.filterTop}px)`,
+              )
+              assert.isAtMost(
+                cleared.rowsBottom,
+                cleared.filterTop + 1,
+                `no All / NOTREcode / Plugins row runs under the Filter sections field (${cleared.rowsBottom}px against ${cleared.filterTop}px)`,
+              )
+            }
 
             yield* paths.shoot(page, `settings-nav-${viewport.name}.png`)
             assert.deepStrictEqual(pageErrors, [])

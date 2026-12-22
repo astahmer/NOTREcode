@@ -1,17 +1,31 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { redactText } from '@notrecode/runtime-contracts/text'
-import { Clock, Duration, Effect, Option } from 'effect'
+import { Clock, Duration, Effect, Option, PlatformError, Schedule, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CheckDefinition, CheckResult } from './contracts.ts'
 import { TestReport } from './report.ts'
 
 export const defaultTimeoutMs = 120_000
 
+/** How a host says no to a fork for the moment: the process or descriptor table is full, the command is not wrong. */
+const refusedForNowCodes = new Set(['EAGAIN', 'ENOMEM', 'EMFILE', 'ENFILE'])
+
+/** The errno code a refused spawn carries: the host's own `EAGAIN`, `ENOMEM`, `EMFILE` or `ENFILE`. */
+const RefusalCause = Schema.Struct({ code: Schema.String })
+const decodeRefusal = Schema.decodeUnknownOption(RefusalCause)
+const codeOf = (cause: unknown): string | undefined => Option.map(decodeRefusal(cause), refusal => refusal.code).pipe(Option.getOrUndefined)
+
+/** True when the host, never the check, is why the spawn failed: try it again rather than call the tool missing. */
+const refusedForNow = (error: PlatformError.PlatformError): boolean =>
+  error.reason._tag !== 'BadArgument' && refusedForNowCodes.has(codeOf(error.reason.cause) ?? '')
+
 /**
- * Runs one check without a shell in `cwd`, killing it after its timeout. A command that cannot start is an `error`
- * result, not a failure of the run: the receipt says what to fix. The test report is parsed from the whole kept output,
- * so the summary (and the timeout-only evidence in it) survives even when `outputTail` is 0. `isolation` says the check
- * ran the project's `timeoutRerunArgs` instead of its own `args`; a killed run stays `timed-out`, with no test report.
+ * Runs one check without a shell in `cwd`, killing it after its timeout. A spawn the host refuses for the moment (a
+ * loaded machine out of processes) is tried again inside the check's own timeout, so load slows a check instead of
+ * recording a tool the project has as missing. A command that cannot start is an `error` result, not a failure of the
+ * run: the receipt says what to fix. The test report is parsed from the whole kept output, so the summary (and the
+ * timeout-only evidence in it) survives even when `outputTail` is 0. `isolation` says the check ran the project's
+ * `timeoutRerunArgs` instead of its own `args`; a killed run stays `timed-out`, with no test report.
  */
 export const runCheck = (input: {
   readonly check: CheckDefinition
@@ -54,7 +68,11 @@ export const runCheck = (input: {
 
         return { exitCode: Number(exitCode), output: [stdout, stderr].filter(text => text !== '').join('\n') }
       }),
-    ).pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.result)
+    ).pipe(
+      Effect.retry({ while: refusedForNow, schedule: Schedule.spaced('100 millis'), times: 2 }),
+      Effect.timeoutOption(Duration.millis(timeoutMs)),
+      Effect.result,
+    )
     if (ran._tag === 'Failure')
       return yield* result({
         status: 'error',

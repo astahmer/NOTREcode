@@ -11,6 +11,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/members": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",

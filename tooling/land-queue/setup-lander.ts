@@ -12,7 +12,7 @@ import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
  *   setup-lander.ts --config <path> --clone <dir> --wt <dir> --main-wt <dir> --gates <dir> --gate-logs <dir>
  *     --test-map <dir> --known-reds <file> --flakes <file> --gates-file <file> --shard-hosts <file>
  *     [--vitest-cache <dir>] [--cache-env <file>] [--path <dirs prepended to PATH>] [--shard-remote-root <dir>]
- *     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--local-tmp <dir>] [--no-shard 1]
+ *     [--shard-remote-path <PATH on the shard hosts>] [--shard-remote-tmp <dir>] [--local-tmp <dir>] [--no-shard 1] [--shard-speed <recorded seconds per local second, default 12.7>]
  *     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
  *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
@@ -100,6 +100,7 @@ const landerKeys: ReadonlyArray<KeyMap> = [
   { key: 'LANDER_CACHE_ENV', flag: 'cache-env' },
   { key: 'LANDER_PATH', flag: 'path' },
   { key: 'LANDER_NO_SHARD', flag: 'no-shard' },
+  { key: 'LANDER_SHARD_SPEED', flag: 'shard-speed' },
   { key: 'LANDER_MAX_WORKERS', flag: 'max-workers' },
   { key: 'LANDER_MAX_WORKERS_UNDER_LOAD', flag: 'max-workers-under-load' },
   { key: 'LANDER_LOAD_LIMIT', flag: 'load-limit' },

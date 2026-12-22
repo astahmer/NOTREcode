@@ -1,5 +1,5 @@
 ---
-readme: plugins/observability/README.md
+readme: plugins/decisions/README.md
 ---
 
 Guard-verdict history: the last calls a guard refused (approvals, policies, budgets, permissions), with the reason, so a "why was this blocked?" has an answer.

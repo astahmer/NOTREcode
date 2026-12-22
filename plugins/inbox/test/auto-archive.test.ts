@@ -9,8 +9,15 @@ import { inboxGet, inboxMarkRead } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database, fixtureKinds, listInbox, notify, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
 
+// Sixteen simulated days step every timer the kernel holds: the runs timer fiber reads the journal at its poll ceiling
+// between waits, so the ceiling is a day here and the jump costs a handful of reads rather than one pass per 30 seconds.
 const boot = (autoArchive?: { readonly readHours?: number; readonly unreadDays?: number; readonly failedReadDays?: number }) =>
-  makeKernelWithBus([threadsPlugin, runsPlugin(), fixtureKinds(), makeInboxPlugin(autoArchive === undefined ? {} : { autoArchive })])
+  makeKernelWithBus([
+    threadsPlugin,
+    runsPlugin({ timerPollInterval: '1 day' }),
+    fixtureKinds(),
+    makeInboxPlugin(autoArchive === undefined ? {} : { autoArchive }),
+  ])
 
 describe('inbox auto-archive', () => {
   it.effect(

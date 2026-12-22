@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { usageRequests } from '@notrecode/observability/usage'
+import { usageRequests } from '@notrecode/usage/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Stream, Tracer } from 'effect'
 import { modelsAccount, modelsInvoke, modelsList, modelsRecommend, type ModelRequest } from '../src/contracts.ts'
@@ -130,7 +130,7 @@ describe('usage', () => {
       const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
       assert.deepStrictEqual(report.groups, [
         {
-          key: 'scripted/default',
+          key: 'default',
           calls: 1,
           modelCalls: 1,
           inputTokens: 1_000_000,
@@ -241,10 +241,7 @@ describe('fallback chains', () => {
       const report = yield* kernel.invoke(usageReport, { groupBy: 'model' })
       assert.deepStrictEqual(
         report.groups.map(group => [group.key, group.calls, group.outputTokens]),
-        [
-          ['backup/m', 1, 2],
-          ['primary/m', 1, 0],
-        ],
+        [['m', 2, 2]],
       )
       const failed = yield* kernel.invoke(usageRequests, { outcome: 'failed' })
       assert.deepStrictEqual(
@@ -426,7 +423,7 @@ describe('models.list', () => {
       const byId = new Map(all.map(model => [model.id, model]))
       assert.isTrue(byId.get('scripted/a')?.available)
       assert.deepStrictEqual(byId.get('scripted/b')?.price, price)
-      assert.isFalse(byId.get('anthropic/claude-sonnet-4-5')?.available)
+      assert.isFalse(byId.get('anthropic/claude-sonnet-5-6')?.available)
       assert.isTrue(byId.get('deepseek/deepseek-chat')?.available)
       const onlyDeepseek = yield* kernel.invoke(modelsList, { provider: 'deepseek' })
       assert.isTrue(onlyDeepseek.every(model => model.provider === 'deepseek'))
@@ -515,7 +512,7 @@ describe('models.account', () => {
       assert.strictEqual((yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'work' }))?.id, 'work')
       // An id of another provider's account never pays for this one.
       assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'deepseek', model: 'deepseek/deepseek-chat', account: 'other' }))
-      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'anthropic', model: 'anthropic/claude-sonnet-4-5' }))
+      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'anthropic', model: 'anthropic/claude-sonnet-5-6' }))
     }),
   )
 

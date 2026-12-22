@@ -8,7 +8,10 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { Format } from '@notrecode/web-plugin/format'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { stackBanner, stackCard, stackIcons, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
@@ -31,13 +34,14 @@ import { RunningWork } from './running-work.ts'
  * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
-const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'interrupted'])
 
 /** One tool call of the running turn, timed by this page's clock when its event arrived. */
 const Step = Schema.Struct({
   callId: Schema.String,
   tool: Schema.String,
   detail: Schema.String,
+  input: Schema.optionalKey(Schema.Json),
   /** A shell call's command line, drawn as a command (`CommandLines`). */
   command: Schema.optionalKey(Schema.String),
   startedAt: Schema.Number,
@@ -61,10 +65,17 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
     callId: Schema.String,
     tool: Schema.String,
     detail: Schema.String,
+    input: Schema.optionalKey(Schema.Json),
     command: Schema.optionalKey(Schema.String),
     at: Schema.Number,
   },
-  Finished: { runId: Schema.String, callId: Schema.String, failed: Schema.Boolean, at: Schema.Number },
+  Finished: {
+    runId: Schema.String,
+    callId: Schema.String,
+    failed: Schema.Boolean,
+    interrupted: Schema.optionalKey(Schema.Boolean),
+    at: Schema.Number,
+  },
   Parked: { runId: Schema.String, callId: Schema.String },
   /** Once a second while the turn runs: the durations move. */
   Ticked: { now: Schema.Number },
@@ -119,23 +130,31 @@ export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-wor
 const ShellInput = Schema.Union([Schema.Struct({ command: Schema.NonEmptyString }), Schema.Struct({ cmd: Schema.NonEmptyString })])
 const decodeShell = Schema.decodeUnknownOption(ShellInput)
 
-const toolLabel = (operationId: string) => ToolViews.label(undefined, operationId)
+const viewOf = (tool: string) => pageRegistry.of().toolView(tool)
 
-/** A lone field's value, else `key value` pairs: the one line the timeline's generic row also shows for a call. */
-const argumentsLine = (input: Schema.Json): string => {
-  const scalar = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) return scalar(input)
-  const entries = Object.entries(input)
-  if (entries.length === 1) return scalar(entries[0]?.[1] ?? null)
-  return entries.map(([key, value]) => `${key} ${scalar(value)}`).join(' · ')
-}
+const toolLabel = (operationId: string) => ToolViews.label(viewOf(operationId), operationId)
 
 const commandOf = (input: Schema.Json): string | undefined =>
   Option.getOrUndefined(Option.map(decodeShell(input), shell => ('command' in shell ? shell.command : shell.cmd)))
 
-/** A shell call's own command line; any other call reads as its tool and its arguments in one line. */
-const detailOf = (operationId: string, input: Schema.Json): string =>
-  commandOf(input) ?? `${toolLabel(operationId)} ${TextKit.clip({ text: argumentsLine(input), max: 160 })}`.trim()
+/** A tool call's short human summary: its declared view, else its readable input fields, never raw JSON. */
+const summaryOf = (step: { readonly tool: string; readonly detail: string; readonly input?: Schema.Json | undefined }): string => {
+  if (step.input !== undefined) {
+    const view = viewOf(step.tool)
+    if (view !== undefined) {
+      const summary = ToolViews.summary(view, { input: step.input })
+      if (summary !== '') return summary
+    }
+    const human = Format.humanSummary(step.input)
+    if (human !== '') return human
+  }
+  return step.detail
+}
+
+const lineOf = (tool: string, summary: string): string => {
+  const label = toolLabel(tool)
+  return summary === '' || summary === label ? label : `${label} ${summary}`
+}
 
 /**
  * The running turn's start (`runs.get`; the page's clock when the run cannot be read): its duration is measured from it,
@@ -164,12 +183,20 @@ const watchCalls = ([threadId]: readonly [string]) =>
             runId,
             callId: event.callId,
             tool: event.operationId,
-            detail: detailOf(event.operationId, event.input),
+            detail: toolLabel(event.operationId),
+            input: event.input,
             ...(command === undefined ? {} : { command }),
             at,
           })
         }
-        if (event._tag === 'ToolFinished') return LiveWorkMessage.Finished({ runId, callId: event.callId, failed: event.isError, at })
+        if (event._tag === 'ToolFinished')
+          return LiveWorkMessage.Finished({
+            runId,
+            callId: event.callId,
+            failed: event.isError,
+            ...(event.interrupted === true ? { interrupted: true } : {}),
+            at,
+          })
         if (event._tag === 'ApprovalNeeded') return LiveWorkMessage.Parked({ runId, callId: event.callId })
         return null
       }),
@@ -290,19 +317,10 @@ const currentStep = (steps: ReadonlyArray<Step>): Step | undefined =>
 /** A call's steps with one of them changed: a step from another run or an unknown call changes nothing. */
 const withStep = (steps: ReadonlyArray<Step>, callId: string, change: (step: Step) => Step) => steps.map(step => (step.callId === callId ? change(step) : step))
 
-const working = {
-  steps: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    margin: 0,
-    paddingTop: 0,
-    paddingBottom: 1,
-    paddingLeft: 5,
-    paddingRight: 1,
-    listStyle: 'none',
-  }),
-  step: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', fontSize: 'xs', color: 'fg-muted' }),
-  stepTool: css.class({ flex: 'none', color: 'fg' }),
+const styles = {
+  stepTool: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
+  stepSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted' }),
+  stepTime: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
 }
 
 /** One running thing: its sweeping name, its clock and the arrow to where it opens; no spinner. */
@@ -339,17 +357,12 @@ const workStyles = {
   icon: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
 }
 
-const stepMarks = {
-  running: css.class({
-    flex: 'none',
-    width: '6px',
-    height: '6px',
-    borderRadius: 'round',
-    backgroundColor: 'accent',
-  }),
-  approval: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'warning' }),
-  done: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'success' }),
-  failed: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'danger' }),
+const stepDots = {
+  running: statusDot.accent,
+  approval: statusDot.warning,
+  done: statusDot.success,
+  failed: statusDot.danger,
+  interrupted: statusDot.neutral,
 } satisfies Record<Step['status'], string>
 
 const LiveWorkDef = Html.component({ name: 'LiveWork', model: LiveWorkModel, message: LiveWorkMessage, events: IslandEvents })
@@ -394,19 +407,36 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
       const known = turn.steps.find(each => each.callId === step.callId)
       const command = step.command === undefined ? {} : { command: step.command }
+      const input = step.input === undefined ? {} : { input: step.input }
       // A call the journal named first carries its tool only: the live event's detail (the command, the file) fills it.
       if (known !== undefined)
-        return known.detail === toolLabel(known.tool) && step.detail !== known.detail
-          ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail, ...command })) } })
+        return known.input === undefined && step.input !== undefined
+          ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail, ...input, ...command })) } })
           : $
-      const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, ...command, startedAt: step.at, endedAt: null, status: 'running' }
+      const next: Step = {
+        callId: step.callId,
+        tool: step.tool,
+        detail: step.detail,
+        ...input,
+        ...command,
+        startedAt: step.at,
+        endedAt: null,
+        status: 'running',
+      }
       // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
     },
-    Finished: ($, { runId, callId, failed, at }) =>
+    Finished: ($, { runId, callId, failed, interrupted, at }) =>
       runId === $.model.turn.runId
         ? $.evolve({
-            turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, endedAt: at, status: failed ? 'failed' : 'done' })) },
+            turn: {
+              ...$.model.turn,
+              steps: withStep($.model.turn.steps, callId, step => ({
+                ...step,
+                endedAt: at,
+                status: interrupted === true ? 'interrupted' : failed ? 'failed' : 'done',
+              })),
+            },
           })
         : $,
     Parked: ($, { runId, callId }) =>
@@ -470,12 +500,15 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
   const turn = model.turn.runId === model.runId ? model.turn : undefined
   const steps = turn?.steps ?? []
   const current = currentStep(steps)
+  const currentSummary = current === undefined ? '' : summaryOf(current)
+  const currentLine = current === undefined ? '' : lineOf(current.tool, currentSummary)
+  const currentTip = current === undefined ? '' : (current.command ?? currentLine)
   // The turn's time, never the running call's.
   const since = turn?.startedAt ?? 0
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
   return h.div
     .key('working')
-    .class(classes(stackCard, stackRow.card))
+    .class(classes(stackCard, stackBanner.card))
     .attr('data-part', 'working')
     .attr('data-run', model.runId)
     .attr('data-dock-approval', current?.status === 'approval' ? '' : undefined)
@@ -490,12 +523,17 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .attr('data-tip', model.working ? 'Fold the steps' : 'Show the steps so far')
           .on('click', LiveWorkMessage.ToggledWorking())
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
+        h.span
+          .class(stackRow.word)
+          .attr('role', 'status')
+          .attr('data-banner-title', '')
+          .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')
-          .attrs(stackReadable(current?.detail ?? ''))
-          .children(current?.command === undefined ? (current?.detail ?? '') : CommandLines.inline(h, current.command)),
+          .attr('data-tip', currentTip === '' ? undefined : currentTip)
+          .attr('data-tip-when', 'cut')
+          .children(current?.command === undefined ? currentLine : CommandLines.inline(h, current.command)),
         current?.command !== undefined && CommandLines.copyButton(h, current.command),
         h.span.class(stackRow.duration).attr('data-part', 'working-duration').children(duration),
         h.button
@@ -507,24 +545,29 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .children(h.span.class(stackRow.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
       ),
       model.working &&
-        h.ol
-          .class(working.steps)
+        h.div
+          .class(stackBanner.rows)
           .attr('data-part', 'working-steps')
           .children(
             ...steps.map(step =>
-              h.li
+              h.div
                 .key(step.callId)
-                .class(working.step)
+                .class(stackBanner.row)
                 .attr('data-step', step.callId)
                 .attr('data-status', step.status)
                 .children(
-                  h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
+                  h.span.class(stepDots[step.status]).attr('aria-hidden', 'true'),
                   h.span.class(srOnly).children(step.status),
-                  h.span.class(working.stepTool).children(toolLabel(step.tool)),
-                  step.command === undefined
-                    ? h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail)
-                    : h.div.class(stackRow.detail).children(CommandLines.block(h, { command: step.command })),
-                  h.span.class(stackRow.duration).children(stepTime(step, model.now)),
+                  h.span.class(styles.stepTool).children(toolLabel(step.tool)),
+                  h.span.class(classes(styles.stepSummary, stackText)).attr('data-tip', summaryOf(step)).attr('data-tip-when', 'cut').children(summaryOf(step)),
+                  h.span.class(styles.stepTime).children(stepTime(step, model.now)),
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(stackBanner.action, phoneTargets))
+                    .attr('data-step-action', 'runs')
+                    .attr('aria-label', 'Open in Runs')
+                    .on('click', LiveWorkMessage.PressedRuns())
+                    .children('Open in Runs'),
                 ),
             ),
           ),

@@ -174,6 +174,40 @@
       }
     },
     {
+      "id": "import",
+      "title": "Import DSH memories redacted, idempotently and only as a person",
+      "summary": "`memory.import { source: 'dsh', projects }` reads a DSH memory database read only, maps its categories, scopes and projects, redacts secrets before storing and admits rows straight away; a rerun skips unchanged rows and reports a row changed upstream without overwriting its note. Archived, forgotten, invalid and unmapped rows stay out, `dryRun` reports without writing, and only a person imports. `notre memory import --source dsh --projects ...`.",
+      "surfaces": ["agent"],
+      "operations": ["memory.import"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/import.test.ts",
+          "test": "redacts a secret before storage, maps kinds, scopes and projects, and links superseded rows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/import.test.ts",
+          "test": "a rerun imports 0 and skips every row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/import.test.ts",
+          "test": "a row whose hash changed upstream is reported and never overwritten"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/import.test.ts",
+          "test": "archived, forgotten, invalid and unmapped rows are not imported"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/import.test.ts",
+          "test": "an agent caller is refused and nothing is imported"
+        }
+      ]
+    },
+    {
       "id": "forget",
       "title": "Forget a note for good, only from the CLI or an agent and only with confirm",
       "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it: the privacy escape hatch for a note that should never have been stored. The panel and the TUI archive instead. `notre ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",

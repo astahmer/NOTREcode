@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Effect, Schema } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
@@ -109,25 +109,6 @@ export class DeclineAsk extends Command.Service<DeclineAsk>()('thread-work-banne
 }
 
 const styles = {
-  part: css.class({ display: 'flex', flexDirection: 'column' }),
-  fold: css.class({
-    display: 'flex',
-    flex: 1,
-    alignItems: 'center',
-    gap: 1,
-    minWidth: 0,
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    '&[aria-expanded="true"] > [data-part="work-chevron"]': { transform: 'rotate(90deg)' },
-  }),
-  chevron: css.class({ color: 'fg-muted' }),
-  count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  rows: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 0.5 }),
   row: css.class({ display: 'flex', alignItems: 'center', paddingInline: 1.5 }),
   open: css.class({
     display: 'flex',
@@ -143,22 +124,6 @@ const styles = {
     font: 'inherit',
     fontSize: 'sm',
     textAlign: 'start',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-  }),
-  title: css.class({ minWidth: 0, flex: 1, color: 'fg' }),
-  stage: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
-  action: css.class({
-    flex: 'none',
-    alignSelf: 'center',
-    minHeight: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'xs',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   }),
@@ -192,44 +157,50 @@ export const ThreadWorkBannerNoDeps = Def.make({
             .on('click', ThreadWorkBannerMessage.Opened({ key: row.key }))
             .children(
               h.span
-                .class(classes(styles.title, stackText))
+                .class(classes(stackBanner.title, stackText))
                 .attrs(stackReadable(row.title))
                 .children(...InlineMarkdown(h, row.title)),
-              h.span.class(styles.stage).children(row.stageText),
+              h.span.class(stackBanner.meta).children(row.stageText),
             ),
           row.proposed &&
             h.button
               .attr('type', 'button')
-              .class(classes(styles.action, phoneTargets))
+              .class(classes(stackBanner.action, phoneTargets))
               .attr('data-thread-work-decline', row.key)
               .attr('aria-label', `Decline: ${row.title}`)
               .on('click', ThreadWorkBannerMessage.Declined({ project: row.project, id: row.id }))
               .children('Decline'),
         )
     return h.div
-      .class(classes(stackCard, styles.part))
+      .class(classes(stackCard, stackBanner.card))
       .attr('data-part', 'thread-work')
       .attr('aria-label', 'Workstream')
       .children(
         h.div.class(classes(stackRow.line, phoneTargets)).children(
           h.button
             .attr('type', 'button')
-            .class(styles.fold)
+            .class(stackBanner.fold)
             .attr('data-thread-work-action', 'toggle')
             .attr('aria-expanded', model.open ? 'true' : 'false')
             .on('click', ThreadWorkBannerMessage.ToggledOpen())
             .children(
-              h.span.class(classes(stackIcons.chevron, styles.chevron)).attr('data-part', 'work-chevron').attr('aria-hidden', 'true'),
-              h.span.class(stackRow.word).children('Workstream'),
               h.span
-                .class(styles.count)
+                .class(classes(stackIcons.chevron, stackBanner.chevron))
+                .attr('data-part', 'work-chevron')
+                .attr('data-banner-chevron', '')
+                .attr('aria-hidden', 'true'),
+              h.span.class(stackRow.word).attr('data-banner-title', '').children('Workstream'),
+              h.span
+                .class(stackBanner.count)
                 .attr('data-part', 'thread-work-count')
                 .children(`${String(landed)}/${String(model.rows.length)}`),
-              !model.open && next !== undefined && h.span.class(classes(stackRow.title, stackText)).attr('data-part', 'thread-work-next').children(next.title),
-              !model.open && next !== undefined && h.span.class(styles.stage).children(next.stageText),
+              !model.open &&
+                next !== undefined &&
+                h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'thread-work-next').children(next.title),
+              !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.stageText),
             ),
         ),
-        model.open && h.div.class(styles.rows).children(...model.rows.map(workRow)),
+        model.open && h.div.class(stackBanner.rows).children(...model.rows.map(workRow)),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

@@ -60,7 +60,7 @@ gated() { # gated <0|1> → one land() run printing its verdicts
     land one' _ "$LG" 2>&1
 }
 out=$(gated 1)
-check "a refusal carries untested and the test lock before its repro" 'echo "$out" | grep -q "; untested 1 (apps/web/src/unread.ts); test lock: edited 1, removed 1, added 1, newly skipped 1 (apps/web/test/" && echo "$out" | grep -Eq "\) repro=[0-9a-f]{40} pnpm install --frozen-lockfile"'
+check "a refusal carries untested and the test lock before its repro" 'echo "$out" | grep -q "; untested 1 (apps/web/src/unread.ts); test lock: edited 1, removed 1, added 1, newly skipped 1 (apps/web/test/" && echo "$out" | grep -Eq "newly skipped 1 \([^)]*\)( [a-z]+=[^ ]+)* repro=[0-9a-f]{40} pnpm install --frozen-lockfile"'
 ready=$(gated 0)
 check "a READY verdict carries the same clause" 'echo "$ready" | grep -q "READY (git batch of 1) .*; untested 1 (apps/web/src/unread.ts); test lock:"'
 check "a gate with no file list says untested unknown, not zero" 'rm -f "$T/gates/selected.files"; out=$(gated 1); rm -f "$T/gates/verdict-notes.json"; echo "$out" | grep -q "untested unknown"'

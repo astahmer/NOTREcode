@@ -1,5 +1,5 @@
 import { Clock, Duration, Effect, Option, Ref, Schedule, Schema } from 'effect'
-import type { UpdateApplied, UpdateStatus } from './contracts.ts'
+import type { RestartPlan, UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
  * What the server does once `installation.update` moved the checkout and built it (owner 2026-12-17): restart onto the
@@ -81,28 +81,45 @@ export const watchLands = Effect.fn('installation watch lands')(function* <E, R1
   yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), look))
 })
 
-/** Paths no server runs: notes, plans, docs, tests, benchmarks and proofs of concept. */
+/** Paths no server runs: notes, plans, docs, tests, dev-only scene declarations, benchmarks and proofs of concept. */
 const inert = (file: string) =>
-  file.endsWith('.md') || /^(plans|docs|research|verification|poc)\//.test(file) || /(^|\/)test\//.test(file) || /\.test\.tsx?$/.test(file)
+  file.endsWith('.md') ||
+  /^(plans|docs|research|verification|poc)\//.test(file) ||
+  /^plugins\/[^/]+\/ui\//.test(file) ||
+  /(^|\/)test\//.test(file) ||
+  /\.test\.tsx?$/.test(file)
 
 /** Paths a `--hot` server serves in place: built-in plugin sources (its watcher) and the web UI (its watch build). */
-const servedInPlace = (file: string) => /^(plugins\/[^/]+\/(src|ui)\/|apps\/web\/src\/)/.test(file)
+const servedInPlace = (file: string) => /^(plugins\/[^/]+\/src\/|apps\/web\/src\/)/.test(file)
 
 /**
  * What a land asks of the server that runs the checkout: `nothing` when it changed no code the server runs, `in-place`
  * when a `--hot` server's watchers serve every change (a plugin or web land), `restart` otherwise: a core package, the
  * CLI, a manifest or the lockfile, any land under a bundle, and a land whose files could not be listed.
  */
-const landReach = (input: { readonly files: ReadonlyArray<string> | null; readonly hot: boolean }): 'nothing' | 'in-place' | 'restart' => {
-  if (input.files === null) return 'restart'
+const reachOf = Effect.fn('land reach')(function* (input: {
+  readonly files: ReadonlyArray<string> | null
+  readonly hot: boolean
+  /** Whether the hot watchers cover the served (non-inert) files; asked only about those. */
+  readonly covers: (served: ReadonlyArray<string>) => Effect.Effect<boolean>
+}) {
+  if (input.files === null) return 'restart' as const
   const served = input.files.filter(file => !inert(file))
-  if (served.length === 0) return 'nothing'
-  return input.hot && served.every(servedInPlace) ? 'in-place' : 'restart'
-}
+  if (served.length === 0) return 'nothing' as const
+  if (!input.hot || !served.every(servedInPlace)) return 'restart' as const
+
+  return (yield* input.covers(served)) ? ('in-place' as const) : ('restart' as const)
+})
 
 /** An update that moved the checkout, ran every step and changed code only a new process serves is worth restarting for. */
-const restartsAfter = (input: { readonly applied: UpdateApplied; readonly hot: boolean }) =>
-  input.applied.problem === null && input.applied.from !== input.applied.to && landReach({ files: input.applied.files, hot: input.hot }) === 'restart'
+const restartsAfter = (input: {
+  readonly applied: UpdateApplied
+  readonly hot: boolean
+  readonly covers: (served: ReadonlyArray<string>) => Effect.Effect<boolean>
+}): Effect.Effect<boolean> =>
+  input.applied.problem !== null || input.applied.from === input.applied.to
+    ? Effect.succeed(false)
+    : Effect.map(reachOf({ files: input.applied.files, hot: input.hot, covers: input.covers }), reach => reach === 'restart')
 
 /** How long `coalesce` lets runs hold a built update back, counted from the oldest land waiting for the restart. */
 const defaultCoalesceMinutes = 60
@@ -142,6 +159,28 @@ const restartWindow = (input: {
   return { earliestAt, latestAt }
 }
 
+/** When the server restarts by itself for the pending lands; `null` when it is off or none is scheduled. */
+const restartPlanOf = (input: {
+  readonly mode: AutoRestart
+  readonly updates: {
+    readonly batchSeconds?: number | undefined
+    readonly minimumUptimeMinutes?: number | undefined
+    readonly coalesceMinutes?: number | undefined
+  }
+  readonly startedAt: number
+  readonly pending: { readonly oldestLandAt: number; readonly newestLandAt: number } | null
+}): RestartPlan | null => {
+  if (input.mode === 'off' || input.pending === null) return null
+  if (input.mode === 'idle') return { by: null, whenIdle: true }
+  const window = restartWindow({
+    ...pacing(input.updates),
+    startedAt: input.startedAt,
+    oldestLandAt: input.pending.oldestLandAt,
+    newestLandAt: input.pending.newestLandAt,
+  })
+  return { by: input.mode === 'immediately' ? window.earliestAt : window.latestAt, whenIdle: false }
+}
+
 /**
  * Waits until `earliestAt` (epoch milliseconds), then, in `idle` mode, until `driving` answers no run, then runs `restart`;
  * in `coalesce` mode, until no run drives or the clock reaches `latestAt`, whichever comes first. `driving` reads the runs this server holds a
@@ -174,4 +213,4 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
 })
 
 /** What a land asks of the server and when a restart for it may run. */
-export const LandPolicy = { reach: landReach, restartsAfter, restartWindow, pacing }
+export const LandPolicy = { reachOf, restartsAfter, restartWindow, pacing, restartPlan: restartPlanOf }

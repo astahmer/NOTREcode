@@ -1,23 +1,23 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● threads                 builtin · 0.3.0 · 38 ops                     │ │
-│ │   ● runs                    builtin · 0.2.0 · 34 ops                     │ │
-│ │   ○ inbox                   builtin · no version · 3 ops                 │ │
-│ │   ● notification-routing    builtin · 0.1.0 · 7 ops                      │ │
-│ │   ● mcp                     builtin · 1.0.0+811c9dc5 · 23 ops            │ │
-│ │   ● usage                   builtin · 1.0.0 · 8 ops                      │ │
-│ │   ● Decision log            builtin · 1.0.0 · 1 op                       │ │
-│ │   ○ tracing                 builtin · no version · 3 ops                 │ │
-│ │ › ○ health                  builtin · no version · 1 op                  │ │
-│ │   ○ budgets                 builtin · no version · 0 ops                 │ │
-│ │   ● triggers                builtin · 0.1.0 · 14 ops                     │ │
-│ │   ● delegation              builtin · 0.1.0 · 11 ops                     │ │
-│ │   ● goals                   builtin · 0.1.0 · 12 ops                     │ │
-│ │   ● models                  builtin · 1.0.0 · 14 ops                     │ │
-│ │   ● decide                  builtin · 0.1.0 · 2 ops                      │ │
-│ │   ● plans                   builtin · 0.1.0 · 12 ops                     │ │
-│ │   ● handoff                 builtin · 0.1.0 · 3 ops                      │ │
-│ │   ● Open in editor          builtin · 0.1.0 · 4 ops                      │─┘
+│ │   ● threads                 builtin · 0.3.0 · ## ops                     │ │
+│ │   ● runs                    builtin · 0.2.0 · ## ops                     │ │
+│ │   ○ inbox                   builtin · no version · ## ops                │ │
+│ │   ● notification-routing    builtin · 0.1.0 · ## ops                     │ │
+│ │   ● mcp                     builtin · 1.0.0+811c9dc5 · ## ops            │ │
+│ │   ● usage                   builtin · 1.0.0 · ## ops                     │ │
+│ │   ● Decision log            builtin · 1.0.0 · ## op                      │ │
+│ │   ○ tracing                 builtin · no version · ## ops                │ │
+│ │ › ○ health                  builtin · no version · ## op                 │ │
+│ │   ○ budgets                 builtin · no version · ## ops                │ │
+│ │   ● triggers                builtin · 0.1.0 · ## ops                     │ │
+│ │   ● delegation              builtin · 0.1.0 · ## ops                     │ │
+│ │   ● goals                   builtin · 0.1.0 · ## ops                     │ │
+│ │   ● models                  builtin · 1.0.0 · ## ops                     │ │
+│ │   ● decide                  builtin · 0.1.0 · ## ops                     │ │
+│ │   ● plans                   builtin · 0.1.0 · ## ops                     │ │
+│ │   ● handoff                 builtin · 0.1.0 · ## ops                     │ │
+│ │   ● Open in editor          builtin · 0.1.0 · ## ops                     │─┘
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘

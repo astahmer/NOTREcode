@@ -109,9 +109,9 @@ describe('models from the CLI', () => {
           args: ['-p', 'hi', '--model', 'opencode-go/deepseek-v4.1-flash'],
         })
         assert.isFalse(missing.success, missing.output)
-        const renderedMissing = `${missing.output}\n${missing.failure?.message ?? ''}`
+        const renderedMissing = `${missing.output}\n${missing.failure?.message ?? ''}\n${missing.failure?.hint ?? ''}`
         assert.include(renderedMissing, "apiKey: 'secret:OPENCODE_GO_API_KEY'", 'the suggested alias passes the apiKey pattern')
-        assert.include(renderedMissing, 'accounts.add', 'the other way to add an account is named')
+        assert.include(renderedMissing, 'notre accounts add', 'the other way to add an account is named')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

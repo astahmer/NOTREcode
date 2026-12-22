@@ -24,9 +24,7 @@ import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { sqlDecisionRing } from '@notrecode/observability/decisions-sql'
-import { reportHealth } from '@notrecode/observability/health'
-import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'
+import { reportHealth } from '@notrecode/runtime-contracts/health'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
@@ -94,8 +92,9 @@ import { pluginsDisable } from './plugin-switch-contracts.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
-import type { HotUpdate, ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import type { HotUpdatePatch, ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { makeHotGate } from './hot-gate.ts'
+import { hotIdle, makeHotUpdates } from './hot-state.ts'
 import type { ServerControl, ServerHandoff } from './server.ts'
 import { startServerUptime } from './server-uptime.ts'
 import type { MountedRoute } from '@notrecode/transport/http-mount'
@@ -211,8 +210,10 @@ export interface RuntimeShape {
   /** The configuration at boot. `LiveConfig.current` is the one the current generation runs with. */
   readonly config: NotrecodeConfig
   readonly info: Effect.Effect<RuntimeInfo>
-  /** `notre serve --hot`: where its web rebuild stands, for `serve.hot` and `runtime.info`. Ignored when not hot. */
-  readonly hotUpdate: (next: HotUpdate) => Effect.Effect<void>
+  /** `notre serve --hot`: where its web rebuild stands and the last change it handled, for `serve.hot` and `runtime.info`. Ignored when not hot. */
+  readonly hotUpdate: (next: HotUpdatePatch) => Effect.Effect<void>
+  /** Records the directories the CLI's hot web watcher serves (`watchHotWeb`). */
+  readonly hotCover: (input: { readonly directories: ReadonlyArray<string>; readonly sourceFiles: boolean }) => Effect.Effect<void>
   /** Waits for boot recovery, when enabled and the runs plugin is present. Workers never recover. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
@@ -241,8 +242,6 @@ export interface RuntimeShape {
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('notrecode/runtime/Runtime') {}
 
 const serverModule = Effect.promise(() => import('./server.ts'))
-
-const hotIdle: HotUpdate = { phase: 'idle', problem: null }
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -376,6 +375,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
+      // Root service layers a built-in entry provides through its own package (decisions' SQL ring, usage's SQL store).
+      const providedLayers = yield* Effect.forEach(catalog, entry => {
+        const provides = entry.provides
+        return provides === undefined
+          ? Effect.succeed<ReadonlyArray<Layer.Layer<never, unknown, never>>>([])
+          : Effect.map(
+              Effect.promise(() => provides()),
+              layer => [layer],
+            )
+      }).pipe(Effect.map(layers => layers.flat()))
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
       const uncarried = distributedBuiltinIds.filter(id => !distribution.some(entry => entry.id === id))
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
@@ -407,12 +416,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         pendingRestart: [],
         hot: hotOn ? hotIdle : null,
       })
-      const hotUpdates = yield* SubscriptionRef.make<HotUpdate | null>(hotOn ? hotIdle : null)
-      const setHot = (next: HotUpdate) =>
-        Effect.andThen(
-          SubscriptionRef.set(hotUpdates, next),
-          Ref.update(info, current => ({ ...current, hot: next })),
-        )
+      const hotState = yield* makeHotUpdates(hotOn ? hotIdle : null)
+      // Derived from the one hot state ref, so runtime.info never carries a copy another watcher's update could stale.
+      const infoNow = Effect.gen(function* () {
+        const current = yield* Ref.get(info)
+        if (!hotOn) return current
+        const hot = yield* SubscriptionRef.get(hotState.updates)
+
+        return { ...current, hot }
+      })
+      const setHot = (next: HotUpdatePatch) => Effect.asVoid(hotState.apply(next))
 
       // What the current generation runs with. Setups read it through `withRuntimeServices` (the configuration and the
       // resolved profile); `config.resolve` and the live services (secrets, server, trust) read it per call.
@@ -443,7 +456,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         applied: Stream.fromPubSub(appliedHub),
       }
 
-      const ownPlugin = runtimePlugin(info, paths.project, options.server?.restart, SubscriptionRef.changes(hotUpdates))
+      const ownPlugin = runtimePlugin(infoNow, paths.project, options.server?.restart, SubscriptionRef.changes(hotState.updates))
       const extraPlugins = (options.plugins ?? []).map(servicesOf)
       const baseOf = (resolved: ReadonlyArray<Plugin<RuntimeServices>>): ReadonlyArray<Plugin<RuntimeServices>> => [
         ownPlugin,
@@ -567,12 +580,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       })
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
+        ...providedLayers,
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
         envSecrets,
-        // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
-        sqlDecisionRing(),
-        sqlUsageStore,
         // An idempotency key answered before a restart still answers the first result instead of running the write again.
         sqlIdempotencyStore,
         Layer.succeed(FederationMount, federationMount),
@@ -1012,6 +1023,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 : () => Effect.map(restartForHot, started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`),
             servingAgain: options.server?.servingAgain,
             onReload: uptimeReloaded,
+            reportChange: change => setHot({ last: change }),
           }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: built-in plugin sources are not watched; restart notre serve --hot', cause)))
         }
         // `trust.json` is per home, not per runtime: another process (`notre trust` in a shell, another runtime) may
@@ -1078,8 +1090,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const runtime: RuntimeShape = {
           profile,
           config,
-          info: Ref.get(info),
+          info: infoNow,
           hotUpdate: next => (hotOn ? setHot(next) : Effect.void),
+          hotCover: input => (hotGate === null ? Effect.void : hotGate.watch(input)),
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,

@@ -5,7 +5,6 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
-import { decisionsRecent } from '@notrecode/observability/decisions'
 import { runsKinds, runsStart } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
@@ -185,7 +184,8 @@ describe('local profile', () => {
 
           const denied = yield* Effect.flip(kernel.invoke(fixtureStep, { text: 'secret' }))
           assert.strictEqual(denied._tag, 'OperationDenied')
-          const decisions = yield* kernel.invoke(decisionsRecent, {})
+          const DecisionList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ operationId: Schema.String, contribution: Schema.String })) })
+          const decisions = Schema.decodeUnknownSync(DecisionList)(yield* kernel.invokeEncoded('decisions.recent', {}))
           assert.deepStrictEqual(
             decisions.entries.map(entry => [entry.operationId, entry.contribution]),
             [['fixture.step', 'deny-shout/no-secrets']],

@@ -1,12 +1,16 @@
 {
   "keys": [
     {
-      "name": "mac-1",
-      "publicKey": "CWCkQaY5SnwZdVBB40TqPtBZtN62blb45wTv8eI/v0g="
+      "name": "cachyos-x8664",
+      "publicKey": "kblIlghZezMojDOiuLnczCzf+2qdwQ0LJp9X235EGPE="
     },
     {
       "name": "m1-perso",
       "publicKey": "7arjB6f2nEYCDoYijQ4OuLkgtXDSNeeVE/RqtZST6O4="
+    },
+    {
+      "name": "mac-1",
+      "publicKey": "CWCkQaY5SnwZdVBB40TqPtBZtN62blb45wTv8eI/v0g="
     }
   ]
 }

@@ -380,7 +380,8 @@ const styles = {
     alignItems: 'center',
     gap: 0.75,
     minWidth: 0,
-    maxWidth: '320px',
+    maxWidth: '200px',
+    overflow: 'hidden',
     height: '32px',
     paddingInline: 1,
     borderWidth: 0,
@@ -392,12 +393,14 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '148px' },
+    phone: { height: '44px', maxWidth: '148px', minWidth: '96px !important' },
+    touch: { minWidth: '96px !important' },
     paneNarrow: { maxWidth: '148px' },
+    paneCompact: { maxWidth: '128px' },
   }),
-  // A phone's row has room for the chip and the controls beside it (109 px on a 390-wide page): the name keeps 40 of
-  // them, so the chip reads a model instead of collapsing to one letter. The chip's own min-width is the row's 44 px
-  // touch rule (`phoneTargets`), which is why the floor sits on the name.
+  // A phone's row has room for the chip and the controls beside it (about 110 px on a 390-wide page): the name keeps 40
+  // of them, so the chip reads a model instead of collapsing to one letter. The chip keeps a 96 px floor (its mark, cut
+  // name and chevron) so the row's 44 px touch rule cannot shrink it below what it draws.
   chipLabel: css.class({
     minWidth: 0,
     overflow: 'hidden',
@@ -405,7 +408,7 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg',
     paneTight: { display: 'none' },
-    phone: { minWidth: '40px' },
+    phone: { minWidth: '40px', '&[data-part="chip-label"]': { display: 'inline' } },
   }),
   chipAccount: css.class({
     // The account gives way before the model's name.
@@ -419,6 +422,7 @@ const styles = {
     // A 148 px chip read `Claude… hai…` (QA 2026-12-12): narrow, the model keeps the room and the tip names the account.
     phone: { display: 'none' },
     paneNarrow: { display: 'none' },
+    paneCompact: { display: 'none' },
   }),
   // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
   chipShort: css.class({
@@ -432,9 +436,17 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg',
     paneTight: { display: 'block' },
+    phone: { '&[data-part="chip-short"]': { display: 'none' } },
   }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
-  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
+  chipEffort: css.class({
+    flex: 'none',
+    whiteSpace: 'nowrap',
+    phone: { display: 'none' },
+    paneNarrow: { display: 'none' },
+    paneCompact: { display: 'none' },
+    paneTight: { display: 'none' },
+  }),
   // A phone dims the page behind the sheet, and a tap on the dimmed page closes it (the popover's outside press). A desktop
   // draws no layer to press: a press on the model chip reaches the chip and closes the picker (owner round 17, r17-img5),
   // and one anywhere else is the kit's outside press.

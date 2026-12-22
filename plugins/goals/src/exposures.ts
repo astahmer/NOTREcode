@@ -93,4 +93,14 @@ export const goalExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Internal', operation: goalsContinue.id, reason: 'the goal trigger’s action; a person resumes or extends a goal instead' },
   { _tag: 'Internal', operation: goalsProgress.id, reason: 'a seam other plugins finalize to add progress signals (a diff, a test run)' },
+  {
+    _tag: 'Internal',
+    operation: 'goals.brief',
+    reason: 'turn prompt block: agent-loop opens a turn with the thread’s goals; goals.get and goals.list are the exposed reads',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'goals.sweep',
+    reason: 'housekeeping timer: the plugin wakes stale active goals; goals.get and goals.list are the exposed reads',
+  },
 ]

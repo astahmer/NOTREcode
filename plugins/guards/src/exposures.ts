@@ -76,4 +76,14 @@ export const guardExposures: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['approved guard {id} r{revision} · {hash}', { each: 'commands', lines: ['run {.}'] }] },
   },
   { _tag: 'Tool', operation: 'guards.revise', cli: { positional: ['id'] }, render: { _tag: 'Text', lines: guardDetail } },
+  {
+    _tag: 'Internal',
+    operation: 'guards.consult',
+    reason: 'judge seam: the decide guard reads the guard verdict and its memo; guards.get and guards.review are the exposed reads',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'guards.observe',
+    reason: 'judge seam: the decide guard journals a judge verdict beside the guard; guards.review shows the recorded tally',
+  },
 ]

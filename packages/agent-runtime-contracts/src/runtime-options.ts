@@ -100,5 +100,10 @@ export const ExternalAgentDefinition = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
   description: Schema.String,
   protocol: ExternalProtocolId,
+  /**
+   * The CLI can run only on a leased account: without an account plugin that answers `accounts.list`, a turn refuses
+   * rather than fall back to the CLI's own login or ambient key. Off by default: most CLIs run on their own login.
+   */
+  requiresAccountPlugin: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalAgentDefinition = typeof ExternalAgentDefinition.Type

@@ -2,7 +2,7 @@ import { Component } from '@effect/ui'
 import { Effect, Layer, Stream } from 'effect'
 import { slotItemKey } from '@notrecode/docklayout'
 import type { TransportClient } from '@notrecode/transport/client'
-import { isNotExposed } from '@notrecode/web-plugin/client'
+import { Connection, isNotExposed } from '@notrecode/web-plugin/client'
 import type { IslandModule } from '@notrecode/web-plugin'
 import { lendComposer } from '../views/composer-loan.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -17,11 +17,14 @@ import type { ShellBodyRequirements } from './shell-layout.ts'
 export const reportingNotExposed = (options: { readonly client: TransportClient; readonly onRefused: () => void }): TransportClient => {
   const client = options.client
   const refused = (error: unknown) => (isNotExposed(error) ? Effect.sync(options.onRefused) : Effect.void)
-  return {
-    ...client,
-    invoke: (operation, input, request) => client.invoke(operation, input, request).pipe(Effect.tapError(refused)),
-    stream: (operation, input, stream) => client.stream(operation, input, stream).pipe(Stream.tapError(error => refused(error))),
-  }
+  return Connection.derived({
+    base: client,
+    derived: {
+      ...client,
+      invoke: (operation, input, request) => client.invoke(operation, input, request).pipe(Effect.tapError(refused)),
+      stream: (operation, input, stream) => client.stream(operation, input, stream).pipe(Stream.tapError(error => refused(error))),
+    },
+  })
 }
 
 /**

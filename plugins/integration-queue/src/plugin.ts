@@ -45,13 +45,16 @@ import {
   integrationsRetry,
   integrationsWatch,
   isSettled,
+  landingEnqueue,
+  LandingRequest,
+  LandingSourceInvalid,
   operations,
 } from './contracts.ts'
 import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache-consult.ts'
 import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
-import { landingContributions } from './landing.ts'
+import { type LandingDeps, enqueueLandingRevision, landingContributions } from './landing.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
@@ -65,6 +68,13 @@ const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedSt
 
 const runKindId = 'integrations.batch'
 const serviceId = 'service:integrations'
+
+/** The thread fields a thread landing request carries after Schema decoding. */
+interface ThreadEnqueueRequest {
+  readonly thread: string
+  readonly description?: string | undefined
+  readonly expectedSourceCommit?: string | undefined
+}
 
 /**
  * How long a target claim is believed without a renewal. A claim is the fence that says which process owns a landing, so
@@ -313,6 +323,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const pathService = yield* Path.Path
       yield* migrate({ plugin: 'integration-queue', migrations })
       const store = makeEntryStore(sql)
+      const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner }
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
       const changes = yield* PubSub.sliding<IntegrationEntry>(64)
       const handle = yield* KernelHandle
@@ -841,7 +852,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           )
         })
 
-      const enqueue = (input: typeof integrationsEnqueue.input.Type) =>
+      const enqueue = (input: ThreadEnqueueRequest) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
@@ -902,6 +913,49 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           yield* Effect.forkIn(drain(kernel, entry.target), forkScope)
 
           return entry
+        })
+
+      /** One validated `landing.enqueue` input as its source request, decoded with Effect Schema. */
+      const decodeLandingRequest = (input: typeof landingEnqueue.input.Type) => {
+        const kind = input.source !== undefined ? input.source : input.thread !== undefined ? 'thread' : 'revision'
+        const raw =
+          kind === 'thread'
+            ? {
+                source: 'thread',
+                ...(input.thread === undefined ? {} : { thread: input.thread }),
+                ...(input.description === undefined ? {} : { description: input.description }),
+                ...(input.expectedSourceCommit === undefined ? {} : { expectedSourceCommit: input.expectedSourceCommit }),
+              }
+            : {
+                source: 'revision',
+                ...(input.id === undefined ? {} : { id: input.id }),
+                ...(input.bookmark === undefined ? {} : { bookmark: input.bookmark }),
+              }
+
+        return Schema.decodeUnknownEffect(LandingRequest)(raw).pipe(
+          Effect.mapError(
+            error =>
+              new LandingSourceInvalid({
+                message: `the landing source is not a valid request: ${error.message}`,
+                hint: 'Give `source: thread` with `thread`, or `source: revision` with `id` and `bookmark`, or the compatibility `{ id, bookmark }`.',
+              }),
+          ),
+        )
+      }
+
+      /**
+       * One public enqueue for both landing sources: a thread workspace goes through the same `enqueue` the
+       * `integrations.enqueue` tool calls, and a revision goes through the fleet ledger. The source is decoded with
+       * Effect Schema, so the compatibility `{ id, bookmark }` input and the explicit `source` union share one path.
+       */
+      const enqueueLanding = (input: typeof landingEnqueue.input.Type) =>
+        Effect.gen(function* () {
+          const request = yield* decodeLandingRequest(input)
+          if (request.source === 'thread') {
+            const integration = yield* enqueue(request)
+            return { integration, entries: [], workItems: [], warning: null }
+          }
+          return yield* enqueueLandingRevision(landingDeps, { id: request.id, bookmark: request.bookmark })
         })
 
       /**
@@ -1108,6 +1162,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           ],
         }),
         contribute(integrationsEnqueue).impl({ name: 'sqlite', strength: 'default', run: enqueue }),
+        contribute(landingEnqueue).impl({ name: 'queue', strength: 'default', run: enqueueLanding }),
         contribute(integrationsList).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1850,7 +1905,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         queueUi,
         // The fleet queue's reads and writes: off unless `fleet.queue` and `fleet.ledger` are set, and then the same
         // file and `.qadd.lock` the lead's scripts use, never a second queue.
-        ...landingContributions({ fs: fileSystem, path: pathService, fleet: settings.fleet, spawner }),
+        ...landingContributions(landingDeps),
       ]
     }),
   })

@@ -128,23 +128,7 @@ const drawn = {
   health: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        // The usage plugin's meter line shares the observability folder's scenes (`plugins/observability/ui/scenes.ts`).
-        if (scene.startsWith('health-meter')) {
-          const meter = yield* loading(() => import('@notrecode/observability/ui/thread-meter'))
-          yield* mountIsland({
-            component: meter.default.component,
-            events: meter.default.events,
-            props: {},
-            element,
-            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
-            onEvent: () => {},
-          })
-          if (scene === 'health-meter-stats') yield* pressUntilShown(element, { press: '[data-meter="stats"]', shows: '[data-meter-rows="stats"]' })
-          if (scene === 'health-meter-tokens' || scene === 'health-meter-phone')
-            yield* pressUntilShown(element, { press: '[data-meter="tokens"]', shows: '[data-meter-rows="tokens"]' })
-          return
-        }
-        const health = yield* loading(() => import('@notrecode/observability/ui/health'))
+        const health = yield* loading(() => import('@notrecode/health/ui/health'))
         yield* mountIsland({
           component: health.default.component,
           events: health.default.events,
@@ -155,6 +139,24 @@ const drawn = {
         })
         // The doctor's report is what Run doctor opens: the scene presses it, as a person would.
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
+      }),
+  },
+  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers.
+  usage: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const meter = yield* loading(() => import('@notrecode/usage/ui/thread-meter'))
+        yield* mountIsland({
+          component: meter.default.component,
+          events: meter.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+        if (scene === 'usage-meter-stats') yield* pressUntilShown(element, { press: '[data-meter="stats"]', shows: '[data-meter-rows="stats"]' })
+        if (scene === 'usage-meter-tokens' || scene === 'usage-meter-phone')
+          yield* pressUntilShown(element, { press: '[data-meter="tokens"]', shows: '[data-meter-rows="tokens"]' })
       }),
   },
   // Settings › Harnesses, Settings › Accounts for the `-accounts` scenes, and the status bar's account chips for the `-status` scenes (`plugins/ai-accounts/ui/scenes.ts`).

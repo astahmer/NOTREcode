@@ -4,6 +4,22 @@ import { Context, Predicate } from 'effect'
 /** The host's existing connection. All calls keep the same kernel checks as the page's other calls. */
 export class KernelClient extends Context.Service<KernelClient, TransportClient>()('notrecode/web/KernelClient') {}
 
+const bases = new WeakMap<TransportClient, TransportClient>()
+
+/**
+ * The page's one connection, under the copies the shell hands each island (`plugin-island.ts`, which wraps their calls):
+ * a page-wide cache keys on `of`, which a per-island copy would otherwise split.
+ */
+export class Connection {
+  static readonly derived = (options: { readonly base: TransportClient; readonly derived: TransportClient }): TransportClient => {
+    bases.set(options.derived, Connection.of(options.base))
+
+    return options.derived
+  }
+
+  static readonly of = (client: TransportClient): TransportClient => bases.get(client) ?? client
+}
+
 /**
  * Whether a call was refused because this page's credential may not reach the operation at all (the server's exposure
  * or the credential's ceiling, both refused by the transport). Retrying cannot help, so a contribution whose read is

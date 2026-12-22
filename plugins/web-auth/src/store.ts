@@ -163,7 +163,60 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   guestJoinHostMigration,
+  {
+    id: '008-web-passkeys',
+    // A paired phone's passkey: only its public key, tied to the session that saved it, so a revoke of that device ends
+    // it too. A challenge is stored as its hash, answers once, and names the session (saving) or nobody (recovering).
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE web_passkeys (
+            credential_id TEXT PRIMARY KEY,
+            user_handle TEXT NOT NULL UNIQUE,
+            session_id TEXT NOT NULL,
+            rp_id TEXT NOT NULL,
+            public_key TEXT NOT NULL,
+            counter INTEGER NOT NULL,
+            backup_eligible INTEGER NOT NULL,
+            backed_up INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            last_used_at INTEGER,
+            revoked_at INTEGER
+          )`,
+          sql`CREATE INDEX web_passkeys_session ON web_passkeys (session_id)`,
+          sql`CREATE TABLE web_passkey_challenges (
+            challenge_hash TEXT PRIMARY KEY,
+            session_id TEXT,
+            user_handle TEXT,
+            host TEXT NOT NULL,
+            address TEXT,
+            created_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER
+          )`,
+          sql`CREATE INDEX web_passkey_challenges_address ON web_passkey_challenges (address, expires_at)`,
+        ]),
+      ),
+    ),
+  },
 ]
+
+const PasskeyRow = Schema.Struct({
+  credential_id: Schema.String,
+  user_handle: Schema.String,
+  session_id: Schema.String,
+  rp_id: Schema.String,
+  public_key: Schema.String,
+  counter: Schema.Int,
+  /** A synced passkey (iCloud Keychain, Google Password Manager): it is copied to the person's other devices. */
+  backup_eligible: Schema.Int,
+  backed_up: Schema.Int,
+  created_at: Schema.Int,
+  last_used_at: Schema.NullOr(Schema.Int),
+})
+export type PasskeyRow = typeof PasskeyRow.Type
+const getPasskeys = Schema.decodeUnknownEffect(Schema.Array(PasskeyRow))
+const getConsumed = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ user_handle: Schema.NullOr(Schema.String) })))
 
 const SessionRow = Schema.Struct({
   id: Schema.String,
@@ -496,7 +549,19 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       const filter = sql.and([...(input.includeRevoked === true ? [] : [sql`revoked_at IS NULL`]), sql`expires_at > ${input.now}`])
       const rows = yield* sql`SELECT ${sessionColumns} FROM web_sessions WHERE ${filter} ORDER BY created_at DESC, id DESC`
       const decoded = yield* getSessions(rows)
-      return yield* Effect.forEach(decoded, publicSession)
+      return yield* Effect.forEach(decoded, row =>
+        Effect.gen(function* () {
+          const shown = yield* publicSession(row)
+          if (!shown.paired) return shown
+          const saved = yield* devicePasskeys(row.id)
+          const newest = saved.toSorted((left, right) => right.created_at - left.created_at)[0]
+          if (newest === undefined) return shown
+          const recoveries = saved.flatMap(passkey => (passkey.last_used_at === null ? [] : [passkey.last_used_at]))
+          const lastRecoveredAt = recoveries.length === 0 ? null : Math.max(...recoveries)
+
+          return { ...shown, passkey: { savedAt: newest.created_at, lastRecoveredAt, synced: newest.backup_eligible === 1 } }
+        }),
+      )
     }).pipe(Effect.mapError(storageFailure))
 
   const revoke = (input: { readonly id: string; readonly at: number }) =>
@@ -631,6 +696,23 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       Effect.map(rows => (rows[0] === undefined ? Option.none<string | null>() : Option.some(rows[0].sharer))),
       Effect.mapError(storageFailure),
     )
+  /** One person's sessions, unused links and passkeys, ended in one transaction; a person with nothing left changes no row. */
+  const revokeParticipant = (input: { readonly participant: string; readonly at: number }) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const theirs = sql`SELECT id FROM web_sessions WHERE json_extract(participant, '$.id') = ${input.participant}`
+          const passkeys = yield* sql`UPDATE web_passkeys SET revoked_at = ${input.at}
+            WHERE session_id IN (${theirs}) AND revoked_at IS NULL RETURNING credential_id`
+          const logins = yield* sql`UPDATE web_logins SET revoked_at = COALESCE(revoked_at, ${input.at})
+            WHERE participant_prefix IS NULL AND json_extract(participant, '$.id') = ${input.participant} AND revoked_at IS NULL RETURNING code_hash`
+          const sessions = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at})
+            WHERE json_extract(participant, '$.id') = ${input.participant} AND revoked_at IS NULL RETURNING id`
+
+          return { logins: logins.length, sessions: sessions.length, passkeys: passkeys.length }
+        }),
+      )
+      .pipe(Effect.mapError(storageFailure))
 
   /** The owner-facing view of one row: never its request hash, never the browser's request id. */
   const accessRequestOf = (row: AccessRequestRow): AccessRequest => ({
@@ -849,7 +931,115 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       Effect.mapError(storageFailure),
     )
 
+  /**
+   * A challenge a recovering phone may ask for without a session is capped per address, so nobody fills the table; one
+   * for saving a passkey names its session instead, and that session is the cap.
+   */
+  const insertPasskeyChallenge = (input: {
+    readonly challengeHash: string
+    readonly sessionId: string | null
+    /** The user handle a saving phone is given; null for a recovery, where the passkey names its own. */
+    readonly userHandle: string | null
+    readonly host: string
+    readonly address: string | null
+    readonly createdAt: number
+    readonly expiresAt: number
+    readonly perAddressLimit: number
+  }) =>
+    Effect.gen(function* () {
+      yield* sql`DELETE FROM web_passkey_challenges WHERE expires_at <= ${input.createdAt}`
+      const owner = input.sessionId === null ? sql`session_id IS NULL AND address IS ${input.address}` : sql`session_id = ${input.sessionId}`
+      const live = yield* sql<{ readonly n: number }>`SELECT COUNT(*) AS n FROM web_passkey_challenges WHERE ${owner} AND used_at IS NULL`
+      if ((live[0]?.n ?? 0) >= input.perAddressLimit) return 'limited' as const
+      yield* sql`INSERT INTO web_passkey_challenges (challenge_hash, session_id, user_handle, host, address, created_at, expires_at)
+        VALUES (${input.challengeHash}, ${input.sessionId}, ${input.userHandle}, ${input.host}, ${input.address}, ${input.createdAt}, ${input.expiresAt})`
+
+      return 'inserted' as const
+    }).pipe(Effect.mapError(storageFailure))
+
+  /** One conditional `UPDATE`: an expired, used, other-host or other-session challenge changes no row and answers null. */
+  const consumePasskeyChallenge = (input: { readonly challengeHash: string; readonly sessionId: string | null; readonly host: string; readonly at: number }) =>
+    sql`UPDATE web_passkey_challenges SET used_at = ${input.at}
+      WHERE challenge_hash = ${input.challengeHash} AND used_at IS NULL AND expires_at > ${input.at} AND host = ${input.host}
+        AND session_id IS ${input.sessionId}
+      RETURNING user_handle`.pipe(
+      Effect.flatMap(getConsumed),
+      Effect.map(rows => rows[0] ?? null),
+      Effect.mapError(storageFailure),
+    )
+
+  const insertPasskey = (input: Omit<PasskeyRow, 'last_used_at'>) =>
+    sql`INSERT INTO web_passkeys (credential_id, user_handle, session_id, rp_id, public_key, counter, backup_eligible, backed_up, created_at)
+      VALUES (${input.credential_id}, ${input.user_handle}, ${input.session_id}, ${input.rp_id}, ${input.public_key}, ${input.counter},
+        ${input.backup_eligible}, ${input.backed_up}, ${input.created_at})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /** One device across origins: walk up the `paired_by` links to its first pairing, then down to every carry. */
+  const deviceTree = (sessionId: string) =>
+    sql`WITH RECURSIVE up(id, paired_by) AS (
+        SELECT id, paired_by FROM web_sessions WHERE id = ${sessionId}
+        UNION SELECT s.id, s.paired_by FROM web_sessions s JOIN up ON s.id = up.paired_by
+      ), down(id) AS (
+        SELECT id FROM up UNION SELECT s.id FROM web_sessions s JOIN down ON s.paired_by = down.id
+      )`
+
+  /** The live passkeys of the device `sessionId` belongs to, across every origin it was carried to. */
+  const devicePasskeys = (sessionId: string) =>
+    sql`${deviceTree(sessionId)} SELECT credential_id, user_handle, session_id, rp_id, public_key, counter, backup_eligible, backed_up, created_at, last_used_at FROM web_passkeys
+      WHERE session_id IN (SELECT id FROM down) AND revoked_at IS NULL`.pipe(Effect.flatMap(getPasskeys), Effect.mapError(storageFailure))
+
+  /** A passkey that still signs in: neither it nor the session that saved it was revoked. */
+  const livePasskey = (credentialId: string): Effect.Effect<PasskeyRow | null, WebFailure> =>
+    sql`SELECT p.credential_id, p.user_handle, p.session_id, p.rp_id, p.public_key, p.counter, p.backup_eligible, p.backed_up, p.created_at, p.last_used_at FROM web_passkeys p
+      JOIN web_sessions s ON s.id = p.session_id
+      WHERE p.credential_id = ${credentialId} AND p.revoked_at IS NULL AND s.revoked_at IS NULL`.pipe(
+      Effect.flatMap(getPasskeys),
+      Effect.map(rows => rows[0] ?? null),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Compare-and-set on the signature counter: two recoveries racing on one reading cannot both move it. */
+  const advancePasskey = (input: {
+    readonly credentialId: string
+    readonly from: number
+    readonly to: number
+    readonly backedUp: boolean
+    readonly at: number
+  }) =>
+    sql`UPDATE web_passkeys SET counter = ${input.to}, backed_up = ${input.backedUp ? 1 : 0}, last_used_at = ${input.at}
+      WHERE credential_id = ${input.credentialId} AND counter = ${input.from} AND revoked_at IS NULL
+      RETURNING credential_id`.pipe(
+      Effect.map(rows => rows.length === 1),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Ends the passkeys of one device and nothing else: its sessions stay signed in. */
+  const removeDevicePasskeys = (input: { readonly sessionId: string; readonly at: number }) =>
+    sql`${deviceTree(input.sessionId)} UPDATE web_passkeys SET revoked_at = ${input.at}
+      WHERE session_id IN (SELECT id FROM down) AND revoked_at IS NULL RETURNING credential_id`.pipe(
+      Effect.map(rows => rows.length),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * A recovery replaces the device's sign-in on this host: the session that saved the passkey (when it was on this host)
+   * and every earlier sign-in carried from it here end now. Ended by expiry, never by revoke, so the passkey stays.
+   */
+  const retireOnHost = (input: { readonly device: string; readonly keep: string; readonly host: string; readonly at: number }) =>
+    sql`WITH RECURSIVE down(id) AS (
+        SELECT id FROM web_sessions WHERE paired_by = ${input.device} AND host = ${input.host} AND id != ${input.keep}
+        UNION SELECT s.id FROM web_sessions s JOIN down ON s.paired_by = down.id
+      ) UPDATE web_sessions SET expires_at = MIN(expires_at, ${input.at})
+      WHERE id IN (SELECT id FROM down) OR (id = ${input.device} AND host = ${input.host})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
   return {
+    removeDevicePasskeys,
+    retireOnHost,
+    insertPasskeyChallenge,
+    consumePasskeyChallenge,
+    insertPasskey,
+    devicePasskeys,
+    livePasskey,
+    advancePasskey,
     insertLogin,
     consumeLogin,
     usedApprovalLogin,
@@ -868,6 +1058,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
     revokeGuests,
     removeGuest,
     removedOnLink,
+    revokeParticipant,
     insertAccessRequest,
     pruneAccessRequests,
     pendingAccessRequests,

@@ -8,8 +8,6 @@ import { settingLabel, withAcronyms } from '@notrecode/web-plugin/settings-form/
  * words and every setting's key and description, and the Modified filter.
  */
 
-export type { SettingsCategory }
-
 /** A section as the list needs it. `plugin` is the plugin whose settings it covers (`''`: none). */
 export interface SettingsSection {
   readonly value: string

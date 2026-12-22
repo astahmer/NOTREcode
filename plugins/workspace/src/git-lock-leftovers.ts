@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
+import { type DoctorFinding, type DoctorReport, installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { Clock, Effect, type FileSystem, Option, type Path, Result } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { workspacesList } from './contracts.ts'
@@ -96,6 +97,23 @@ const scanLocks = Effect.fn('git lock scan')(function* (deps: Deps, criteria: Cr
   return found.flatMap(entry => (Option.isSome(entry) ? [entry.value] : []))
 })
 
+const lockFinding = (entries: ReadonlyArray<LockEntry>): DoctorFinding =>
+  entries.length === 0
+    ? { check: 'git-lock', status: 'ok', summary: 'no stale packed-refs.lock in a known repository', hint: null }
+    : {
+        check: 'git-lock',
+        status: 'warn',
+        summary: `stale ${entries.map(entry => entry.lock).join(', ')}: every jj command in that repository fails until it is gone`,
+        hint: 'Run leftovers.list with the git-lock kind, then leftovers.remove the ids it shows as removable.',
+      }
+
+const withFinding = (report: DoctorReport, finding: DoctorFinding): DoctorReport => {
+  const findings = [...report.findings, finding]
+  const worst = findings.some(each => each.status === 'fail') ? 'fail' : findings.some(each => each.status === 'warn') ? 'warn' : 'ok'
+
+  return { worst, findings }
+}
+
 /**
  * Leftovers of crashed git writers: a repository's `packed-refs.lock` older than two minutes that no process holds
  * (`lsof`). Reap re-reads it and deletes only that file, only while it is still stale and unheld.
@@ -125,5 +143,24 @@ export const gitLockLeftovers = (deps: Deps) => {
   return [
     whenLoaded(contribute(leftoversScan).impl({ name: 'workspace-git-lock', match: { keys: ['git-lock'] }, run: scan })),
     whenLoaded(contribute(leftoversReap).impl({ name: 'workspace-git-lock', match: { keys: ['git-lock'] }, run: reap })),
+    // `notre doctor` names the lock; removing it stays a person-confirmed leftovers.remove.
+    whenLoaded(
+      contribute(installationDoctor).finalize({
+        name: 'git-lock',
+        map: report =>
+          scanLocks(deps, { project: null }).pipe(
+            Effect.map(lockFinding),
+            Effect.catch(() =>
+              Effect.succeed<DoctorFinding>({
+                check: 'git-lock',
+                status: 'skipped',
+                summary: 'the known repositories could not be read',
+                hint: 'Run leftovers.list with the git-lock kind to see the error.',
+              }),
+            ),
+            Effect.map(finding => withFinding(report, finding)),
+          ),
+      }),
+    ),
   ]
 }

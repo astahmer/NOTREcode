@@ -8,9 +8,10 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
-import { type Goal, GoalPhase, goalsBlock, goalsGet, goalsPause, goalsResume, goalsUpdate, goalsWatch } from '../contracts.ts'
+import { type Goal, GoalPhase, GoalVerdict, goalsBlock, goalsGet, goalsPause, goalsResume, goalsUpdate, goalsWatch } from '../contracts.ts'
 
 /**
  * DSH's Ongoing Goal row in the stack above the composer (owner rounds 6 and 10, r10-img6): the goals plugin's slot item
@@ -21,7 +22,7 @@ import { type Goal, GoalPhase, goalsBlock, goalsGet, goalsPause, goalsResume, go
  * proved it done.
  *
  * Every value is an operation's answer: the row follows `goals.watch` for the slot's thread (no polling), the pencil
- * edits the objective in place (`goals.update`, which only a person may do), the trash stops the goal once a person said
+ * edits the objective in place (`goals.update`, which a person or the goal’s own agent may run), the trash stops the goal once a person said
  * yes in the page dialog (`goals.block`: a person reverses it with resume), and pause / resume are `goals.pause` /
  * `goals.resume`. A thread with no goal draws nothing.
  */
@@ -33,6 +34,7 @@ const GoalRowFields = Schema.Struct({
   rounds: Schema.Int,
   maxRounds: Schema.Int,
   reason: Schema.NullOr(Schema.Struct({ code: Schema.String, message: Schema.String })),
+  verdict: Schema.NullOr(GoalVerdict),
 })
 type GoalRowFields = typeof GoalRowFields.Type
 
@@ -49,6 +51,7 @@ const rowOf = (goal: Goal): GoalRowFields => ({
   rounds: goal.rounds,
   maxRounds: goal.maxRounds,
   reason: goal.reason === null ? null : { code: goal.reason.code, message: goal.reason.message },
+  verdict: goal.verdict ?? null,
 })
 
 export const GoalRowMessage = UiSchema.TaggedEnum({
@@ -57,6 +60,8 @@ export const GoalRowMessage = UiSchema.TaggedEnum({
   Watched: { goal: Schema.NullOr(GoalRowFields) },
   /** The fold: open reads the goal's history for its last progress. */
   Folded: {},
+  /** The objective row's `more` / `less`: the clamped objective opens whole in place. */
+  ToggledWhole: {},
   ReadHistory: { last: Schema.NullOr(LastProgress), evidence: Schema.NullOr(Schema.String) },
   Toggled: {},
   /** The pencil: the objective becomes a field; Enter saves, Escape leaves it as it was. */
@@ -127,7 +132,7 @@ export class ToggleGoal extends Command.Service<ToggleGoal>()('goal-row/Toggle',
   )
 }
 
-/** Saves an edited objective (`goals.update`: only a person may edit), and answers with the goal it became. */
+/** Saves an edited objective (`goals.update`: a person or the goal’s own agent), and answers with the goal it became. */
 export class EditGoal extends Command.Service<EditGoal>()('goal-row/Edit', {
   args: { id: Schema.String, objective: Schema.String },
   success: GoalRowMessage,
@@ -182,7 +187,7 @@ export class StopGoal extends Command.Service<StopGoal>()('goal-row/Stop', {
   )
 }
 
-/** A paused or blocked goal resumes (only a person may); an active one pauses; a complete goal has no button. */
+/** A paused or blocked goal resumes; an active one pauses; a complete goal has no button. */
 const actionOf = (goal: GoalRowFields | null): 'pause' | 'resume' | null => {
   if (goal === null) return null
   if (goal.phase === 'active') return 'pause'
@@ -198,14 +203,13 @@ const watchGoal = (threadId: string) =>
   )
 
 const styles = {
-  row: css.class({
-    fontVariantNumeric: 'tabular-nums',
-    '&[data-phase="paused"]': { borderColor: 'warning' },
-    '&[data-phase="blocked"]': { borderColor: 'danger' },
-  }),
-  word: css.class({ '[data-phase="blocked"] &': { color: 'danger-ink' } }),
-  whole: css.class({ margin: 0, color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  row: css.class({ fontVariantNumeric: 'tabular-nums' }),
+  word: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
   objective: css.class({ flex: 1, color: 'fg-muted' }),
+  objectiveText: css.class({ minWidth: 0, flex: 1, color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  clamped: css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } }),
+  judgeLabel: css.class({ flex: 'none', color: 'fg' }),
+  judgeDetail: css.class({ flex: 1, minWidth: 0, color: 'fg-muted' }),
   error: css.class({ flex: 'none', maxWidth: '40%', color: 'danger-ink', fontSize: 'xs' }),
   // `auto`: the rounds and actions keep the right edge when the objective unfolds onto a line of its own.
   rounds: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs' }),
@@ -229,6 +233,7 @@ const styles = {
     alignSelf: 'center',
     alignItems: 'center',
     gap: 0.25,
+    marginLeft: 'auto',
     // A phone's three 44 px targets leave the objective nothing to say: it keeps the one action a person reaches for
     // on the go, and edit and stop stay on a wide screen (owner 2026-12-19: the objective was cut to one letter).
     phone: { '& [data-goal-action="edit"], & [data-goal-action="stop"]': { display: 'none' } },
@@ -254,6 +259,15 @@ const styles = {
 
 const words = { active: 'Ongoing Goal', paused: 'Goal paused', blocked: 'Goal blocked', complete: 'Goal done' } satisfies Record<GoalPhase, string>
 
+const phaseDots = {
+  active: statusDot.accent,
+  paused: statusDot.warning,
+  blocked: statusDot.danger,
+  complete: statusDot.success,
+} satisfies Record<GoalPhase, string>
+
+const verdictDots = { met: statusDot.success, unmet: statusDot.warning, unknown: statusDot.unknown } satisfies Record<GoalVerdict['status'], string>
+
 const Model = Schema.Struct({
   threadId: Schema.String,
   goal: Schema.NullOr(GoalRowFields),
@@ -262,6 +276,8 @@ const Model = Schema.Struct({
   /** The objective being edited, or null while the row reads. */
   draft: Schema.NullOr(Schema.String),
   open: Schema.Boolean,
+  /** The expanded objective is shown whole instead of clamped to two lines. */
+  whole: Schema.Boolean,
   /** The goal's newest event, read when the row opens and again on each change while it stays open. */
   last: Schema.NullOr(LastProgress),
   evidence: Schema.NullOr(Schema.String),
@@ -270,7 +286,8 @@ const Model = Schema.Struct({
 const Def = Html.component({ name: 'GoalRow', model: Model, message: GoalRowMessage, events: IslandEvents })
 
 export const GoalRowNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', goal: null, busy: false, error: '', draft: null, open: false, last: null, evidence: null }).run(StartGoalRow.make()),
+  init: $ =>
+    $.set({ threadId: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(StartGoalRow.make()),
   subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('goal', model.threadId, watchGoal)],
   update: {
     Started: ($, { threadId }) => $.evolve({ threadId }),
@@ -283,6 +300,7 @@ export const GoalRowNoDeps = Def.make({
       if ($.model.open || goal === null) return $.evolve({ open: false })
       return $.evolve({ open: true }).run(ReadGoalHistory.make({ id: goal.id }))
     },
+    ToggledWhole: $ => $.evolve({ whole: !$.model.whole }),
     ReadHistory: ($, { last, evidence }) => $.evolve({ last, evidence }),
     Toggled: $ => {
       const goal = $.model.goal
@@ -326,12 +344,13 @@ export const GoalRowNoDeps = Def.make({
         .on('click', options.message)
         .children(h.span.class(options.icon).attr('aria-hidden', 'true'))
     const bodyId = `goal-row-body-${goal.id}`
-    const stopped = goal.reason === null ? null : `${goal.reason.code}: ${spoken(goal.reason.message)}`
     const last = model.last === null ? null : `${spoken(model.last.detail === '' ? model.last.kind : model.last.detail)} · ${model.last.age}`
-    // The event that stopped a goal is its last progress: the row says it once, there, with its age.
-    const lastRepeatsStop = last !== null && goal.reason !== null && last.includes(spoken(goal.reason.message))
+    const age = model.last?.age ?? ''
+    // A stopped goal says once who stopped it (or why) and when; an active one shows its last progress.
+    const progress = goal.reason === null ? last : `${spoken(goal.reason.message)}${age === '' ? '' : ` · ${age}`}`
+    const judgeReason = goal.verdict === null ? '' : spoken(goal.verdict.residual.replace(/^judge:\s*/u, ''))
     return h.div
-      .class(classes(stackCard, stackRow.card, styles.row))
+      .class(classes(stackCard, stackBanner.card, styles.row))
       .attr('data-goal-row', goal.id)
       .attr('data-phase', goal.phase)
       .children(
@@ -345,7 +364,10 @@ export const GoalRowNoDeps = Def.make({
             .attr('aria-label', model.open ? 'Fold the goal' : 'Unfold the goal')
             .on('click', GoalRowMessage.Folded())
             .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-          h.span.class(classes(stackRow.word, styles.word)).children(words[goal.phase]),
+          h.span
+            .class(classes(stackRow.word, styles.word))
+            .attr('data-banner-title', '')
+            .children(words[goal.phase], h.span.class(phaseDots[goal.phase]).attr('data-goal-dot', '').attr('aria-hidden', 'true')),
           model.draft === null
             ? h.span
                 .class(classes(stackText, styles.objective))
@@ -377,39 +399,79 @@ export const GoalRowNoDeps = Def.make({
               .attrs(stackReadable(model.error))
               .children(model.error),
           h.span.class(styles.rounds).attr('data-goal-part', 'rounds').children(`${goal.rounds}/${goal.maxRounds}`),
-          h.span.class(classes(styles.actions, phoneTargets)).children(
-            editable &&
-              (model.draft === null
-                ? button({ part: 'edit', label: 'Edit the objective', icon: stackIcons.pencil, message: GoalRowMessage.StartedEdit() })
-                : button({ part: 'save', label: 'Save the objective', icon: stackIcons.check, message: GoalRowMessage.Saved() })),
-            editable &&
-              goal.phase !== 'blocked' &&
-              button({ part: 'stop', label: 'Stop the goal', icon: stackIcons.trash, message: GoalRowMessage.PressedStop() }),
-            action !== null &&
-              h.button
-                .attr('type', 'button')
-                .class(styles.action)
-                .attr('data-goal-action', action)
-                .attr('data-tip', `${action === 'pause' ? 'Pause' : 'Resume'} the goal`)
-                .attr('disabled', model.busy ? '' : undefined)
-                .on('click', GoalRowMessage.Toggled())
-                .children(
-                  h.span.class(action === 'pause' ? stackIcons.pause : stackIcons.play).attr('aria-hidden', 'true'),
-                  h.span.class(srOnly).children(action === 'pause' ? 'Pause goal' : 'Resume goal'),
-                ),
-          ),
         ),
         model.open &&
           h.div
-            .class(stackRow.body)
+            .class(stackBanner.rows)
             .attr('id', bodyId)
             .attr('data-goal-part', 'body')
             .children(
-              h.p.class(styles.whole).attr('data-goal-part', 'whole').children(goal.objective),
-              h.p.class(stackRow.note).attr('data-goal-part', 'round').children(`Round ${goal.rounds} of ${goal.maxRounds}`),
-              last !== null && h.p.class(stackRow.note).attr('data-goal-part', 'last').children(last),
-              stopped !== null && !lastRepeatsStop && h.p.class(styles.whole).attr('data-goal-part', 'stopped').children(stopped),
-              model.evidence !== null && h.p.class(styles.whole).attr('data-goal-part', 'evidence').children(model.evidence),
+              h.div
+                .class(stackBanner.row)
+                .attr('data-goal-part', 'objective-row')
+                .children(
+                  h.span
+                    .class(classes(styles.objectiveText, !model.whole && styles.clamped))
+                    .attr('data-goal-part', 'whole')
+                    .attr('data-clamped', model.whole ? undefined : '')
+                    .children(goal.objective),
+                  (goal.objective.length > 60 || goal.objective.includes('\n')) &&
+                    h.button
+                      .attr('type', 'button')
+                      .class(classes(stackBanner.action, phoneTargets))
+                      .attr('data-goal-part', 'more')
+                      .attr('aria-expanded', model.whole ? 'true' : 'false')
+                      .on('click', GoalRowMessage.ToggledWhole())
+                      .children(model.whole ? 'less' : 'more'),
+                ),
+              goal.verdict !== null &&
+                h.div
+                  .class(stackBanner.row)
+                  .attr('data-goal-part', 'judge')
+                  .children(
+                    h.span.class(verdictDots[goal.verdict.status]).attr('aria-hidden', 'true'),
+                    h.span.class(styles.judgeLabel).children('Judge'),
+                    h.span.class(classes(styles.judgeDetail, stackText)).attr('data-tip', judgeReason).attr('data-tip-when', 'cut').children(judgeReason),
+                    h.span.class(stackBanner.meta).attr('data-goal-part', 'judge-status').children(goal.verdict.status),
+                  ),
+              progress !== null &&
+                h.div
+                  .class(stackBanner.row)
+                  .attr('data-goal-part', 'last')
+                  .children(h.span.class(classes(stackBanner.title, stackText)).attr('data-tip', progress).attr('data-tip-when', 'cut').children(progress)),
+              model.evidence !== null &&
+                h.div
+                  .class(stackBanner.row)
+                  .attr('data-goal-part', 'evidence')
+                  .children(
+                    h.span.class(classes(stackBanner.title, stackText)).attr('data-tip', model.evidence).attr('data-tip-when', 'cut').children(model.evidence),
+                  ),
+              h.div
+                .class(stackBanner.row)
+                .attr('data-goal-part', 'actions')
+                .children(
+                  h.span.class(classes(styles.actions, phoneTargets)).children(
+                    editable &&
+                      (model.draft === null
+                        ? button({ part: 'edit', label: 'Edit the objective', icon: stackIcons.pencil, message: GoalRowMessage.StartedEdit() })
+                        : button({ part: 'save', label: 'Save the objective', icon: stackIcons.check, message: GoalRowMessage.Saved() })),
+                    editable &&
+                      goal.phase !== 'blocked' &&
+                      button({ part: 'stop', label: 'Stop the goal', icon: stackIcons.trash, message: GoalRowMessage.PressedStop() }),
+                    action !== null &&
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.action)
+                        .attr('data-goal-action', action)
+                        .attr('data-tip', `${action === 'pause' ? 'Pause' : 'Resume'} the goal`)
+                        .attr('disabled', model.busy ? '' : undefined)
+                        .on('click', GoalRowMessage.Toggled())
+                        .children(
+                          h.span.class(action === 'pause' ? stackIcons.pause : stackIcons.play).attr('aria-hidden', 'true'),
+                          h.span.class(srOnly).children(action === 'pause' ? 'Pause goal' : 'Resume goal'),
+                        ),
+                  ),
+                ),
             ),
       )
   },

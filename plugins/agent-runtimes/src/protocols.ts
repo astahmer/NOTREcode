@@ -28,6 +28,7 @@ import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
 import { cliActivity, codexToolViews } from './tool-views.ts'
 
 export { antigravityProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
@@ -381,10 +382,12 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       }
       const block = decodedBlock.value
       if (block.type !== 'tool_result' || launched) continue
+      const output = claudeToolOutput(block.content)
+      const stopped = typeof block.content === 'string' && block.content.includes('stopped while running')
       const result: Extract<ExternalEvent, { readonly _tag: 'ToolResult' }> = {
         _tag: 'ToolResult',
         callId: block.tool_use_id,
-        output: claudeToolOutput(block.content),
+        output: stopped && typeof output === 'object' && output !== null && !Array.isArray(output) ? { ...output, status: 'interrupted' } : output,
         isError: block.is_error ?? false,
       }
       events.push(parent === null ? result : { _tag: 'Subagent', parent, activity: result })
@@ -799,8 +802,7 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
       if (question.question.trim() === '') continue
       const answer = answers[answerIndex]
       answerIndex += 1
-      answersByQuestion[question.question] =
-        answer === undefined ? '' : [...answer.selected, ...(answer.custom === null || answer.custom === '' ? [] : [answer.custom])].join(', ')
+      answersByQuestion[question.question] = answer === undefined ? '' : [...cliAnswerWords(answer)].join(', ')
     }
     const decodedInput = decodeJsonRecord(asked.input)
     const base: { [key: string]: Schema.Json } = Option.isSome(decodedInput) ? { ...decodedInput.value } : {}

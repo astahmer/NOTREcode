@@ -1,0 +1,13 @@
+// The landing store in local workerd (`wrangler dev`, the system test): one Worker, one SQLite-backed Durable Object per
+// queue. The deploy is alchemy.run.ts (README.md › Deploy); keep the two in step. The token is a secret, never here.
+{
+  "name": "notrecode-landing-store",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "STORE", "class_name": "LandingStoreObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LandingStoreObject"] }],
+  "observability": { "enabled": true },
+}

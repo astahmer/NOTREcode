@@ -9,6 +9,9 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/shard-reserve.XXXXXX"); trap 'if [ "${STUB_DEBUG:
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 unset FAKE_HOST
+# A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):
+# this fake fleet starts from none of them.
+unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
 mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/wsl-box@wsl-box" "$S/hosts/me@build-box"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_CHUNK_SECONDS=20 PATH=$S/bin:$PATH
 
@@ -24,7 +27,8 @@ cat >"$S/bin/ssh" <<'EOF'
 while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
-case "$*" in *loadavg*) echo "$(cat "$home/load") 8000"; exit 0 ;; esac
+case "$*" in *loadavg*) [ -f "$home/free-after" ] && { n=$(($(cat "$home/free-after") - 1)); echo $n >"$home/free-after"; [ $n -le 0 ] && echo 0 >"$home/landing"; }
+  echo "$(cat "$home/load") 8000 0 $(cat "$home/landing" 2>/dev/null || echo 0)"; exit 0 ;; esac
 cmd=$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
 cd "$home" && FAKE_HOST=$(cat "$home/name" 2>/dev/null || basename "$home") PATH=$FAKE_ROOT/bin:$PATH bash -c "pnpm() { \"\$FAKE_ROOT/bin/pnpm\" \"\$@\"; }; $cmd"
 EOF
@@ -71,5 +75,49 @@ check "one shard host unreachable, still complete: exit 0, every file ran once" 
 check "the reserve lander took its share, and the note says why" 'grep -q "^local " "$S/calls" && grep -q "me reserve taken" "$out/shards.note"'
 out=$S/run2; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "enough capacity elsewhere: the reserve runs nothing" '[ "$rc" = 0 ] && ! grep -q "^local " "$S/calls" && grep -q "me reserve;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+# A host the fleet file caps at one worker (emi, 2026-12-22: crashed three times under load) runs one, never two:
+# before, it was skipped as under two workers and the low-capacity fallback took it back at 2w.
+mv "$S/wsl-box.load" "$S/hosts/wsl-box@wsl-box/load"
+printf 'emi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+out=$S/run3; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "a one-worker host runs at 1w, never taken back at 2w" '[ "$rc" = 0 ] && grep -q " emi 1w " "$out/shards.note" && ! grep -q "emi 2w\|emi taken back" "$out/shards.note"'
+# A host gating its own landing is no shard for another lander's gate (2026-12-22: m1's shards on cachyos while cachyos
+# gated 2898+2899 put its floor at 218 s), not even when the rest of the fleet is under the minimum capacity.
+printf 'emi wsl-box@wsl-box 2222 16 2 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+echo 1 >"$S/hosts/me@build-box/landing"
+out=$S/run4; : >"$S/calls"; SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "a host running its own gate gets no files, and the note says landing" '[ "$rc" = 0 ] && ! grep -q "^build-box " "$S/calls" && grep -q "build-box left alone (landing, " "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+out=$S/run5; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "under the minimum capacity the landing host is left alone, the run goes smaller" '[ "$rc" = 0 ] && ! grep -q "^build-box " "$S/calls" && grep -q "build-box left alone (landing, 2w left)" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+# No other host at all: the run waits for that gate to end (bounded), never fails at once and never hangs.
+printf 'build-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+echo 3 >"$S/hosts/me@build-box/free-after"
+out=$S/run6; : >"$S/calls"; SHARD_LANDING_POLL=1 SHARD_LANDING_WAIT=20 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
+check "the only host landing: the run waits for its gate, then runs there" '[ "$rc" = 0 ] && grep -q "build-box left alone (landing, 0w left)" "$out/shards.note" && grep -q "build-box free after [0-9]*s at 2w" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 6 ]'
+rm -f "$S/hosts/me@build-box/free-after"; echo 1 >"$S/hosts/me@build-box/landing"
+out=$S/run7; : >"$S/calls"; start=$(date +%s)
+SHARD_LANDING_POLL=1 SHARD_LANDING_WAIT=3 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?; took=$(($(date +%s) - start))
+check "a gate that outlasts the wait: rc 75 (host failure, no red) after the bound, note says it waited" '[ "$rc" = 75 ] && [ "$took" -ge 3 ] && [ "$took" -lt 15 ] && grep -q "waited [0-9]*s for a landing gate to end" "$out/shards.note" && [ ! -s "$S/calls" ]'
+
+# main-check's record (2026-12-22): a fresh record waits for idle hosts; a stale or unknown one takes the reserve even
+# while it lands, at 2 workers, or at its most when 2 cannot finish. Eight 30 s files: emi alone needs 240 s, emi with
+# the reserve at 2w 90 s, at 4w 60 s. The reserve `me` gates its own landing (a live pid in its land lock).
+printf 'me local 22 10 4 1.0\nemi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+export FAKE_FILES="g1.test.ts g2.test.ts g3.test.ts g4.test.ts g5.test.ts g6.test.ts g7.test.ts g8.test.ts"
+node -e 'const files={};for(const f of process.argv[1].split(" "))files[f]={duration:30000};process.stdout.write(JSON.stringify({version:1,projects:{unit:{files}}}))' "$FAKE_FILES" >"$S/results.json"
+mkdir -p "$S/land-lock" && echo $$ >"$S/land-lock/pid"
+record() { out=$S/$1; shift; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=1 SHARD_LAND_LOCK=$S/land-lock env "$@" node "$SU" "$S/tree" "$out" --record $RECORD_AGE >/dev/null 2>&1; rc=$?; }
+echo 1 >"$S/hosts/wsl-box@wsl-box/landing"
+RECORD_AGE="--record-age 600" record rec6 SHARD_TIMEOUT=100
+check "fresh record, every host landing: not started (69), the reserve untouched" '[ "$rc" = 69 ] && ! grep -q "^local " "$S/calls" && grep -q "not started: record 10m old, landing hosts kept out" "$out/shards.note"'
+echo 0 >"$S/hosts/wsl-box@wsl-box/landing"
+RECORD_AGE="--record-age 600" record rec7 SHARD_TIMEOUT=100
+check "fresh record, emi answers but cannot finish: not started (69), the landing reserve untouched" '[ "$rc" = 69 ] && ! grep -q "^local " "$S/calls" && grep -q "emi 1w ~4m00s over SHARD_TIMEOUT" "$out/shards.note"'
+RECORD_AGE="--record-age 7200" record rec8 SHARD_TIMEOUT=100
+check "stale record, the reserve landing, emi unfit: the reserve runs at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 120m old: me taken while landing, 2w" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" = 8 ]'
+RECORD_AGE="--record-age 7200" record rec9 SHARD_TIMEOUT=70
+check "stale record, 2w cannot finish: the reserve runs at 4w" '[ "$rc" = 0 ] && grep -q "me taken while landing, 4w" "$out/shards.note" && grep -q "^me 4 " "$out/hosts.active"'
+RECORD_AGE="" record rec10 SHARD_TIMEOUT=100
+check "no record age: taken as old, the reserve runs, and the note says so" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record age unknown, taken as old: me taken while landing, 2w" "$out/shards.note"'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

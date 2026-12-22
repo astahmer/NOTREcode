@@ -1,5 +1,5 @@
 import { Console, Effect } from 'effect'
-import { jsonByteSize } from '../../../plugins/observability/src/json-size.ts'
+import { jsonByteSize } from '../../../plugins/tracing/src/json-size.ts'
 
 /**
  * What sizing one traced answer costs: `output.bytes` is measured on every operation answer, and a thread page of

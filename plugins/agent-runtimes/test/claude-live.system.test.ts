@@ -450,7 +450,9 @@ const steered = (input: { readonly capture: string; readonly prompt: string; rea
             Effect.timeout('20 seconds'),
           )
 
-        return { steer, settled, text: textOf(yield* messagesOf(thread.id)) }
+        const messages = yield* messagesOf(thread.id)
+
+        return { steer, settled, text: textOf(messages), results: messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolResult')) }
       }),
     )
 
@@ -499,6 +501,7 @@ describe('steering a warm Claude Code turn', () => {
       assert.strictEqual(outcome.steer.delivered, 'next-step')
       assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
       assert.include(outcome.text, 'after the interrupt')
+      assert.include(JSON.stringify(outcome.results), '"status":"interrupted"', 'the cut tool is reported interrupted, not failed')
       assert.lengthOf(outcome.spawns, 1)
     }),
   )

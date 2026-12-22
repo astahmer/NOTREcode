@@ -52,6 +52,8 @@ describe('web: the goal row', () => {
             yield* seeText(page, row, '4/5')
             yield* seeAttached(page, '[data-goal-action="resume"]')
             yield* shoot('01-paused')
+            yield* Effect.promise(() => page.locator('[data-goal-action="fold"]').click())
+            yield* seeAttached(page, '[data-goal-part="body"]')
 
             // The pencil edits the objective in place; Enter saves it through goals.update.
             yield* Effect.promise(() => page.locator('[data-goal-action="edit"]').click())

@@ -20,7 +20,7 @@ const snapshot = (name: string, seen: Seen) =>
 /** No thread is open here, so the frame is settled once the runtime answered: nothing else fills the status line. */
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const screenOpen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'usage' && settled(seen)
-const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('anthropic/claude-sonnet')
+const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('claude-sonnet')
 /** The screen's rows in one grouping: the title reads `Usage · by <grouping> · <rows>`, which is what a regroup changes first. */
 const groupedBy = (by: string) => (seen: Seen) => screenOpen(seen) && seen.text.includes(`Usage · by ${by} ·`)
 const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResult' && seen.text.includes(text) && settled(seen)
@@ -91,9 +91,9 @@ describe('the usage screen', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the usage rows')
         assert.include(opened.text, 'Usage · by model · 2', 'the title names the row count and the grouping it counts')
-        assert.include(opened.text, '› anthropic/claude-sonnet', 'the report starts with its first model')
+        assert.include(opened.text, '› claude-sonnet', 'the report starts with its first model')
         assert.include(opened.text, '2 calls · 48.0k in · 3.2k out · $1.8500')
-        assert.include(opened.text, 'openai/gpt-5')
+        assert.include(opened.text, 'gpt-5')
         assert.include(opened.text, '1 call · 9.0k in · 900 out · $0.2400 · est.', 'an estimate says so')
         assert.include(opened.text, '[g] Group by  [t] Details  [esc] close', 'the footer names the key that regroups and the one that widens')
         yield* snapshot('usage', opened)
@@ -143,15 +143,15 @@ describe('the usage screen', () => {
         yield* term.type('g')
         const wrapped = yield* frameMatching(frames, groupedBy('model'), 'the cycle wrapping back to model')
         assert.include(wrapped.text, 'Usage · by model · 2')
-        assert.include(wrapped.text, '› anthropic/claude-sonnet')
+        assert.include(wrapped.text, '› claude-sonnet')
 
         // `t` reads the same report wide: the cache hit is a share of the prompt, and only fits there.
         yield* term.type('t')
         const details = yield* frameMatching(frames, seen => shows(seen, 'by model · 2 models'), 'the wide report')
         assert.include(details.text, 'by model · 2 models · 3 calls · $2.0900')
         // The wide view wraps at 80 columns, so a line is asserted up to its wrap: the cache hit is what this view adds.
-        assert.include(details.text, 'anthropic/claude-sonnet · 2 calls · 48.0k in · 3.2k out · 83% cached')
-        assert.include(details.text, 'openai/gpt-5 · 1 call · 9.0k in · 900 out · 0% cached · $0.2400 · 1')
+        assert.include(details.text, 'claude-sonnet · 2 calls · 48.0k in · 3.2k out · 83% cached')
+        assert.include(details.text, 'gpt-5 · 1 call · 9.0k in · 900 out · 0% cached · $0.2400 · 1')
         yield* snapshot('usage-details', details)
 
         // Esc goes back to the screen (which reloads its rows), Esc again closes it, then ctrl+q quits.

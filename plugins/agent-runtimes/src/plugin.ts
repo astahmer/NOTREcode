@@ -1,6 +1,6 @@
 import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop'
+import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
@@ -324,6 +324,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             })
             .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
           const progress = yield* reservation.value.expect(message.id)
+          // A long paste steered in reads as its text, as in a turn's prompt (`ExternalThreadHistory.withTexts`).
+          const [read] = yield* ExternalThreadHistory.withTexts([message], (id, maxChars) =>
+            kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }),
+          )
           const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
           const pictures = message.parts.filter(
             (part): part is Extract<MessagePart, { readonly _tag: 'AttachmentRef' }> =>
@@ -348,7 +352,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : []
           yield* input.warm.write(
             ClaudeSessions.steerInput({
-              text: ExternalThreadHistory.steerLine(message, handed && protocol.images === true),
+              text: ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true),
               images,
               uuid: message.id,
               mode: input.mode,
@@ -736,6 +740,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
         auth: definition.auth ?? 'cli',
+        requiresAccountPlugin: definition.requiresAccountPlugin === true,
         // Only a remote turn runs it: a local CLI starts in the workspace it already installed its dependencies in.
         remoteSetup: definition.remoteSetup,
         /** Four hours: a worker turn survives a long build, and a lost worker still leaves a limit that ends it. */
@@ -808,10 +813,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const followUp = (input: { readonly threadId: string; readonly through: number }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const messages = yield* ExternalThreadHistory.newest({
-            threadId: input.threadId,
-            enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: input.through }),
-          })
+          const messages = yield* liveGoalRounds(
+            yield* ExternalThreadHistory.newest({
+              threadId: input.threadId,
+              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: input.through }),
+            }),
+          )
           const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
           const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
           // Only input that arrived while the turn ran, before its last answer: a message posted after it settled belongs
@@ -830,10 +837,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn)) return false
           if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id }))) return false
-          const messages = yield* ExternalThreadHistory.newest({
-            threadId: latest.threadId,
-            enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
-          })
+          const messages = yield* liveGoalRounds(
+            yield* ExternalThreadHistory.newest({
+              threadId: latest.threadId,
+              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
+            }),
+          )
           // Input another agent answered since was read there: restarting this one on it replayed a thread that moved on (2026-12-20).
           const after = Math.max(
             ExternalThreadHistory.lastOwnSeq(messages, definition.id),
@@ -940,19 +949,21 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const running = superseded ? null : active
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
-              const posted = input.message === undefined ? {} : yield* post(input.message)
-              if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
+              const joins = running !== null
+              const posted = input.message === undefined || (joins && input.message.postWhenJoined === false) ? {} : yield* post(input.message)
+              if (joins) return { _tag: 'Joined' as const, ...running, posted }
               const resumes = definition.resume !== false
               // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
               // reads the whole thread. Otherwise the newest messages settle the frontier; the session and its spend are
               // found by their markers, which on a long thread can sit thousands of messages back or not at all.
-              const messages =
+              const read =
                 input.freshSession === true || input.retry === true
                   ? yield* ExternalThreadHistory.messages(thread.id)
                   : yield* ExternalThreadHistory.newest({
                       threadId: thread.id,
                       enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
                     })
+              const messages = yield* liveGoalRounds(read)
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
               // A fresh session or a retry asked for with nothing pending sends the latest input again: the reviewed way out

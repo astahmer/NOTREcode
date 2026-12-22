@@ -1,5 +1,10 @@
 $ notre config search port
 KEY                                       VALUE                  SOURCE
+agent-runtimes.mcpGatewayTransport        (plugin default)       default
+  With mcpGateway: how a Claude Code turn reaches it. `stdio` spawns `notre mcp
+  serve` beside each session; `http` hands the session the running serve's own
+  `/mcp`, so no process per session, and falls back to stdio when no serve
+  recorded an address. Codex and OpenCode stay on stdio. Default stdio.
 chat-bridge.transport                     gateway                default
   How this server hears Discord: `gateway` holds Discord’s Gateway connection
   itself; `relay` dials out to the Cloudflare chat-bridge Worker
@@ -124,9 +129,6 @@ delegation.stalledMinutes                 (plugin default)       default
   After how many minutes a child with no live run and nothing due to wake it is
   reported to its coordinator as stalled, and the coordinator woken. Default 30;
   0 turns it off.
-discovery.peerTimeoutMillis               (plugin default)       default
-  How long one peer answer may take before that source is reported as timed out.
-  Default 5000.
 dsh-compat.enabled                        false                  default
   Load the dsh-compat plugin. DSH/Cordis plugin compatibility: inspect, import
   (isolated, tools as operations), sync from upstream, and map DSH profiles.
@@ -135,6 +137,9 @@ external-hooks.hooks                      (plugin default)       default
   Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack
   lands here). Like every file outside `<home>/hooks.json`, each waits for
   hooks.approve.
+federation-discovery.peerTimeoutMillis    (plugin default)       default
+  How long one peer answer may take before that source is reported as timed out.
+  Default 5000.
 federation.publicUrl                      http://127.0.0.1:7340  installation
   The URL peers reach this installation at; derived from server.host and
   server.port when unset.
@@ -149,6 +154,10 @@ memory.redactLiterals                     (plugin default)       default
 project-checks.afterTurn                  (plugin default)       default
   off (default), report (run when a turn stops) or verify (also keep a failing
   turn going once).
+runs.hungCallMinutes                      (plugin default)       default
+  Fail a running run as stalled (reason starting with `stalled:` and naming the
+  call) when one of its tool calls got no result and it reported nothing else
+  for this many minutes, so its coordinator learns. Default 30; 0 turns it off.
 server.restartReadyMs                     120000                 default
   How long `notre serve` waits for the next server of a takeover before it
   reports that the old one keeps serving, in milliseconds.
@@ -159,9 +168,9 @@ thread-notify.enabled                     true                   default
   Load the thread-notify plugin. A thread an agent creates or asks to watch
   reports each finished turn back to the creating thread: status and a bounded
   answer.
-threads.settleAfterHours                  24                     default
+threads.settleAfterHours                  6                      default
   Hours without a write before a thread counts as settled: the thread list draws
-  it under Done, and `threads.housekeeping` reports it. Default 24.
+  it under Done, and `threads.housekeeping` reports it. Default 6.
 tracing.enabled                           false                  default
   Load the tracing plugin. One span per operation call, kept in a local trace
   store (traces.list, traces.get, runs.inspect) and optionally exported to an
@@ -171,12 +180,5 @@ tracing.otlp                              (plugin default)       default
   an endpoint is set.
 usage.enabled                             true                   default
   Load the usage plugin. usage.record and usage.report over SQLite.
-watchtower.weekly                         (plugin default)       default
-  The weekly run kind (`watchtower.weekly`): when it skips because a scan is
-  fresh, and where it writes the report.
-web-auth.allowInsecureOrigins             (plugin default)       default
-  Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway:
-  loopback and tailnet origins need no entry. The page shows a warning bar for
-  such an origin, since the session token then travels in the clear.
-52 settings found
+54 settings found
 

@@ -17,6 +17,7 @@ const fileLine = (mark: string, file: string, tail: string) =>
 const gateLog = [
   fileLine('✓', 'tooling/x/test/a.test.ts', '2 tests'),
   fileLine('❯', 'tooling/x/test/b.test.ts', '1 test | 1 failed'),
+  `${esc}[31m⎯⎯⎯⎯⎯⎯${esc}[39m${esc}[1m${esc}[41m Failed Tests 1 ${esc}[49m${esc}[22m${esc}[31m⎯⎯⎯⎯⎯⎯⎯${esc}[39m`,
   `${esc}[41m${esc}[1m FAIL ${esc}[22m${esc}[49m ${esc}[30m${esc}[42m unit ${esc}[49m${esc}[39m tooling/x/test/b.test.ts${esc}[2m > ${esc}[22mb${esc}[2m > ${esc}[22mstill red`,
   `${esc}[2m Test Files ${esc}[22m 1 failed | 1 passed (2)`,
   '',

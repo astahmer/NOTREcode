@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
-import { healthDismiss, healthList } from '@notrecode/observability/health'
+import { healthDismiss, healthList } from '@notrecode/health/contracts'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { SceneFixtureEntry } from '@notrecode/web-testing/scenes/contracts'
 

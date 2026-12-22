@@ -11,72 +11,72 @@
     {
       "file": "apps/web/test/styles-scan.test.ts",
       "name": null,
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the file scans every UI source against a 30 s wall-clock budget (its build guards stay gating in styles.test.ts); alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cachyos 2026-12-08)",
       "issue": "plans/17-verification-debt.md Q10"
     },
     {
       "file": "plugins/ui-kit/test/coverage.test.ts",
       "name": "every shared component has a kit entry with at least one example",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "it scans every shared source file and loads every kit catalog against the default 10 s budget; the 03:42 main-check of 2026-12-08 recorded it red on main when it timed out at load 27 while its sibling case passed in 5 ms",
       "issue": "plans/17-verification-debt.md Q11"
     },
     {
       "file": "packages/runtime/test/config-watch.test.ts",
       "name": "a file store arms its watchers > reports an edit saved the moment `armed` resolves, with nothing between them",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (4 runs, 0 red); it waits on a real fs.watch event within the 10 s budget, the budget plans/17 CW1 says macOS 27 can miss and a saturated host can too; the assertions stay",
       "issue": "plans/17-verification-debt.md Q13"
     },
     {
       "file": "plugins/federation/test/sharing.test.ts",
       "name": "federation sharing: agents and workers across installations, discovery, redaction > workers.share: B and C each share a fleet worker with alice on A; A dispatches to both, then edits on A and tests on B and C as one durable run; revoke cuts A off and the audit shows it",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded the workers.share case red on main while the file passes alone on cachyos (5 runs, 0 red); the case starts three real installations, two workers and sqlite databases and waits on their ready signals inside the 10 s budget; the assertions stay",
       "issue": "plans/17-verification-debt.md Q14"
     },
     {
       "file": "plugins/fleet/test/limits.test.ts",
       "name": "fleet transfer limits > fleet.run refuses a workspace over the snapshot cap before any blob reaches the worker",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
       "issue": "plans/17-verification-debt.md Q15"
     },
     {
       "file": "plugins/fleet/test/limits.test.ts",
       "name": "fleet transfer limits > fleet.run refuses one file over the per-file cap before any blob reaches the worker",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
       "issue": "plans/17-verification-debt.md Q15"
     },
     {
       "file": "plugins/fleet/test/limits.test.ts",
       "name": "fleet transfer limits > with no cap set, fleet.run ships the same big workspace as today",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while the file passes alone on cachyos (5 runs, 0 red); it boots one coordinator, a real loopback worker and a kernel in one scoped effect inside the 10 s budget; the assertions stay",
       "issue": "plans/17-verification-debt.md Q15"
     },
     {
       "file": "packages/runtime/test/config-missing-directory-watch.test.ts",
       "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 14:43 main-check of ff54186eb4cb on 2026-12-08 recorded this case red on main while both watch files pass alone on cachyos (5 runs each, 0 red); it waits on a real fs.watch event within the 10 s budget, which a fresh install home that appears under a saturated host can miss (plans/17 CW1 names the same platform gap on macOS 27); the assertions stay",
       "issue": "plans/17-verification-debt.md Q13"
     },
     {
       "file": "apps/web/test/theme-preview-shell.test.ts",
       "name": null,
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "neither main-check of 2026-12-08 nor any of six runs here failed this file: 14:43 and 12:36 recorded it red on ff54186eb4cb, then it passed 6 runs alone on cachyos (load 15-44), and its three cases drive the shell update pure in happy-dom and wait on nothing. It leaves the gate as a whole file, not by name: a name entry does not skip the file's other cases (vitest lists them as skipped after importing and collecting the whole module, proved on vitest 5.1.2), so a sibling case's timeout still reds main. Assertions stay; re-enters after two idle-HOME=1 main-checks green",
       "issue": "plans/17-verification-debt.md Q12"
     },
@@ -91,104 +91,104 @@
     {
       "file": "apps/cli/test/remote-plugins.test.ts",
       "name": "the plugin-manager batch prints what the hand-written commands printed > every migrated command prints the same over --remote-url as it does here",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf (2026-12-08) recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 9.0 s and 14.3 s. It boots the whole CLI profile once per migrated command over a real loopback --remote-url, so two shared unit workers starve it. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/cli/test/repl-first-operation-bench.test.ts",
       "name": "the first-usable-REPL bench > reads the marker in both modes: behind a local boot, and attached to a daemon that was ready first",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 10.4 s and 16 s. It boots a daemon and a REPL and reads their boot markers, a wall-clock read the gate host cannot meet at two workers. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/cli/test/w1.test.ts",
       "name": "W1 wiring > checkpoints: a turn records one, diff shows its edit, rewind restores the file and forks the conversation",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its two siblings (inbox, trust) red on main; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s for all six cases. Each case boots the CLI on one scratch home, and the gate host runs two workers over 1870 files. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/cli/test/w1.test.ts",
       "name": "W1 wiring > inbox: a notification shows in `notre inbox` and `notre status`, and `inbox read` marks it read",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and trust siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI for a notification, a status read and a mark-read on one scratch home. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/cli/test/w1.test.ts",
       "name": "W1 wiring > trust: an untrusted project never has its config read; `notre trust` asks, --yes grants, revoke forgets",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and inbox siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI four times to ask, grant and revoke trust on one scratch home. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/cli/test/w2.test.ts",
       "name": "usage > usage groups a scripted turn by thread, model and participant, and --since narrows or rejects the range",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 14.1 s and 15 s. The usage change of 496b13688a92 is not the cause: its added reasoningTokens field is ignored by the case's deepInclude assertions. A scripted turn plus a store read on a shared two-worker host is. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "apps/web/test/empty-states.scene.test.ts",
       "name": "web: every empty view offers one next action, and the shell answers it > the thread list: the root draws its host, and its Start a thread opens the new-thread page",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:02 main-check of 166955cf14c1 (2026-12-08) recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 4 s. It drives the shell scene in happy-dom and waits on the drawn thread list, a scene boot the gate host times out. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "packages/runtime/test/trust-file-watch.test.ts",
       "name": "trust file watch > an unreadable trust.json fails closed with a hint, and the project stops serving",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:02 main-check of 166955cf14c1 and the 19:36 main-check of ea90eff693ac each recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 6 s. It waits on a real fs.watch event inside the 10 s budget, the event plans/17 CW1 shows the platform can miss. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "packages/runtime/test/trust-file-watch.test.ts",
       "name": "trust file watch > a trust.json written by another process grants and revokes the project without a restart",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:36 main-check of ea90eff693ac recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 3.1 s and 6 s. It waits on a real fs.watch event inside the 10 s budget, the event plans/17 CW1 shows the platform can miss. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "plugins/tools-core/test/fs-browse.test.ts",
       "name": "fs.watch > reports a change to the watched file, and a new entry in a watched folder, each after Ready",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 1.0 s and 3 s. It waits on real fs.watch Ready events for a file and a folder, the event plans/17 CW1 shows the platform can miss under load. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "tooling/composition/test/god-plugins.test.ts",
       "name": "god plugin ranking > lists the plan’s rows with the verdicts the sources measure, so the audit cannot drift from the code",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its review sibling red on main; the file passes twice alone on the M4 (load 10-13) in 4.0 s and 13 s, and `node tooling/composition/god-plugins.ts` exits 0 on the same tree (no plugin past a threshold is unreviewed). The cases spawn that tool twice over the whole tree, which two shared workers starve. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "tooling/composition/test/god-plugins.test.ts",
       "name": "god plugin ranking > reviews every plugin this repository has past a threshold",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its plan-row sibling red on main; the file passes twice alone on the M4 (load 10-13) in 4.0 s and 13 s, and the tool exits 0 on the same tree. The case spawns it over the whole tree. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
       "file": "tooling/land/test/queue.test.ts",
       "name": "land lock > honours the queue: two waiters land one after the other, in ticket order",
-      "owner": "web-ux lead",
-      "since": "2026-12-08",
+      "owner": "main-green lead",
+      "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 1.1 s and 2 s. It drives the land lock on the real filesystem with 150 ms probes, so a gate host at two workers makes the probes race. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },

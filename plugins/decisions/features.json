@@ -1,0 +1,35 @@
+{
+  "plugin": "decisions",
+  "features": [
+    {
+      "id": "decisions",
+      "title": "Why a call was refused",
+      "summary": "decisions.recent returns the newest guard verdicts, oldest first, each with the operation, the contribution that judged it and the correlation id; a gap in the sequence means entries were dropped. A refusal is always recorded and explains itself, while allowed verdicts are opt-in and sampled per call because every guarded call would write a row; the ring survives a restart through its SQLite writer.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["decisions.recent"],
+      "settings": ["decisions.allowed"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/decisions/test/decisions.test.ts",
+          "test": "persists verdicts, so a later process (a second layer on the same file) reads them through decisions.recent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decisions/test/decisions.test.ts",
+          "test": "is the DecisionLog and keeps only the newest entries, oldest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decisions/test/decisions.test.ts",
+          "test": "are not recorded by default: decisions.recent explains refusals"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decisions/test/decisions.test.ts",
+          "test": "are sampled per call, deterministically, and stop when the plugin unloads"
+        }
+      ]
+    }
+  ]
+}

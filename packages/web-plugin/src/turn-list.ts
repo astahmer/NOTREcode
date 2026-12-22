@@ -31,7 +31,7 @@ const byThread = new Map<string, ReadonlyArray<TurnRef>>()
 
 /**
  * The turns a thread panel publishes for its own islands: the composer's statistics popover lists them and jumps to one
- * (`plugins/observability` `thread-meter`). Keyed by thread id, not one page-wide value, so two thread tabs never read
+ * (`plugins/usage` `thread-meter`). Keyed by thread id, not one page-wide value, so two thread tabs never read
  * each other's turns. A panel draws on every update, and a reader takes the list when it opens, so a write needs no
  * diffing.
  */

@@ -195,12 +195,14 @@ type ItemRow = typeof ItemRow.Type
 
 const CursorRow = Schema.Struct({ seq: Schema.Number })
 const IdRow = Schema.Struct({ id: Schema.String })
+const DueRow = Schema.Struct({ due: Schema.NullOr(Schema.Number) })
 const ClosureRow = Schema.Struct({ revision: Schema.NullOr(Schema.Int), closed_at: Schema.Int })
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
 const decodeWriters = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: ParticipantJson })))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
+const decodeDue = Schema.decodeUnknownEffect(Schema.Array(DueRow))
 const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
 const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
@@ -769,6 +771,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           )
           return yield* Effect.forEach(rows, row => changeOf(row, input.now))
         }),
+      ),
+
+    /**
+     * When the first row `autoArchive` would archive becomes due, or null when no row waits. The pass reads this before
+     * every write it would make, so an inbox with nothing due costs one read instead of a transaction and its events.
+     */
+    nextArchiveAt: (input: { readonly readMs: number; readonly unreadMs: number; readonly failedReadMs: number }) =>
+      sql`SELECT MIN(CASE
+            WHEN needs_you = 0 AND kind <> 'failed' AND status = 'read' AND ${input.readMs} > 0 THEN updated_at + ${input.readMs}
+            WHEN needs_you = 0 AND kind <> 'failed' AND status = 'unread' AND ${input.unreadMs} > 0 THEN created_at + ${input.unreadMs}
+            WHEN kind = 'failed' AND status = 'read' AND ${input.failedReadMs} > 0 THEN updated_at + ${input.failedReadMs}
+          END) AS due
+          FROM inbox_items
+          WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL`.pipe(
+        Effect.flatMap(decodeDue),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows[0]?.due ?? null),
       ),
   }
 }

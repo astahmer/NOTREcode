@@ -2154,9 +2154,59 @@ const makeEngine = (options: {
   /**
    * Dogfooding F10: a run pinned to plugins that changed fails every timer fire with `PlanDrift`, so every later command
    * printed a warning with a stack. It is reported once per process to health (the inbox hears of it once), with the
-   * recovery; without the health plugin, one line without a stack.
+   * recovery; without the health plugin, one line without a stack. Once the run reaches a terminal state the row
+   * recovers, like every other background-failure check.
    */
+  const driftProblem = (runId: string) => `run ${runId} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`
+  const driftHint = (runId: string) =>
+    `resume it on the current plugins with \`notre runs resume ${runId} --re-pin\`, or cancel it with \`notre runs cancel ${runId}\``
+  const driftPattern = /^run (.+) waits on plugins that changed since it started \(PlanDrift\), so its timer cannot wake it$/
+  const driftRunIdOf = (problem: string) => driftPattern.exec(problem)?.[1]
+  const ReportedHealth = Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ source: Schema.String, problem: Schema.String, state: Schema.String })),
+  })
+  const decodeReportedHealth = Schema.decodeUnknownOption(ReportedHealth)
   const reportedDrift = new Set<string>()
+  let scannedDrift = false
+  const recoverTerminalDrifts = Effect.gen(function* () {
+    const candidates = new Set(reportedDrift)
+    if (!scannedDrift) {
+      const kernel = yield* Kernel
+      const operation = yield* Effect.option(kernel.operation('health.list'))
+      if (Option.isNone(operation)) scannedDrift = true
+      if (Option.isSome(operation)) {
+        const listed = yield* kernel.invokeEncoded('health.list', { source: 'runs.timer', limit: 1_000 }).pipe(Effect.option)
+        const decoded = Option.flatMap(listed, value => decodeReportedHealth(value))
+        if (Option.isSome(decoded)) {
+          for (const entry of decoded.value.entries) {
+            if (entry.source !== 'runs.timer' || entry.state !== 'failing') continue
+            const runId = driftRunIdOf(entry.problem)
+            if (runId !== undefined) candidates.add(runId)
+          }
+          scannedDrift = true
+        }
+      }
+    }
+    yield* Effect.forEach(
+      candidates,
+      runId =>
+        Effect.gen(function* () {
+          const row = yield* journal.loadRun(runId)
+          if (Option.isSome(row) && !RunStates.isTerminal(row.value.state)) {
+            reportedDrift.add(runId)
+            return
+          }
+          reportedDrift.delete(runId)
+          yield* Housekeeping.reportHealth({
+            source: 'runs.timer',
+            problem: driftProblem(runId),
+            hint: driftHint(runId),
+            status: 'recovered',
+          })
+        }),
+      { concurrency: 'unbounded', discard: true },
+    )
+  }).pipe(Effect.catchCause(cause => Effect.logWarning('runs: recovering stale PlanDrift health rows failed; the next tick retries', cause)))
   const timerFailed = (wait: { readonly run_id: string; readonly key: string }, cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause)
     if (!(typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'PlanDrift'))
@@ -2165,8 +2215,8 @@ const makeEngine = (options: {
     reportedDrift.add(wait.run_id)
     return Housekeeping.reportHealth({
       source: 'runs.timer',
-      problem: `run ${wait.run_id} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`,
-      hint: `resume it on the current plugins with \`notre runs resume ${wait.run_id} --re-pin\`, or cancel it with \`notre runs cancel ${wait.run_id}\``,
+      problem: driftProblem(wait.run_id),
+      hint: driftHint(wait.run_id),
       status: 'failed',
     })
   }
@@ -2213,6 +2263,7 @@ const makeEngine = (options: {
     // and sweeping it here raced that pass for its lock, leaving the boot report saying nothing was stranded.
     let waited = false
     while (true) {
+      yield* recoverTerminalDrifts
       const now = yield* Clock.currentTimeMillis
       const next = yield* journal.nextDue
       // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.

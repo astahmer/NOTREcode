@@ -10,7 +10,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { envSecrets, type ModelRequest, modelsConfig, modelsInvoke, modelsList, modelsPlugin, type ModelsSettings, scriptedModels } from '@notrecode/models'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -132,7 +133,7 @@ describe('vision.look', () => {
       assert.isTrue(same.cached, 'questions differing only in case and spacing share an answer')
 
       const usage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
-      const seer = usage.groups.find(group => group.key === 'seer/eye')
+      const seer = usage.groups.find(group => group.key === 'eye')
       assert.strictEqual(seer?.calls, 2)
       assert.strictEqual(seer?.costMicros, first.costMicros + asked.costMicros)
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),

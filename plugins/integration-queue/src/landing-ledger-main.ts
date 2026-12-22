@@ -63,6 +63,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
+  landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
 
 const stageUsage = 'usage: landq.sh stage <tip-commit-id> <bookmark> [--repo <workspace>] [--forget-workspace <name>] [--by <who>]'

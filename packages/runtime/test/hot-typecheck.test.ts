@@ -36,11 +36,13 @@ describe('hot type checks of saves outside a built-in plugin package', () => {
         yield* fs.writeFileString(path.join(webSources, 'saved.ts'), 'export const web = 1\n')
         const readRecord = fs.readFileString(record).pipe(Effect.orElseSucceed(() => ''))
         const bothChecked = Effect.map(readRecord, text => text.includes('packages/runtime') && text.includes('apps/web'))
-        yield* Effect.repeat(bothChecked, { schedule: Schedule.spaced('50 millis'), until: done => done }).pipe(Effect.timeoutOption('10 seconds'))
+        // The watcher spawns the real checker on two directories; 224 ms idle here, but the 10 s wait fired on the loaded
+        // fleet while the test has 30 s, so the wait shares that budget instead of asserting an empty record early.
+        yield* Effect.repeat(bothChecked, { schedule: Schedule.spaced('50 millis'), until: done => done }).pipe(Effect.timeoutOption('25 seconds'))
         const recorded = yield* readRecord
         assert.include(recorded, 'packages/runtime', `the core package was checked: ${recorded}`)
         assert.include(recorded, 'apps/web', `the web package was checked: ${recorded}`)
       }).pipe(Effect.provide(NodeServices.layer)),
-    20_000,
+    30_000,
   )
 })

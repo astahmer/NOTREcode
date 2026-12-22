@@ -1,0 +1,57 @@
+{
+  "name": "@notrecode/tracing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/tracing.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/traces-contracts.ts",
+    "./schemas": "./src/traces-schemas.ts",
+    "./settings": "./src/settings.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/traces": "./src/ui/traces.ts",
+    "./tui/traces": "./src/tui/traces.ts",
+    "./exporter": "./src/tracer-exporter.ts",
+    "./plugin": "./src/tracing-plugin.ts",
+    "./otlp": "./src/otlp.ts",
+    "./trace-store": "./src/trace-store.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/decisions": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "tracing",
+    "cliGroups": [
+      {
+        "path": [
+          "traces"
+        ],
+        "summary": "Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run."
+      }
+    ],
+    "tui": [
+      {
+        "screen": "traces",
+        "title": "Traces",
+        "slash": "traces",
+        "module": "./tui/traces",
+        "operations": [
+          "traces.list",
+          "traces.get"
+        ]
+      }
+    ]
+  }
+}

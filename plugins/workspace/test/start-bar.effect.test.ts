@@ -2,8 +2,18 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
-import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, StartBarNoDeps } from '@notrecode/threads/web/start-bar-component'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Effect, Stream } from 'effect'
+import {
+  hostChoices,
+  LoadHosts,
+  LoadOptions,
+  loadHostChoices,
+  Remember,
+  StartBarEvents,
+  StartBarMessage,
+  StartBarNoDeps,
+} from '@notrecode/threads/web/start-bar-component'
 
 /**
  * The new-thread start bar as data (`views/start-bar-component.ts`): it reads what the folder can start from on the
@@ -24,6 +34,12 @@ const rich = {
   workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie' }],
 }
 const option = (value: string) => Locator.attr('data-where-option', value)
+const startHost = (id: string, over: { readonly label?: string; readonly state?: string; readonly disabled?: boolean } = {}) => ({
+  id,
+  label: over.label ?? id,
+  state: over.state ?? '',
+  disabled: over.disabled ?? false,
+})
 
 describe('the new-thread start bar', () => {
   it.effect('reads the folder’s options and the paired servers, then hands the page the remembered pick', () =>
@@ -37,11 +53,11 @@ describe('the new-thread start bar', () => {
         pending: null,
         openHost: false,
       })
-      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [startHost('worker-b')] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' }, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' }),
       )
-      assert.deepStrictEqual(s.model.hosts, ['worker-b'])
+      assert.deepStrictEqual(s.model.hosts, [startHost('worker-b')])
     }),
   )
 
@@ -75,7 +91,7 @@ describe('the new-thread start bar', () => {
         pending: null,
         openHost: false,
       })
-      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [startHost('worker-b')] }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: 'worker-b', vcs: 'git', base: 'main', mode: 'folder' }),
       )
@@ -183,6 +199,76 @@ describe('the new-thread start bar', () => {
       story.send(StartBarMessage.ToggledHost({ open: true }))
       story.send(StartBarMessage.Picked({ value: 'add-machine' })).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.RequestedAddMachine())
       assert.isFalse(story.model.hostOpen)
+    }),
+  )
+
+  it.effect('reads web.servers and fleet.hosts, then lists every machine with its state', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const client: KernelClient['Service'] = {
+        participant: { id: 'local', kind: 'human' },
+        invoke: () => Effect.die('no contract call in this test'),
+        invokeById: operation => {
+          asked.push(operation)
+          if (operation === 'web.servers')
+            return Effect.succeed({ servers: [{ name: 'cachyos', url: 'http://100.117.188.61:7340', status: 'online', lastSeenAt: null }] })
+          if (operation === 'fleet.hosts')
+            return Effect.succeed({
+              hosts: [
+                { id: 'cachyos', name: 'cachyos-x8664-alex', connected: true, status: 'online', paused: false },
+                { id: 'emi-wsl', name: 'emi-wsl', connected: false, status: 'offline', paused: false },
+              ],
+            })
+          return Effect.die(`unexpected operation ${operation}`)
+        },
+        stream: () => Stream.die('no stream in this test'),
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      }
+      const loaded = yield* loadHostChoices(client)
+      assert.deepStrictEqual(asked.toSorted(), ['fleet.hosts', 'web.servers'])
+      assert.deepStrictEqual(
+        loaded,
+        StartBarMessage.LoadedHosts({
+          hosts: [startHost('cachyos'), startHost('emi-wsl', { state: 'offline · not paired', disabled: true })],
+        }),
+      )
+    }),
+  )
+
+  it.effect('lists an offline paired server and an unpaired fleet host disabled with their state', () =>
+    Effect.gen(function* () {
+      const choices = hostChoices(
+        [
+          { name: 'cachyos', status: 'online' },
+          { name: 'box', status: 'offline' },
+        ],
+        [
+          { id: 'cachyos', name: 'cachyos-x8664-alex', connected: true, status: 'online', paused: false },
+          { id: 'emi-wsl', name: 'emi-wsl', connected: false, status: 'offline', paused: false },
+          { id: 'm1-perso', name: '', connected: true, status: 'online', paused: false },
+          { id: 'slow-box', name: 'Slow box', connected: true, status: 'paused', paused: true },
+        ],
+      )
+      assert.deepStrictEqual(choices, [
+        startHost('cachyos'),
+        startHost('box', { state: 'offline', disabled: true }),
+        startHost('emi-wsl', { state: 'offline · not paired', disabled: true }),
+        startHost('m1-perso', { state: 'online · not paired', disabled: true }),
+        startHost('slow-box', { label: 'Slow box', state: 'paused · not paired', disabled: true }),
+      ])
+      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: true })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+        StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
+      )
+      s.expect(Locator.attr('data-host-option', 'host:emi-wsl')).toHaveAttribute('data-disabled')
+      s.expect(Locator.attr('data-host-option', 'host:emi-wsl')).toHaveText(/emi-wsl.*offline · not paired/u)
+      s.expect(Locator.attr('data-host-option', 'host:cachyos')).toHaveAttribute('data-disabled', false)
     }),
   )
 

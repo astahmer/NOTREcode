@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ThreadProjectUnavailable } from './contracts.ts'
+import { makeMessageArchive } from './message-archive.ts'
 import { makePortableThreadsPlugin, type ThreadsOptions } from './portable.ts'
 
 // Validate the real directory, but keep the named path so an editor's symlinked cwd still identifies the project.
@@ -26,7 +27,13 @@ const checkProject = Effect.fn('project check')(function* (project: string | und
   return project
 })
 
-export const makeThreadsPlugin = (options: ThreadsOptions = {}) => makePortableThreadsPlugin({ ...options, checkProject, localFolders: true })
+export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
+  makePortableThreadsPlugin({
+    ...options,
+    checkProject,
+    localFolders: true,
+    messageArchive: options.messageArchive ?? makeMessageArchive(),
+  })
 
 /** Threads with the default options (FTS5 when the SQLite build has it). */
 export const threadsPlugin = makeThreadsPlugin()

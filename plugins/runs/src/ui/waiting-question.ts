@@ -31,17 +31,19 @@ const threadOfRun = (options: { readonly answer: unknown }): string | null =>
 /** The open question the run parked with (`reason` is its own words), newest first; null when none matches. */
 const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason: string; readonly agent: string }): WaitingQuestion | null => {
   const found = Option.getOrUndefined(Schema.decodeUnknownOption(OpenQuestions)(options.answer))?.find(each => each.question === options.reason)
-  // A batch is answered as one form in the timeline card: this card's single-question answer would half-answer it.
-  return found === undefined || (found.batch?.total ?? 1) > 1
-    ? null
-    : {
-        id: found.id,
-        text: ApprovalQuestions.text({ text: found.question, agent: options.agent }),
-        asker: options.agent,
-        options: found.options.map(option => ({ label: option.label, description: option.description ?? '' })),
-        multiSelect: found.multiSelect,
-        allowCustom: found.allowCustom,
-      }
+  if (found === undefined) return null
+  const total = found.batch?.total ?? 1
+  // A batch is answered as one form in the timeline card: the run card only says how many wait and offers Skip all.
+  if (total > 1)
+    return { id: found.id, text: `${total} questions`, asker: options.agent, options: [], multiSelect: false, allowCustom: false, batch: { total } }
+  return {
+    id: found.id,
+    text: ApprovalQuestions.text({ text: found.question, agent: options.agent }),
+    asker: options.agent,
+    options: found.options.map(option => ({ label: option.label, description: option.description ?? '' })),
+    multiSelect: found.multiSelect,
+    allowCustom: found.allowCustom,
+  }
 }
 
 /**

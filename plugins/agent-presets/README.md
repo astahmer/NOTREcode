@@ -14,7 +14,7 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
   "name": "Reviewer",
   "description": "Reads the change and reports problems ranked by impact; never edits.",
   "instructions": "You are reviewing, not building. …",
-  "model": "anthropic/claude-sonnet-4-5",
+  "model": "anthropic/claude-sonnet-5-6",
   "tools": { "allow": ["fs.read", "fs.grep", "code.*"], "deny": ["fs.write"] },
   "approvals": "ask",
   "memory": "own",

@@ -1,21 +1,21 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ○ Public URL              builtin · no version · 1 op                  │ │
-│ │   ● Disk                    builtin · 0.1.0 · 9 ops                      │ │
-│ │   ○ instructions            builtin · no version · 0 ops                 │ │
-│ │   ○ memory                  builtin · no version · 0 ops                 │ │
-│ │   ○ checkpoints             builtin · no version · 0 ops                 │ │
-│ │   ○ processes               builtin · no version · 0 ops                 │ │
-│ │   ○ processes-supervisor    builtin · no version · 0 ops                 │ │
-│ │   ○ terminal                builtin · no version · 0 ops                 │ │
-│ │   ○ code-intel              builtin · no version · 1 op                  │ │
-│ │   ○ codemode                builtin · no version · 1 op                  │ │
-│ │   ○ watchtower              builtin · no version · 0 ops                 │ │
-│ │   ○ Session archive         builtin · no version · 1 op                  │ │
-│ │   ○ AI accounts             builtin · no version · 3 ops                 │ │
-│ │   ○ Agent runtimes          builtin · no version · 0 ops                 │ │
-│ │   ● Plugin manager          builtin · 0.1.0 · 48 ops                     │ │
-│ │   ● hello                   hot · 1.1.0+bb7735b0969f · 1 op              │ │
+│ │   ○ Public URL              builtin · no version · ## op                 │ │
+│ │   ● Disk                    builtin · 0.1.0 · ## ops                     │ │
+│ │   ○ instructions            builtin · no version · ## ops                │ │
+│ │   ○ memory                  builtin · no version · ## ops                │ │
+│ │   ○ checkpoints             builtin · no version · ## ops                │ │
+│ │   ○ processes               builtin · no version · ## ops                │ │
+│ │   ○ processes-supervisor    builtin · no version · ## ops                │ │
+│ │   ○ terminal                builtin · no version · ## ops                │ │
+│ │   ○ code-intel              builtin · no version · ## op                 │ │
+│ │   ○ codemode                builtin · no version · ## op                 │ │
+│ │   ○ watchtower              builtin · no version · ## ops                │ │
+│ │   ○ Session archive         builtin · no version · ## op                 │ │
+│ │   ○ AI accounts             builtin · no version · ## ops                │ │
+│ │   ○ Agent runtimes          builtin · no version · ## ops                │ │
+│ │   ● Plugin manager          builtin · 0.1.0 · ## ops                     │ │
+│ │   ● hello                   hot · 1.1.0+bb7735b0969f · ## op             │ │
 │ │   ● #2 active               installation/hello.plugin.ts                 │ │
 │ │ › · #1 good                 installation/hello.plugin.ts                 │─┘
 │ │ press r again to run it · any other key cancels                          │─┐

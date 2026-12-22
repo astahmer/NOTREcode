@@ -363,11 +363,15 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
           contribute(reviewsOpen).observe({
             name: 'item-review',
             tap: event =>
-              event._tag === 'Succeeded' && event.output._tag === 'Gated'
-                ? backlog
-                    .onReviewOpened({ threadId: event.input.threadId, runId: event.input.runId, reviewId: event.output.reviewId })
-                    .pipe(logged('a review did not move its item'))
-                : Effect.void,
+              event._tag !== 'Succeeded'
+                ? Effect.void
+                : event.output._tag === 'Gated'
+                  ? backlog
+                      .onReviewOpened({ threadId: event.input.threadId, runId: event.input.runId, reviewId: event.output.reviewId })
+                      .pipe(logged('a review did not move its item'))
+                  : backlog
+                      .onReviewSkipped({ threadId: event.input.threadId, runId: event.input.runId })
+                      .pipe(logged('a skipped review did not settle its item')),
           }),
         ),
         ...(

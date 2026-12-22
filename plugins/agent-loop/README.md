@@ -40,8 +40,9 @@ states; [plans/15-inspiration.md](../../plans/15-inspiration.md) HA3, TA1, CM2):
    posted, and the next model call's prompt holds the message after that result.
 2. **`now`**. The model call in flight is cut (its partial text is kept as the step's message, its unfinished tool calls
    are dropped) and the next step starts at once with the message. A tool call in flight is cancelled when it is
-   interruptible (every query, plus `steering.interruptibleTools`); a mutation in flight finishes first. Tool calls the
-   step had not started are skipped. Cancelled and skipped calls get an error result telling the model why, so the
+   interruptible (every query, plus `steering.interruptibleTools`, which defaults to `['shell.run']`); a mutation in
+   flight finishes first. Tool calls the
+   step had not started are skipped. Interrupted and skipped calls get an error result telling the model why, so the
    prompt never has a call without its result. A `now` steer is not an interrupt: the run keeps going.
 
 Each steering message reports its delivery on `agent.events` as `SteerDelivery { messageId, messageSeq, mode, state }`:
@@ -70,7 +71,7 @@ const agentLoop = builtin({
 const runtime = local({ builtins: distribution => [...distribution, models, tools, instructions, agentLoop] })
 
 // With the Kernel: post a message, then run a turn and follow it.
-const { runId } = yield * kernel.invoke(agentRun, { threadId, model: 'anthropic/claude-sonnet-4-5' })
+const { runId } = yield * kernel.invoke(agentRun, { threadId, model: 'anthropic/claude-sonnet-5-6' })
 kernel.stream(agentEvents, { runId }) // deltas; completed steps are messages in the thread
 ```
 
@@ -78,7 +79,7 @@ Settings (all optional):
 
 ```ts
 agentLoopPlugin({
-  modelRoute: { model: 'anthropic/claude-sonnet-4-5', account: null, effort: null }, // Use for new threads
+  modelRoute: { model: 'anthropic/claude-sonnet-5-6', account: null, effort: null }, // Use for new threads
   maxSteps: 50, // optional: unset means no step cap, and the budgets plugin bounds the spend
   agents: [{ id: 'reviewer', model: 'deepseek/deepseek-chat', systemPrompt: 'Review only.', tools: ['fs.read', 'fs.grep'], approvalMode: 'ask' }],
   compaction: {

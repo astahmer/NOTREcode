@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { importClosure, makeModuleGraph, watchTree, type ModuleGraph } from '@notrecode/plugin-host'
-import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
+import { hotSinceVariable, type HotChange } from '@notrecode/runtime-contracts/serve-restart'
 import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
@@ -55,6 +55,8 @@ export interface HotBuiltinsOptions {
   readonly gate?: HotGate | undefined
   /** Runs after each save whose reload served, once per save: the runtime counts it in `runtime.info.uptime`. */
   readonly onReload?: Effect.Effect<void> | undefined
+  /** Records the last hot change (what changed and its result) for `serve.hot`. */
+  readonly reportChange?: ((change: HotChange) => Effect.Effect<void>) | undefined
   /**
    * How many megabytes this server's JS heap may hold over its baseline, through `heapWindow` settled reloads in a row,
    * before it hands the address to a fresh one on the same code (`onCoreEdit`). The heap is what a reload can leak: post-GC
@@ -244,11 +246,21 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       return own.length === 0 ? files : own
     }
 
+    const reportChange = (change: Omit<HotChange, 'at'>) =>
+      Effect.flatMap(Clock.currentTimeMillis, at => (options.reportChange === undefined ? Effect.void : options.reportChange({ ...change, at })))
+
     /** One package kept out: its own health entry (`hot:<package>`), so another package's next save never answers it. */
     const kept = (hot: HotPackage, files: ReadonlyArray<string>, reason: string) =>
       Effect.gen(function* () {
         const problem = `the edit to ${hot.name} was not loaded and the previous version keeps serving: ${reason}`
         yield* options.report(`hot: ${problem}`)
+        yield* reportChange({
+          kind: 'plugin',
+          what: hot.name,
+          file: filesOf(hot, files).join(', ') || null,
+          result: 'failed',
+          detail: reason,
+        })
         const previous = (yield* Ref.get(failing)).get(hot.name)
         // A new problem replaces the old entry: the old one is answered, so health lists what is wrong now only.
         if (previous !== undefined && previous !== problem)
@@ -408,6 +420,13 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         if (served.length === 0) return
         const took = (yield* Clock.currentTimeMillis) - started
         yield* options.report(`hot: reloaded ${served.map(each => `${each.hot.name}@hot.${each.stamp}`).join(', ')} in ${took} ms, no restart`)
+        yield* reportChange({
+          kind: 'plugin',
+          what: served.map(each => each.hot.name).join(', '),
+          file: files.join(', ') || null,
+          result: 'reloaded',
+          detail: `${took} ms`,
+        })
         yield* Effect.forEach(served, each => loaded(each.hot), { discard: true })
         yield* options.onReload ?? Effect.void
         yield* checkMemory
@@ -501,7 +520,10 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       Effect.gen(function* () {
         yield* Effect.forEach(files, each => typecheckSavedFile({ root: cores.root, file: path.resolve(cores.root, each), typecheck }), { discard: true })
         const [file = ''] = files
-        if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after notre serve --restart`)
+        if (options.onCoreEdit === undefined) {
+          yield* options.report(`hot: ${file} is core code; it applies after notre serve --restart`)
+          return yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'restart-needed', detail: null })
+        }
         if (yield* Ref.getAndSet(handedOver, true)) return
         const since = yield* Clock.currentTimeMillis
         const paths = yield* listCore
@@ -511,9 +533,13 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
           .pipe(Effect.andThen(fs.writeFileString(handedOverPaths, Schema.encodeSync(HandedOverPaths)({ paths }))), Effect.ignore)
         yield* options.report(`hot: ${file} is core code; handing this server over to one on the new code`)
         const outcome = yield* Effect.result(options.onCoreEdit(file))
-        if (outcome._tag === 'Success') return yield* options.report(`hot: ${outcome.success}`)
+        if (outcome._tag === 'Success') {
+          yield* options.report(`hot: ${outcome.success}`)
+          return yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'handed-over', detail: outcome.success })
+        }
         yield* Ref.set(handedOver, false)
         yield* options.report(`hot: the server was not handed over (${outcome.failure.message}); it keeps serving the code it booted with`)
+        yield* reportChange({ kind: 'core', what: 'Core', file: files.join(', ') || null, result: 'failed', detail: outcome.failure.message })
       })
     /**
      * The first core file changed since `from`: one of its paths gone, or one saved at or after its time. A save a
@@ -602,6 +628,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       Effect.forkScoped,
     )
     yield* Deferred.await(ready).pipe(Effect.timeoutOption('30 seconds'))
+    if (options.gate !== undefined) yield* options.gate.watch({ directories: packages.map(hot => hot.source), sourceFiles: true })
     yield* options.report(`hot: watching the sources of ${packages.length} built-in plugin packages and ${cores.watched.length} core places`)
     // A takeover's successor: a save made since it started may have reached neither server (R4, B5). A core save hands
     // over once more (that server imports every built-in afresh); a built-in saved after this one imported it reloads here.

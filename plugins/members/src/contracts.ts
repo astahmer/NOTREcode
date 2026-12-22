@@ -369,7 +369,7 @@ export const membersRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Removes a member from an organization (or from one project). Their live subscriptions to the organization's threads end at once. The sole owner cannot be removed. Owners and admins, or the member themself. Runs only when the user asked; needs `confirm: true`.",
+    "Removes a member from an organization (or from one project). Their live subscriptions to the organization's threads end at once; once they belong to no organization or project, their browser sessions end and their passkeys stop signing in (never the installation owner's). The sole owner cannot be removed. Owners and admins, or the member themself. Runs only when the user asked; needs `confirm: true`.",
   input: Schema.Struct({ org, participant, project: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, participant: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,

@@ -184,7 +184,7 @@ const copyRoots: ReadonlyArray<string> = [
   '../../plugins/members/src/ui',
   '../../plugins/memory/src/ui',
   '../../plugins/models/src/ui',
-  '../../plugins/observability/src/ui',
+  '../../plugins/usage/src/ui',
   '../../plugins/portals/src/ui',
   '../../plugins/reviews/src/ui',
   '../../plugins/self-improve/src/ui',

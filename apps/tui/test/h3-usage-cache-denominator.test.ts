@@ -58,7 +58,7 @@ const record = (frames: ReadonlyArray<{ readonly name: string; readonly seen: Se
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const screenOpen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'usage' && settled(seen)
-const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('vendor/no-prompt')
+const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('no-prompt')
 const inDetails = (seen: Seen) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === 'usage.report' && settled(seen)
 
 /** A real clock: the TUI's own frames are the signal a wait needs, so a timer here only ever bounds a failure. */
@@ -94,14 +94,14 @@ describe('the usage screen’s cache denominator', () => {
         const opened = yield* frameMatching(frames, inScreen, 'the usage rows')
         assert.include(opened.text, 'Usage · by model · 1')
         yield* term.type('t')
-        const narrow = yield* frameMatching(frames, seen => inDetails(seen) && seen.text.includes('vendor/no-prompt'), 'the narrow details')
-        assert.include(narrow.text, 'vendor/no-prompt · 1 call · 0 in · 640 out · no prompt tokens', 'the narrow view names the missing denominator')
+        const narrow = yield* frameMatching(frames, seen => inDetails(seen) && seen.text.includes('no-prompt'), 'the narrow details')
+        assert.include(narrow.text, 'no-prompt · 1 call · 0 in · 640 out · no prompt tokens', 'the narrow view names the missing denominator')
         assert.notInclude(narrow.text, '0% cached', 'nothing was measured, so no share is claimed')
 
         // The same words at 120x40: a wider frame has more room, not a different answer.
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => inDetails(seen) && seen.model.width === 120, 'the wide details')
-        assert.include(wide.text, 'vendor/no-prompt · 1 call · 0 in · 640 out · no prompt tokens')
+        assert.include(wide.text, 'no-prompt · 1 call · 0 in · 640 out · no prompt tokens')
         assert.notInclude(wide.text, '0% cached')
 
         // Back to the screen, which reloads its rows, and record the shares that can be measured beside the first group.
@@ -113,15 +113,15 @@ describe('the usage screen’s cache denominator', () => {
         yield* term.type('t')
         const matrix = yield* frameMatching(
           frames,
-          seen => inDetails(seen) && seen.text.includes('anthropic/claude-sonnet') && seen.text.includes('vendor/over-reported'),
+          seen => inDetails(seen) && seen.text.includes('claude-sonnet') && seen.text.includes('over-reported'),
           'the recorded shares',
         )
         assert.include(matrix.text, 'by model · 5 models · 5 calls')
-        assert.include(matrix.text, 'anthropic/claude-sonnet · 1 call · 24.0k in · 1.6k out · 83% cached', 'the 83%-cache fixture is unchanged')
-        assert.include(matrix.text, 'vendor/zero-cache · 1 call · 9.0k in · 900 out · 0% cached', 'a measured zero share is still a share')
-        assert.include(matrix.text, 'vendor/rounded · 1 call · 3.0k in · 120 out · 33% cached', 'a measured share still rounds')
-        assert.include(matrix.text, 'vendor/over-reported · 1 call · 1.0k in · 100 out · 100% cached', 'a count outside the prompt stays capped')
-        assert.include(matrix.text, 'vendor/no-prompt · 1 call · 0 in · 640 out · no prompt tokens', 'and the group with no denominator still says so')
+        assert.include(matrix.text, 'claude-sonnet · 1 call · 24.0k in · 1.6k out · 83% cached', 'the 83%-cache fixture is unchanged')
+        assert.include(matrix.text, 'zero-cache · 1 call · 9.0k in · 900 out · 0% cached', 'a measured zero share is still a share')
+        assert.include(matrix.text, 'rounded · 1 call · 3.0k in · 120 out · 33% cached', 'a measured share still rounds')
+        assert.include(matrix.text, 'over-reported · 1 call · 1.0k in · 100 out · 100% cached', 'a count outside the prompt stays capped')
+        assert.include(matrix.text, 'no-prompt · 1 call · 0 in · 640 out · no prompt tokens', 'and the group with no denominator still says so')
 
         // The same matrix at 80x24: wrapping moves the words, it does not change them.
         yield* term.resize(80, 24)

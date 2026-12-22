@@ -31,7 +31,7 @@ rerun; the partial transcript is kept as `q1-astra.interrupted.out`.
    shared rows skips the setting.
 3. ✓ The codebase has no `integrity_check` or `quick_check` anywhere, and backups run only when asked.
 4. ✓ Runs retention is off by default (`plugins/runs/src/settings.ts:33-41`). Nothing in
-   `plugins/observability/src/usage-store-sql.ts` deletes or rolls up usage rows.
+   `plugins/usage/src/usage-store-sql.ts` deletes or rolls up usage rows.
 5. ✓ The move fence: messages are read at `plugins/federation/src/plugin.ts:976` but the fence is written at :1025,
    the version is computed locally at :1020, and a failed push lifts the fence at :1037 even when the outcome is
    ambiguous.

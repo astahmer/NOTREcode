@@ -10,10 +10,10 @@
     "@notrecode/conformance": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

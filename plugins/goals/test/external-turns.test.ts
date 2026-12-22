@@ -239,13 +239,13 @@ describe('a round joined to a turn already running', () => {
               yield* runWhere(kernel, 'cli-turn', 'running')
 
               const joined = yield* kernel.invoke(goalsContinue, { goalId: goal.id, runId: 'cli-turn', state: 'completed' })
-              assert.strictEqual(joined.action, 'round', 'the goal still answers with a round')
-              assert.include(joined.note, 'joined', 'and says the round joined a turn already running')
+              assert.strictEqual(joined.action, 'none', 'the goal posts no round while the turn it started for is still running')
+              assert.include(joined.note, 'is running')
               const { goal: afterJoin, events } = yield* kernel.invoke(goalsGet, { id: goal.id })
               assert.strictEqual(afterJoin?.rounds, 0, 'a turn already running is no round the goal spent')
               assert.strictEqual(yield* Ref.get(started), 0, 'agent.run started no turn for it')
-              assert.include(events.find(event => event.kind === 'round')?.detail ?? '', 'no round used')
-              assert.include(events.find(event => event.kind === 'round')?.detail ?? '', 'cli-turn')
+              assert.include(events.find(event => event.kind === 'skipped')?.detail ?? '', 'not posted')
+              assert.include(events.find(event => event.kind === 'skipped')?.detail ?? '', 'cli-turn')
 
               yield* Deferred.succeed(gate, undefined)
               assert.isTrue(Exit.isSuccess(yield* Fiber.await(held)), 'the held turn completes once it is released')

@@ -53,25 +53,25 @@
     "overflow": 0,
     "noRing": 1
   },
-  "health-meter-phone": {
+  "usage-meter-phone": {
     "refused": 0,
     "small": 2,
     "overflow": 0,
     "noRing": 0
   },
-  "health-meter-populated": {
+  "usage-meter-populated": {
     "refused": 0,
     "small": 2,
     "overflow": 0,
     "noRing": 0
   },
-  "health-meter-stats": {
+  "usage-meter-stats": {
     "refused": 0,
     "small": 2,
     "overflow": 0,
     "noRing": 0
   },
-  "health-meter-tokens": {
+  "usage-meter-tokens": {
     "refused": 0,
     "small": 2,
     "overflow": 0,

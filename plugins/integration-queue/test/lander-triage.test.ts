@@ -14,12 +14,14 @@ const known = 'apps/a.test.ts > a > red on main'
 const flake = 'apps/b.test.ts > b > flakes'
 const real = 'apps/c.test.ts > c > broken'
 
-const lander = (args: ReadonlyArray<string>) =>
+const lander = (args: ReadonlyArray<string>, options: { readonly cwd?: string } = {}) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-    const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...args], { stdin: 'ignore' }))
+    const child = yield* spawner.spawn(
+      ChildProcess.make('node', [main, ...args], { stdin: 'ignore', ...(options.cwd === undefined ? {} : { cwd: options.cwd }) }),
+    )
     const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
 
     return { stdout, code }
@@ -138,8 +140,13 @@ describe('LanderTriage', () => {
       assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${real}\n${flake}\n`)
 
       yield* fs.writeFileString(file('tests.flaky'), '')
-      yield* fs.writeFileString(file('tests-rerun.log'), ` FAIL  unit  ${real}\n Test Files  1 failed (1)\n`)
-      assert.deepStrictEqual(yield* lander(['triage-rerun', root, 'tests', '1']), { stdout: '', code: 0 })
+      yield* fs.makeDirectory(file('apps'))
+      yield* fs.writeFileString(file('apps/c.test.ts'), '')
+      yield* fs.writeFileString(
+        file('tests-rerun.log'),
+        `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  unit  ${real}\n FAIL  unit  stub/b.test.ts > it works\n Test Files  1 failed (1)\n`,
+      )
+      assert.deepStrictEqual(yield* lander(['triage-rerun', root, 'tests', '1'], { cwd: root }), { stdout: '', code: 0 })
       assert.strictEqual(yield* fs.readFileString(file('tests.rerun')), `${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.flaky')), `${flake}\n`)
@@ -161,6 +168,28 @@ describe('LanderTriage', () => {
       yield* fs.writeFileString(file('typecheck.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
       assert.deepStrictEqual(yield* lander(['host-death', 'typecheck', root]), { stdout: '', code: 0 })
       assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 1 })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("keeps a rerun's second red new, not flaky, when the first one's error text closes vitest's summary early", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-nested-' })
+      const file = (name: string) => path.join(root, name)
+      yield* fs.writeFileString(file('tests.new'), `${flake}\n${real}\n`)
+      yield* fs.writeFileString(file('tests.flaky'), '')
+      yield* fs.makeDirectory(file('apps'))
+      yield* fs.writeFileString(file('apps/b.test.ts'), '')
+      yield* fs.writeFileString(file('apps/c.test.ts'), '')
+      yield* fs.writeFileString(
+        file('tests-rerun.log'),
+        `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  unit  ${flake}\n Test Files  1 failed\n FAIL  unit  ${real}\n Test Files  1 failed (1)\n`,
+      )
+      assert.deepStrictEqual(yield* lander(['triage-rerun', root, 'tests', '1'], { cwd: root }), { stdout: '', code: 0 })
+      assert.strictEqual(yield* fs.readFileString(file('tests.rerun')), `${flake}\n${real}\n`)
+      assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${flake}\n${real}\n`)
+      assert.strictEqual(yield* fs.readFileString(file('tests.flaky')), '')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

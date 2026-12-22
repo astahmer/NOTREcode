@@ -2,7 +2,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { approveCommand, interruptCommand, rejectCommand } from '@notrecode/agent-loop/ui-metadata'
-import { islands, type IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -47,7 +46,6 @@ describe('the web command catalog', () => {
   it('declares one command per action, with an id a driver can name and no id twice', () => {
     const ids = declared.map(command => command.id)
     assert.deepEqual(new Set(ids).size, ids.length)
-    assert.notInclude(ids, WebCommands.id('island.discover'), 'a generated island row is a binding, not a command')
     assert.include(ids, WebCommands.id('panel.open'))
     assert.include(ids, WebCommands.id('settings.section'))
     for (const command of declared) assert.include(command.label, command.label.trim(), `${command.id} has a label`)
@@ -113,35 +111,17 @@ describe('the web command catalog', () => {
     assert.deepEqual(byId.get(WebCommands.id('agentloop.approve'))?.affects, ['items.approvals'])
   })
 
-  it('binds every generated island row to the command that opens it, and refuses a view it no longer registers', () => {
-    // The core registers no island of its own now; two made-up entries stand for a panel view and a Settings tab.
-    const load = () => Promise.reject(new Error('never loaded'))
-    const panelIsland: IslandEntry = { id: 'a-panel-view', label: 'A panel view', icon: '', place: 'panel', load }
-    const settingsIsland: IslandEntry = { id: 'a-settings-view', label: 'A settings view', icon: '', place: 'settings', load }
-    const registered: ReadonlyArray<IslandEntry> = [panelIsland, settingsIsland]
-    assert.deepEqual(WebCommands.binding(`island.${panelIsland.id}`, {}, registered), WebCommands.islandBinding(panelIsland))
-    assert.deepEqual(WebCommands.islandBinding(panelIsland), { id: 'page.panel.open', input: { kind: panelIsland.id } })
-    assert.deepEqual(WebCommands.islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
-    assert.isTrue(byId.has('page.panel.open'))
-    assert.isTrue(byId.has('page.settings.section'))
-    // A row for a view this page no longer registers still names the generic opener, whose own refusal carries the next step.
-    assert.deepEqual(WebCommands.binding('island.a-view-that-left', {}, registered), { id: 'page.panel.open', input: { kind: 'a-view-that-left' } })
-  })
-
   it('binds every row of the palette and every key the shell answers to a declared command', () => {
     for (const action of commands) {
-      const bound = WebCommands.binding(action.name, {}, islands)
-      assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
+      const bound = WebCommands.binding(action.name, {})
+      assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which is declared`)
     }
     const keys = WebCommands.keys(commands)
     for (const binding of keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
     // The sheet's own row, bound where the shell can answer it before the sheet's chunk has loaded (QA web #2).
     assert.strictEqual(keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
-    const boundIds = new Set([
-      ...commands.map(action => WebCommands.binding(action.name, {}, islands)).map(bound => bound.id),
-      ...keys.map(binding => binding.command),
-    ])
+    const boundIds = new Set([...commands.map(action => WebCommands.binding(action.name, {})).map(bound => bound.id), ...keys.map(binding => binding.command)])
     const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)
     assert.deepEqual(unbound, [], 'every command has a binding')
   })

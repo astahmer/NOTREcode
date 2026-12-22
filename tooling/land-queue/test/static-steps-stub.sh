@@ -63,5 +63,29 @@ rm -rf "$T/out2"
 PATH="$T/bin:$PATH" "$REAL_NODE" "$STEPS" --root "$T/root" --out "$T/out2" >"$T/stdout2" 2>"$T/stderr2"
 check "an unreadable step stores no finding and says which step is unknown" '[ ! -s "$T/out2/diagnostics" ] && grep -q "typecheck findings are unknown" "$T/stderr2"'
 
+# A killed or timed-out step leaves the run interrupted: no --diagnostics, exit 75, so no base-status record (a stale
+# file from an earlier run is removed, never left to be published).
+cat >"$T/bin/node" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  -e) exec $REAL_NODE "\$@" ;;
+  --run) case "\$2" in
+      lint) printf 'lint: 1 of 1 steps red: oxlint.\n'; exit 1 ;;
+      fmt:check) kill -9 \$\$ ;;
+      typecheck) exit 124 ;;
+      *) exit 0 ;;
+    esac ;;
+  tooling/land-queue/static-diff-main.ts)
+    printf 'lint\t<ws>/tooling/a.ts\tlint(no-unused-vars)\tVariable a is declared but never used.\n'; exit 0 ;;
+esac
+exit 0
+EOF
+chmod +x "$T/bin/node"
+rm -rf "$T/out3"; echo stale >"$T/diagnostics3"
+PATH="$T/bin:$PATH" LAND_STATIC_NICE=0 "$REAL_NODE" "$STEPS" --root "$T/root" --out "$T/out3" --diagnostics "$T/diagnostics3" >"$T/stdout3" 2>"$T/stderr3"
+rc=$?
+check "a killed or timed-out step: exit 75 and no diagnostics for a record" '[ "$rc" = 75 ] && [ ! -e "$T/diagnostics3" ]'
+check "the interruption names its steps" 'grep -Eq "interrupted \\(.*fmt [0-9]+" "$T/stderr3" && grep -q "typecheck 124" "$T/stderr3"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

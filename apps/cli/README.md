@@ -1202,7 +1202,7 @@ $ notre threads digest <thread>
 15. **125 oxlint warnings** (`pnpm exec oxlint apps/cli`, 2026-11-24) remain (mostly `no-conditional-empty-object-spread`, which the optional operation-input
     spreads follow; many pre-existing); 0 errors.
 16. **`notre decisions` lists every process's verdicts.** The runtime's ring is `sqlDecisionRing`
-    (`plugins/observability/src/decisions-sql.ts`): verdicts go to the `decisions` table too, so a one-shot `notre decisions`
+    (`plugins/decisions/src/decisions-sql.ts`): verdicts go to the `decisions` table too, so a one-shot `notre decisions`
     shows what `notre serve` or the REPL recorded (`test/w2.test.ts`). A `decisions.watch` stream is still not added.
 17. **`notre models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
     (`plugins.builtin.agent-loop.config.modelRoute`, Use for new threads, or an agent's `model`):

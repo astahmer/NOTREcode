@@ -56,6 +56,8 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   Restarted: { restarted: ServeRestarted },
   /** `serve.restartFailure`: the last restart whose next server stopped before it served, or `null`. */
   LoadedRestartFailure: { failure: Schema.NullOr(RestartFailure) },
+  /** The page reconnected to a new server (a restart or takeover): version and uptime are read again. */
+  Reconnected: {},
 })
 
 type Message = typeof UpdateMessage.Type
@@ -84,6 +86,19 @@ const decodeFailure = Schema.decodeUnknownOption(Schema.NullOr(RestartFailure))
 const failureAnswers = queryAnswers({ operation: 'serve.restartFailure' }).pipe(
   Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeFailure(answer)))),
   Stream.map(failure => UpdateMessage.LoadedRestartFailure({ failure })),
+)
+
+/** The page reconnected to a new server: its version and uptime are read again. */
+const reconnectAnswers = Stream.unwrap(
+  KernelClient.use(client =>
+    Effect.succeed(
+      client.status.pipe(
+        Stream.drop(1),
+        Stream.filter(status => status === 'connected'),
+        Stream.map(() => UpdateMessage.Reconnected()),
+      ),
+    ),
+  ),
 )
 
 /** `installation.updates`: what the checkout is behind, as last fetched. */
@@ -468,11 +483,18 @@ const blockedOf = (status: UpdateStatus): string | null => {
     : 'This checkout cannot be fast-forwarded from here: update it by hand with the commands below.'
 }
 
-/** The incoming revisions, newest first, then what taking them changes. */
-const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
-  // Each id opens the revision on the remote this checkout follows; another remote's page is nobody's to guess.
-  const repository = status.checkout?.repositoryUrl ?? null
-  const idOf = (revision: IncomingRevision) =>
+/** `HH:MM` in the reader's zone for a local deadline. */
+const clockOf = (at: number | null): string => {
+  if (at === null) return ''
+  const date = new Date(at)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+/** One revision row: short id (linked on GitHub), subject, author and age. */
+const revisionRow = UpdateDef.fragment((h, model: UpdateModel, input: { readonly repository: string | null; readonly revision: IncomingRevision }) => {
+  const revision = input.revision
+  const repository = input.repository
+  const id =
     repository === null
       ? h.span.class(styles.id).children(revision.short)
       : h.a
@@ -481,33 +503,35 @@ const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateSt
           .attr('rel', 'noreferrer noopener')
           .class(styles.idLink)
           .children(revision.short)
+  return h.li
+    .key(revision.commit)
+    .class(styles.row)
+    .attr('data-revision', revision.short)
+    .children(
+      id,
+      h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
+      h.span.class(styles.author).attr('data-tip', revision.author).attr('data-tip-when', 'cut').children(revision.author),
+      h.time
+        .attr('datetime', new Date(revision.at).toISOString())
+        .attr('data-part', 'revision-age')
+        .attr('data-tip', TextKit.fullDate({ at: revision.at }))
+        .attr('aria-label', TextKit.fullDate({ at: revision.at }))
+        .class(styles.age)
+        .children(TextKit.age({ now: model.now, at: revision.at, style: 'row' })),
+    )
+})
+
+/** The incoming revisions, newest first, then what taking them changes. */
+const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
+  // Each id opens the revision on the remote this checkout follows; another remote's page is nobody's to guess.
+  const repository = status.checkout?.repositoryUrl ?? null
   return h.div.class(styles.section).children(
     h.h3.class(styles.heading).children('What’s new'),
     h.ul
       .attr('id', 'update-incoming')
       .attr('aria-label', 'What’s new')
       .class(styles.list)
-      .children(
-        ...status.incoming.map(revision =>
-          h.li
-            .key(revision.commit)
-            .class(styles.row)
-            .attr('data-revision', revision.short)
-            .children(
-              idOf(revision),
-              h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
-              h.span.class(styles.author).attr('data-tip', revision.author).attr('data-tip-when', 'cut').children(revision.author),
-              // `now` is the answer's clock, so every row reads its age against the same moment, and the tip is the whole local stamp.
-              h.time
-                .attr('datetime', new Date(revision.at).toISOString())
-                .attr('data-part', 'revision-age')
-                .attr('data-tip', TextKit.fullDate({ at: revision.at }))
-                .attr('aria-label', TextKit.fullDate({ at: revision.at }))
-                .class(styles.age)
-                .children(TextKit.age({ now: model.now, at: revision.at, style: 'row' })),
-            ),
-        ),
-      ),
+      .children(...status.incoming.map(revision => revisionRow(h, model, { repository, revision }))),
     status.behind > status.incoming.length ? h.p.class(panelClasses.note).children(`and ${status.behind - status.incoming.length} more`) : [],
     h.dl
       .class(styles.impact)
@@ -522,6 +546,20 @@ const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateSt
         h.dt.class(styles.term).children('Restart'),
         h.dd.class(styles.value).children('needed afterwards: the server keeps the code it started with'),
       ),
+  )
+})
+
+/** Commits the checkout holds that the server does not run yet, in the same rows as the incoming ones. */
+const notRunningView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
+  const repository = status.checkout?.repositoryUrl ?? null
+  return h.div.class(styles.section).children(
+    h.h3.class(styles.heading).children('Waiting for restart'),
+    h.ul
+      .attr('id', 'update-not-running')
+      .attr('aria-label', 'Waiting for restart')
+      .class(styles.list)
+      .children(...status.notRunning.map(revision => revisionRow(h, model, { repository, revision }))),
+    status.restart > status.notRunning.length ? h.p.class(panelClasses.note).children(`and ${status.restart - status.notRunning.length} more`) : [],
   )
 })
 
@@ -560,19 +598,20 @@ const restartFailedView = UpdateDef.fragment((h, model: UpdateModel, failure: Re
 /** What this installation runs, VS Code's About line: the version, the commit it was built from (linked), and its age. */
 const versionView = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) => {
   const ahead = checkoutAhead(model, version)
+  const plan = model.status?.restartPlan ?? null
+  const waiting = (model.status?.restart ?? 0) > 0 || ahead !== null
+  const when =
+    plan === null ? null : plan.whenIdle || plan.by === null ? 'restarts by itself when no agent is working' : `restarts by itself by ${clockOf(plan.by)}`
   return h.div.children(
     versionLine(h, model, version),
     model.restartFailure === null ? [] : restartFailedView(h, model, model.restartFailure),
-    ahead === null
+    waiting === false
       ? []
       : h.div
           .class(styles.head)
           .attr('id', 'update-restart-needed')
           .children(
-            h.p
-              .class(panelClasses.note)
-              .attr('role', 'status')
-              .children('The checkout is at ', checkoutCommit(h, model, ahead), ': restart the server to run it.'),
+            when === null ? [] : h.p.class(panelClasses.note).attr('role', 'status').children(when),
             // An update applied here offers its own Restart server below, and a failed restart its Retry.
             model.restarted === null && model.applied === null && model.restartFailure === null
               ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
@@ -682,6 +721,7 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
     blocked === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-blocked').attr('role', 'status').children(blocked),
     localChangesOnly(status) ? localChangesView(h, model, status) : [],
     status.incoming.length === 0 ? [] : incomingView(h, model, status),
+    status.notRunning.length === 0 ? [] : notRunningView(h, model, status),
     status.commands.length === 0 || status.behind === 0
       ? []
       : h.details
@@ -762,8 +802,13 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
     Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '', restartFailure: null }),
     // A new failure clears the "took over" line it contradicts.
     LoadedRestartFailure: ($, { failure }) => (failure === null ? $.evolve({ restartFailure: null }) : $.evolve({ restartFailure: failure, restarted: null })),
+    Reconnected: $ => $.run(LoadVersion.make(), LoadUptime.make()),
   },
-  subscriptions: () => [Subscription.make('status', statusAnswers), Subscription.make('restart-failure', failureAnswers)],
+  subscriptions: () => [
+    Subscription.make('status', statusAnswers),
+    Subscription.make('restart-failure', failureAnswers),
+    Subscription.make('reconnect', reconnectAnswers),
+  ],
   view: (h, model) =>
     h.div.children(
       h.section

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
-import healthScreen from '@notrecode/observability/tui/health'
+import healthScreen from '@notrecode/health/tui/health'
 import { Schema } from 'effect'
-import scenes from '../../../plugins/observability/ui/scenes.ts'
+import scenes from '../../../plugins/health/ui/scenes.ts'
 import type { Model, Msg } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
@@ -12,7 +12,7 @@ import { Update } from '../src/app/update.ts'
  * example), decodes its rows with Effect Schema, and maps a key to a row action the update runs. The test drives the
  * pure transition with `Update.apply`, so it never needs a runtime.
  *
- * The values are the Health plugin's `health-populated` scene (`plugins/observability/ui/scenes.ts`): the same fixtures the
+ * The values are the Health plugin's `health-populated` scene (`plugins/health/ui/scenes.ts`): the same fixtures the
  * fake kernel answers the `/health` screen with in the viewer and in `screen-health.test.ts`, so a row here is a row the
  * real runtime draws there.
  */

@@ -76,10 +76,11 @@ const compareScope = (left: string, right: string): number => {
 
 /**
  * One row per note under the scope it lives in, newest first inside each scope. A tie on the millisecond falls back to
- * the text, so the order never depends on a note's id (which is random) and the frame a reader sees is stable.
+ * the text in the same descending order as `memory.list`, so the frame never depends on a note's id (which is random)
+ * and a newly written note sorts ahead of an older note with the same text.
  */
 const order = (left: Schema.Schema.Type<typeof Note>, right: Schema.Schema.Type<typeof Note>): number =>
-  compareScope(left.scope, right.scope) || right.createdAt - left.createdAt || (left.text < right.text ? -1 : left.text > right.text ? 1 : 0)
+  compareScope(left.scope, right.scope) || right.createdAt - left.createdAt || (left.text < right.text ? 1 : left.text > right.text ? -1 : 0)
 
 /** One row per note: the label says what it is, the section where it lives and the data its keys act on. */
 const rowOf = (note: Schema.Schema.Type<typeof Note>): ScreenRow => ({

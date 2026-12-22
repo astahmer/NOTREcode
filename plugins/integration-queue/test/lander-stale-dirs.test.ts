@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * A package directory the tree deleted keeps its ignored `node_modules` behind, and a walk over the tree then reads a
- * package that is not there (one-landing-path P16, `drop_stale_package_dirs` in land-git.sh): the lander drops every
+ * package that is not there (one-landing-path P16, `clean_checkout` in land-git.sh): the lander drops every
  * directory under apps, packages or plugins that git tracks no file in, and names them.
  */
 
@@ -25,7 +25,7 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly cwd: string
     return { stdout, code }
   })
 
-describe('lander drop-stale-package-dirs', () => {
+describe('lander clean-checkout', () => {
   it.effect('drops a package directory git tracks nothing in and keeps a live one', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -37,8 +37,7 @@ describe('lander drop-stale-package-dirs', () => {
           yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
           yield* fs.writeFileString(path.join(work, file), text)
         })
-      const lander = () =>
-        run({ args: ['node', path.join(repo, 'plugins', 'integration-queue', 'src', 'lander-main.ts'), 'drop-stale-package-dirs'], cwd: work })
+      const lander = () => run({ args: ['node', path.join(repo, 'plugins', 'integration-queue', 'src', 'lander-main.ts'), 'clean-checkout'], cwd: work })
 
       yield* run({ args: ['git', 'init', '-q', '-b', 'main'], cwd: work })
       yield* write('.gitignore', 'node_modules\n')

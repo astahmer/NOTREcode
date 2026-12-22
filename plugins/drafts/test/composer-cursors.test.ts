@@ -9,8 +9,7 @@ import { Effect, FileSystem, Layer, Path, PubSub, Schedule, Stream } from 'effec
 import { draftsPlugin } from '../src/plugin.ts'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/ui/composer-cursors.ts'
 import { createCursorOverlay } from '../src/ui/cursor-overlay.ts'
-import { bindWhenShared } from '../src/ui/composer-presence.ts'
-import type { SharedComposerClient } from '../src/ui/shared-composer.ts'
+import { bindWhenShared, type PresenceGateClient } from '../src/ui/composer-presence.ts'
 
 /**
  * The shared composer (plan invite-collab C7): who it binds for, how two editors converge through the drafts CRDT, how
@@ -30,11 +29,12 @@ const database = Layer.unwrap(
 
 const invocationOf = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 
-/** One browser: its own participant on the shared kernel, and the page's three transport calls. */
-const browserOf = (options: { readonly kernel: KernelShape; readonly id: string }): SharedComposerClient => {
+/** One browser: its own participant on the shared kernel, the page's three transport calls and its kernel generations. */
+const browserOf = (options: { readonly kernel: KernelShape; readonly id: string }): PresenceGateClient => {
   const invocation = invocationOf(options.id)
   return {
     participant: invocation.participant,
+    generations: options.kernel.generations,
     invoke: (operation, input) => options.kernel.invoke(operation, input).pipe(withInvocation(invocation)),
     stream: (operation, input) => options.kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, invocation)),
     invokeById: (operation, input) => options.kernel.invokeEncoded(operation, input).pipe(withInvocation(invocation)),

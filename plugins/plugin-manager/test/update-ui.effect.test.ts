@@ -65,6 +65,8 @@ const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
   behind: 0,
   ahead: 0,
   restart: 0,
+  notRunning: [],
+  restartPlan: null,
   incoming: [],
   files: 0,
   installs: false,
@@ -521,16 +523,66 @@ describe('Update NOTREcode', () => {
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
         .expect(Locator.attr('id', 'update-restart-needed'))
         .toBeAbsent()
+      const movedRevision = revision('f00dcafe', 'fix(ui): move the update ahead', 'pat', now - 5 * 60 * 60_000)
       const moved = yield* panel()
       moved
-        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ checkout: { ...checkout, head: 'f00dcafe' } }), now }))
+        .resolve(
+          LoadStatus,
+          UpdateMessage.Loaded({
+            status: status({
+              checkout: { ...checkout, head: 'f00dcafe' },
+              restart: 1,
+              notRunning: [movedRevision],
+              restartPlan: { by: null, whenIdle: true },
+            }),
+            now,
+          }),
+        )
         .expect(Locator.attr('id', 'update-restart-needed'))
-        .toHaveText(/The checkout is at f00dcafe 5h ago: restart the server to run it\./)
-        // The checkout's commit links to its page like the running commit does.
-        .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('link', { name: 'f00dcafe' })))
-        .toHaveAttribute('href', 'https://github.com/astahmer/notrecode/commit/f00dcafe')
+        .toHaveText(/restarts by itself when no agent is working/)
+        .expect(Locator.attr('id', 'update-not-running'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'update-not-running'), Locator.attr('data-revision', 'f00dcafe')))
+        .toHaveText(`f00dcafe${movedRevision.subject}${movedRevision.author}${ageOf(movedRevision.at)}`)
+        .expect(Locator.inside(Locator.attr('id', 'update-not-running'), HtmlLocator.role('link', { name: 'f00dcafe' })))
+        .toHaveAttribute('href', commitPage('f00dcafe'))
         .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('button', { name: 'Restart server' })))
         .toExist()
+    }),
+  )
+
+  it.effect('panel: lists the commits the checkout holds that the server does not run yet, and when it restarts by itself', () =>
+    Effect.gen(function* () {
+      const at = new Date(now)
+      at.setHours(0, 29, 0, 0)
+      const waitingRevision = revision('c0ffee42', 'fix(plugin-manager): restart a land the hot watchers do not cover', 'pat', now - 120_000)
+      const s = yield* panel()
+      s.resolve(
+        LoadStatus,
+        UpdateMessage.Loaded({
+          status: status({
+            checkout: { ...checkout, head: 'c0ffee42' },
+            restart: 2,
+            notRunning: [waitingRevision],
+            restartPlan: { by: at.getTime(), whenIdle: false },
+          }),
+          now,
+        }),
+      )
+        .expect(Locator.attr('id', 'update-not-running'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', 'update-not-running'), Locator.attr('data-revision', 'c0ffee42')))
+        .toHaveText(`c0ffee42${waitingRevision.subject}${waitingRevision.author}${ageOf(now - 120_000)}`)
+        .expect(Locator.inside(Locator.attr('id', 'update-not-running'), HtmlLocator.role('link', { name: 'c0ffee42' })))
+        .toHaveAttribute('href', commitPage('c0ffee42'))
+        .expect(Locator.text('and 1 more'))
+        .toExist()
+        .expect(Locator.attr('id', 'update-restart-needed'))
+        .toHaveText(/restarts by itself by 00:29/)
+        .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('button', { name: 'Restart server' })))
+        .toExist()
+        .expect(Locator.text('The checkout is at'))
+        .toBeAbsent()
     }),
   )
 
@@ -584,6 +636,26 @@ describe('Update NOTREcode', () => {
         .expect(Locator.attr('id', 'update-uptime'))
         .toBeAbsent()
       assert.strictEqual(uptimeFact({ uptime: { since: now - 42_000, restarts: 0, reloads: 0 }, now }), 'up 42s')
+    }),
+  )
+
+  it.effect('panel: re-reads version and uptime when the page reconnects to a new server', () =>
+    Effect.gen(function* () {
+      const newer: InstallationVersion = {
+        ...installed,
+        commit: `b4d5e6f7${'0'.repeat(32)}`,
+        commitUrl: `https://github.com/astahmer/notrecode/commit/b4d5e6f7${'0'.repeat(32)}`,
+      }
+      const s = yield* panel({ uptime: { since: now - 42_000, restarts: 0, reloads: 0 } })
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .subscription('reconnect', UpdateMessage.Reconnected())
+        .expectExact(LoadVersion.make(), LoadUptime.make())
+        .resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: newer }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: { since: now - 42_000, restarts: 2, reloads: 0 } }))
+        .expect(Locator.attr('id', 'update-version'))
+        .toHaveText(/b4d5e6f7/)
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toHaveText('up 42s · 2 restarts')
     }),
   )
 

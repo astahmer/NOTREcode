@@ -13,7 +13,8 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage/plugin'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import {
@@ -31,7 +32,7 @@ import {
 
 const candidates = [
   { provider: 'anthropic', env: 'ANTHROPIC_API_KEY', model: 'anthropic/claude-haiku-4-5' },
-  { provider: 'openai', env: 'OPENAI_API_KEY', model: 'openai/gpt-5-mini' },
+  { provider: 'openai', env: 'OPENAI_API_KEY', model: 'openai/gpt-5.4-mini' },
   { provider: 'deepseek', env: 'DEEPSEEK_API_KEY', model: 'deepseek/deepseek-flash' },
   { provider: 'openrouter', env: 'OPENROUTER_API_KEY', model: 'openrouter/qwen/qwen3-coder' },
 ] as const

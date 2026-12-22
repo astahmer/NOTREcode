@@ -131,6 +131,14 @@ interface ExternalQuestionAsk {
   readonly questions: ReadonlyArray<ExternalCliQuestion>
 }
 
+/** What one CLI answer reads as: `withdrawn` when the question was withdrawn, else its labels and typed words. */
+export const cliAnswerWords = (answer: {
+  readonly selected: ReadonlyArray<string>
+  readonly custom: string | null
+  readonly withdrawn?: boolean
+}): ReadonlyArray<string> =>
+  answer.withdrawn === true ? ['withdrawn'] : [...answer.selected, ...(answer.custom === null || answer.custom === '' ? [] : [answer.custom])]
+
 /**
  * A CLI that asks permission for a call mid-turn over its stdin and stdout (Claude Code's `--permission-prompt-tool
  * stdio`): its stdin stays open while the turn runs, each ask is answered on it, and it closes once the turn ended.
@@ -148,7 +156,7 @@ export interface ExternalPermissionPrompt {
   /** The stdin line that answers a question ask with the person's answers, in the ask's question order. */
   readonly answerQuestion?: (
     ask: ExternalPermissionAsk,
-    answers: ReadonlyArray<{ readonly selected: ReadonlyArray<string>; readonly custom: string | null }>,
+    answers: ReadonlyArray<{ readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly withdrawn?: boolean }>,
   ) => string
   /** A fresh reader for one process: true on the line after which the turn has ended and stdin may close. */
   readonly turnEnds: () => (line: string) => boolean

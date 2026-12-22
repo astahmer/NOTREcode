@@ -78,7 +78,7 @@ const statesAfter = (input: { readonly bound: typeof Bound.Type; readonly steps:
     Effect.gen(function* () {
       const dirs = yield* scratch
       const reached = yield* Deferred.make<void>()
-      const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 second' }, plugins: [kinds(reached)] })
+      const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 minute' }, plugins: [kinds(reached)] })
       const turn = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: boundKind, input: input.bound, runId: 'turn-1' }))
       yield* Deferred.await(reached)
       const states = yield* Effect.forEach(input.steps, step =>
@@ -99,7 +99,7 @@ describe('runs hung-call watchdog', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const reached = yield* Deferred.make<void>()
-        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 second' }, plugins: [kinds(reached)] })
+        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 minute' }, plugins: [kinds(reached)] })
         const turn = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: hungKind, input: {}, runId: 'turn-1' }))
         yield* Deferred.await(reached)
         yield* TestClock.adjust('29 minutes')
@@ -119,7 +119,7 @@ describe('runs hung-call watchdog', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const reached = yield* Deferred.make<void>()
-        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 second' }, plugins: [kinds(reached)] })
+        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 minute' }, plugins: [kinds(reached)] })
         const turn = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: answeredKind, input: {}, runId: 'turn-1' }))
         yield* Deferred.await(reached)
         yield* TestClock.adjust('2 hours')
@@ -150,7 +150,7 @@ describe('runs hung-call watchdog', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const reached = yield* Deferred.make<void>()
-        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 second', hungCallAfterMillis: 0 }, plugins: [kinds(reached)] })
+        const kernel = yield* bootKernel({ db: dirs.db, runs: { timerPollInterval: '1 minute', hungCallAfterMillis: 0 }, plugins: [kinds(reached)] })
         const turn = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: hungKind, input: {}, runId: 'turn-1' }))
         yield* Deferred.await(reached)
         yield* TestClock.adjust('2 hours')

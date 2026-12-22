@@ -1,6 +1,7 @@
 import { Array, Clock, Effect, FileSystem, Option, Order, Path, type PlatformError } from 'effect'
 import { type LandingStatus, LandingQueueBusy } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { StoreModel } from './landing-store-model.ts'
 import { RefusedNote } from './refused.ts'
 
 /**
@@ -47,7 +48,7 @@ export class LedgerFormat {
 
   /** One TSV line: a detail never carries the separators the format splits on. */
   static line(row: Omit<LedgerRow, 'state'> & { readonly state: LandingStatus | 'note' }) {
-    return `${String(row.seq)}\t${row.at}\t${row.branch}\t${row.state}\t${row.detail.replace(/[\t\r\n]+/gu, ' ')}\n`
+    return StoreModel.ledgerLine(row)
   }
 
   /** Every event that names a sequence, in file order. */
@@ -217,5 +218,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     return yield* loop()
   })
 
-  return { file, rows, latest, append, note, enqueue, cancel, wait }
+  return { file, rows, latest, append, note, enqueue, cancel, wait, withSeqLock }
 })

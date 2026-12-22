@@ -4,7 +4,7 @@ import type { Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { turnList } from '@notrecode/web-plugin/turn-list'
-import { Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -30,6 +30,9 @@ import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
+import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
 import {
   openThread,
   pendingCall,
@@ -73,19 +76,6 @@ export const ThreadPanelOut = Schema.Union([
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
-/**
- * A reading position as the first message in view and how far its top sits from the pane's top, not as a pixel offset:
- * rows at the foot that appear or grow (the back-to-bottom button, a plugin row, a finished run) move every offset
- * from the bottom of the reversed column, but not the message being read. `top` (0 at the newest message) still says
- * whether the reader left the bottom.
- */
-const ReadingPlace = Schema.Struct({ top: Schema.Number, messageId: Schema.NullOr(Schema.String), offset: Schema.Number })
-type ReadingPlace = typeof ReadingPlace.Type
-
-/** How far up the reversed column the reader can be and still count as at the newest message. */
-const followSlack = 40
-const isFollowing = (reading: ReadingPlace | null) => (reading?.top ?? 0) > -followSlack
-
 const readingPlace = (scroller: Element): ReadingPlace => {
   const top = Math.min(0, scroller.scrollTop)
   const paneTop = scroller.getBoundingClientRect().top
@@ -95,6 +85,26 @@ const readingPlace = (scroller: Element): ReadingPlace => {
   }
   return { top, messageId: null, offset: 0 }
 }
+
+/**
+ * Keeps where the thread being read is for the page that loads after a full reload (Vite's fallback, a build-skew
+ * update). The newest message saves nothing so it keeps following the tail.
+ */
+const saveReloadPlace = () => {
+  const panels = globalThis.document?.querySelectorAll('[data-thread-panel]') ?? []
+  for (const panel of panels) {
+    const threadId = panel.getAttribute('data-thread-panel') ?? ''
+    const scroller = panel.querySelector('[data-part="thread-scroll"]')
+    if (threadId === '' || scroller === null) continue
+    const place = readingPlace(scroller)
+    if (isFollowing(place)) continue
+    ReloadScroll.save({ threadId, place, savedAt: WallClock.currentTimeMillis() })
+    return
+  }
+  ReloadScroll.save({ threadId: '', place: { top: 0, messageId: null, offset: 0 }, savedAt: WallClock.currentTimeMillis() })
+}
+
+if (globalThis.document !== undefined) registerReloadSave(saveReloadPlace)
 
 /** How many threads' reading places the page keeps; the least recently left goes first. */
 const rememberedThreads = 50
@@ -402,7 +412,10 @@ const FollowTail = Mount.makeStream(
         const element = node.ownerDocument.getElementById(scroller)
         if (element === null) return Stream.empty
         // A pane the reader scrolled before this mount stays where they put it.
-        const saved = !read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null)
+        const now = yield* Clock.currentTimeMillis
+        const saved =
+          ReloadScroll.take({ threadId, now }) ??
+          (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
         if (saved === null) element.scrollTop = 0
         return yield* landOnSince(element, saved).pipe(
           Effect.map(setup =>
@@ -726,6 +739,8 @@ const columnBase = {
 
 /** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
 const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
+/** The context gauge's seat once folded into ⋯: at the card's end, unseen, the context sheet's anchor. */
+const foldedEndSeat = { display: 'block', position: 'absolute', right: 0, bottom: 0 } as const
 
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
@@ -1026,7 +1041,7 @@ const styles = {
     // A phone never pans the conversation sideways: a long unbroken line wraps.
     phoneLayout: { overflowX: 'hidden' },
   }),
-  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
+  timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 0.75 }),
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
@@ -1154,6 +1169,8 @@ const styles = {
     alignItems: 'center',
     gap: 0.5,
     minWidth: 0,
+    containerType: 'inline-size',
+    phoneLayout: { gap: 0.25 },
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
@@ -1222,14 +1239,13 @@ const styles = {
   }),
   /** The run's state in the phone's pill (`bottomStatus`); a wider screen keeps the bare arrow. */
   toBottomStatus: css.class({ display: 'none', phoneLayout: { display: 'inline', fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap' } }),
-  // The Working row and its line's items (`thread.composer.working`) as one card: the row's own card gives its frame to it.
+  // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
+  // its own shared banner frame.
   live: css.class({
     display: 'flex',
     alignItems: 'flex-start',
     minWidth: 0,
     '& [data-part="live-work"]': { flex: 1, minWidth: 0 },
-    '&:has([data-part="working"])': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' },
-    '& [data-part="working"]': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
     // With an item on the line, it is the line's only arrow-link: "Working 7s  Open in Runs · 3 subagents ↗".
     // Open in Runs keeps its words and drops its arrow; on a phone, where only its arrow fits, the item takes its place.
     '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"] > [aria-hidden="true"]': { display: 'none' },
@@ -1256,6 +1272,8 @@ const styles = {
     // its question and its answers stay readable without scrolling the stack; so does a row a person unfolded, whose body
     // and the rows under it would otherwise scroll out of a fifth of the window.
     '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
+    // A phone keeps the context strip below the banner rows instead of letting it cover the last row.
+    phone: { '&:has([data-part="context-strip"] button)': { maxHeight: '40dvh' } },
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     // 6 px between its rows (owner 2026-12-19): apart enough to read as rows, closer than the subagents block above them.
@@ -1280,7 +1298,9 @@ const styles = {
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
-    phoneLayout: { flexShrink: 1, overflowX: 'auto' },
+    phoneLayout: { flexShrink: 0, overflowX: 'visible' },
+    // A narrow composer folds the auto-retry tick into ⋯, where its toggle stays one entry.
+    paneCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
@@ -1297,11 +1317,17 @@ const styles = {
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: '44px' },
     paneTight: { gap: 0.5 },
+    // A narrow composer folds the context gauge into ⋯, which opens its sheet from the row's end. Only the button
+    // hides, so the sheet its hidden anchor opens stays visible.
+    paneCompact: {
+      '& [data-ui-item="core:context"]': foldedEndSeat,
+      '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
+    },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
-  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, phoneLayout: foldedSeat }),
+  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
   // The new-thread page's seat is the start bar under the card, beside In the folder and This machine: that row wraps
   // instead of folding it, so the chip is always in sight (owner, 2026-12-16: the folded ⋯ entry was the worse way to a
   // folder, and a new thread's ⋯ with nothing else in it is not drawn).

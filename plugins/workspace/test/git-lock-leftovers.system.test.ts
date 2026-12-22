@@ -1,7 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path, Stream } from 'effect'
@@ -21,9 +24,23 @@ const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local
 /** A fixed whole-second time long past the grace period, so the file system keeps it exactly. */
 const longAgo = 1_700_000_000
 
+/** The doctor with no check of its own: the report the workspace plugin appends its `git-lock` finding to. */
+const doctorFixture = definePlugin({
+  id: 'doctor-fixture',
+  version: '0.0.0',
+  operations: [installationDoctor],
+  setup: Effect.succeed([contribute(installationDoctor).impl({ name: 'fixture', run: () => Effect.succeed({ worst: 'ok' as const, findings: [] }) })]),
+})
+
 const kernelWith = Effect.gen(function* () {
   const { jj, root } = yield* initRepo
-  const kernel = yield* makeKernelWithBus([threadsPlugin, workspacePlugin({ environment }), toolsCorePlugin(), leftoversPlugin({ kinds: ['git-lock'] })])
+  const kernel = yield* makeKernelWithBus([
+    threadsPlugin,
+    workspacePlugin({ environment }),
+    toolsCorePlugin(),
+    leftoversPlugin({ kinds: ['git-lock'] }),
+    doctorFixture,
+  ])
   // The kind scans only the projects this installation knows: record one thread workspace in the repository.
   yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
   const gitDir = (yield* jj.text(['git', 'root'], { cwd: root })).trim()
@@ -85,6 +102,24 @@ describe.concurrent('leftovers kind git-lock', () => {
           [false],
         )
         assert.isTrue(yield* fs.exists(lock), 'a held lock is never removed')
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'notre doctor warns about a stale packed-refs.lock and points at the leftover that removes it',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, fs, lock } = yield* kernelWith
+        const gitLockFinding = kernel.invoke(installationDoctor, {}).pipe(Effect.map(report => report.findings.find(finding => finding.check === 'git-lock')))
+        assert.strictEqual((yield* gitLockFinding)?.status, 'ok')
+
+        yield* fs.writeFileString(lock, '')
+        yield* fs.utimes(lock, longAgo, longAgo)
+        const stale = yield* gitLockFinding
+        assert.strictEqual(stale?.status, 'warn')
+        assert.include(stale?.summary ?? '', lock)
+        assert.include(stale?.hint ?? '', 'leftovers.list')
       }).pipe(Effect.scoped, Effect.provide(services)),
     30_000,
   )

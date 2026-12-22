@@ -1,7 +1,7 @@
 /**
- * One line per view the shell itself registers (its own kinds and the built-in islands), as the new tab's launcher
- * shows it under the view's name. Its own module, loaded with the launcher's list, so the first paint carries none of it.
- * A plugin's view brings its own `PanelKind.description`.
+ * One line per view the shell itself registers, as the new tab's launcher shows it under the view's name. Its own
+ * module, loaded with the launcher's list, so the first paint carries none of it. A plugin's view brings its own
+ * `PanelKind.description`.
  */
 export const viewDescriptions = new Map(
   Object.entries({

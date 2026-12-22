@@ -1,6 +1,5 @@
 import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '@notrecode/ui-control'
 import { Match, type Schema } from 'effect'
-import { islands, type IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
 import type { PaletteAction, PaletteRow } from '../views/palette.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
@@ -16,46 +15,22 @@ import { WebKeys } from './key-bindings.ts'
  * controller applies. That split is what lets `commands()` report what the page offers without running anything.
  */
 
-/** The generated rows: one per island, bound by id to the two commands that open a panel or a Settings section. */
-const generated = /^island\.[^.]+$/u
-
-/**
- * The commands the page offers, from the actions it declares. The generated `island.*` rows are not commands: they bind
- * to `panel.open` and `settings.section` with the island's id as input (`islandBindings`), so a driver sees one command
- * per verb and every panel it can open is `panel.open` with a kind.
- */
+/** The commands the page offers, from the actions it declares. */
 const commandsOf = (actions: ReadonlyArray<ShellAction>): ReadonlyArray<UiCommand> =>
-  actions
-    .filter(action => !generated.test(action.name))
-    .map(action => {
-      const declaration = {
-        id: WebCommands.id(action.name),
-        label: action.title,
-        input: commandInput(action.input),
-        // A page tool is what an agent may run (`webmcpLocal`): every other action decides something a person answers.
-        authority: action.webmcpLocal ? ('any' as const) : ('human' as const),
-        affects: action.affects,
-      }
-      return action.when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when: action.when })
-    })
+  actions.map(action => {
+    const declaration = {
+      id: WebCommands.id(action.name),
+      label: action.title,
+      input: commandInput(action.input),
+      // A page tool is what an agent may run (`webmcpLocal`): every other action decides something a person answers.
+      authority: action.webmcpLocal ? ('any' as const) : ('human' as const),
+      affects: action.affects,
+    }
+    return action.when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when: action.when })
+  })
 
-/** Where one generated island row runs: the command id and the input that names the island. */
-const islandOf = (entry: IslandEntry): { readonly id: string; readonly input: Schema.Json } =>
-  entry.place === 'panel'
-    ? { id: WebCommands.id('panel.open'), input: { kind: entry.id } }
-    : { id: WebCommands.id('settings.section'), input: { section: `island:${entry.id}` } }
-
-/**
- * The command a palette row or a WebMCP call stands for: the row's action name resolved to its command id, with the
- * input the row already carries -- or the island's own id when the row is one of the generated ones.
- */
-const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<IslandEntry>): PaletteCommand => {
-  if (!generated.test(name)) return { id: WebCommands.id(name), input }
-  const entry = islands.find(candidate => `island.${candidate.id}` === name)
-  // A row for a kind no island entry names is still the generic opener -- a plugin's own panel is exactly that -- and
-  // `panel.open` answers a kind that has gone with the next step ("reopen the palette to choose an installed view").
-  return entry === undefined ? { id: WebCommands.id('panel.open'), input: { kind: name.slice('island.'.length) } } : islandOf(entry)
-}
+/** The command a palette row or a WebMCP call stands for: the row's action name as its command id, with its input. */
+const bindingOf = (name: string, input: Schema.Json): PaletteCommand => ({ id: WebCommands.id(name), input })
 
 /**
  * The command each row action stands for, by tag: a row that names one of the page's verbs (`Page`) binds by name, the
@@ -63,7 +38,7 @@ const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<Isla
  * its operation itself, and `page.palette.tool` is what opens that form.
  */
 const rowBindings = {
-  Page: (action: Extract<PaletteAction, { _tag: 'Page' }>) => bindingOf(action.name, action.input, islands),
+  Page: (action: Extract<PaletteAction, { _tag: 'Page' }>) => bindingOf(action.name, action.input),
   NewThread: () => ({ id: WebCommands.id('thread.new'), input: {} }),
   SwitchThread: (action: Extract<PaletteAction, { _tag: 'SwitchThread' }>) => ({
     id: WebCommands.id('thread.open'),
@@ -121,9 +96,6 @@ export class WebCommands {
 
   /** The palette's rows, each bound to the command it runs. */
   static readonly rows = boundRows
-
-  /** The command one generated island row runs. */
-  static readonly islandBinding = islandOf
 
   /**
    * The keys the shell answers, bound to commands: the ones an action declares (`action({ keys })`, each with the frame it

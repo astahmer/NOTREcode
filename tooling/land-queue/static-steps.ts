@@ -14,8 +14,12 @@ import { Runner, ToolExit } from '../land-shard/runner.ts'
  *   <out>/findings.err                   the writer's own stderr across steps
  *
  * A step that fails or dies is its own answer: its log stays (a red step with no parsed finding is `unknown`, never a
- * pass) and the other steps still run. The runner always exits 0 once it has written its artifacts; a usage or copy
- * error keeps the shell's 64/66. Ported from static-steps.sh.
+ * pass) and the other steps still run. The runner exits 0 once it has written its artifacts; a usage or copy error
+ * keeps the shell's 64/66. Ported from static-steps.sh.
+ *
+ * A step that timed out, was killed or could not start (124, 127, 128+signal) leaves the run interrupted: `--diagnostics`
+ * is removed, never written, and the runner exits 75, so no base-status record is built from it (owner, 2026-12-22: a
+ * half record must never excuse a line). `<out>/diagnostics` keeps what was read, for the log only.
  */
 
 const usage = 'static-steps.ts [--root DIR] --out DIR [--diagnostics FILE]: run the six static gate steps on one tree and write what M3 reads.'
@@ -101,8 +105,9 @@ const program = Effect.gen(function* () {
   yield* writeText(stepsNote, '')
   const findingsErr = path.join(outPath, 'findings.err')
   yield* writeText(findingsErr, '')
+  if (diagnostics !== '') yield* fs.remove(diagnostics, { force: true }).pipe(Effect.ignore)
 
-  yield* Effect.forEach(
+  const interrupted = yield* Effect.forEach(
     steps,
     item =>
       Effect.gen(function* () {
@@ -117,9 +122,11 @@ const program = Effect.gen(function* () {
         yield* writeText(path.join(outPath, `${item.step}.rc`), `${String(code)}\n`)
         const elapsed = (yield* Clock.currentTimeMillis) - started
         yield* writeText(stepsNote, `${item.step} ${String(code)} ${secs(elapsed)}\n`, true)
+
+        return code === 124 || code === 127 || code >= 128 ? [`${item.step} ${String(code)}`] : []
       }),
-    { concurrency: 'unbounded', discard: true },
-  )
+    { concurrency: 'unbounded' },
+  ).pipe(Effect.map(codes => codes.flat()))
 
   const diagnosticsFile = path.join(outPath, 'diagnostics')
   yield* writeText(diagnosticsFile, '')
@@ -137,6 +144,12 @@ const program = Effect.gen(function* () {
     }
   }
 
+  if (interrupted.length > 0) {
+    yield* Console.error(
+      `static-steps: interrupted (${interrupted.join(', ')}: timed out, killed or never started); ${diagnostics === '' ? 'no' : `${diagnostics} not written, no`} record is built from this run`,
+    )
+    return yield* new ToolExit({ code: 75 })
+  }
   if (diagnostics !== '') {
     const copied = yield* fs.copyFile(diagnosticsFile, diagnostics).pipe(
       Effect.as(true),

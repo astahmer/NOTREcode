@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
-import { MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
+import { BaseStatusRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -132,6 +132,28 @@ describe('fleet launcher config', () => {
   it('starts the post-merge job on the first turn, then once per window, and never when its mode is off', () => {
     const due = (last: number, now: number, every: number, mode: 'off' | 'shadow' | 'revert' = 'shadow') => PostMergeRules.due({ last, now, every, mode })
     assert.deepStrictEqual([due(0, 1000, 300), due(1000, 1299, 300), due(1000, 1300, 300), due(0, 1000, 300, 'off')], [true, false, true, false])
+  })
+
+  it("starts the static-only base-status run when main's tip has no record, once per tip every retry", () => {
+    const due = (input: { readonly sha?: string; readonly recorded?: boolean; readonly last?: { sha: string; at: number }; readonly now?: number }) =>
+      BaseStatusRules.due({
+        sha: input.sha ?? 'abc',
+        recorded: input.recorded ?? false,
+        last: input.last ?? { sha: '', at: 0 },
+        now: input.now ?? 1000,
+        retry: 900,
+      })
+    assert.deepStrictEqual(
+      [
+        due({}),
+        due({ recorded: true }),
+        due({ sha: '' }),
+        due({ last: { sha: 'abc', at: 500 } }),
+        due({ last: { sha: 'abc', at: 100 } }),
+        due({ last: { sha: 'old', at: 999 } }),
+      ],
+      [true, false, false, false, true, true],
+    )
   })
 
   it('starts main-check on the first turn, then once per LANDQ_MAIN_CHECK_EVERY seconds', () => {
@@ -329,6 +351,13 @@ describe('fleet launcher', () => {
           )
           const system = yield* launch({ LANDQ_CONFIG: file, LANDQ_CHECKOUT: checkout }, ['system-run', '--x'])
           assert.deepStrictEqual([system.code, system.out], [0, `system-run ${file} --x`])
+          // `base-status` is main-check.ts's static-only run.
+          yield* fs.writeFileString(
+            path.join(checkout, 'tooling/land-queue/main-check.ts'),
+            "console.log(`main-check ${process.env.LANDQ_CONFIG ?? ''} ${process.argv.slice(2).join(' ')}`)\n",
+          )
+          const baseStatus = yield* launch({ LANDQ_CONFIG: file, LANDQ_CHECKOUT: checkout }, ['base-status'])
+          assert.deepStrictEqual([baseStatus.code, baseStatus.out], [0, `main-check ${file} --static-only`])
         }),
       ),
     30_000,

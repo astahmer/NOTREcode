@@ -6,7 +6,6 @@ import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
-import { islands } from '../src/web/effect-ui/islands.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
 import type { PaletteContext } from '../src/web/views/palette.ts'
 import { PaletteRows, type ScopedRows } from '../src/web/views/palette-rows.ts'
@@ -95,7 +94,7 @@ describe('the palette and the keys through the page’s controller', () => {
     const mismatched = scenarios.flatMap(({ label, rows }) =>
       rows.flatMap(row => {
         if (row.action._tag !== 'Page') return []
-        const bound = WebCommands.binding(row.action.name, row.action.input, islands)
+        const bound = WebCommands.binding(row.action.name, row.action.input)
         return typeof bound === 'string' || bound.id === row.command.id
           ? []
           : [`${label}: ${row.key} runs ${row.command.id} where ${row.action.name} binds ${bound.id}`]

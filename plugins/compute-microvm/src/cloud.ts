@@ -2,7 +2,7 @@ import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/
 import { ComputeFailure, type Isolation, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { reportHealth } from '@notrecode/observability/health'
+import { reportHealth } from '@notrecode/health/contracts'
 import { Duration, Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { MicrovmCloudOptions } from './options.ts'

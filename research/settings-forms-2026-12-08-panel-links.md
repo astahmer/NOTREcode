@@ -17,7 +17,7 @@ note is the remainder: the sections that show no row, why, and the cheapest fix 
 
 ## Why the last three are not one line each
 
-1. **Built-in islands carry no plugin id.** `IslandEntry` (`apps/web/src/web/effect-ui/islands.ts`) has `id`, `label`,
+1. **Built-in islands carry no plugin id.** `IslandEntry` (the core island registry, since removed) had `id`, `label`,
    `icon`, `place`, `load`. The honest sources are the registry's `PanelKind.plugin` (read when the list answers) or the
    islands' own modules.
 2. **A draw decides nothing in this shell.** The section list's `view` may push one message a draw

@@ -559,7 +559,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/observability/test/usage-thread.test.ts",
+          "file": "plugins/usage/test/usage-thread.test.ts",
           "test": "lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns"
         },
         {

@@ -1,7 +1,6 @@
 import type { IslandParams } from '@notrecode/web-plugin'
 import type { Registry } from '@notrecode/docklayout/ui/body'
 import { documentVersion, type Layout, type LayoutDocument, Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
-import { islands } from '../effect-ui/islands.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
 
@@ -22,6 +21,8 @@ export const shellKinds = {
   /** One Settings section on its own, so it can be kept on the rail (DSH's settings ⋯ › Keep in sidebar). */
   settingsSection: 'settings-section',
   railOrganize: 'rail-organize',
+  /** Dev builds only: the sync inspector panel, registered behind `import.meta.env.DEV`. */
+  syncInspector: 'sync-inspector',
 } as const
 
 /** The threads plugin's list (its `ui-metadata.ts`): the left sidebar a new device starts with holds it. */
@@ -79,9 +80,9 @@ const overflowing = {
 export const slotBudget = (slot: string) => (slot === shellSlots.threadHeader || slot === shellSlots.threadHeaderLead ? overflowing[slot] : undefined)
 
 /**
- * Registers the shell's kinds and one kind per island that opens as a panel, with the same fields a plugin's `PanelKind`
- * declares: a view with params opens one tab per value of its first param, a view without params one. Every New thread
- * tab is its own draft (its thread id is empty, so it has no instance key); a thread has one tab.
+ * Registers the shell's kinds with the same fields a plugin's `PanelKind` declares: a view with params opens one tab per
+ * value of its first param, a view without params one. Every New thread tab is its own draft (its thread id is empty, so
+ * it has no instance key); a thread has one tab.
  */
 const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
@@ -114,18 +115,18 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     paletteLabel: 'Organize rail…',
     opensIn: 'main',
   })
-  for (const entry of islands) {
-    if (entry.place !== 'panel') continue
-    const kind = {
-      id: entry.id,
-      title: entry.label,
-      icon: entry.icon,
+  // The dev-only sync inspector is a normal panel kind, offered by `page.panel.open` and the new-tab launcher. A
+  // production build reads `import.meta.env.DEV` as a literal `false`, so neither the kind nor its chunk ships.
+  if (import.meta.env.DEV)
+    registry.registerKind({
+      id: shellKinds.syncInspector,
+      title: 'Sync inspector',
+      icon: iconMasks.refresh,
+      category: 'system',
       multiple: false,
-      // Each island draws per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
+      // The shell draws it per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
       copies: true,
-    }
-    registry.registerKind(entry.category === undefined ? kind : { ...kind, category: entry.category })
-  }
+    })
 }
 
 /** A 320 px thread column beside its 60 px rail, no right edge: room for the Doop sidebar's rows (resizable, kept per device with the layout). */

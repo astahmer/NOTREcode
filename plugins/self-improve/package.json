@@ -34,7 +34,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/memory": "workspace:*",
-    "@notrecode/observability": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@playwright/test": "catalog:"
   }
 }

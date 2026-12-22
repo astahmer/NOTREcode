@@ -72,6 +72,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",

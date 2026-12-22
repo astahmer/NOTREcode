@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
-import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig } from './config.ts'
 import { configResolve } from './config-resolve.ts'
@@ -176,7 +176,7 @@ export const runtimeOperations = [
  * identity is the same in `notre serve` and in a one-shot command that approves it.
  */
 export const runtimePlugin = (
-  info: Ref.Ref<RuntimeInfo>,
+  info: Effect.Effect<RuntimeInfo>,
   project: string | null = null,
   restart: Effect.Effect<ServeRestarted, ServeRestartFailed> = Effect.fail(noServerHere),
   /** `serve.hot`: the hot server's web rebuilds, current first; `null` once in a process that is not hot. */
@@ -209,7 +209,7 @@ export const runtimePlugin = (
         whenLoaded(exposeTools({ name: 'runtime-catalog', defaults: true, entries: catalogRows })),
         ...(yield* pluginSwitch),
         httpStreamsBase,
-        contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
+        contribute(runtimeInfo).impl({ name: 'runtime', run: () => info }),
         contribute(serveHot).impl({ name: 'runtime', run: () => hot }),
         contributeUi({
           plugin: 'runtime',

@@ -130,8 +130,9 @@ describe('notre budgets', () => {
         const run = yield* notre(['runs', 'show', runId, '--json'])
         assert.notInclude(run.stdout, '"state": "paused"')
       }),
-    // Three in-process boots of the full CLI profile plus one scripted turn and its resume.
-    10_000,
+    // Three in-process boots of the full CLI profile plus one scripted turn and its resume: 361 ms alone here, over the
+    // 10 s bound on the loaded fleet shard.
+    30_000,
   )
 
   live(

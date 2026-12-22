@@ -43,7 +43,7 @@ Today a panel moves only by its tab (`packages/docklayout/src/dom.ts` gestures, 
    touch). Dragging it starts the same gesture a tab drag starts (same drop zones, same copy-on-⌘ rule from R13 M5).
 2. Launcher tiles (`plugins/launcher`, the "Choose a view" grid) are draggable: dropping one on a layout zone opens that
    view there (`page.layout.open` with `to`); click still opens it in place.
-3. Settings nav rows (`apps/web/src/web/views/settings-sections-component.ts`) are draggable onto the rail / a dock: the
+3. Settings nav rows (`plugins/config/src/ui/settings-sections-component.ts`) are draggable onto the rail / a dock: the
    drop opens a `settings-section` panel there (same as the row's "Keep in sidebar").
 4. Keyboard path for each: the existing typed commands; no drag-only action.
 Tests: one browser test per source (real mouse events), dropping into a sidebar and the centre.

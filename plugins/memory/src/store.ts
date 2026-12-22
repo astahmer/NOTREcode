@@ -127,6 +127,23 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE memory_notes ADD COLUMN last_used_at INTEGER`
     }),
   },
+  {
+    // The import key: one row per imported note (source, source id → the hash first seen and the note it wrote), so a
+    // rerun skips it unchanged or reports it changed upstream.
+    id: '009-memory-imports',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE IF NOT EXISTS memory_imports (
+          source TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          source_hash TEXT NOT NULL,
+          note_id TEXT NOT NULL,
+          imported_at INTEGER NOT NULL,
+          PRIMARY KEY (source, source_id)
+        )`,
+      ),
+    ),
+  },
 ]
 
 const noteColumns =
@@ -184,6 +201,13 @@ const HistoryRow = Schema.Struct({
   at: Schema.Number,
 })
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(HistoryRow))
+
+const ImportedNoteRow = Schema.Struct({
+  source_id: Schema.String,
+  source_hash: Schema.String,
+  note_id: Schema.String,
+})
+const decodeImportedNotes = Schema.decodeUnknownEffect(Schema.Array(ImportedNoteRow))
 
 interface HistoryWrite {
   readonly noteId: string
@@ -323,7 +347,15 @@ export const makeStore = (options: {
   return {
     fullTextSearch: options.fullTextSearch,
 
-    insertNote: (input: { readonly note: NewNote; readonly replaces: ReadonlyArray<string>; readonly actor: string }) =>
+    insertNote: (input: {
+      readonly note: NewNote
+      readonly replaces: ReadonlyArray<string>
+      readonly actor: string
+      /** The history action the note's own row records: `note` (default) or `import`. */
+      readonly historyAction?: 'note' | 'import' | undefined
+      /** Set for a note imported from another store: written with the note so a rerun finds it by (source, source id). */
+      readonly imported?: { readonly source: string; readonly sourceId: string; readonly sourceHash: string; readonly importedAt: number } | undefined
+    }) =>
       Effect.gen(function* () {
         const { note, replaces } = input
         const tags = yield* encodeTags(note.tags).pipe(Effect.mapError(storageFailure))
@@ -346,10 +378,20 @@ export const makeStore = (options: {
         yield* sql`INSERT INTO memory_notes (id, scope, kind, text, tags, project, thread, redactions, created_at)
           VALUES (${note.id}, ${note.scope}, ${note.kind}, ${note.text}, ${tags}, ${note.project}, ${note.thread}, ${note.redactions}, ${note.createdAt})`
         yield* writeIndex(note, tags)
+        if (input.imported !== undefined) {
+          yield* sql`INSERT INTO memory_imports (source, source_id, source_hash, note_id, imported_at)
+            VALUES (${input.imported.source}, ${input.imported.sourceId}, ${input.imported.sourceHash}, ${note.id}, ${input.imported.importedAt})`
+        }
         // The correction lands with the correcting note: an id that turns out to be missing fails the whole transaction.
         if (replaces.length > 0) yield* sql`UPDATE memory_notes SET superseded_by = ${note.id} WHERE ${sql.in('id', replaces)}`
         yield* recordHistory([
-          { noteId: note.id, action: 'note', actor: input.actor, textSha256: noteHash, at: note.createdAt },
+          {
+            noteId: note.id,
+            action: input.historyAction ?? 'note',
+            actor: input.actor,
+            textSha256: noteHash,
+            at: input.imported?.importedAt ?? note.createdAt,
+          },
           ...replaced.map(row => ({ noteId: row.id, action: 'replace' as const, actor: input.actor, textSha256: row.textSha256, at: note.createdAt })),
         ])
 
@@ -386,7 +428,7 @@ export const makeStore = (options: {
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.rowid DESC LIMIT ${input.limit}`,
+        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.text DESC, n.id DESC LIMIT ${input.limit}`,
       ),
 
     notesById: (ids: ReadonlyArray<string>) =>
@@ -430,6 +472,27 @@ export const makeStore = (options: {
         : sql`UPDATE memory_notes SET uses = uses + 1, last_used_at = ${input.at}
             WHERE ${sql.in('id', ids)} AND archived_at IS NULL`.pipe(Effect.asVoid, Effect.catchTag('SqlError', failStorage))
     },
+
+    /** The notes imported from `source`, keyed by the source's row id with the hash first imported and the note it wrote. */
+    importedNotes: (source: string) =>
+      sql`SELECT source_id, source_hash, note_id FROM memory_imports WHERE source = ${source} ORDER BY imported_at ASC, source_id ASC`.pipe(
+        Effect.flatMap(decodeImportedNotes),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => rows.map(row => ({ sourceId: row.source_id, sourceHash: row.source_hash, noteId: row.note_id }))),
+      ),
+
+    /** Points a replaced note at the note that replaced it, once, recording the content-free `replace` history row. */
+    linkSuperseded: (input: { readonly replacedId: string; readonly byId: string; readonly actor: string; readonly at: number }) =>
+      Effect.gen(function* () {
+        const [before] = yield* sql<{
+          readonly superseded_by: string | null
+          readonly text: string
+        }>`SELECT superseded_by, text FROM memory_notes WHERE id = ${input.replacedId}`
+        if (before === undefined || before.superseded_by === input.byId) return
+        yield* sql`UPDATE memory_notes SET superseded_by = ${input.byId} WHERE id = ${input.replacedId}`
+        const textSha256 = yield* options.sha256(before.text)
+        yield* recordHistory([{ noteId: input.replacedId, action: 'replace', actor: input.actor, textSha256, at: input.at }])
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** Records one applied proposal row per note it touched, holding the proposal id and never a text. */
     recordApply: (input: { readonly noteIds: ReadonlyArray<string>; readonly proposalId: string; readonly actor: string; readonly at: number }) =>

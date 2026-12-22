@@ -8978,7 +8978,7 @@
       },
       {
         "id": "code-viewer-populated",
-        "label": "A change set of four files, one beside its base",
+        "label": "Changes to four files, one beside its base",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -11881,6 +11881,8 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "",
+                    "denied": null,
+                    "landing": [],
                     "id": "linux-tower"
                   },
                   {
@@ -11901,6 +11903,8 @@
                     "paused": true,
                     "pausedUntil": 1796495400000,
                     "note": "Runs the release builds; never lands",
+                    "denied": null,
+                    "landing": [],
                     "id": "mac-mini"
                   },
                   {
@@ -11921,6 +11925,8 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "Windows; at most one suite",
+                    "denied": null,
+                    "landing": [],
                     "id": "wsl-box"
                   }
                 ]
@@ -12086,6 +12092,8 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "",
+                    "denied": null,
+                    "landing": [],
                     "id": "linux-tower"
                   },
                   {
@@ -12106,6 +12114,8 @@
                     "paused": true,
                     "pausedUntil": 1796495400000,
                     "note": "Runs the release builds; never lands",
+                    "denied": null,
+                    "landing": [],
                     "id": "mac-mini"
                   },
                   {
@@ -12126,6 +12136,8 @@
                     "paused": false,
                     "pausedUntil": null,
                     "note": "Windows; at most one suite",
+                    "denied": null,
+                    "landing": [],
                     "id": "wsl-box"
                   }
                 ]
@@ -12354,7 +12366,7 @@
                   "rows": [],
                   "actions": [],
                   "island": null,
-                  "strip": "always"
+                  "strip": "never"
                 }
               ]
             }
@@ -12411,7 +12423,7 @@
                   "rows": [],
                   "actions": [],
                   "island": null,
-                  "strip": "always"
+                  "strip": "never"
                 }
               ]
             }
@@ -12422,7 +12434,7 @@
   },
   {
     "plugin": "health",
-    "file": "plugins/observability/ui/scenes.ts",
+    "file": "plugins/health/ui/scenes.ts",
     "scenes": [
       {
         "id": "health-empty",
@@ -12715,162 +12727,6 @@
                 "pairing": "11111111-2222-3333-4444-555555555555",
                 "expiresAt": 1796490300000,
                 "participant": "owner"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "health-meter-populated",
-        "label": "The meter line: turns and steps, then tokens, cache hit and cost",
-        "state": "populated",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "usage.thread",
-            "reply": {
-              "ok": true,
-              "output": {
-                "turns": 298,
-                "steps": 5327,
-                "tokens": 3005068751,
-                "cacheHit": 97,
-                "costMicros": 1177430000,
-                "uncachedInputTokens": 10902,
-                "cachedInputTokens": 2897202208,
-                "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
-              }
-            }
-          },
-          {
-            "operation": "usage.threadTiming",
-            "reply": {
-              "ok": true,
-              "output": {
-                "llmMs": 39660000,
-                "toolMs": 114000000,
-                "turnMs": 150000000,
-                "activeMs": 118000000,
-                "ttftMs": 3600,
-                "tokensPerSecond": 191.4
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "health-meter-stats",
-        "label": "Thread statistics: LLM time, tool time, time to first token, tokens per second",
-        "state": "populated",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "usage.thread",
-            "reply": {
-              "ok": true,
-              "output": {
-                "turns": 298,
-                "steps": 5327,
-                "tokens": 3005068751,
-                "cacheHit": 97,
-                "costMicros": 1177430000,
-                "uncachedInputTokens": 10902,
-                "cachedInputTokens": 2897202208,
-                "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
-              }
-            }
-          },
-          {
-            "operation": "usage.threadTiming",
-            "reply": {
-              "ok": true,
-              "output": {
-                "llmMs": 39660000,
-                "toolMs": 114000000,
-                "turnMs": 150000000,
-                "activeMs": 118000000,
-                "ttftMs": 3600,
-                "tokensPerSecond": 191.4
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "health-meter-tokens",
-        "label": "Token usage: the exact total, cache hit, the four buckets and the cost",
-        "state": "populated",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "usage.thread",
-            "reply": {
-              "ok": true,
-              "output": {
-                "turns": 298,
-                "steps": 5327,
-                "tokens": 3005068751,
-                "cacheHit": 97,
-                "costMicros": 1177430000,
-                "uncachedInputTokens": 10902,
-                "cachedInputTokens": 2897202208,
-                "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
-              }
-            }
-          },
-          {
-            "operation": "usage.threadTiming",
-            "reply": {
-              "ok": true,
-              "output": {
-                "llmMs": 39660000,
-                "toolMs": 114000000,
-                "turnMs": 150000000,
-                "activeMs": 118000000,
-                "ttftMs": 3600,
-                "tokensPerSecond": 191.4
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "health-meter-phone",
-        "label": "Token usage on a phone",
-        "state": "phone",
-        "viewport": "phone",
-        "fixtures": [
-          {
-            "operation": "usage.thread",
-            "reply": {
-              "ok": true,
-              "output": {
-                "turns": 298,
-                "steps": 5327,
-                "tokens": 3005068751,
-                "cacheHit": 97,
-                "costMicros": 1177430000,
-                "uncachedInputTokens": 10902,
-                "cachedInputTokens": 2897202208,
-                "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
-              }
-            }
-          },
-          {
-            "operation": "usage.threadTiming",
-            "reply": {
-              "ok": true,
-              "output": {
-                "llmMs": 39660000,
-                "toolMs": 114000000,
-                "turnMs": 150000000,
-                "activeMs": 118000000,
-                "ttftMs": 3600,
-                "tokensPerSecond": 191.4
               }
             }
           }
@@ -14270,7 +14126,7 @@
                     "thread": "t1",
                     "runId": "run-scene-1",
                     "kind": "failed",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "The run failed: Open a scene by its URL",
                     "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.",
                     "url": null,
@@ -14297,7 +14153,7 @@
                     "thread": "t1",
                     "runId": null,
                     "kind": "mentioned",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "Pat mentioned you in t1",
                     "body": "Can you look at the fixture the capture runner picked?",
                     "url": null,
@@ -14380,10 +14236,10 @@
               "ok": true,
               "output": {
                 "unread": 5,
-                "needsYou": 3,
-                "forYou": 2,
-                "needsAction": 2,
-                "agents": 1,
+                "needsYou": 1,
+                "forYou": 1,
+                "needsAction": 1,
+                "agents": 3,
                 "byKind": []
               }
             }
@@ -14469,7 +14325,7 @@
                     "thread": "t1",
                     "runId": "run-scene-1",
                     "kind": "failed",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "The run failed: Open a scene by its URL",
                     "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `notre runs retry run-scene-1`.",
                     "url": null,
@@ -14496,7 +14352,7 @@
                     "thread": "t1",
                     "runId": null,
                     "kind": "mentioned",
-                    "needsYou": true,
+                    "needsYou": false,
                     "title": "Pat mentioned you in t1",
                     "body": "Can you look at the fixture the capture runner picked?",
                     "url": null,
@@ -14579,10 +14435,10 @@
               "ok": true,
               "output": {
                 "unread": 5,
-                "needsYou": 3,
-                "forYou": 2,
-                "needsAction": 2,
-                "agents": 1,
+                "needsYou": 1,
+                "forYou": 1,
+                "needsAction": 1,
+                "agents": 3,
                 "byKind": []
               }
             }
@@ -15779,6 +15635,7 @@
                     "message": null
                   }
                 ],
+                "overBudget": [],
                 "asOf": 1765999760000,
                 "cached": false
               }
@@ -16013,6 +15870,7 @@
                     "message": null
                   }
                 ],
+                "overBudget": [],
                 "asOf": 1765999760000,
                 "cached": false
               }
@@ -16092,6 +15950,7 @@
                     "message": null
                   }
                 ],
+                "overBudget": [],
                 "asOf": 1765999760000,
                 "cached": false
               }
@@ -16135,6 +15994,13 @@
         "fixtures": [
           {
             "operation": "memory.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "memory.proposals",
             "reply": {
               "ok": true,
               "output": []
@@ -16185,6 +16051,13 @@
             "reply": {
               "ok": false,
               "error": "MemoryStorageFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "memory.proposals",
+            "reply": {
+              "ok": true,
+              "output": []
             }
           },
           {
@@ -16257,6 +16130,13 @@
                   "createdAt": 1764000000000
                 }
               ]
+            }
+          },
+          {
+            "operation": "memory.proposals",
+            "reply": {
+              "ok": true,
+              "output": []
             }
           },
           {
@@ -18949,6 +18829,8 @@
                 "behind": 0,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [],
                 "files": 0,
                 "installs": false,
@@ -19048,6 +18930,8 @@
                 "behind": 4,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -19127,6 +19011,8 @@
                 "behind": 4,
                 "ahead": 0,
                 "restart": 0,
+                "notRunning": [],
+                "restartPlan": null,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -19791,9 +19677,9 @@
               "ok": true,
               "output": {
                 "on": true,
-                "reason": "plugin",
-                "detail": "presence",
-                "summary": "Shared: the presence plugin is switched on",
+                "reason": "data",
+                "detail": "members_orgs",
+                "summary": "Shared: this installation holds people data (members_orgs)",
                 "adds": [],
                 "mode": "shared",
                 "profile": null,
@@ -19836,9 +19722,9 @@
               "ok": true,
               "output": {
                 "on": true,
-                "reason": "plugin",
-                "detail": "presence",
-                "summary": "Shared: the presence plugin is switched on",
+                "reason": "data",
+                "detail": "members_orgs",
+                "summary": "Shared: this installation holds people data (members_orgs)",
                 "adds": [],
                 "mode": "shared",
                 "profile": null,
@@ -22192,7 +22078,7 @@
                     "additions": 4,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v4",
+                    "hunkHash": "v4",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22306,7 +22192,7 @@
                     "additions": 8,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v5",
+                    "hunkHash": "v5",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22375,7 +22261,7 @@
                     "additions": 6,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v6",
+                    "hunkHash": "v6",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22444,7 +22330,7 @@
                     "additions": 0,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v7",
+                    "hunkHash": "v7",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22483,7 +22369,7 @@
                     "additions": 1,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v8",
+                    "hunkHash": "v8",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22528,7 +22414,7 @@
                     "additions": 3,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v1",
+                    "hunkHash": "v1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22618,7 +22504,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v2",
+                    "hunkHash": "v2",
                     "viewed": true,
                     "hunks": []
                   },
@@ -22629,7 +22515,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": true,
-                    "fingerprint": "v3",
+                    "hunkHash": "v3",
                     "viewed": false,
                     "hunks": []
                   }
@@ -22675,6 +22561,8 @@
                     "startLine": 4,
                     "endLine": 4,
                     "side": "new",
+                    "revision": "",
+                    "lineHash": "",
                     "createdAt": 1766000000000
                   }
                 ]
@@ -22705,7 +22593,7 @@
                     "additions": 4,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v4",
+                    "hunkHash": "v4",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22819,7 +22707,7 @@
                     "additions": 8,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v5",
+                    "hunkHash": "v5",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22888,7 +22776,7 @@
                     "additions": 6,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v6",
+                    "hunkHash": "v6",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22957,7 +22845,7 @@
                     "additions": 0,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v7",
+                    "hunkHash": "v7",
                     "viewed": false,
                     "hunks": [
                       {
@@ -22996,7 +22884,7 @@
                     "additions": 1,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v8",
+                    "hunkHash": "v8",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23041,7 +22929,7 @@
                     "additions": 3,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v1",
+                    "hunkHash": "v1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23131,7 +23019,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v2",
+                    "hunkHash": "v2",
                     "viewed": true,
                     "hunks": []
                   },
@@ -23142,7 +23030,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": true,
-                    "fingerprint": "v3",
+                    "hunkHash": "v3",
                     "viewed": false,
                     "hunks": []
                   }
@@ -23188,6 +23076,8 @@
                     "startLine": 4,
                     "endLine": 4,
                     "side": "new",
+                    "revision": "",
+                    "lineHash": "",
                     "createdAt": 1766000000000
                   }
                 ]
@@ -23218,7 +23108,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": true,
-                    "fingerprint": "v3",
+                    "hunkHash": "v3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -23229,7 +23119,7 @@
                     "additions": 4,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v4",
+                    "hunkHash": "v4",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23343,7 +23233,7 @@
                     "additions": 8,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v5",
+                    "hunkHash": "v5",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23412,7 +23302,7 @@
                     "additions": 6,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v6",
+                    "hunkHash": "v6",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23481,7 +23371,7 @@
                     "additions": 0,
                     "deletions": 3,
                     "binary": false,
-                    "fingerprint": "v7",
+                    "hunkHash": "v7",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23520,7 +23410,7 @@
                     "additions": 1,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v8",
+                    "hunkHash": "v8",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23565,7 +23455,7 @@
                     "additions": 3,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "v1",
+                    "hunkHash": "v1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -23655,7 +23545,7 @@
                     "additions": 0,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "v2",
+                    "hunkHash": "v2",
                     "viewed": true,
                     "hunks": []
                   }
@@ -28046,7 +27936,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -28103,7 +27993,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28114,7 +28004,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28125,7 +28015,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28136,7 +28026,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28147,7 +28037,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -28255,7 +28145,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -28312,7 +28202,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28323,7 +28213,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28334,7 +28224,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28345,7 +28235,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28356,7 +28246,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -28464,7 +28354,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -28521,7 +28411,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28532,7 +28422,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28543,7 +28433,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28554,7 +28444,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28565,7 +28455,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -28673,7 +28563,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -28730,7 +28620,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28741,7 +28631,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28752,7 +28642,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28763,7 +28653,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28774,7 +28664,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -28882,7 +28772,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -28939,7 +28829,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28950,7 +28840,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28961,7 +28851,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28972,7 +28862,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -28983,7 +28873,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -29091,7 +28981,7 @@
                     "additions": 2,
                     "deletions": 1,
                     "binary": false,
-                    "fingerprint": "f1",
+                    "hunkHash": "f1",
                     "viewed": false,
                     "hunks": [
                       {
@@ -29148,7 +29038,7 @@
                     "additions": 12,
                     "deletions": 0,
                     "binary": false,
-                    "fingerprint": "f2",
+                    "hunkHash": "f2",
                     "viewed": false,
                     "hunks": []
                   },
@@ -29159,7 +29049,7 @@
                     "deletions": 3,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f3",
+                    "hunkHash": "f3",
                     "viewed": false,
                     "hunks": []
                   },
@@ -29170,7 +29060,7 @@
                     "deletions": 2,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f4",
+                    "hunkHash": "f4",
                     "viewed": false,
                     "hunks": []
                   },
@@ -29181,7 +29071,7 @@
                     "deletions": 0,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f5",
+                    "hunkHash": "f5",
                     "viewed": false,
                     "hunks": []
                   },
@@ -29192,7 +29082,7 @@
                     "deletions": 18,
                     "oldPath": null,
                     "binary": false,
-                    "fingerprint": "f6",
+                    "hunkHash": "f6",
                     "viewed": false,
                     "hunks": []
                   }
@@ -29776,6 +29666,32 @@
                       {
                         "id": "segments",
                         "label": "Segments side by side",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "code-view",
+                    "title": "Code view",
+                    "group": "Display",
+                    "source": "import { CodeView } from '@notrecode/web-plugin/code-view'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/code-view"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "unified",
+                        "label": "Unified, a commented line marked",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "split",
+                        "label": "Split",
                         "states": ["variant"],
                         "code": ""
                       }
@@ -30828,6 +30744,18 @@
                       {
                         "name": "focus",
                         "variable": "--notre-color-focus",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection",
+                        "variable": "--notre-color-selection",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection-fg",
+                        "variable": "--notre-color-selection-fg",
                         "value": "",
                         "paints": []
                       },
@@ -32581,6 +32509,32 @@
                     ]
                   },
                   {
+                    "id": "code-view",
+                    "title": "Code view",
+                    "group": "Display",
+                    "source": "import { CodeView } from '@notrecode/web-plugin/code-view'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/code-view"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "unified",
+                        "label": "Unified, a commented line marked",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "split",
+                        "label": "Split",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -33627,6 +33581,18 @@
                       {
                         "name": "focus",
                         "variable": "--notre-color-focus",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection",
+                        "variable": "--notre-color-selection",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection-fg",
+                        "variable": "--notre-color-selection-fg",
                         "value": "",
                         "paints": []
                       },
@@ -35357,6 +35323,32 @@
                     ]
                   },
                   {
+                    "id": "code-view",
+                    "title": "Code view",
+                    "group": "Display",
+                    "source": "import { CodeView } from '@notrecode/web-plugin/code-view'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/code-view"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "unified",
+                        "label": "Unified, a commented line marked",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "split",
+                        "label": "Split",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -36979,6 +36971,50 @@
                             "theme": "contrast",
                             "light": "#1d3fa8",
                             "dark": "#a9bfff"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "selection",
+                        "variable": "--notre-color-selection",
+                        "value": "#3b5bd4",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#3b5bd4",
+                            "dark": "#839ffc"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#b4532a",
+                            "dark": "#f0a47c"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#1d3fa8",
+                            "dark": "#a9bfff"
+                          }
+                        ]
+                      },
+                      {
+                        "name": "selection-fg",
+                        "variable": "--notre-color-selection-fg",
+                        "value": "#fefcfa",
+                        "paints": [
+                          {
+                            "theme": "default",
+                            "light": "#fefcfa",
+                            "dark": "#15120f"
+                          },
+                          {
+                            "theme": "warm",
+                            "light": "#fffdf9",
+                            "dark": "#13110e"
+                          },
+                          {
+                            "theme": "contrast",
+                            "light": "#ffffff",
+                            "dark": "#000000"
                           }
                         ]
                       },
@@ -39285,6 +39321,32 @@
                     ]
                   },
                   {
+                    "id": "code-view",
+                    "title": "Code view",
+                    "group": "Display",
+                    "source": "import { CodeView } from '@notrecode/web-plugin/code-view'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/code-view"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "unified",
+                        "label": "Unified, a commented line marked",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "split",
+                        "label": "Split",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -40362,6 +40424,18 @@
                       {
                         "name": "focus",
                         "variable": "--notre-color-focus",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection",
+                        "variable": "--notre-color-selection",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "selection-fg",
+                        "variable": "--notre-color-selection-fg",
                         "value": "",
                         "paints": []
                       },
@@ -41960,6 +42034,236 @@
                 ],
                 "themes": ["default", "warm", "contrast"],
                 "failures": []
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "usage",
+    "file": "plugins/usage/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "usage-empty",
+        "label": "Nothing measured yet: every meter count reads zero",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 0,
+                "steps": 0,
+                "tokens": 0,
+                "cacheHit": 0,
+                "costMicros": 0,
+                "uncachedInputTokens": 0,
+                "cachedInputTokens": 0,
+                "cacheWriteTokens": 0,
+                "outputTokens": 0
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 0,
+                "toolMs": 0,
+                "turnMs": 0,
+                "activeMs": 0,
+                "ttftMs": 0,
+                "tokensPerSecond": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-loading",
+        "label": "Reading the thread usage",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "usage-error",
+        "label": "The thread usage read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": false,
+              "error": "UsageStoreError: database is locked"
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": false,
+              "error": "UsageStoreError: database is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-meter-populated",
+        "label": "The meter line: turns and steps, then tokens, cache hit and cost",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-meter-stats",
+        "label": "Thread statistics: LLM time, tool time, time to first token, tokens per second",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-meter-tokens",
+        "label": "Token usage: the exact total, cache hit, the four buckets and the cost",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-meter-phone",
+        "label": "Token usage on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "usage.thread",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": 298,
+                "steps": 5327,
+                "tokens": 3005068751,
+                "cacheHit": 97,
+                "costMicros": 1177430000,
+                "uncachedInputTokens": 10902,
+                "cachedInputTokens": 2897202208,
+                "cacheWriteTokens": 103976176,
+                "outputTokens": 3879465
+              }
+            }
+          },
+          {
+            "operation": "usage.threadTiming",
+            "reply": {
+              "ok": true,
+              "output": {
+                "llmMs": 39660000,
+                "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
+                "ttftMs": 3600,
+                "tokensPerSecond": 191.4
               }
             }
           }

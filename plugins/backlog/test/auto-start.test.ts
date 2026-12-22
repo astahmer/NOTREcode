@@ -22,6 +22,9 @@ const resolveSecret = (ref: string) => Effect.succeed(Redacted.make(`token-for-$
 const itemIdOf = (items: ReadonlyArray<{ readonly id: string; readonly external: { readonly key: string } | null }>, key: string) =>
   items.find(item => item.external?.key === key)?.id ?? ''
 
+/** One scripted turn that writes a file, so the run has a real diff and its review gate opens. */
+const reviewedTurn = (file: string) => [{ toolCalls: [{ name: 'fs_write', params: { path: file, content: 'changed\n' } }] }, { text: ['done'] }]
+
 describe('tracker auto-start', () => {
   live('starts one issue carrying the label, defers the rest over maxActive, then starts the next on a later sync', () =>
     Effect.gen(function* () {
@@ -40,8 +43,8 @@ describe('tracker auto-start', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          // One turn per started run: two syncs start two issues.
-          turns: [{ text: ['done'] }, { text: ['done'] }],
+          // One reviewed change per started run: two syncs start two issues.
+          turns: [...reviewedTurn('first.txt'), ...reviewedTurn('second.txt')],
           backlog: {
             sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', model: 'scripted/default', maxActive: 1 } }],
             http: linear.layer,
@@ -100,6 +103,62 @@ describe('tracker auto-start', () => {
     }),
   )
 
+  live('an auto-started run that changes nothing leaves doing and frees its slot for the next sync', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const project = yield* initRepo(dirs.root)
+      const linear = fakeLinear({
+        issues: [
+          { identifier: 'ENG-1', title: 'Labeled one', labels: ['notrecode'] },
+          { identifier: 'ENG-2', title: 'Labeled two', labels: ['notrecode'] },
+        ],
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: [{ text: ['nothing to change'] }, ...reviewedTurn('second.txt')],
+          backlog: {
+            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', model: 'scripted/default', maxActive: 1 } }],
+            http: linear.layer,
+            resolveSecret,
+          },
+          workspaces: { workspacesDirectory: path.join(dirs.root, 'threads') },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const [first] = yield* kernel.invoke(backlogSync, {})
+          const started = first?.started[0]
+          if (started === undefined) return yield* Effect.die('no run was started')
+          const settled = yield* untilItem(started.id, each => each.status === 'review').pipe(Effect.timeoutOption('5 seconds'))
+          assert.isTrue(Option.isSome(settled), 'the zero-file run leaves doing without a review decision')
+          if (Option.isSome(settled)) {
+            assert.strictEqual(settled.value.attention, 'review')
+            assert.isNull(settled.value.claim)
+          }
+          const waiting = (yield* kernel.invoke(backlogList, {})).items.filter(item => item.id !== started.id).map(item => item.id)
+          const [second] = yield* kernel.invoke(backlogSync, {})
+          assert.deepStrictEqual(
+            second?.started.map(entry => entry.id),
+            waiting,
+            'the slot was freed: the other labeled issue started',
+          )
+          // A settled item keeps its attempt, so it never comes back as a candidate: no run starts it again in a loop.
+          const [third] = yield* kernel.invoke(backlogSync, {})
+          assert.deepStrictEqual(third?.started, [], 'the settled item is not auto-started again')
+          const after = (yield* kernel.invoke(backlogGet, { id: started.id })).item
+          assert.strictEqual(after.status, 'review', 'it waits for a person, not for another run')
+          assert.lengthOf(
+            after.links.filter(link => link.type === 'thread' && link.relation === 'attempt'),
+            1,
+            'one attempt, started once',
+          )
+        }),
+      )
+    }),
+  )
+
   live('starts an issue only for a mention by an allowed author, and applies the budget', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
@@ -123,7 +182,7 @@ describe('tracker auto-start', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          turns: [{ text: ['done'] }],
+          turns: reviewedTurn('mentioned.txt'),
           backlog: {
             sources: [
               {
@@ -171,7 +230,7 @@ describe('tracker auto-start', () => {
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          turns: [{ text: ['done'] }],
+          turns: reviewedTurn('triggered.txt'),
           backlog: {
             sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', model: 'scripted/default', maxActive: 1 } }],
             http: linear.layer,

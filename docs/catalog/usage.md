@@ -1,5 +1,5 @@
 ---
-readme: plugins/observability/README.md
+readme: plugins/usage/README.md
 ---
 
 Usage attribution: every model call records its tokens and cost against the thread, agent, participant and account that made it.

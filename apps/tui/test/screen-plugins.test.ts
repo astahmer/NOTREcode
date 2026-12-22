@@ -16,12 +16,17 @@ import { frameMatching } from './screen-frames.ts'
  */
 
 /**
- * The frame as the snapshot keeps it: the enabled total masked, because every new built-in moves it and the rows above it
- * are what this screen is. The mask is always `##` and the border after it absorbs the count's width, so the capture neither
- * moves nor shifts a column when the total gains a digit.
+ * The frame as the snapshot keeps it: the enabled total and every row's operation count masked, because each new
+ * built-in or operation moves them and the rows themselves are what this screen is. The mask is always `##`; the
+ * enabled total's border absorbs its width, and a row count trades its digits for spaces so the column stays put.
  */
 const stable = (text: string) =>
-  text.replace(/(Plugins · enabled · )(\d+ ─*)/u, (_match, head: string, tail: string) => `${head}## ${'─'.repeat(tail.length - 3)}`)
+  text
+    .replace(/(Plugins · enabled · )(\d+ ─*)/u, (_match, head: string, tail: string) => `${head}## ${'─'.repeat(tail.length - 3)}`)
+    .replace(
+      /(\d+) (ops?)\b( *)/gu,
+      (_match, digits: string, unit: string, spaces: string) => `## ${unit}${' '.repeat(Math.max(0, spaces.length + digits.length - 2))}`,
+    )
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(stable(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))

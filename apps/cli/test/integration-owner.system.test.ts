@@ -144,6 +144,29 @@ describe('notre integrations: the installation that owns the pump receives the q
   )
 
   live(
+    'with no owner, `notre landing enqueue --thread` queues the same durable entry and names `notre serve`',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* projectRepo(dirs)
+        yield* configure(dirs)
+        const prepared = yield* preparedThread(dirs, { title: 'landed by thread flag', file: 'c.txt' })
+
+        const queued = yield* run(dirs, ['landing', 'enqueue', '--thread', prepared.thread])
+        assert.strictEqual(queued.success, true, queued.output)
+
+        const entries = yield* entriesOf(dirs)
+        assert.deepStrictEqual(
+          entries.map(entry => [entry.thread, entry.status]),
+          [[prepared.thread, 'queued']],
+          'the thread flag queued that thread, durably, and nothing claimed it',
+        )
+        assert.include(entries[0]?.note ?? '', 'notre serve')
+      }),
+    180_000,
+  )
+
+  live(
     'an explicit target is never overridden by the local queue: the call fails at that address and records nothing',
     () =>
       Effect.gen(function* () {

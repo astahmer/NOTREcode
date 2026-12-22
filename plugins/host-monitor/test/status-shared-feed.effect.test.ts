@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schedule, Schema, Stream } from 'effect'
 import type { HostStatusReading } from '../src/contracts.ts'
 import { HostStatus } from '../src/ui/status.ts'
@@ -16,7 +16,10 @@ const reading: HostStatusReading = {
   disk: { path: '/Users/me/.notrecode', totalBytes: 994 * gib, availableBytes: 24 * gib },
 }
 
-/** Live :7340 2026-12-21: CPU, RAM and Disk each opened `host.status` and read the meters setting, 3 of each per page. */
+/**
+ * Live :7340 2026-12-21: CPU, RAM and Disk each opened `host.status`, 3 per page, even after the feed was shared per client:
+ * the shell hands each island its own copy of the page's client (`plugin-island.ts`).
+ */
 describe('the host status items', () => {
   it.live('share one host.status feed and one settings read across CPU, memory and disk', () =>
     Effect.gen(function* () {
@@ -44,7 +47,9 @@ describe('the host status items', () => {
       )
       for (const metric of ['cpu', 'memory', 'disk'] as const) {
         const slot = element.appendChild(document.createElement('div'))
-        yield* BrowserHost.mountEffect(HostStatus.module(metric).component, {}, slot, { head: false }).pipe(Effect.provideService(KernelClient, client))
+        yield* BrowserHost.mountEffect(HostStatus.module(metric).component, {}, slot, { head: false }).pipe(
+          Effect.provideService(KernelClient, KernelClient.of(Connection.derived({ base: client, derived: { ...client } }))),
+        )
       }
       yield* Effect.suspend(() => (element.querySelectorAll('[data-host-status]').length === 3 ? Effect.void : Effect.fail('not yet'))).pipe(
         Effect.retry(Schedule.spaced('10 millis')),

@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { reportHealth } from '@notrecode/observability/health'
+import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
   type MessagePart,
@@ -61,6 +61,7 @@ import {
 import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
@@ -152,6 +153,9 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
  * reads that path back from the run directory once the program ended, and the turn saves it here.
  */
 const remoteReportDirectory = '.notrecode-report'
+
+const isInterruptedOutput = (output: Schema.Json): boolean =>
+  typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
 
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   return Match.value(event).pipe(
@@ -250,6 +254,13 @@ export const artifactScheme = 'artifact:'
 /** What `artifacts.get` answers with `include: "base64"`, read by id: the artifacts plugin is another plugin's. */
 export const decodeArtifactBytes = Schema.decodeUnknownOption(Schema.Struct({ base64: Schema.NullOr(Schema.String) }))
 
+/** `artifacts.get` for one stored file's text, up to `maxChars` characters, as `ExternalThreadHistory.withTexts` reads it. */
+const readArtifactText = (as: Invocation) => (id: string, maxChars: number) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    return yield* kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }).pipe(withInvocation(as))
+  })
+
 /** A picture's file name inside the turn's directory: its own name's safe characters, numbered so two never clash. */
 const imageFileName = (index: number, name: string | undefined) => `${index + 1}-${(name ?? 'image').replace(/[^\w.-]+/g, '_').slice(-80)}`
 
@@ -304,6 +315,8 @@ export interface TurnDeps {
   readonly auth: 'cli' | 'oidc'
   /** Park a turn with no usable account as a durable wait for sign-in instead of failing. */
   readonly waitForSignIn: boolean
+  /** Refuse a turn when no account plugin answers `accounts.list`, instead of running the CLI's own login. */
+  readonly requiresAccountPlugin: boolean
   /**
    * Called once a drive settles a turn on a quota refusal no account was left to answer, before the turn fails: the
    * runtime decides there whether a strict follow-up waits for the reset (`quotaResume`).
@@ -434,11 +447,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
     // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
     // there per turn grew the serve by hundreds of MB.
-    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after })
+    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(
+      Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
+    )
+    const liveHistory = yield* liveGoalRounds(history)
     const range = { after: input.after, through: input.through, agent: input.agent }
-    let prompt = ExternalThreadHistory.promptOf(history, range)
+    let prompt = ExternalThreadHistory.promptOf(liveHistory, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
-    const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(history, range) : []
+    const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(liveHistory, range) : []
     if (prompt.trim() === '')
       return yield* new ExternalAgentFailure({
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
@@ -567,12 +583,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const blank = questions.map((): CliAnswer => unanswered)
             const answer = yield* Deferred.make<ReadonlyArray<CliAnswer>>()
             const stored = yield* Deferred.make<void>()
+            const storedQuestions = yield* Ref.make<ReadonlyArray<{ readonly id: string }>>([])
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
-              Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
+              Effect.provideService(QuestionStored, question =>
+                Ref.update(storedQuestions, rows => [...rows, { id: question.id }]).pipe(Effect.andThen(Deferred.succeed(stored, undefined))),
+              ),
               Effect.provideService(AskedOnRunCard, true),
               Effect.provideService(AskedForCall, callId),
               withInvocation(as),
-              Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
+              Effect.map((outcome): ReadonlyArray<CliAnswer> => {
+                // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
+                const given = outcome.answers.some(entry => entry.status === 'answered')
+                return outcome.answers.map(entry =>
+                  entry.status === 'withdrawn'
+                    ? given
+                      ? { selected: [], custom: null, withdrawn: true }
+                      : unanswered
+                    : { selected: entry.selected, custom: entry.custom },
+                )
+              }),
               Effect.catch(() => Effect.succeed(blank)),
               Effect.flatMap(answered => Deferred.succeed(answer, answered)),
               Effect.forkChild,
@@ -609,8 +638,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // first (a first already answered elsewhere leaves its siblings open).
             for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
               yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
+            // What was already answered stands: the rest read as withdrawn, never as an empty answer that hides the answer given.
+            const rows = yield* kernel.invoke(questionsList, { threadId: input.threadId, status: 'all' }).pipe(
+              withInvocation(as),
+              Effect.orElseSucceed(() => []),
+            )
+            const storedIds = yield* Ref.get(storedQuestions)
 
-            return blank
+            const byId = new Map(rows.map(row => [row.id, row] as const))
+            const settled = storedIds.map((storedRow): CliAnswer => {
+              const row = byId.get(storedRow.id)
+              if (row?.status === 'answered') return { selected: row.answer?.selected ?? [], custom: row.answer?.custom ?? null }
+              if (row?.status === 'skipped') return { selected: [], custom: null }
+              if (row === undefined) return { selected: [], custom: null, withdrawn: true }
+              return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
+            })
+            const given = settled.some(entry => entry.selected.length > 0 || entry.custom !== null)
+            return specs.map((_, index) => {
+              const entry = settled[index] ?? unanswered
+              // A wholly withdrawn ask reads as no answer; in a partly answered batch the rest are named `withdrawn`.
+              return given ? entry : entry.withdrawn === true ? unanswered : entry
+            })
           })
       : undefined
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
@@ -702,6 +750,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
                 : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
             hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
+          })
+        if (deps.requiresAccountPlugin)
+          return yield* new ExternalAgentFailure({
+            message: `${input.agent} needs an account plugin that answers accounts.list, and none is loaded, so it does not run on the CLI's own login`,
+            hint: 'Load the account plugin (`notre plugins enable ai-accounts`), add an account (`notre accounts add`), then call agent.run again.',
           })
 
         return noAccount
@@ -1023,8 +1076,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
-            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' }))
-            yield* effect(deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError }))
+            const interrupted = isInterruptedOutput(event.output)
+            yield* effect(scope.progress({ key: event.callId, label: null, phase: event.isError && !interrupted ? 'failed' : 'succeeded' }))
+            yield* effect(
+              deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError, ...(interrupted ? { interrupted: true } : {}) }),
+            )
           }
           // A live reader (`notre chat`, `-p`) renders text from deltas only: without one the answer never reaches it.
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))

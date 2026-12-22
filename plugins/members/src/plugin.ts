@@ -429,6 +429,34 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         })
 
       /**
+       * Signs out a person who belongs to no organization or project any more: web-auth ends their browser sessions and
+       * revokes their passkeys. Only a removal of someone who was a member owes it (the store records that), so retrying a
+       * removal whose sign-out failed finishes it, and removing someone who never belonged to the organization signs nobody
+       * out. The installation owner is never signed out, and an installation without web-auth has nothing to end.
+       */
+      const signOutIfGone = (options: { readonly org: string; readonly participant: string }) =>
+        Effect.gen(function* () {
+          if (!(yield* store.signOutPending(options))) return
+          const kernel = yield* Kernel
+          const gone = !installationOwners.has(options.participant) && !(yield* fresh).memberships.some(row => row.participant === options.participant)
+          const revoke = yield* Effect.option(kernel.operation('web.participantRevoke'))
+          if (gone && Option.isSome(revoke)) {
+            yield* kernel
+              .invokeEncoded('web.participantRevoke', { participant: options.participant })
+              .pipe(
+                Effect.mapError(() =>
+                  failure(
+                    'storage',
+                    `${options.participant} left ${options.org}, but the server could not sign ${options.participant} out of their browsers`,
+                    `Run \`notre members remove ${options.org} ${options.participant} --yes\` again: it finishes the sign-out.`,
+                  ),
+                ),
+              )
+          }
+          yield* store.signOutDone(options)
+        })
+
+      /**
        * Revokes the capabilities the share of one thread signed, so a narrowed or removed share never leaves a wider one
        * behind: the host refuses a revoked capability from its next call. Without a grantee it revokes every one of them,
        * which is what making a thread private means for the installations that were reading it.
@@ -979,13 +1007,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     to: undefined,
                   })
 
-                return {
-                  org: org.id,
-                  participant: input.participant,
-                  removed: yield* Effect.flatMap(store.removeMembership({ org: org.id, participant: input.participant, project }), outcome =>
-                    outcome === 'last-owner' ? Effect.fail(soleOwner(org.id, input.participant)) : Effect.succeed(outcome === 'removed'),
-                  ),
-                }
+                const removed = yield* Effect.flatMap(store.removeMembership({ org: org.id, participant: input.participant, project }), outcome =>
+                  outcome === 'last-owner' ? Effect.fail(soleOwner(org.id, input.participant)) : Effect.succeed(outcome === 'removed'),
+                )
+                yield* signOutIfGone({ org: org.id, participant: input.participant })
+
+                return { org: org.id, participant: input.participant, removed }
               }),
             ),
         }),

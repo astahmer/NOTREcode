@@ -721,7 +721,11 @@ export default definePlugin({
             const kernel = yield* Kernel
             const listed = yield* kernel.invoke(toolsList, {})
             const tools = new Map(listed.tools.map(tool => [tool.operation, tool] as const))
-            for (const operation of operations) assert.isTrue(tools.has(operation.id), `${operation.id} is a tool`)
+            for (const operation of operations.filter(
+              operation => (operation.kind === 'query' || operation.kind === 'mutation') && operation.id !== 'plugins.followRevert',
+            ))
+              assert.isTrue(tools.has(operation.id), `${operation.id} is a tool`)
+            assert.isFalse(tools.has('plugins.followRevert'), 'plugins.followRevert stays internal: the plugin host calls it after plugins.revert')
             assert.deepInclude(tools.get('plugins.remove'), { destructive: true, readOnly: false })
             assert.deepInclude(tools.get('packs.install'), { destructive: true })
             assert.deepInclude(tools.get('plugins.list'), { readOnly: true, destructive: false })

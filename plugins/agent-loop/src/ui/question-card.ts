@@ -77,7 +77,6 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   Changed: {},
   Toggled: { id: Schema.String, label: Schema.String },
   Typed: { id: Schema.String, text: Schema.String },
-  Stepped: { index: Schema.Number },
   SkippedQuestion: { id: Schema.String },
   Submitted: {},
   Skipped: {},
@@ -281,9 +280,10 @@ const styles = {
   prompt: css.class({ margin: 0, fontWeight: 'medium', overflowWrap: 'anywhere' }),
   settled: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   settledList: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  /** One question of an inline batch: its head, prompt and fields, then its own Skip toggle. */
+  batchItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   skipped: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   footer: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
-  pager: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginInlineEnd: 'auto' }),
   alert: css.class({ margin: 0, color: 'danger', fontSize: 'sm' }),
   action: css.class({
     minHeight: '32px',
@@ -362,8 +362,9 @@ const formOf = (model: {
   readonly dock: boolean
 }): ReadonlyArray<Question> => {
   // A question the dock holds is answered only there; the timeline card keeps its one waiting line.
+  // A CLI question is answered on the run card when it is one question; a batch is answered here, inline, where its choices show.
   const answersHere = (question: Question) =>
-    model.dock || (question.onRunCard !== true && (model.thread === '' || !dockHolds({ question, thread: model.thread })))
+    model.dock || ((question.onRunCard !== true || (question.batch?.total ?? 1) > 1) && (model.thread === '' || !dockHolds({ question, thread: model.thread })))
   const own = model.questions.filter(question => waitsOnPerson(question) && answersHere(question))
   if (own.length === 0) return []
   const batches = new Set(model.questions.map(batchOf))
@@ -389,7 +390,6 @@ const QuestionCardModel = Schema.Struct({
   thread: Schema.String,
   drafts: Schema.Record(Schema.String, Draft),
   skipped: Schema.Record(Schema.String, Schema.Boolean),
-  index: Schema.Number,
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
   /** Drawn above the composer (no call): it holds only what waits, and folds to one line. */
@@ -428,9 +428,7 @@ const settledForm = (
     skipped[question.id] = model.skipped[question.id] ?? savedSkip(question.id)
   }
   const thread = loaded.thread ?? model.thread
-  const openCount = formOf({ questions, pending, thread, dock }).length
-  const index = Math.min(model.index, Math.max(0, openCount - 1))
-  return { questions, pending, thread, dock, drafts, skipped, index }
+  return { questions, pending, thread, dock, drafts, skipped }
 }
 
 /** The call's questions and the thread's waiting form as every view of them draws them: a pressed answer shows here at once. */
@@ -464,9 +462,7 @@ const Def = Html.component({ name: 'QuestionCard', model: QuestionCardModel, mes
 
 export const QuestionCardNoDeps = Def.make({
   init: $ =>
-    $.set({ questions: [], pending: [], thread: '', drafts: {}, skipped: {}, index: 0, busy: false, error: null, dock: false, folded: false }).run(
-      ReadQuestion.make(),
-    ),
+    $.set({ questions: [], pending: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, dock: false, folded: false }).run(ReadQuestion.make()),
   subscriptions: $ => [
     $.model.thread !== '' &&
       ($.model.dock || $.model.questions.some(question => question.status === 'open')) &&
@@ -502,19 +498,13 @@ export const QuestionCardNoDeps = Def.make({
       saveSkip(id, false)
       return $.evolve({ drafts: { ...$.model.drafts, [id]: draft }, skipped: { ...$.model.skipped, [id]: false } })
     },
-    Stepped: ($, { index }) => {
-      const open = formOf($.model)
-      const next = Math.min(Math.max(0, index), Math.max(0, open.length - 1))
-      return $.evolve({ index: next })
-    },
     SkippedQuestion: ($, { id }) => {
       if ($.model.busy) return $
       const open = formOf($.model)
-      const position = open.findIndex(question => question.id === id)
-      if (position === -1) return $
-      const next = Math.min(position + 1, open.length - 1)
-      saveSkip(id, true)
-      return $.evolve({ skipped: { ...$.model.skipped, [id]: true }, index: next })
+      if (!open.some(question => question.id === id)) return $
+      const next = $.model.skipped[id] !== true
+      saveSkip(id, next)
+      return $.evolve({ skipped: { ...$.model.skipped, [id]: next } })
     },
     Submitted: $ => {
       if ($.model.busy) return $
@@ -687,14 +677,14 @@ export const QuestionCardNoDeps = Def.make({
         .children(...settledView(questions), ...alert)
     }
     if (model.dock && model.folded) {
-      const active = open[Math.min(model.index, open.length - 1)] ?? open[0]
+      const active = open[0]
       if (active !== undefined)
         return h.section
           .attr('data-question', 'open')
           .attr('data-question-dock', 'folded')
           .attr('aria-label', open.length === 1 ? 'Question from the agent' : 'Questions from the agent')
           .class(cardClass)
-          .children(...head(active, open.length === 1 ? null : `${Math.min(model.index, open.length - 1) + 1} / ${open.length}`))
+          .children(...head(active, open.length === 1 ? null : `${String(open.length)} waiting`))
     }
     const optionsOf = (question: Question) =>
       question.options.map(option => ({
@@ -733,14 +723,47 @@ export const QuestionCardNoDeps = Def.make({
           ...alert,
         )
     }
-    const position = Math.min(model.index, open.length - 1)
-    // SAFETY: open is non-empty past the `open.length === 0` branch above, and position is clamped into it.
-    const active = open[position] as Question
-    const draft = draftOf(model, active.id)
-    const isLast = position === open.length - 1
-    const skipped = model.skipped[active.id] === true
-    const canAdvance = resolvedOf(model, active)
-    const allResolved = open.every(question => resolvedOf(model, question))
+    const allResolved = open.every(each => resolvedOf(model, each))
+    const batchItem = (each: Question) => {
+      const draft = draftOf(model, each.id)
+      const skipped = model.skipped[each.id] === true
+      return h.div
+        .key(`question:${each.id}`)
+        .attr('data-question-item', each.id)
+        .class(styles.batchItem)
+        .children(
+          ...head(each, null),
+          prompt(each),
+          ...(each.preview === null ? [] : [QuestionAnswer.preview(h, { html: each.preview, label: 'Preview', choice: false })]),
+          ...(skipped
+            ? [h.p.class(styles.skipped).attr('data-question-skipped', each.id).children('Skipped')]
+            : [
+                QuestionAnswer.fields(h, {
+                  id: each.id,
+                  threadId: each.threadId ?? model.thread,
+                  options: optionsOf(each),
+                  multiSelect: each.multiSelect,
+                  allowCustom: each.allowCustom,
+                  draft,
+                  proposal: each.proposal === undefined ? null : { messageId: each.proposal.messageId, text: QuestionAnswer.wordsOf(each.proposal) },
+                  busy: model.busy,
+                  onChoice: label => QuestionCardMessage.Toggled({ id: each.id, label }),
+                  onTyped: text => QuestionCardMessage.Typed({ id: each.id, text }),
+                  onUseReply: messageId => QuestionCardMessage.UseReply({ id: each.id, messageId }),
+                }),
+              ]),
+          h.div.class(styles.footer).children(
+            h.button
+              .attr('type', 'button')
+              .class(styles.action)
+              .attr('data-question-skip', each.id)
+              .attr('aria-pressed', skipped ? 'true' : undefined)
+              .attr('disabled', model.busy ? '' : undefined)
+              .on('click', () => QuestionCardMessage.SkippedQuestion({ id: each.id }))
+              .children(skipped ? 'Answer instead' : 'Skip'),
+          ),
+        )
+    }
     return h.section
       .attr('data-question', 'open')
       .attr('data-dock-approval', dockRoom)
@@ -749,56 +772,15 @@ export const QuestionCardNoDeps = Def.make({
       .class(cardClass)
       .children(
         ...settledView(settled),
-        ...head(active, `${position + 1} / ${open.length}`),
-        prompt(active),
-        ...(active.preview === null ? [] : [QuestionAnswer.preview(h, { html: active.preview, label: 'Preview', choice: false })]),
-        ...(skipped ? [h.p.class(styles.skipped).attr('data-question-skipped', active.id).children('Skipped')] : []),
-        QuestionAnswer.fields(h, {
-          id: active.id,
-          threadId: active.threadId ?? model.thread,
-          options: optionsOf(active),
-          multiSelect: active.multiSelect,
-          allowCustom: active.allowCustom,
-          draft,
-          proposal: null,
-          busy: model.busy,
-          onChoice: label => QuestionCardMessage.Toggled({ id: active.id, label }),
-          onTyped: text => QuestionCardMessage.Typed({ id: active.id, text }),
-          onUseReply: messageId => QuestionCardMessage.UseReply({ id: active.id, messageId }),
-        }),
+        ...open.map(batchItem),
         h.div.class(styles.footer).children(
-          h.div.class(styles.pager).children(
-            h.button
-              .attr('type', 'button')
-              .class(styles.action)
-              .attr('data-question-prev', active.id)
-              .attr('aria-label', 'Previous question')
-              .attr('disabled', model.busy || position === 0 ? '' : undefined)
-              .on('click', () => QuestionCardMessage.Stepped({ index: position - 1 }))
-              .children('Back'),
-            h.button
-              .attr('type', 'button')
-              .class(styles.action)
-              .attr('data-question-skip', active.id)
-              .attr('disabled', model.busy ? '' : undefined)
-              .on('click', () => QuestionCardMessage.SkippedQuestion({ id: active.id }))
-              .children('Skip'),
-          ),
-          isLast
-            ? h.button
-                .attr('type', 'button')
-                .class(styles.primary)
-                .attr('data-question-submit', active.id)
-                .attr('disabled', model.busy || !allResolved ? '' : undefined)
-                .on('click', () => QuestionCardMessage.Submitted())
-                .children(model.busy ? 'Sending…' : 'Submit')
-            : h.button
-                .attr('type', 'button')
-                .class(styles.primary)
-                .attr('data-question-next', active.id)
-                .attr('disabled', model.busy || !canAdvance ? '' : undefined)
-                .on('click', () => QuestionCardMessage.Stepped({ index: position + 1 }))
-                .children('Next'),
+          h.button
+            .attr('type', 'button')
+            .class(styles.primary)
+            .attr('data-question-submit', open[0]?.id ?? '')
+            .attr('disabled', model.busy || !allResolved ? '' : undefined)
+            .on('click', () => QuestionCardMessage.Submitted())
+            .children(model.busy ? 'Sending…' : 'Submit'),
         ),
         ...alert,
       )

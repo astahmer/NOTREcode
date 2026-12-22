@@ -33,8 +33,11 @@ export const reviewCard = {
   rank: 300,
   query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.changes' },
   has: { field: 'review' },
-  needs: { field: 'review', reason: ['{review.agent} · round {review.round} · {review.files} files · {review.comments} comments'] },
-  summary: ['{review.files} files · {review.comments} comments'],
+  needs: {
+    field: 'review',
+    reason: ['{review.agent} · round {review.round} · {review.files|plural:file|files} · {review.comments|plural:comment|comments}'],
+  },
+  summary: ['{review.files|plural:file|files} · {review.comments|plural:comment|comments}'],
   actions: [
     { id: 'accept', title: 'Accept', command: 'page.reviews.accept', input: { reviewId: '{review.id}' }, primary: true, places: false },
     { id: 'changes', title: 'Request changes', command: 'page.reviews.requestchanges', input: { reviewId: '{review.id}' }, places: false },

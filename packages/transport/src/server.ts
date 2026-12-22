@@ -272,10 +272,15 @@ const presentedAt = (authenticate: Authenticate['Service'], presentation: Presen
 const liveSession = (options: {
   readonly dispatch: Dispatch
   readonly authenticate: Authenticate['Service']
+  /**
+   * The server's own `Authenticate`, which names the transport: a connection's checks present the token at its `Host`
+   * (`presentedAt`), but a tab paired over the socket and a caller over `POST /invoke` of one server share this source.
+   */
+  readonly source?: Authenticate['Service']
   readonly token: string
   readonly connection?: { active: boolean }
 }): CallerSessionShape => ({
-  source: options.authenticate,
+  source: options.source ?? options.authenticate,
   connection: options.connection,
   check: operation =>
     Effect.gen(function* () {
@@ -627,7 +632,7 @@ const serveConnection = (options: {
     const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client: opening.info }
     const dispatch: Dispatch = {
       ...starting,
-      session: liveSession({ dispatch: starting, authenticate, token: opening.token, connection }),
+      session: liveSession({ dispatch: starting, authenticate, source: options.authenticate, token: opening.token, connection }),
     }
     const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)

@@ -221,8 +221,9 @@ type MemorySettings = typeof MemorySettings.Type
 /** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
 const SteeringSettings = Schema.Struct({
   /**
-   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). A mutation
-   * not listed here finishes first; tool calls the step had not started yet are skipped either way.
+   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). Defaults to
+   * `['shell.run']`; a mutation not listed here finishes first, and tool calls the step had not started yet are skipped
+   * either way.
    */
   interruptibleTools: Schema.optionalKey(Schema.Array(Schema.String)),
 })

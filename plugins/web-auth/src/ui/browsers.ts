@@ -1,7 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { ReachableOrigin, webLogin, webOrigins, webRevoke, webSessions, WebSession } from '../contracts.ts'
+import { ReachableOrigin, webLogin, webOrigins, webPasskeyRemove, webRevoke, webSessions, WebSession } from '../contracts.ts'
+import { passkeysOffered, savePasskey } from '../web/passkey-ceremony.ts'
 import { reachLabels } from './pair-phone.ts'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
@@ -48,6 +49,10 @@ export const SessionsMessage = UiSchema.TaggedEnum({
   SignedOut: { id: Schema.String },
   Failed: { message: Schema.String },
   ClickedSignInElsewhere: { origin: Schema.String },
+  ClickedSavePasskey: {},
+  ClickedRemovePasskey: { id: Schema.String, name: Schema.String },
+  RemovePasskey: { id: Schema.String },
+  PasskeyChanged: {},
 })
 
 /** Where a device link pairs: https or the tailnet. A plain-HTTP Wi-Fi origin only ever gets an ordinary session. */
@@ -156,6 +161,70 @@ export class SignInElsewhere extends Command.Service<SignInElsewhere>()('session
   )
 }
 
+/** Saves a passkey for this paired phone with the session the page holds, so it signs back in after that session ends. */
+export class SavePasskey extends Command.Service<SavePasskey>()('sessions-island/SavePasskey', {
+  args: {},
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() =>
+      Option.match(LoginStore.stored(), {
+        onNone: () => Effect.succeed(SessionsMessage.Failed({ message: 'this page holds no session to save a passkey for' })),
+        onSome: session =>
+          savePasskey(session.token).pipe(
+            Effect.match({
+              onSuccess: () => SessionsMessage.PasskeyChanged(),
+              onFailure: failure => SessionsMessage.Failed({ message: `${failure.message} — ${failure.hint}` }),
+            }),
+          ),
+      }),
+    ),
+  )
+}
+
+export class AskRemovePasskey extends Command.Service<AskRemovePasskey>()('sessions-island/AskRemovePasskey', {
+  args: { id: Schema.String, name: Schema.String },
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ id, name }: { readonly id: string; readonly name: string }) =>
+        askPerson<typeof SessionsMessage.Type>(dialogs, {
+          plugin: 'web-auth',
+          title: `Remove the passkey of ${name}?`,
+          body: 'It stays signed in, but once its session ends only a fresh `notre web login` link signs it back in.',
+          confirmLabel: 'Remove passkey',
+          tone: 'danger',
+          yes: SessionsMessage.RemovePasskey({ id }),
+          no: SessionsMessage.Cancelled(),
+          busy: message => SessionsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `web.passkeyRemove`: the passkey alone; the device keeps its session. */
+export class RemovePasskey extends Command.Service<RemovePasskey>()('sessions-island/RemovePasskey', {
+  args: { id: Schema.String },
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(webPasskeyRemove, { id, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: () => SessionsMessage.PasskeyChanged(),
+            onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
@@ -241,6 +310,13 @@ const ending = (session: WebSession): string =>
 /** When this browser last made an authenticated call: what the idle window counts from. */
 const lastActivity = (session: WebSession): string => (session.lastSeenAt === null ? 'no activity yet' : `last activity ${moment(session.lastSeenAt)}`)
 
+/** ` · passkey, recovered 2026-12-21 23:40`: whether the device can sign back in on its own, and when it last did. */
+const passkeyFact = (session: WebSession): string => {
+  if (session.passkey === undefined) return ''
+  const kind = session.passkey.synced ? 'synced passkey' : 'passkey'
+  return session.passkey.lastRecoveredAt === null ? ` · ${kind}` : ` · ${kind}, recovered ${moment(session.passkey.lastRecoveredAt)}`
+}
+
 /** One session: whose browser it is, from where, and when it was last used and ends. */
 const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSession) => {
   const mine = row.id === model.current
@@ -254,7 +330,7 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
         .class(styles.head)
         .children(
           h.span.class(styles.title).children(mine ? 'This device' : deviceName(row)),
-          h.span.class(styles.facts).children(`${row.address ?? 'an unknown address'} · ${lastActivity(row)} · ${ending(row)}`),
+          h.span.class(styles.facts).children(`${row.address ?? 'an unknown address'} · ${lastActivity(row)} · ${ending(row)}${passkeyFact(row)}`),
         ),
       mine
         ? [
@@ -270,11 +346,25 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
                   ),
                 )
               : null,
+            row.paired && row.passkey === undefined && passkeysOffered()
+              ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSavePasskey() })
+                  .attr('data-sessions-action', 'save-passkey')
+                  .class(buttonClasses.secondarySm)
+                  .children('Save a passkey')
+              : null,
           ]
         : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOutOther({ id: row.id, name: deviceName(row) }) })
             .attr('data-sessions-action', 'sign-out-other')
             .class(buttonClasses.secondarySm)
             .children('Sign out'),
+      row.passkey !== undefined &&
+        Button(h, {
+          props: { type: 'button', disabled: model.busy },
+          onPress: SessionsMessage.ClickedRemovePasskey({ id: row.id, name: mine ? 'this device' : deviceName(row) }),
+        })
+          .attr('data-sessions-action', 'remove-passkey')
+          .class(buttonClasses.secondarySm)
+          .children('Remove passkey'),
     )
 })
 
@@ -306,6 +396,10 @@ export const SessionsNoDeps = SessionsDef.make({
         sessions: $.model.sessions.filter(row => row.id !== id),
       }),
     ClickedSignInElsewhere: ($, { origin }) => $.evolve({ busy: true, error: '' }).run(SignInElsewhere.make({ origin })),
+    ClickedSavePasskey: $ => $.evolve({ busy: true, error: '' }).run(SavePasskey.make()),
+    ClickedRemovePasskey: ($, { id, name }) => $.evolve({ confirming: true, error: '' }).run(AskRemovePasskey.make({ id, name })),
+    RemovePasskey: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(RemovePasskey.make({ id })),
+    PasskeyChanged: $ => $.evolve({ busy: false }).run(LoadSessions.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
   },
   view: (h, model) =>
@@ -365,7 +459,15 @@ export const SessionsEvents = IslandEvents
  * other: the outer `CurrentSession` is what the two command layers read.
  */
 export const Sessions = SessionsNoDeps.pipe(
-  Component.provide([LoadSessions.layer, RevokeSession.layer, SignInElsewhere.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([
+    LoadSessions.layer,
+    RevokeSession.layer,
+    SignInElsewhere.layer,
+    SavePasskey.layer,
+    RemovePasskey.layer,
+    AskSignOut.layer.pipe(Layer.provide(PageDialog.layer)),
+    AskRemovePasskey.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
   Component.provide(CurrentSession.layer),
 )
 

@@ -1,0 +1,84 @@
+{
+  "name": "@notrecode/usage",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/usage-plugin.ts",
+    "./plugin": "./src/usage-plugin.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/usage-contracts.ts",
+    "./settings": "./src/settings.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/usage": "./src/ui/usage.ts",
+    "./ui/thread-meter": "./src/ui/thread-meter.ts",
+    "./tui/usage": "./src/tui/usage.ts",
+    "./cli/usage": "./src/cli/usage.ts",
+    "./usage-lines": "./src/usage-lines.ts",
+    "./dashboard": "./src/usage-dashboard.ts",
+    "./store": "./src/usage-store.ts",
+    "./store-sql": "./src/usage-store-sql.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "usage",
+    "extends": [
+      "./plugin",
+      "./store",
+      "./store-sql"
+    ],
+    "cli": [
+      {
+        "path": [
+          "usage"
+        ],
+        "summary": "Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
+        "module": "./cli/usage",
+        "export": "usageCommand",
+        "operations": [
+          "usage.report"
+        ],
+        "capabilities": [],
+        "json": "UsageReport {groups: UsageGroup[]}"
+      },
+      {
+        "path": [
+          "usage",
+          "report"
+        ],
+        "summary": "Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
+        "module": "./cli/usage",
+        "export": "usageCommand",
+        "operations": [
+          "usage.report"
+        ],
+        "capabilities": [],
+        "json": "UsageReport {groups: UsageGroup[]}"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "usage",
+        "title": "Usage",
+        "slash": "usage",
+        "module": "./tui/usage",
+        "operations": [
+          "usage.report"
+        ]
+      }
+    ]
+  }
+}

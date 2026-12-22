@@ -1,0 +1,62 @@
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+
+/**
+ * Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail; a dashboard is
+ * unreadable 240 px wide, so the palette opens it in the main area (`opensIn: 'main'`).
+ */
+export const usagePanel = {
+  _tag: 'PanelKind',
+  plugin: 'usage',
+  id: 'usage',
+  title: 'Usage',
+  category: 'system',
+  icon: 'chart',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
+  description: 'Cost, tokens, requests and limits by model, account and project',
+  // From what a request cost to the spans that spent it; dimmed while tracing is off.
+  actions: [{ id: 'traces', title: 'Show traces', icon: 'gantt', command: 'page.panel.open', input: { kind: 'traces' }, primary: true }],
+  source: { _tag: 'Island', module: '@notrecode/usage/ui/usage' },
+} satisfies UiContribution
+
+/** `/usage`: the Usage panel on the page; a terminal prints the report by participant (`--group-by thread|model`). */
+export const usageCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'usage',
+  id: 'usage.open',
+  slash: 'usage',
+  title: 'Usage',
+  description: 'Cost, tokens and requests by participant, thread or model.',
+  icon: 'chart',
+  section: 'commands',
+  run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'usage' } },
+  terminal: { _tag: 'Operation', operation: 'usage.report', input: { groupBy: 'participant' } },
+} satisfies UiContribution
+
+/** Settings › Usage ↗: a link to the panel (Settings holds configuration only). Listed while usage is on. */
+export const usageSettingsLink = {
+  _tag: 'SettingsSection',
+  plugin: 'usage',
+  id: 'usage',
+  title: 'Usage',
+  group: 'harness',
+  category: 'data',
+  icon: 'chart',
+  keywords: 'tokens cost spend model account project thread chart quota requests latency cache',
+  description: 'Cost, tokens, requests and limits by model, account and project.',
+  opens: 'usage',
+} satisfies UiContribution
+
+/**
+ * dshfiles' composer statistics on the meter line under the composer card (owner round 38): turns and steps open Thread
+ * statistics, tokens open Token usage. Last on the line, at its end.
+ */
+export const threadMeter = {
+  _tag: 'SlotItem',
+  plugin: 'usage',
+  slot: 'thread.composer.meter',
+  id: 'usage.meter',
+  title: 'Thread statistics and token usage',
+  source: { _tag: 'Island', module: '@notrecode/usage/ui/thread-meter' },
+} satisfies UiContribution

@@ -90,13 +90,6 @@ describe('goal rules', () => {
     assert.include(GoalRules.stallMessage({ idleRounds: 3, failure: 'EMPTY_RESPONSE' }), 'the last one failed: EMPTY_RESPONSE')
   })
 
-  it('spends a round only on a turn that started with the prompt: a turn already running is joined', () => {
-    const postedAt = 1_000
-    assert.isFalse(GoalRules.roundUsed({ runCreatedAt: postedAt - 1, postedAt }), 'a turn that was already running uses no round')
-    assert.isTrue(GoalRules.roundUsed({ runCreatedAt: postedAt, postedAt }), 'a turn created as the prompt was posted is this round’s')
-    assert.isTrue(GoalRules.roundUsed({ runCreatedAt: postedAt + 1, postedAt }), 'a turn created after the prompt is this round’s')
-  })
-
   it('tells the agent the round, the objective and the tools', () => {
     const prompt = roundPrompt({ objective: 'Ship it.', round: 2, maxRounds: 5, blockedAfterRounds: 3 })
     assert.match(prompt, /^<goal_round>\nGoal: Ship it\.\nRound: 2\/5\n/)

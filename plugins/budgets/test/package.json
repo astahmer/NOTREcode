@@ -13,11 +13,11 @@
     "@notrecode/delegation": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/triggers": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

@@ -11,8 +11,8 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { type RunState, runsGet } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'
-import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@notrecode/threads/contracts'
-import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@notrecode/triggers/contracts'
+import { messagesList, threadsArchiveHolds, threadsGet } from '@notrecode/threads/contracts'
+import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire, triggersList } from '@notrecode/triggers/contracts'
 import { Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { publishStoppedGoal } from './notification.ts'
@@ -90,7 +90,7 @@ const goalsUi = contributeUi({ plugin: 'goals', entries: [goalRowItem, goalStatu
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'
 
-const AgentRunOutput = Schema.Struct({ runId: Schema.String })
+const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
 /** `agent.children`'s answer, of which the brief needs only the threads: this plugin decodes the part it reads. */
@@ -288,6 +288,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
 
       const activeTurn = (threadId: string) => latestTurn({ threadId, states: activeStates }).pipe(Effect.orElseSucceed(() => Option.none()))
 
+      /** The name of an enabled one-shot trigger that wakes this thread, when one is pending. */
+      const pendingWake = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation(triggersList.id)))) return Option.none<string>()
+          const listed = yield* kernel.invoke(triggersList, { enabled: true, threadId })
+          const wake = listed.find(trigger => trigger.once)
+
+          return Option.fromUndefinedOr(wake?.name)
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug('triggers.list failed; no pending wake is known', cause), Option.none<string>())))
+
       const finish = (stored: StoredGoal, input: { readonly evidence: string; readonly by: string }) =>
         commit(
           { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence.slice(0, 4_000) } },
@@ -470,35 +481,61 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 return outcome('blocked', 'no rounds left', input.runId)
               }
 
-              const round = stored.goal.rounds + 1
-              const postedAt = yield* Clock.currentTimeMillis
-              yield* kernel
-                .invoke(messagesSend, {
-                  thread: stored.goal.threadId,
-                  parts: [
-                    {
-                      _tag: 'Text',
-                      text: GoalRules.roundPrompt({
-                        objective: stored.goal.objective,
-                        round,
-                        maxRounds: stored.goal.maxRounds,
-                        blockedAfterRounds: blockedAfter,
-                        residual:
-                          stored.goal.verdict === undefined || stored.goal.verdict.status === 'met'
-                            ? undefined
-                            : { status: stored.goal.verdict.status, residual: stored.goal.verdict.residual },
-                      }),
-                    },
-                    { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: stored.goal.id, round, maxRounds: stored.goal.maxRounds } },
-                  ],
+              // A round that just ended waits when the thread holds a pending one-shot wake; a wake, any message or a
+              // finished child ends its own turn and lets the next round start. The stale sweep passes runId null.
+              if (input.runId !== null && stored.roundRunId === input.runId) {
+                const wake = yield* pendingWake(stored.goal.threadId)
+                if (Option.isSome(wake)) {
+                  yield* commit(stored, {
+                    kind: 'skipped',
+                    by,
+                    detail: `round ${stored.goal.rounds + 1}/${stored.goal.maxRounds} waits for the pending wake ${wake.value}`,
+                  })
+                  return outcome('none', `waiting for the pending wake ${wake.value} before the next round`)
+                }
+              }
+              // A turn may have started while the conditions were probed: a round starts only on an idle thread.
+              const busy = yield* activeTurn(stored.goal.threadId)
+              if (Option.isSome(busy) && busy.value.runId !== input.runId) {
+                yield* commit(stored, {
+                  kind: 'skipped',
+                  by,
+                  detail: `round ${stored.goal.rounds + 1}/${stored.goal.maxRounds} waits: turn ${busy.value.runId} is running`,
                 })
-                .pipe(
-                  Effect.mapError(error =>
-                    refused(`round ${round} could not be posted: ${error._tag}`, 'Check the thread (notre threads show), then resume the goal.'),
-                  ),
-                )
-              // The thread's agent and route alone (owner 2026-12-15: both stick to the thread), never the last turn's.
-              const started = yield* kernel.invokeEncoded('agent.run', { threadId: stored.goal.threadId }).pipe(Effect.flatMap(decodeAgentRun), Effect.result)
+                return outcome('none', `turn ${busy.value.runId} is running; the goal continues when it ends`)
+              }
+
+              const round = stored.goal.rounds + 1
+              // The round prompt is posted with the turn claim and only when this round starts: a joined turn leaves no
+              // unread round prompt for a later turn to deliver.
+              const started = yield* kernel
+                .invokeEncoded('agent.run', {
+                  threadId: stored.goal.threadId,
+                  message: {
+                    postWhenJoined: false,
+                    parts: [
+                      {
+                        _tag: 'Text',
+                        text: GoalRules.roundPrompt({
+                          objective: stored.goal.objective,
+                          round,
+                          maxRounds: stored.goal.maxRounds,
+                          blockedAfterRounds: blockedAfter,
+                          residual:
+                            stored.goal.verdict === undefined || stored.goal.verdict.status === 'met'
+                              ? undefined
+                              : { status: stored.goal.verdict.status, residual: stored.goal.verdict.residual },
+                        }),
+                      },
+                      {
+                        _tag: 'Extension',
+                        kind: GoalRules.roundPartKind,
+                        data: { goalId: stored.goal.id, round, maxRounds: stored.goal.maxRounds },
+                      },
+                    ],
+                  },
+                })
+                .pipe(Effect.flatMap(decodeAgentRun), Effect.result)
               if (started._tag === 'Failure') {
                 const detail = detailOf(started.failure)
                 const denied = detail.tag === 'OperationDenied' || detail.tag === 'ApprovalRequired'
@@ -509,18 +546,12 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 })
                 return outcome('paused', `round ${round} could not start (${detail.tag})`)
               }
-              // A CLI runtime answers with the turn already running instead of starting one when the thread is busy: only a
-              // run that started at or after the round prompt is this round's, and a joined turn uses no round (its end
-              // still refreshed the goal above).
-              const runCreatedAt = Option.getOrNull(
-                Option.map(yield* Effect.option(kernel.invoke(runsGet, { runId: started.success.runId })), run => run.createdAt),
-              )
-              if (runCreatedAt !== null && !GoalRules.roundUsed({ runCreatedAt, postedAt })) {
-                stored = yield* commit(
+              if (!started.success.started) {
+                yield* commit(
                   { ...stored, roundRunId: null },
-                  { kind: 'round', by, detail: `round ${round}/${stored.goal.maxRounds} joined running turn ${started.success.runId}; no round used` },
+                  { kind: 'skipped', by, detail: `round ${round}/${stored.goal.maxRounds} not posted: turn ${started.success.runId} is already running` },
                 )
-                return outcome('round', `round ${round} joined the running turn ${started.success.runId}: no round used`, started.success.runId)
+                return outcome('none', `turn ${started.success.runId} is running; the goal continues when it ends`)
               }
               stored = yield* commit(
                 { ...stored, roundRunId: started.success.runId, goal: { ...stored.goal, rounds: round } },
@@ -673,13 +704,31 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return Option.getOrElse(yield* store.byId(created.goal.id), () => created).goal
         }).pipe(Effect.withSpan('goal create'))
 
-      const humansOnly = (action: string) =>
+      /**
+       * Who may steer a goal: a person, or the agent of the goal's own thread (owner, 2026-12-21), recorded as the
+       * actor of the change in `goal_events`.
+       */
+      const mayManage = (action: string, stored: StoredGoal) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (!isPerson(invocation.participant))
+          const participant = invocation.participant
+          if (isPerson(participant)) return invocation
+          if (participant.kind === 'agent' && invocation.scope.thread === stored.goal.threadId) return invocation
+          return yield* refused(
+            `only a person or the agent of goal ${stored.goal.id}'s thread may ${action} it (${participant.id} is ${participant.kind} on ${invocation.scope.thread === undefined ? 'no thread' : `thread ${invocation.scope.thread}`})`,
+            'Call it from an agent turn of the goal’s thread, or ask the user to do it.',
+          )
+        })
+
+      /** The conditions that decide a goal's completion stay with a person, even on its own thread. */
+      const conditionsOnlyForPeople = (stored: StoredGoal, input: Pick<typeof goalsUpdate.input.Type, 'doneWhen' | 'selfHeal'>) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          if (isPerson(invocation.participant)) return invocation
+          if (input.doneWhen !== undefined || input.selfHeal !== undefined)
             return yield* refused(
-              `only a person may ${action} a goal (${invocation.participant.id} is ${invocation.participant.kind})`,
-              'Ask the user to do it.',
+              `only a person may change goal ${stored.goal.id}'s doneWhen or selfHeal (${invocation.participant.id} is ${invocation.participant.kind})`,
+              'Ask the user to change the goal’s completion conditions.',
             )
 
           return invocation
@@ -688,8 +737,9 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const update = (input: typeof goalsUpdate.input.Type) =>
         lock.withPermit(
           Effect.gen(function* () {
-            const invocation = yield* humansOnly('edit')
             const stored = yield* resolve(input)
+            const invocation = yield* mayManage('edit', stored)
+            yield* conditionsOnlyForPeople(stored, input)
             if (stored.goal.phase === 'complete') return yield* refused(`goal ${stored.goal.id} is complete`, 'Create a new goal instead.')
             if (input.revision !== undefined && input.revision !== stored.goal.revision)
               return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
@@ -747,8 +797,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const pause = (input: typeof goalsPause.input.Type) =>
         lock.withPermit(
           Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
             const stored = yield* resolve(input)
+            const invocation = yield* mayManage('pause', stored)
             if (stored.goal.phase !== 'active')
               return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}, not active`, 'Only an active goal pauses.')
             const next = yield* commit(
@@ -799,8 +849,8 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         Effect.gen(function* () {
           const resumed = yield* lock.withPermit(
             Effect.gen(function* () {
-              const invocation = yield* humansOnly('resume')
               const stored = yield* resolve(input)
+              const invocation = yield* mayManage('resume', stored)
               if (stored.goal.phase === 'active' || stored.goal.phase === 'complete')
                 return yield* refused(`goal ${stored.goal.id} is ${stored.goal.phase}`, 'Only a paused or blocked goal resumes.')
               if (stored.goal.rounds >= stored.goal.maxRounds)

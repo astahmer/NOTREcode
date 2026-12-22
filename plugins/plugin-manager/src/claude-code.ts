@@ -281,7 +281,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         unmapped.push({
           part: `${relative(file.file)} model: ${model}`,
           reason: 'a Claude Code model alias, not a provider/model id; the agent uses the default model',
-          hint: `Set one in plugins.builtin.agent-loop.config.agents (id ${id}), e.g. "anthropic/claude-sonnet-4-5".`,
+          hint: `Set one in plugins.builtin.agent-loop.config.agents (id ${id}), e.g. "anthropic/claude-sonnet-5-6".`,
         })
       const description = Frontmatter.text(parsed.fields, 'description')
       const operations = [...new Set((mapped ?? []).flatMap(each => (each.operation === undefined ? [] : [each.operation])))]

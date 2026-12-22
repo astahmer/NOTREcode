@@ -21,9 +21,19 @@ export const threadsArchiveMessages = defineOperation({
   description:
     "Moves the messages of threads archived more than `olderThanDays` (default 30) ago to verified zstd segments under `archive/threads` beside the database, one per thread, keeping each thread's newest message. Search still finds them; opening or unarchiving the thread restores them. Without `apply: true` it only counts what would move. An in-memory database moves nothing. With the installation default it moves messages only behind a verified backup younger than a day.",
   input: Schema.Struct({
-    olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
-    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
-    apply: Schema.optionalKey(Schema.Boolean),
+    olderThanDays: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description: 'Move messages of threads archived longer ago than this many days; default 30.',
+      }),
+    ),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })).annotate({
+        description: 'At most this many threads to process in one call, from 1 to 1000.',
+      }),
+    ),
+    apply: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Move the messages and drop them from the database; without it, only count what would move.' }),
+    ),
   }),
   output: ArchivedMessages,
   error: ThreadsStorageFailure,

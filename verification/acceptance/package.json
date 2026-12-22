@@ -16,7 +16,6 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/prompt-stash": "workspace:*",
     "@notrecode/runs": "workspace:*",
@@ -27,6 +26,7 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   }

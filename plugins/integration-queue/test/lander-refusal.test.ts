@@ -12,6 +12,7 @@ import { LanderRefusal } from '../src/lander-refusal.ts'
 
 const esc = '\u001b'
 const testsLog = [
+  '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯',
   ` FAIL  ${esc}[42m unit ${esc}[49m apps/web/test/b.test.ts > b > fails`,
   ' FAIL  unit  apps/web/test/a.test.ts > a > fails',
   ' FAIL  unit  apps/web/test/a.test.ts > a > fails again',
@@ -55,7 +56,10 @@ describe('a lander refusal', () => {
   })
 
   it('names at most ten failing files', () => {
-    const log = Array.from({ length: 12 }, (_, index) => ` FAIL  unit  t/f${String(index).padStart(2, '0')}.test.ts > x`).join('\n')
+    const log = [
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 12 ⎯⎯⎯⎯⎯⎯⎯',
+      ...Array.from({ length: 12 }, (_, index) => ` FAIL  unit  t/f${String(index).padStart(2, '0')}.test.ts > x`),
+    ].join('\n')
     const command = LanderRefusal.stepCommand({ step: 'tests', log, tests: [], maxWorkers: 2 }) ?? ''
 
     assert.strictEqual(command.split(' ').filter(word => word.endsWith('.test.ts')).length, 10)

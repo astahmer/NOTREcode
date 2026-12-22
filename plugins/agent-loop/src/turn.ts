@@ -26,6 +26,7 @@ import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposu
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt, threadMessages } from './context.ts'
+import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { contextInjectionRecipient } from './context-injection-delta.ts'
@@ -100,7 +101,7 @@ const ModelStep = Schema.Struct({
 const ModelAttempt = Schema.Union([LimitedStep, ModelStep])
 
 const ToolOutcome = Schema.Union([
-  Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean }),
+  Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean, interrupted: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct('NeedsApproval', { reason: Schema.String }),
 ])
 type ToolOutcome = typeof ToolOutcome.Type
@@ -194,25 +195,26 @@ export interface TurnDeps {
 /** The person a turn acts for: the end of the agent's `onBehalfOf` chain. */
 const personOf = (participant: Participant): string => (participant.onBehalfOf === undefined ? participant.id : personOf(participant.onBehalfOf))
 
-/** What a tool call becomes when a `now` steer cancels or skips it: an error result the model reads before the message. */
+/** What a tool call becomes when a `now` steer cancels or skips it: an interrupted result the model reads before the message. */
 const steeredAway = (started: boolean): ToolOutcome => ({
   _tag: 'Done',
   output: {
+    status: started ? 'interrupted' : 'skipped',
     error: started
-      ? 'cancelled: the user sent a message that interrupts this call; read it, then decide whether to call again'
+      ? 'interrupted: the user sent a message that interrupts this call; read it, then decide whether to call again'
       : 'skipped: the user sent a message before this call started; read it, then decide whether to call it',
   },
   isError: true,
+  ...(started ? { interrupted: true } : {}),
 })
 
 /** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
 export const hasPending = Effect.fn('has pending')(function* (input: { readonly threadId: string; readonly seenThrough: number; readonly selfId: string }) {
   const kernel = yield* Kernel
   const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
+  const live = yield* liveGoalRounds(page.messages)
 
-  return page.messages.some(
-    message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
-  )
+  return live.some(message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId))
 })
 
 /**
@@ -1073,7 +1075,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               output: capToolResult({ tool: call.operationId ?? call.toolName, output, maxChars: deps.settings.maxToolResultChars }),
               isError: outcome.isError,
             })
-            yield* StepRecords.outsideReplay(deps.publish({ _tag: 'ToolFinished', ...base, step, callId: call.callId, isError: outcome.isError }))
+            yield* StepRecords.outsideReplay(
+              deps.publish({
+                _tag: 'ToolFinished',
+                ...base,
+                step,
+                callId: call.callId,
+                isError: outcome.isError,
+                ...('interrupted' in outcome && outcome.interrupted === true ? { interrupted: true } : {}),
+              }),
+            )
           }),
       })
       const meta: StepMeta = { runId, step, promptThrough: answer.promptThrough }

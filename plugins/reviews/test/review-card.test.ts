@@ -31,6 +31,12 @@ describe('the Review card', () => {
     )
   })
 
+  it('writes singular file and comment counts on the context card', () => {
+    const view = ContextCards.view({ card: reviewCard, answer: { review: { ...review, files: 1, comments: 1 } }, threadId: 't1', now: 0 })
+    assert.strictEqual(view?.needs, 'coder · round 2 · 1 file · 1 comment')
+    assert.strictEqual(view?.summary, '1 file · 1 comment')
+  })
+
   it("is the TUI's thread card, whose ctrl+1 accepts the review it names", () => {
     const view = ContextCards.view({ card: reviewCard, answer: { review }, threadId: 't1', now: 0 })
     if (view === null) return assert.fail('no card')

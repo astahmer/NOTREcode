@@ -22,7 +22,7 @@ import type { Json } from 'effect/Schema'
  * Where a tool call stands, from its result part or the live `agent.events` of the running turn; `stopped`: its turn was
  * stopped before the call answered.
  */
-const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'stopped', 'idle'])
+const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'stopped', 'interrupted', 'idle'])
 type ToolStatus = typeof ToolStatus.Type
 
 const toolRowFields = {
@@ -423,10 +423,16 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === interruptPartKind ? [Interrupts.decode(part.data)?.runId ?? ''] : [])),
     ),
   )
+  const interrupted = (output: Json): boolean =>
+    typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
   const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
     const result = resultOf(key, callId, runId)
     const stopped = runId !== '' && stoppedRuns.has(runId)
-    if (result !== undefined) return !result.isError ? 'done' : stopped && lastCallOfRun.get(runId) === key ? 'stopped' : 'failed'
+    if (result !== undefined) {
+      if (!result.isError) return 'done'
+      if (interrupted(result.output)) return 'interrupted'
+      return stopped && lastCallOfRun.get(runId) === key ? 'stopped' : 'failed'
+    }
     if (stopped) return 'stopped'
     return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
   }

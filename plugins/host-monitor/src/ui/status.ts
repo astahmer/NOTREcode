@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Duration, Effect, Schema, Scope, Stream } from 'effect'
 import { type HostStatusReading, hostStatus } from '../contracts.ts'
@@ -83,7 +83,7 @@ const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value:
 const feeds = new WeakMap<KernelClient['Service'], Stream.Stream<{ readonly status: HostStatusReading; readonly meters: boolean }, unknown>>()
 const feedScope = Scope.makeUnsafe()
 const feedOf = Effect.fn(function* (client: KernelClient['Service']) {
-  const known = feeds.get(client)
+  const known = feeds.get(Connection.of(client))
   if (known !== undefined) return known
   const source = Stream.unwrap(
     // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
@@ -95,7 +95,7 @@ const feedOf = Effect.fn(function* (client: KernelClient['Service']) {
     ),
   )
   const shared = yield* Stream.share(source, { capacity: 1, strategy: 'sliding', replay: 1 }).pipe(Scope.provide(feedScope))
-  feeds.set(client, shared)
+  feeds.set(Connection.of(client), shared)
 
   return shared
 })

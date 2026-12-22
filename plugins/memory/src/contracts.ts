@@ -89,7 +89,7 @@ export const Digest = Schema.Struct({
 export type Digest = typeof Digest.Type
 
 /** What happened to a note, as the append-only, content-free history records it. */
-const historyActions = ['note', 'archive', 'unarchive', 'pin', 'unpin', 'apply', 'replace'] as const
+const historyActions = ['note', 'import', 'archive', 'unarchive', 'pin', 'unpin', 'apply', 'replace'] as const
 export const HistoryAction = Schema.Literals(historyActions)
 export type HistoryAction = typeof HistoryAction.Type
 
@@ -129,6 +129,12 @@ export class MemoryProposalInvalid extends Schema.TaggedError<MemoryProposalInva
 
 /** Applying a proposal is a person's decision, like approving: an agent proposes, a person applies. */
 export class MemoryApplyRefused extends Schema.TaggedError<MemoryApplyRefused>()('MemoryApplyRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A DSH memory database could not be read, or its rows could not be decoded. */
+export class MemoryImportFailure extends Schema.TaggedError<MemoryImportFailure>()('MemoryImportFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -201,7 +207,7 @@ export const memoryHistory = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'The content-free history of one note, newest first: each action (note, archive, unarchive, pin, unpin, apply, replace), who did it, when, the proposal that applied it and the sha256 of its text at that moment. Never the text itself, and forgotten with the note.',
+    'The content-free history of one note, newest first: each action (note, import, archive, unarchive, pin, unpin, apply, replace), who did it, when, the proposal that applied it and the sha256 of its text at that moment. Never the text itself, and forgotten with the note.',
   input: Schema.Struct({ id: Schema.String }),
   output: MemoryHistory,
   error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
@@ -381,6 +387,32 @@ export const memoryPurify = defineOperation({
   error: proposalErrors,
 })
 
+export const memoryImport = defineOperation({
+  id: 'memory.import',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Import notes from a DSH memory database, read only, into this installation’s store: each admitted note is redacted before storage and stores straight away. `projects` maps each DSH project to this installation’s project; rows of unmapped projects, archived or forgotten rows and rows with `valid = 0` are skipped. DSH `category` becomes `kind`, `global` scope becomes `personal`, `repo` and `path:<dir>` become `project`, `agent:<name>` becomes `role:<name>`, and `superseded_by` chains import as `replaces`. A rerun skips an unchanged row (same id and hash) and reports a row whose hash changed upstream in `changedUpstream` without overwriting its note; `dryRun` returns the same report and writes nothing. Only a person imports. Runs only when the user asked.',
+  input: Schema.Struct({
+    source: Schema.Literal('dsh').annotate({ description: 'The store to import from: dsh, a DSH memory database.' }),
+    path: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The DSH memory database to read, read only; default <DSH_HOME>/plugins/memory/memory.db.' }),
+    ),
+    projects: Schema.Record(Schema.String, Schema.String).annotate({
+      description: 'Mapping from each DSH project to this installation’s project; rows of unmapped projects are skipped.',
+    }),
+    dryRun: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Report what would be imported without writing anything.' })),
+  }),
+  output: Schema.Struct({
+    imported: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    skipped: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    changedUpstream: Schema.Array(Schema.Struct({ sourceId: Schema.String, noteId: Schema.String })),
+    /** Credential patterns redacted across the imported notes. */
+    redacted: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+  error: Schema.Union([MemoryApplyRefused, MemoryImportFailure, MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
 export const memoryProposals = defineOperation({
   id: 'memory.proposals',
   kind: 'query',
@@ -447,6 +479,7 @@ export const operations = [
   memoryPropose,
   memoryClean,
   memoryPurify,
+  memoryImport,
   memoryProposals,
   memoryApply,
   memoryDismiss,

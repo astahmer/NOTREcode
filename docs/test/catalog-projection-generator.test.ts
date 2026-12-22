@@ -86,7 +86,9 @@ describe('catalog projection generator', () => {
           assert.isAbove(media.bytes, 0)
         }
       }).pipe(Effect.provide(NodeServices.layer)),
-    120_000,
+    // Each case spawns the generator (docs/src/main.ts), which is ~64 CPU-seconds per run, given to as many cores as the
+    // host has: 17 s idle here and minutes when a shard's other workers hold them. A subprocess has no clock to fake.
+    300_000,
   )
 
   // Two generator runs, neither of them an Astro build: the registry boots and the pages generate, `dist` never moves.
@@ -105,6 +107,6 @@ describe('catalog projection generator', () => {
           assert.strictEqual(after.catalog, before.catalog)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    120_000,
+    300_000,
   )
 })

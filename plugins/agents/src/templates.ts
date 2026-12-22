@@ -11,7 +11,7 @@ import type { AgentTemplate, AgentsOptions, ListedRoute, SlotRoute, TemplateRout
  * the model `models.list` offers on whichever account serves it, and an install that wants one account to pay names it
  * in its own profile (`agents.config.templates`).
  */
-const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-5' }]
+const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-6' }]
 /**
  * GPT Sol, newest first. Codex offers each CLI version its own catalog, so an older CLI lists 6.1 Sol and not 6.2: the
  * first route this install can call wins, and the rest stay as fallbacks.

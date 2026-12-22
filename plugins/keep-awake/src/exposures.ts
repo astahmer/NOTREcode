@@ -1,3 +1,5 @@
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
+
 /**
  * What `keepAwake.status` and `keepAwake.release` offer each channel, as data: the plugin contributes it with
  * `whenLoaded`, so a generation without the mcp plugin skips it.
@@ -61,4 +63,9 @@ export const keepAwakeExposureEntries = [
       ],
     },
   },
-] as const satisfies ReadonlyArray<KeepAwakeExposureEntry>
+  {
+    _tag: 'Internal',
+    operation: 'keepAwake.watch',
+    reason: 'subscription: a live view follows the status while the work holding it changes; keepAwake.status is the exposed read',
+  },
+] as const satisfies ReadonlyArray<KeepAwakeExposureEntry | Exposure>

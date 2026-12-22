@@ -191,8 +191,9 @@ describe('installation backup and restore', () => {
           'a second restore changes no file',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
-    10_000,
+    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home);
+    // over 10 s on a loaded fleet shard.
+    30_000,
   )
 
   it.live(
@@ -262,7 +263,8 @@ describe('installation backup and restore', () => {
         assert.deepStrictEqual(yield* session({ home: dirs.home, use: titles }), ['before the backup'])
         assert.isTrue(yield* fs.exists(`${plan.database.target}.pre-restore`), 'the replaced database is kept')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    15_000,
+    // Several runtime boots and a held database lock; over 15 s on a loaded fleet shard.
+    30_000,
   )
 
   it.live(

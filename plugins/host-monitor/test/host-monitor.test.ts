@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
-import { Effect, Exit, FileSystem, Ref, Schema, Stream } from 'effect'
+import { Effect, Exit, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
 import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
@@ -287,13 +287,21 @@ describe('host-monitor', () => {
   it.live('detects surplus processes over a configured limit and ends them in one confirmed call, person only', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-limits-home-' })
+      // A program named for this test's own process: this vitest process runs six files at once, every child of it is
+      // attributed to this machine, and a `sleep` another file started is not this limit's to count or to end.
+      const probeName = `nsurp-${selfPid}`
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'host-limits-bin-' })
+      const probe = path.join(bin, probeName)
+      // A link, not a copy: macOS kills a copy of a platform binary the moment it starts.
+      yield* fs.symlink((yield* fs.exists('/bin/sleep')) ? '/bin/sleep' : '/usr/bin/sleep', probe)
       const kernel = yield* makeKernel(
-        [makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), processesPlugin({ home, limits: [{ command: 'sleep', max: 1 }] })],
+        [makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), processesPlugin({ home, limits: [{ command: probeName, max: 1 }] })],
         {},
       )
-      const first = yield* ChildProcess.make('sleep', ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
-      const second = yield* ChildProcess.make('sleep', ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      const first = yield* ChildProcess.make(probe, ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+      const second = yield* ChildProcess.make(probe, ['30'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
       const firstPid = Number(first.pid)
       const secondPid = Number(second.pid)
       const expectedSurplus = Math.max(firstPid, secondPid)
@@ -303,24 +311,24 @@ describe('host-monitor', () => {
       yield* Effect.ensuring(
         Effect.gen(function* () {
           const { limits } = yield* kernel.invoke(hostLimits, {})
-          const sleep = limits.find(limit => limit.command === 'sleep')
-          assert.isDefined(sleep)
-          if (sleep === undefined) return
-          assert.strictEqual(sleep.max, 1)
-          assert.strictEqual(sleep.running, 2)
+          const limited = limits.find(limit => limit.command === probeName)
+          assert.isDefined(limited)
+          if (limited === undefined) return
+          assert.strictEqual(limited.max, 1)
+          assert.strictEqual(limited.running, 2)
           assert.deepStrictEqual(
-            sleep.surplus.map(row => row.pid),
+            limited.surplus.map(row => row.pid),
             [expectedSurplus],
           )
 
-          const agentError = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true }).pipe(asAgent, Effect.flip)
+          const agentError = yield* kernel.invoke(hostEndSurplus, { command: probeName, confirm: true }).pipe(asAgent, Effect.flip)
           assert.isTrue(agentError instanceof SurplusRefused)
           if (agentError instanceof SurplusRefused) assert.strictEqual(agentError.reason, 'not-a-person')
 
-          const ended = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true })
-          assert.deepStrictEqual(ended.ended, [{ pid: expectedSurplus, name: 'sleep' }])
+          const ended = yield* kernel.invoke(hostEndSurplus, { command: probeName, confirm: true })
+          assert.deepStrictEqual(ended.ended, [{ pid: expectedSurplus, name: probeName }])
           assert.lengthOf(ended.skipped, 0)
-          const again = yield* kernel.invoke(hostEndSurplus, { command: 'sleep', confirm: true }).pipe(Effect.flip)
+          const again = yield* kernel.invoke(hostEndSurplus, { command: probeName, confirm: true }).pipe(Effect.flip)
           assert.isTrue(again instanceof SurplusRefused)
           if (again instanceof SurplusRefused) assert.strictEqual(again.reason, 'nothing')
         }),

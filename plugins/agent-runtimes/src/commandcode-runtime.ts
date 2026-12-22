@@ -9,6 +9,7 @@ import type { EventBus } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { externalAgentPlugin } from './plugin.ts'
@@ -186,45 +187,48 @@ const leaseOf = Effect.fn('lease of')(function* (
 const commandcodeAccountPlugin: Plugin<FileSystem.FileSystem | Path.Path> = definePlugin({
   id: `agent-runtimes-${commandcodeAgentId}-accounts`,
   version: '0.1.0',
-  operations: [agentExternalAccount, agentExternalAccountFailed],
   setup: Effect.gen(function* () {
     // Read in the plugin's own scope: a contribution's run gets the kernel, not the platform services.
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
     return [
-      contribute(agentExternalAccount).impl({
-        name: 'commandcode-api-account',
-        strength: 'normal',
-        match: { keys: [commandcodeAgentId] },
-        run: input =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            return yield* leaseOf({ fs, path }, kernel, input)
-          }),
-      }),
-      contribute(agentExternalAccountFailed).impl({
-        name: 'commandcode-api-account-failed',
-        strength: 'normal',
-        match: { keys: [commandcodeAgentId] },
-        run: input =>
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            yield* kernel.invokeEncoded(accountsMarkRefusedId, { account: input.account, refusal: input.reason, message: input.message.slice(0, 500) })
+      whenLoaded(
+        contribute(agentExternalAccount).impl({
+          name: 'commandcode-api-account',
+          strength: 'normal',
+          match: { keys: [commandcodeAgentId] },
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              return yield* leaseOf({ fs, path }, kernel, input)
+            }),
+        }),
+      ),
+      whenLoaded(
+        contribute(agentExternalAccountFailed).impl({
+          name: 'commandcode-api-account-failed',
+          strength: 'normal',
+          match: { keys: [commandcodeAgentId] },
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invokeEncoded(accountsMarkRefusedId, { account: input.account, refusal: input.reason, message: input.message.slice(0, 500) })
 
-            return { retry: true }
-          }).pipe(
-            Effect.catch(error =>
-              Effect.as(
-                Effect.logWarning('could not record the refused Command Code account; not retrying another one', {
-                  account: input.account,
-                  error: tagOf(error),
-                }),
-                { retry: false },
+              return { retry: true }
+            }).pipe(
+              Effect.catch(error =>
+                Effect.as(
+                  Effect.logWarning('could not record the refused Command Code account; not retrying another one', {
+                    account: input.account,
+                    error: tagOf(error),
+                  }),
+                  { retry: false },
+                ),
               ),
             ),
-          ),
-      }),
+        }),
+      ),
     ]
   }),
 })
@@ -258,6 +262,7 @@ export const commandcodeRuntime = (
         id: commandcodeAgentId,
         description: 'Command Code through `cmd -p --output-format json`, resuming its own session per thread and running in the thread workspace.',
         protocol: commandcodeProtocolId,
+        requiresAccountPlugin: true,
         ...options,
       },
       { protocols: [commandcodeProtocol] },

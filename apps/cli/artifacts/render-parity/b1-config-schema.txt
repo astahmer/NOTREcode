@@ -18,12 +18,21 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.maxRedrives             integer, installation/project, live, no default
     How many restarts may redrive one run before recovery fails it with the
     command that starts it again by hand. Default 3.
+  runs.maxRunningTurns         json, installation/project, live, no default
+    How many agent turns (runs `agent.run` starts, delegated ones included) this
+    machine drives at once. A turn over it stays queued, 'waiting for a run
+    slot', and starts when one frees, oldest first. Unset or null: no cap.
   runs.stallWatchdog           object, installation/project, live, no default
     Mark a running run with no heartbeat or progress for `afterMinutes` (default
     30) as stalled (failed, reason starting with `stalled:`) and free its
     exclusive slot so the next pass is not blocked. Unset by default: no
     watchdog runs.
     afterMinutes: integer (optional)
+  runs.hungCallMinutes         integer, installation/project, live, no default
+    Fail a running run as stalled (reason starting with `stalled:` and naming
+    the call) when one of its tool calls got no result and it reported nothing
+    else for this many minutes, so its coordinator learns. Default 30; 0 turns
+    it off.
   runs.records                 boolean, installation/project, live, default true
     Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay`
     checks): the plugin set and each step's inputs. Default true: measured +0.5
@@ -32,10 +41,18 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     skips the hashing.
   runs.retention               object, installation/project, live, no default
     Daily `runs.prune` of settled runs older than `olderThanDays` (default 30),
-    keeping the `keepLatest` newest (default 0). Unset by default: no run is
-    deleted unless asked, and no fiber runs.
+    keeping the `keepLatest` newest (default 100). First, the step results of
+    settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7)
+    move to verified zstd segments under `<data>/archive/steps`, restored when a
+    fork, replay or inspect reads them. Each pruned run is first written to a
+    verified zstd segment under `<data>/archive/runs` and counted in
+    `runs_daily`, and a prune deletes only behind a verified backup younger than
+    a day, taking one when none is. On by default; `enabled: false` turns it
+    off.
+    enabled: boolean (optional)
     olderThanDays: integer (optional)
     keepLatest: integer (optional)
+    archiveStepsAfterDays: integer (optional)
   runs.storageWarning          object, installation/project, live, no default
     Warn in the inbox (health, once per `warnEveryDays`, default 7) when the
     journal holds more than `maxRuns` runs (default 10 000) or

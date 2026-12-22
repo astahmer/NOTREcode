@@ -1,9 +1,5 @@
 import { Component } from '@effect/ui'
-import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
-import type { Panel } from '@notrecode/runtime-contracts/layout'
-import { Layer, Record } from 'effect'
-import type { IslandEntry } from '../effect-ui/islands.ts'
 
 /**
  * The shell root's lazy children: each loads with its first draw, so the page's entry chunk carries none of them
@@ -18,34 +14,10 @@ pageSettingsForm.provide(loadConfig)
 pageOperationForm.provide(() => import('../views/operation-form-component.ts').then(module => module.OperationFormLive))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))
 export const PaletteChild = Component.lazy('Palette', () => import('../views/palette-component.ts').then(module => module.PaletteBody))
-
-/** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
-const paramsText = (params: Panel['params']): Record.ReadonlyRecord<string, string> =>
-  Record.map(params, value => (typeof value === 'string' ? value : JSON.stringify(value)))
-
-const islandChildren = new Map<string, ReturnType<typeof islandChildOf>>()
-
-const islandChildOf = (entry: IslandEntry, params: Record.ReadonlyRecord<string, string>, instance: string) =>
-  Component.lazy(`Island:${entry.id}`, () =>
-    entry
-      .load()
-      .then(module =>
-        module.component.pipe(
-          Component.provide([Layer.succeed(IslandParams, IslandParams.of(params)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance }))]),
-        ),
-      ),
-  )
-
 /**
- * One registered island (`effect-ui/islands.ts`) with a panel's params and the panel it is drawn in (`IslandInstance`,
- * so its `PanelUrl` state is that panel's own; `''` for a Settings tab): one child per entry, params and panel.
+ * The dev-only sync inspector: `import.meta.env.DEV` is a literal `false` in a build, so neither the child nor its chunk
+ * ships (`test/bundle-budget.test.ts`).
  */
-export const islandChild = (entry: IslandEntry, params: Panel['params'], instance: string) => {
-  const text = paramsText(params)
-  const key = `${entry.id}\u0000${instance}\u0000${JSON.stringify(text)}`
-  const known = islandChildren.get(key)
-  if (known !== undefined) return known
-  const made = islandChildOf(entry, text, instance)
-  islandChildren.set(key, made)
-  return made
-}
+export const SyncInspectorChild = import.meta.env.DEV
+  ? Component.lazy('SyncInspector', () => import('../views/sync-inspector.ts').then(module => module.SyncInspector))
+  : undefined

@@ -1,4 +1,4 @@
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Option, Queue, Schedule, Stream } from 'effect'
 import { delegationSubagentsWatch, delegationThreadSubagents } from '../contracts.ts'
 
@@ -59,11 +59,11 @@ const drive = (client: KernelClient['Service'], followers: ReadonlyMap<string, n
   )
 
 const followingOf = Effect.fn('subagents following')(function* (client: KernelClient['Service']) {
-  const known = following.get(client)
+  const known = following.get(Connection.of(client))
   if (known !== undefined) return known
   const queue = yield* Queue.sliding<void>(1)
   const created: Following = { followers: new Map(), wake: () => Queue.offerUnsafe(queue, undefined) }
-  following.set(client, created)
+  following.set(Connection.of(client), created)
   yield* Effect.forkDetach(drive(client, created.followers, queue))
 
   return created

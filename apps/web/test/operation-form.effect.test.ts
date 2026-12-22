@@ -38,6 +38,14 @@ const accountsQuota: PaletteTool = {
   destructive: false,
   inputSchema: { type: 'object', properties: { account: { type: 'string', description: 'The account id.' } }, required: ['account'] },
   outputSchema: { type: 'object' },
+  complete: {
+    account: {
+      list: 'accounts.list',
+      value: 'account.id',
+      label: 'account.displayName',
+      mark: { kind: 'account.kind', provider: 'account.provider' },
+    },
+  },
 }
 
 describe('Operation form', () => {

@@ -12,8 +12,8 @@ const promptCacheRetention = (cache: PromptCache | undefined): { readonly prompt
 
 /** Defaults as published at the time of writing; override with `models.prices`. */
 const catalog: ReadonlyArray<CatalogEntry> = [
-  { name: 'gpt-5', price: dollarsPerMillion(1.25, 10, 0.125) },
-  { name: 'gpt-5-mini', price: dollarsPerMillion(0.25, 2, 0.025) },
+  { name: 'gpt-5.1', price: dollarsPerMillion(1.25, 10, 0.125) },
+  { name: 'gpt-5.4-mini', price: dollarsPerMillion(0.75, 4.5, 0.075) },
   { name: 'gpt-5-codex', price: dollarsPerMillion(1.25, 10, 0.125) },
 ]
 

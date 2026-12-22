@@ -268,12 +268,28 @@ describe('budgets', () => {
   it.live(
     "a delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger",
     () => {
+      const calls: Array<'coordinator' | 'child' | 'judge' | 'wake'> = []
       const router = (request: ModelRequest) => {
         const text = request.messages.map(message => (message.role === 'user' ? message.content : JSON.stringify(message))).join('\n')
-        if (request.system?.includes('WORKER') === true) return { text: ['apples: 3'], usage: usage(10, 5) }
-        if (text.includes('Subagent result')) return { text: ['Summary: apples: 3'], usage: usage(10, 5) }
-        if (request.messages.at(-1)?.role === 'tool') return { text: ['Delegated.'], usage: usage(10, 5) }
-        return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'count apples', agent: 'worker', title: 'apples' }] } }], usage: usage(10, 5) }
+        if (request.system?.includes('WORKER') === true) {
+          calls.push('child')
+          return { text: ['apples: 3'], usage: usage(10, 5) }
+        }
+        if (request.system?.startsWith('You are a judge.') === true) {
+          calls.push('judge')
+          return { text: ['{"verdict":"pass"}'], usage: usage(10, 5) }
+        }
+        if (request.system?.includes('COORDINATOR') === true) {
+          const wake = text.includes('Subagent result')
+          calls.push(wake ? 'wake' : 'coordinator')
+          if (wake) return { text: ['Summary: apples: 3'], usage: usage(10, 5) }
+          if (request.messages.at(-1)?.role === 'tool') return { text: ['Delegated.'], usage: usage(10, 5) }
+          return {
+            toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'count apples', agent: 'worker', title: 'apples' }] } }],
+            usage: usage(10, 5),
+          }
+        }
+        throw new Error(`unexpected model call: ${request.system ?? ''}`)
       }
       return session(
         {
@@ -312,8 +328,18 @@ describe('budgets', () => {
           const perTrigger = yield* kernel.invoke(budgetsGet, { id: 'per-trigger' })
           assert.deepStrictEqual(
             perTrigger.statuses.map(status => [status.subject, status.spent]),
-            [[fire.triggerId, 1]],
-            "the coordinator's wake was started by the report trigger",
+            [[fire.triggerId, 2]],
+            "the report trigger's judge call and the coordinator wake it started both count against it",
+          )
+          assert.deepStrictEqual(
+            calls,
+            ['coordinator', 'child', 'coordinator', 'judge', 'wake'],
+            'the coordinator makes two calls (initial and after the tool result), then the judge call 1e483226352 added and the wake',
+          )
+          const totalUsage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
+          assert.deepStrictEqual(
+            totalUsage.groups.map(group => [group.key, group.calls]),
+            [['default', 5]],
           )
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       )

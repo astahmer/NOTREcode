@@ -349,6 +349,7 @@ describe('notre threads: the screens a person reads at 80 columns', () => {
           'threads',
           'next',
           'empty',
+          'since',
         ])
 
         // The 8 characters the REPL prompt shows (and every list row used to) are an id each command resolves itself.

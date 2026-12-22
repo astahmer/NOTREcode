@@ -4,16 +4,29 @@ import { agentRun } from '@notrecode/agent-loop'
 import { budgetsGet, budgetsSet } from '@notrecode/budgets/contracts'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersGet, triggersHistory, triggersList } from '@notrecode/triggers'
+import { type Fire, triggersCreate, triggersGet, triggersHistory, triggersList } from '@notrecode/triggers'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStart } from '@notrecode/runs'
-import { Clock, Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Queue, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
+import {
+  ContinueOutcome,
+  GoalRules,
+  goalsBlock,
+  goalsComplete,
+  goalsCreate,
+  goalsExtend,
+  goalsGet,
+  goalsPause,
+  goalsResume,
+  goalsUpdate,
+} from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
 
 const externalTurnKind = 'agent.external.goals-test'
@@ -35,6 +48,33 @@ const externalRuntime = definePlugin({
 })
 
 const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-' }))
+
+const fixtureWait = defineOperation({
+  id: 'fixture.wait',
+  kind: 'query',
+  description: 'Waits until the test releases it.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ waited: Schema.Boolean }),
+})
+
+/** A tool that holds a turn running until the test releases it. */
+const gateTools = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'goals-test-gate',
+    version: '0.0.0',
+    operations: [fixtureWait],
+    setup: Effect.succeed([
+      contribute(fixtureWait).impl({
+        name: 'gate',
+        run: () => Effect.as(Effect.andThen(Deferred.succeed(gates.reached, undefined), Deferred.await(gates.release)), { waited: true }),
+      }),
+    ]),
+  })
+
+const decodeContinue = Schema.decodeUnknownOption(ContinueOutcome)
+const continueOutcomeOf = (fire: Fire): ContinueOutcome => Option.getOrThrow(decodeContinue(fire.result))
+const nextGoalFire = (fires: Queue.Queue<Fire>, triggerId: string) =>
+  Queue.take(fires).pipe(Effect.repeat({ until: each => each.triggerId === triggerId && each.outcome === 'fired' }))
 
 /** Distinct work each round, and `goals_complete` with evidence on round `doneAt`. */
 const completesAt =
@@ -265,7 +305,7 @@ describe('goals', () => {
   )
 
   it.live(
-    'rounds that repeat themselves pause the goal as stalled and notify; only a person resumes it',
+    'rounds that repeat themselves pause the goal as stalled and notify; the goal’s own agent resumes it, another thread’s is refused',
     () =>
       live(
         Effect.gen(function* () {
@@ -287,12 +327,73 @@ describe('goals', () => {
                 'Goal paused: stalled',
               )
 
-              const byAgent = yield* Effect.flip(kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(thread.id))))
-              assert.strictEqual(byAgent._tag, 'GoalsRefused')
+              const other = yield* kernel.invoke(threadsCreate, { title: 'somewhere else' })
+              const byStranger = yield* Effect.flip(kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(other.id))))
+              assert.strictEqual(byStranger._tag, 'GoalsRefused')
 
-              const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id })
+              const resumed = yield* kernel.invoke(goalsResume, { threadId: thread.id }).pipe(withInvocation(agentIn(thread.id)))
               assert.deepStrictEqual([resumed.phase, resumed.idleRounds, resumed.rounds], ['active', 0, 5], 'resuming starts round 5 at once')
+              const events = (yield* kernel.invoke(goalsGet, { threadId: thread.id })).events
+              assert.deepStrictEqual(
+                events.filter(event => event.kind === 'resumed').map(event => event.by),
+                ['agent:default'],
+                'the agent is recorded as the actor who resumed the goal',
+              )
               yield* kernel.invoke(goalsPause, { threadId: thread.id, reason: 'enough for today' })
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the goal’s own agent may pause it and edit it, another thread’s agent is refused, and a person keeps doneWhen and selfHeal',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'own agent' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the widget.', start: false })
+              const own = agentIn(thread.id)
+              const other = yield* kernel.invoke(threadsCreate, { title: 'other thread' })
+              const stranger = agentIn(other.id)
+
+              const paused = yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'waiting on review' }).pipe(withInvocation(own))
+              assert.strictEqual(paused.phase, 'paused')
+              const strangerPause = yield* Effect.flip(kernel.invoke(goalsPause, { id: goal.id }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerPause._tag, 'GoalsRefused')
+
+              const strangerResume = yield* Effect.flip(kernel.invoke(goalsResume, { id: goal.id }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerResume._tag, 'GoalsRefused')
+
+              const updated = yield* kernel
+                .invoke(goalsUpdate, { id: goal.id, objective: 'Ship the widget and its tests.', maxRounds: 8 })
+                .pipe(withInvocation(own))
+              assert.deepStrictEqual([updated.objective, updated.maxRounds], ['Ship the widget and its tests.', 8])
+              const strangerUpdate = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, objective: 'Hijacked.' }).pipe(withInvocation(stranger)))
+              assert.strictEqual(strangerUpdate._tag, 'GoalsRefused')
+
+              const doneWhen = [{ _tag: 'Checks' as const }]
+              const agentDoneWhen = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, doneWhen }).pipe(withInvocation(own)))
+              assert.strictEqual(agentDoneWhen._tag, 'GoalsRefused')
+              const agentSelfHeal = yield* Effect.flip(kernel.invoke(goalsUpdate, { id: goal.id, selfHeal: { complete: true } }).pipe(withInvocation(own)))
+              assert.strictEqual(agentSelfHeal._tag, 'GoalsRefused')
+
+              const person = yield* kernel.invoke(goalsUpdate, { id: goal.id, doneWhen, selfHeal: {} })
+              assert.deepStrictEqual([person.doneWhen, person.selfHeal], [doneWhen, {}], 'a person still sets the completion conditions')
+
+              const events = (yield* kernel.invoke(goalsGet, { id: goal.id })).events
+              assert.deepStrictEqual(
+                events.filter(event => event.kind === 'paused' || event.kind === 'resumed' || event.kind === 'edited').map(event => event.by),
+                ['agent:default', 'agent:default', 'alice'],
+                'goal_events record the own-thread agent as the actor',
+              )
             }),
           })
         }),
@@ -883,6 +984,358 @@ describe('goals', () => {
               const missing = yield* Effect.flip(kernel.invoke(goalsGet, { id: 'nopenope' }))
               assert.strictEqual(missing._tag, 'GoalNotFound')
               assert.deepStrictEqual(yield* kernel.invoke(goalsGet, { threadId: 'no-such-thread' }), { goal: null, events: [] })
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a turn that ends with a one-shot wake pending waits for that wake instead of starting the next round',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+          yield* session({
+            home,
+            agent: { tools: ['goals.get', 'goals.complete', 'goals.block', 'goals.extend', 'fixture.wait'] },
+            plugins: [gateTools(gates)],
+            script: request => {
+              const round = roundOf(request)
+              if (round === 1 && !afterTool(request)) return { toolCalls: [{ name: 'fixture_wait', params: {} }] }
+              if (afterTool(request)) return { text: ['the round finished'] }
+              return { text: [round === 0 ? 'begin' : `round ${round}`] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const fires = yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'pending wake' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Wait for the named wake.', start: false })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'begin' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+              yield* Deferred.await(gates.reached)
+              const started = continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId))
+              assert.strictEqual(started.action, 'round')
+
+              const wake = yield* kernel.invoke(triggersCreate, {
+                name: 'pending wake',
+                source: { type: 'timer', config: { after: '10m' } },
+                action: { _tag: 'Wake', threadId: thread.id, message: 'wake up' },
+                once: true,
+              })
+              assert.isTrue(wake.once)
+              yield* Deferred.succeed(gates.release, undefined)
+              const waited = continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId))
+              assert.strictEqual(waited.action, 'none')
+              assert.include(waited.note, 'pending wake')
+              assert.strictEqual((yield* kernel.invoke(goalsGet, { id: goal.id })).goal?.rounds, 1)
+              const rounds = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })).messages.filter(message =>
+                message.parts.some(part => part._tag === 'Extension' && part.kind === GoalRules.roundPartKind),
+              )
+              assert.strictEqual(rounds.length, 1, 'no second round prompt was posted while the wake is pending')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the stale sweep starts the next round of a goal waiting on a wake that never came',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+          yield* session({
+            home,
+            goals: { staleAfterMinutes: 1, staleSweep: false },
+            agent: { tools: ['goals.get', 'goals.complete', 'goals.block', 'goals.extend', 'fixture.wait'] },
+            plugins: [gateTools(gates)],
+            script: request => {
+              const round = roundOf(request)
+              if (round === 1 && !afterTool(request)) return { toolCalls: [{ name: 'fixture_wait', params: {} }] }
+              if (afterTool(request)) return { text: ['the round finished'] }
+              return { text: [round === 0 ? 'begin' : `round ${round}`] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const fires = yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'stale wake' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Wait forever for a wake.', start: false })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'begin' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+              yield* Deferred.await(gates.reached)
+              assert.strictEqual(continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId)).action, 'round')
+              yield* kernel.invoke(triggersCreate, {
+                name: 'never fires',
+                source: { type: 'timer', config: { after: '10m' } },
+                action: { _tag: 'Wake', threadId: thread.id, message: 'wake up' },
+                once: true,
+              })
+              yield* Deferred.succeed(gates.release, undefined)
+              assert.strictEqual(continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId)).action, 'none')
+
+              const sql = yield* SqlClient.SqlClient
+              const old = (yield* Clock.currentTimeMillis) - 2 * 60_000
+              yield* Effect.all([
+                sql`UPDATE goals SET created_at = ${old} WHERE id = ${goal.id}`,
+                sql`UPDATE goal_events SET at = ${old} WHERE goal_id = ${goal.id}`,
+              ])
+              const swept = yield* kernel.invokeEncoded('goals.sweep', {})
+              assert.include(JSON.stringify(swept), goal.id)
+              const round2 = yield* goalWhere(kernel, thread.id, each => each.rounds === 2)
+              assert.strictEqual(round2.rounds, 2)
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'with no wake pending, a turn that ends starts the next round as before',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: completesAt(2),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'no wake' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Count to two.' })
+              const done = yield* goalWhere(kernel, thread.id, each => each.phase === 'complete')
+              assert.strictEqual(done.rounds, 2)
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a turn that starts while the goal probes keeps the next round from being posted into it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          let judgeKernel: KernelShape | undefined
+          let judgeThread: string | undefined
+          let judgeCalls = 0
+          let holdingRun: string | undefined
+          yield* session({
+            home,
+            judge: () =>
+              Effect.gen(function* () {
+                judgeCalls += 1
+                if (judgeCalls > 1 && judgeKernel !== undefined && judgeThread !== undefined && holdingRun === undefined) {
+                  const started = yield* Effect.result(
+                    judgeKernel.invoke(runsStart, { kind: externalTurnKind, threadId: judgeThread, input: {}, deferDrive: true }),
+                  )
+                  if (started._tag === 'Success') holdingRun = started.success.runId
+                  else yield* Effect.die(new Error(`the running turn could not be started: ${JSON.stringify(started.failure)}`))
+                }
+
+                return 'fail' as const
+              }),
+            plugins: [externalRuntime],
+            script: request => {
+              const prompt = request.messages.findLast(message => message.role === 'user')?.content ?? ''
+              if (prompt.includes('<goal_round>')) return { text: ['finished the first round'] }
+              return { text: ['the beginning'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              judgeKernel = kernel
+              const fires = yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'busy probe' })
+              judgeThread = thread.id
+              const goal = yield* kernel.invoke(goalsCreate, {
+                threadId: thread.id,
+                objective: 'Probe while another turn starts.',
+                doneWhen: [{ _tag: 'Judge', criteria: 'the work is verified and complete' }],
+                start: false,
+              })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'begin' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+              assert.strictEqual(continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId)).action, 'round')
+              const second = continueOutcomeOf(yield* nextGoalFire(fires, goal.triggerId))
+              assert.strictEqual(second.action, 'none')
+              assert.include(second.note, 'running')
+              const rounds = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })).messages.filter(message =>
+                message.parts.some(part => part._tag === 'Extension' && part.kind === GoalRules.roundPartKind),
+              )
+              assert.strictEqual(rounds.length, 1, 'no round prompt was posted into the turn already running')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'an unread goal round prompt is dropped when the goal pauses before a turn reads it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          let sawRound = false
+          yield* session({
+            home,
+            script: request => {
+              if (request.messages.some(message => message.role === 'user' && message.content.includes('<goal_round>'))) sawRound = true
+              return { text: ['answered something else'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'paused unread round' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Wait here.', start: false })
+              yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text: '<goal_round>\nGoal: Wait here.\nRound: 1/20\n</goal_round>' },
+                  { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: goal.id, round: 1, maxRounds: 20, revision: goal.revision + 1 } },
+                ],
+              })
+              yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'not now' })
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'answer this instead' }] })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+              assert.isFalse(sawRound, 'the paused round prompt did not reach the model')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a round prompt survives a revision bump before its turn reads it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          let sawRound = false
+          yield* session({
+            home,
+            script: request => {
+              if (request.messages.some(message => message.role === 'user' && message.content.includes('<goal_round>'))) sawRound = true
+              return { text: ['answered the round'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'extended before read' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Keep the round prompt.', start: false })
+              yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text: '<goal_round>\nGoal: Keep the round prompt.\nRound: 1/20\n</goal_round>' },
+                  { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: goal.id, round: 1, maxRounds: 20, revision: goal.revision + 1 } },
+                ],
+              })
+              const sql = yield* SqlClient.SqlClient
+              yield* sql`UPDATE goals SET rounds = 1, revision = revision + 1 WHERE id = ${goal.id}`
+              yield* kernel.invoke(goalsExtend, { id: goal.id, rounds: 1, justification: 'one more round after the revision move' })
+              yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+              assert.isTrue(sawRound, 'the claimed round prompt still reached the model after the revision bump')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a round prompt runs again after a restart and a revision bump',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const threadId = yield* session({
+            home,
+            script: () => ({ text: ['idle'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'restart mid round' })
+              const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Resume the round after restart.', start: false })
+              yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text: '<goal_round>\nGoal: Resume the round after restart.\nRound: 1/20\n</goal_round>' },
+                  { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: goal.id, round: 1, maxRounds: 20, revision: goal.revision + 1 } },
+                ],
+              })
+              const sql = yield* SqlClient.SqlClient
+              yield* sql`UPDATE goals SET rounds = 1, revision = revision + 1 WHERE id = ${goal.id}`
+              yield* kernel.invoke(goalsExtend, { id: goal.id, rounds: 1, justification: 'one more round across the restart' })
+
+              return thread.id
+            }),
+          })
+          let sawRound = false
+          yield* session({
+            home,
+            script: request => {
+              if (request.messages.some(message => message.role === 'user' && message.content.includes('<goal_round>'))) sawRound = true
+              return { text: ['continued the round'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const before = yield* kernel.invoke(goalsGet, { threadId })
+              assert.deepStrictEqual([before.goal?.phase, before.goal?.rounds], ['active', 1])
+              yield* kernel.invoke(agentRun, { threadId, wait: true })
+              assert.isTrue(sawRound, 'the round prompt ran again after restart despite the revision bump')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'pausing and resuming a goal reads only the new round prompt',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const seenRounds: Array<string> = []
+          yield* session({
+            home,
+            script: request => {
+              for (const message of request.messages) {
+                if (message.role !== 'user') continue
+                const match = /Round: (\d+)\//.exec(message.content)
+                if (match?.[1] !== undefined) seenRounds.push(match[1])
+              }
+              return { text: ['worked'] }
+            },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'resume new round' })
+              const goal = yield* kernel.invoke(goalsCreate, {
+                threadId: thread.id,
+                objective: 'Wait for a pause and resume.',
+                maxRounds: 2,
+                start: false,
+              })
+              yield* kernel.invoke(messagesSend, {
+                thread: thread.id,
+                parts: [
+                  { _tag: 'Text', text: '<goal_round>\nGoal: Wait for a pause and resume.\nRound: 1/2\n</goal_round>' },
+                  { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: goal.id, round: 1, maxRounds: 2, revision: goal.revision + 1 } },
+                ],
+              })
+              const sql = yield* SqlClient.SqlClient
+              yield* sql`UPDATE goals SET rounds = 1, revision = revision + 1 WHERE id = ${goal.id}`
+              yield* kernel.invoke(goalsPause, { id: goal.id, reason: 'pausing first' })
+              yield* kernel.invoke(goalsResume, { id: goal.id })
+              yield* goalWhere(kernel, thread.id, each => each.phase === 'blocked')
+              assert.deepStrictEqual(seenRounds, ['2'], 'only the resumed round prompt reached the model')
             }),
           })
         }),

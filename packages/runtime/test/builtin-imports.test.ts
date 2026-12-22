@@ -66,15 +66,15 @@ describe('built-in entries', () => {
 
     it('tell a value import from a type-only one', () => {
       const flagged = [
-        "import { healthPlugin } from '@notrecode/observability'",
-        "import { usagePlugin, type UsageStore } from '@notrecode/observability'",
+        "import { healthPlugin } from '@notrecode/health'",
+        "import { usagePlugin, type UsageStore } from '@notrecode/usage'",
         "import { agentPresetsBuiltin } from '@notrecode/agent-presets/builtin'",
         "import { SecretStoresOptions } from '@notrecode/secret-stores'",
         "import { MembersOptions } from '@notrecode/members/plugin'",
       ]
       const allowed = [
-        "import type { DecisionRing } from '@notrecode/observability'",
-        "import { type UsageStore, type DecisionRing } from '@notrecode/observability'",
+        "import type { DecisionRing } from '@notrecode/decisions'",
+        "import { type UsageStore, type DecisionRing } from '@notrecode/usage'",
         "import { BacklogSettings } from '@notrecode/backlog/settings'",
         "import { Tuning } from '@notrecode/mcp/contracts'",
         "import { definePlugin } from '@notrecode/kernel/plugin'",

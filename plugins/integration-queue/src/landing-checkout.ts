@@ -25,12 +25,39 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
     return ran.ok ? lastLine(ran.output) : ''
   })
 
-  /** Where the checkout would move: main@origin, when it differs from the checkout's commit. */
+  let runs: Option.Option<{ readonly at: string; readonly paths: ReadonlyArray<string> }> = Option.none()
+  /** What the consumer runs at `at`, as `tooling/land-queue/consumer-runs.ts` there lists it; none when it cannot say. */
+  const runsAt = Effect.fnUntraced(function* (at: string) {
+    if (Option.isSome(runs) && runs.value.at === at) return Option.some(runs.value.paths)
+    const listed = yield* capture('node', [`${input.checkout}/tooling/land-queue/consumer-runs.ts`])
+    const paths = listed.output.split('\n').filter(line => line !== '')
+    if (!listed.ok || paths.length === 0) return Option.none<ReadonlyArray<string>>()
+    runs = Option.some({ at, paths })
+
+    return Option.some(paths)
+  })
+
+  /**
+   * Whether main changed a file the consumer runs. Main moves with every land: draining for any of them idled one lane for
+   * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change.
+   */
+  const runsChanged = Effect.fnUntraced(function* (move: CheckoutMove) {
+    const fetched = yield* git(['fetch', '-q', 'origin', 'main'])
+    const changed = fetched.ok ? yield* git(['diff', '--name-only', move.from, move.to]) : fetched
+    const listed = yield* runsAt(move.from)
+    if (!changed.ok || Option.isNone(listed)) return true
+    const touches = (path: string) => listed.value.some(run => (run.endsWith('/') ? path.startsWith(run) : path === run))
+
+    return changed.output.split('\n').some(touches)
+  })
+
+  /** Where the checkout would move: main@origin, when it differs from the checkout's commit in a file the consumer runs. */
   const behind = Effect.gen(function* () {
     const from = yield* head
     const remote = yield* git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'])
     const to = remote.ok ? (lastLine(remote.output).split('\t')[0] ?? '') : ''
     if (from === '' || to === '' || from === to) return Option.none<CheckoutMove>()
+    if (!(yield* runsChanged({ from, to }))) return Option.none<CheckoutMove>()
 
     return Option.some({ from, to })
   })

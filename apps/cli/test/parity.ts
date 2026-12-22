@@ -64,6 +64,7 @@ const normalize = (text: string, dirs: Scratch) =>
             (current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`),
             maskShortIds(text.replaceAll(dirs.root, '<root>')),
           )
+          .replace(/"since": "[0-9a-f]+:\d+"/gu, '"since": "<cursor>"')
           .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
           .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')
           // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what

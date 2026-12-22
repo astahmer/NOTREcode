@@ -190,6 +190,12 @@ export interface PluginControlShape {
 export interface HotSources {
   readonly hold: Effect.Effect<void>
   readonly release: (input: { readonly reload: boolean }) => Effect.Effect<void>
+  /**
+   * Whether the hot watchers really cover every changed file of a land: `root` is the checkout it moved and `files` are
+   * its paths relative to it. Only the built-in packages a watcher actually watches, and the web sources while the web
+   * watcher runs, count; anything else needs the restart.
+   */
+  readonly covers: (input: { readonly root: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<boolean>
 }
 
 export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('notrecode/runtime/PluginControl') {}

@@ -73,6 +73,31 @@ describe('claude code stream-json', () => {
     assert.deepStrictEqual(events, [{ _tag: 'ToolResult', callId: 't1', output: { text: 'boom' }, isError: true }])
   })
 
+  it('marks a tool result the interrupt stopped as interrupted, not a plain failure', () => {
+    const events = eventsOf(claudeCodeProtocol, {
+      type: 'user',
+      session_id: 's1',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            content: 'Correction to the text above: this call was stopped while running, not refused before it ran.',
+            is_error: true,
+          },
+        ],
+      },
+    })
+    assert.deepStrictEqual(events, [
+      {
+        _tag: 'ToolResult',
+        callId: 't1',
+        output: { text: 'Correction to the text above: this call was stopped while running, not refused before it ran.', status: 'interrupted' },
+        isError: true,
+      },
+    ])
+  })
+
   it('turns a rate_limit_event into the windows it names (recorded shape, claude 2.1.x)', () => {
     const events = eventsOf(claudeCodeProtocol, {
       type: 'rate_limit_event',
@@ -602,6 +627,16 @@ describe('claude code arguments', () => {
         'Which runtimes?': 'Node, deno',
       })
       assert.deepStrictEqual(answer.response.response.updatedInput.questions, JSON.parse(JSON.stringify(asked.input)).questions)
+      const withdrawn = JSON.parse(
+        prompt?.answerQuestion?.(asked, [
+          { selected: ['SQLite'], custom: null },
+          { selected: [], custom: null, withdrawn: true },
+        ]) ?? 'null',
+      )
+      assert.deepStrictEqual(withdrawn.response.response.updatedInput.answers, {
+        'Which database?': 'SQLite',
+        'Which runtimes?': 'withdrawn',
+      })
       const permission = Option.getOrThrow(prompt?.request(JSON.stringify(recorded)) ?? Option.none())
       assert.isTrue(Option.isNone(prompt?.question?.(permission) ?? Option.none()), 'a permission ask is not a question')
     })

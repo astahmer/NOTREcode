@@ -15,7 +15,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * the state it settled in and the command that queues its thread again, because there is nothing left to call off and the
  * operation would only refuse it; a row can settle between the two presses, so that refusal stays the last word. There is
  * no retry — an entry goes back in line only when its base moved, which the queue does itself, bounded by its attempts.
- * Enqueueing stays the CLI and agent path (`notre integrations enqueue <thread>`), which is what the screen's first line
+ * Enqueueing stays the CLI and agent path (`notre landing enqueue --thread <thread>`), which is what the screen's first line
  * points at.
  */
 
@@ -116,7 +116,7 @@ const cancelledText = (output: Schema.Json) => {
  */
 const cancelInput = (row: ScreenRow): Schema.Json => {
   const key = ScreenSpecs.decode(RowKey, row.data)
-  if (!isCancellable(key.status)) throw new Error(`already ${key.status}: notre integrations enqueue ${key.thread}`)
+  if (!isCancellable(key.status)) throw new Error(`already ${key.status}: notre landing enqueue --thread ${key.thread}`)
   return { id: key.id }
 }
 

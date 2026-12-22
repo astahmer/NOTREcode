@@ -447,8 +447,9 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     const claimed = yield* turnState.lockFor(thread.id).withPermit(
       Effect.gen(function* () {
         const running = yield* Turns.runningTurn(sources, thread.id)
-        const posted = input.message === undefined ? {} : yield* post(input.message)
-        if (Option.isSome(running)) return { _tag: 'Joined' as const, ...running.value, posted }
+        const joins = Option.isSome(running)
+        const posted = input.message === undefined || (joins && input.message.postWhenJoined === false) ? {} : yield* post(input.message)
+        if (joins) return { _tag: 'Joined' as const, ...running.value, posted }
         const since = yield* lastOwnSeq(thread.id, agent)
         const pending = yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })
         // A retry answers the thread as it stands: any input at all, answered or not, is enough to run on.

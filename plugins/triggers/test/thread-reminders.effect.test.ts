@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { stackRow } from '@notrecode/web-plugin/stack-card'
+import { stackBanner, stackCard, stackRow } from '@notrecode/web-plugin/stack-card'
 import { Effect } from 'effect'
 import { threadRemindersItem } from '../src/ui-metadata.ts'
 import threadRemindersIsland, {
@@ -73,6 +73,7 @@ describe('the thread automations dock item', () => {
       )
       // Folded, it is one line: how many, and the one that fires next; a press unfolds each row with its actions.
       s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations3Check the deployin 30m')
+      s.expect(part).toHaveAttribute('class', `${stackCard} ${stackBanner.card}`)
       s.expect(Locator.attr('data-reminder', 'w2')).toBeAbsent()
       // Its chevron sits in the Working row's 28 px fold box, so the stacked rows' chevrons and words share columns.
       s.expect(Locator.attr('data-part', 'reminders-fold')).toHaveAttribute('class', stackRow.toggle)
@@ -85,6 +86,7 @@ describe('the thread automations dock item', () => {
         ['w1', 'w2', 'w3'],
       )
       s.expect(Locator.attr('data-reminder', 'w2')).toHaveText('Weekday triagein 2hfired 3×Run nowCancel')
+      s.expect(Locator.attr('data-reminder', 'w2')).toHaveAttribute('class', stackBanner.row)
       s.expect(Locator.attr('data-reminder-when', 'w3')).toHaveText('PR astahmer/notrecode#12')
       // Run now fires it once and keeps it armed; Cancel disarms it; both read the list again.
       s.click(Locator.attr('aria-label', 'Run now: Weekday triage'))

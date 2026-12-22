@@ -56,7 +56,7 @@ describe('agent templates', () => {
             assert.include(brief('planner'), 'written in the plan, not asked')
             assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ default')
             assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ default')
-            assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ default')
+            assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-6 @ default')
             assert.strictEqual(byId.get('drawer')?.preset, 'drawer', 'the drawer template runs the drawer preset')
             assert.strictEqual(byId.get('drawer')?.glyph, 'ruler')
             assert.deepStrictEqual(routes('drawer')[0], 'openai/gpt-6.1-terra @ default')
@@ -69,7 +69,7 @@ describe('agent templates', () => {
             )
             // The planner prefers Opus, then the newest Sol its Codex CLI lists, then Terra.
             assert.deepStrictEqual(routes('planner'), [
-              'anthropic/claude-opus-5-5 @ default',
+              'anthropic/claude-opus-5-6 @ default',
               'openai/gpt-6.2-sol @ default',
               'openai/gpt-6.1-sol @ default',
               'openai/gpt-6-sol @ default',

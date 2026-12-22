@@ -1,0 +1,66 @@
+{
+  "plugin": "health",
+  "features": [
+    {
+      "id": "health",
+      "title": "See the failures nobody was looking at",
+      "summary": "health.list folds repeated background failures (a trigger that cannot fire, a sync that fails, an export that cannot post) into one entry per source and problem, with the recovery hint, the count, the last error and whether the inbox was told. The notifyAfter-th failure sends one inbox notification, a recovery closes the streak, and health.dismiss clears an entry that only comes back if the failure happens again.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "evidence": {
+        "web": {
+          "scenes": ["health-populated", "health-phone"],
+          "screenshots": ["plugins/health/artifacts/health-01-panel-desktop.png", "plugins/health/artifacts/health-01-panel-phone.png"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/health/artifacts/health-list.txt", "plugins/health/artifacts/health-inbox.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["health.list", "health.report", "health.dismiss"],
+      "settings": ["health.notifyAfter", "health.maxEntries"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/health.test.ts",
+          "test": "folds repeated failures into one entry and publishes one finding, at the threshold"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/health.test.ts",
+          "test": "a recovery closes the streak: it leaves the default list, and the next failures count and notify again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/health.test.ts",
+          "test": "reportHealth turns a swallowed failure into an entry, and never fails without a kernel or the plugin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/health/test/ui-health-instances.effect.test.ts",
+          "test": "folding a row and running the doctor in one leaves the other untouched"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/health/artifacts/health-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/health/artifacts/health-inbox.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/health/artifacts/health-01-panel-desktop.png",
+          "phone": "plugins/health/artifacts/health-01-panel-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/health/artifacts/health-02-doctor-desktop.png",
+          "phone": "plugins/health/artifacts/health-02-doctor-phone.png"
+        }
+      ]
+    }
+  ]
+}

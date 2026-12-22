@@ -11,12 +11,13 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import { onServer, ownedByTheInstallation } from '../on-server.ts'
+import { onServer, ownedCall } from '../on-server.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import { unlessWidened } from './widened.ts'
+import type { ExposedOperation } from './manifest-file.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
 
@@ -217,8 +218,12 @@ const locally = Effect.fn('cli locally')(function* <A>(options: {
  * served installation started is reported, never duplicated here. With no owner the call runs locally, where the queue
  * records the entry durably and starts no pump (`submitOnly`).
  */
-const ownerTarget = Effect.fn('call owner target')(function* (options: { readonly target: CallTarget; readonly operationId: string }) {
-  if (options.target._tag !== 'Local' || !ownedByTheInstallation.has(options.operationId)) return options.target
+const ownerTarget = Effect.fn('call owner target')(function* (options: {
+  readonly target: CallTarget
+  readonly exposed: ExposedOperation
+  readonly input: InputObject
+}) {
+  if (options.target._tag !== 'Local' || !ownedCall({ route: options.exposed.cli?.server, input: options.input })) return options.target
   // `requireOrigin` answers the live `notre serve` of this home, or refuses with the command that starts one: here that
   // refusal is simply "no owner", and the local queue takes the call instead.
   const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
@@ -279,12 +284,13 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   const command = options.command
   const operationId = command.exposed.operation
   const usage = `notre ${command.path.join(' ')}`
-  const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, operationId })
+  const given = yield* generatedInput(options)
+  const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, exposed: command.exposed, input: given })
   const route = yield* queryRouteOf({ target: owned, command })
   const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
   const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
   // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
-  const input = waitByDefault(command, yield* generatedInput(options), target._tag === 'Remote')
+  const input = waitByDefault(command, given, target._tag === 'Remote')
   // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
   const returnsAtOnce = target._tag === 'Remote' && waitIsDefaulted(command, input)
   const missing = command.fields.filter(field => field.required && getAt(input, field.key) === undefined)

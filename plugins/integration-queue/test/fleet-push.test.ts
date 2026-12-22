@@ -67,7 +67,7 @@ const fixture = Effect.gen(function* () {
       fetchBackoffSeconds: 0,
     })
 
-  return { run, lander, origin, verified, originMain, own, push }
+  return { run, root, queue, lander, origin, verified, originMain, own, push }
 })
 
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
@@ -142,6 +142,36 @@ describe('fleet push', () => {
         assert.strictEqual(yield* originMain, moved)
         const failed = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
         assert.deepStrictEqual([failed.code, failed.why], [1, Option.some('fetch-failed')])
+        // A bisected batch: the first half's commit fails, the second half's pushes; the batch still names the failure.
+        const next = yield* verified('e.txt')
+        const half = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}\nLANDED ${token} ${next}`, token, lander)
+        assert.deepStrictEqual([half.code, half.why, half.pushed], [1, Option.some('fetch-failed'), [next]])
+      }),
+    ),
+  )
+
+  it.live("fetches a verified commit the lander's clone no longer advertises, and names git's error when the fetch fails", () =>
+    live(
+      Effect.gen(function* () {
+        const { run, root, queue, lander, origin, verified, originMain, own, push } = yield* fixture
+        // The consumer's repo speaks protocol 0, as an ssh fetch can: there a clone without allowAnySHA1InWant refuses any
+        // sha no ref names (2026-12-22: #2925 READY on cachyos, then `_lander` moved to the next bisection gate).
+        yield* run(root, ['init', '-q', '--bare', `${queue}/git`])
+        yield* run(root, ['--git-dir', `${queue}/git`, 'remote', 'add', 'origin', origin])
+        yield* run(root, ['--git-dir', `${queue}/git`, 'config', 'protocol.version', '0'])
+        yield* run(lander, ['config', 'uploadpack.allowAnySHA1InWant', 'false'])
+        yield* own('100')
+        const pusher = yield* push('100')
+        const token = yield* pusher.begin(8, 'host-a', 'l-x', 900)
+        const sha = yield* verified('g.txt')
+        yield* run(lander, ['checkout', '-qB', '_lander', 'main'])
+        yield* run(lander, ['commit', '-q', '--allow-empty', '-m', 'next bisection gate'])
+        const result = yield* pusher.verify(`LANDED ${token} ${sha}`, token, lander)
+        assert.deepStrictEqual([result.code, result.why, result.pushed], [0, Option.none(), [sha]])
+        assert.strictEqual(yield* originMain, sha)
+        const missing = yield* pusher.verify(`LANDED ${token} ${'f'.repeat(40)}`, token, lander)
+        assert.deepStrictEqual([missing.code, missing.why], [1, Option.some('fetch-failed')])
+        assert.isTrue(Option.isSome(missing.detail) && !missing.detail.value.includes('\n') && missing.detail.value.length > 0)
       }),
     ),
   )

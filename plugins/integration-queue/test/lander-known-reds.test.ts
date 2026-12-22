@@ -122,6 +122,7 @@ describe('the lander keeps its known reds', () => {
           [
             ' ✓  unit  tooling/a/test/a.test.ts (2 tests) 5ms',
             ' ✓  unit  tooling/c/test/c.test.ts (1 test) 3ms',
+            '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯',
             ' FAIL  unit  tooling/a/test/a.test.ts > a > still red',
             '',
           ].join('\n'),
@@ -180,9 +181,11 @@ describe('the lander keeps its known reds', () => {
         assert.deepStrictEqual(yield* lander({ args: ['kr-main-reds', kr, answered], cwd: root }), { stdout: '', stderr: '', code: 0 })
 
         const rerun = path.join(root, 'main-rerun.log')
+        yield* fs.makeDirectory(path.join(root, 'apps/web/test'), { recursive: true })
+        yield* fs.writeFileString(path.join(root, 'apps/web/test/w.system.test.ts'), '')
         yield* fs.writeFileString(
           rerun,
-          ' ×  system  apps/web/test/w.system.test.ts (1 test | 1 failed) 9ms\n FAIL  system  apps/web/test/w.system.test.ts > w\n Test Files  1 failed (1)\n',
+          ' ×  system  apps/web/test/w.system.test.ts (1 test | 1 failed) 9ms\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  system  apps/web/test/w.system.test.ts > w\n Test Files  1 failed (1)\n',
         )
         assert.deepStrictEqual(yield* lander({ args: ['kr-rerun', kr, rerun, 'apps/web/test/w.system.test.ts'], cwd: root }), {
           stdout: '',

@@ -5,15 +5,17 @@ import { describe, it } from '@effect/vitest'
 import { beforeAll, onTestFinished } from 'vitest'
 import { assert } from '@effect/vitest'
 import type { RunState } from '../src/contracts.ts'
+import type { KernelClient } from '@notrecode/web-plugin/client'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
-import { Effect, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { registerCoreToolViews } from './core-tool-views.ts'
+import { readWaitingQuestion } from '../src/ui/waiting-question.ts'
 
 beforeAll(registerCoreToolViews)
 
@@ -647,6 +649,77 @@ describe('a wait whose tool declares its answers draws them instead of the appro
     assert.deepStrictEqual(skipped.model.decided, { kind: 'skip', name: 'bea', race: false, question: question.text, asker: question.asker, answer: '', at: 3 })
     assert.strictEqual(skipped.commands[0]?.name, 'NameDecider')
   })
+
+  it.effect('a batch waiting question names how many wait and offers Skip all; a single question keeps its Skip', () =>
+    Effect.gen(function* () {
+      const skipOnly: ApprovalView = {
+        _tag: 'ApprovalView',
+        plugin: 'codex',
+        id: 'codex.approval.question.skip',
+        tool: 'question',
+        decide: false,
+        question: true,
+        actions: [{ label: 'Skip', command: 'runs.approve', input: { runId: '$runId' }, quiet: true, hint: 'The agent continues without an answer' }],
+      }
+      const batchQuestion = { ...question, id: 'q-batch', text: '3 questions', options: [], batch: { total: 3 } }
+      const batch = yield* opened('rc-question-batch', { ...asked, asksQuestion: true, question: batchQuestion }, [skipOnly])
+      batch
+        .expect(Locator.attr('id', 'approval-title'))
+        .toHaveText('3 questions')
+        .expect(Locator.attr('id', 'approval-choices'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'approval-declared-0'))
+        .toHaveText('Skip all')
+        .click(Locator.attr('id', 'approval-declared-0'))
+        .emitted(skipPressed)
+      const single = yield* opened('rc-question-single', { ...asked, asksQuestion: true, question }, [skipOnly])
+      single
+        .expect(Locator.attr('id', 'approval-title'))
+        .toHaveText('Which style should the docs use?')
+        .expect(Locator.attr('id', 'approval-declared-0'))
+        .toHaveText('Skip')
+    }),
+  )
+
+  it.effect('readWaitingQuestion passes a batch count through as “N questions” and keeps a single question as it is', () =>
+    Effect.gen(function* () {
+      const invoke =
+        (questions: ReadonlyArray<Schema.Json>): KernelClient['Service']['invokeById'] =>
+        operation =>
+          Effect.succeed<Schema.Json>(operation === 'runs.get' ? { threadId: 'thread-1' } : questions)
+      const batch = yield* readWaitingQuestion({
+        invokeById: invoke([
+          { id: 'q-1', question: 'Which database?', options: [{ label: 'SQLite' }], multiSelect: false, allowCustom: true, batch: { total: 3 } },
+        ]),
+        runId: 'run-1',
+        reason: 'Which database?',
+        agent: 'codex',
+      })
+      assert.deepStrictEqual(batch, {
+        id: 'q-1',
+        text: '3 questions',
+        asker: 'codex',
+        options: [],
+        multiSelect: false,
+        allowCustom: false,
+        batch: { total: 3 },
+      })
+      const single = yield* readWaitingQuestion({
+        invokeById: invoke([{ id: 'q-2', question: 'codex asks: Which style?', options: [{ label: 'Concise' }], multiSelect: false, allowCustom: true }]),
+        runId: 'run-1',
+        reason: 'codex asks: Which style?',
+        agent: 'codex',
+      })
+      assert.deepStrictEqual(single, {
+        id: 'q-2',
+        text: 'Which style?',
+        asker: 'codex',
+        options: [{ label: 'Concise', description: '' }],
+        multiSelect: false,
+        allowCustom: true,
+      })
+    }),
+  )
 
   // Council round 5 (codex-ask13): the lone "Answered" lost what was asked and what was said.
   it('a question this page answered keeps its record: You, the answer and when', () => {

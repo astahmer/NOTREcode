@@ -39,14 +39,21 @@ const mentionWriters = async (enabled: ReadonlySet<string>) => {
 }
 
 /**
- * The kinds this runtime registers with the center: exactly those the catalog's entries declare (`notificationKinds`), in
- * catalog order. The runtime keeps no list of producers of its own (M62): a list here named the packages it knew, so a
- * kind declared anywhere else (the disk watcher's, a relayed device login's) was refused by the center and missing from
- * Notification rules. An entry whose package this build does not ship declares nothing; any other failure still rejects.
+ * The kinds this runtime registers with the center: exactly those the catalog's entries declare (`notificationKinds`),
+ * sorted by the title a settings surface shows and then by id. The runtime keeps no list of producers of its own (M62): a
+ * list here named the packages it knew, so a kind declared anywhere else (the disk watcher's, a relayed device login's)
+ * was refused by the center and missing from Notification rules. The catalog's own order is not a declaration: it moved
+ * when an entry moved between packages, which reordered a person's rules page. The plain string comparison keeps the order
+ * the same on every host, where a locale-aware one would not. An entry whose package this build does not ship declares
+ * nothing; any other failure still rejects.
  */
 export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinPlugin>): Promise<ReadonlyArray<ProducedNotificationKind>> => {
   const declared = await Promise.all(catalog.map(entry => importIfInstalled(() => entry.notificationKinds?.() ?? Promise.resolve([]))))
-  return declared.flatMap(kinds => kinds ?? [])
+  const byTitle = (left: ProducedNotificationKind, right: ProducedNotificationKind) => {
+    if (left.kind.title !== right.kind.title) return left.kind.title < right.kind.title ? -1 : 1
+    return left.kind.id === right.kind.id ? 0 : left.kind.id < right.kind.id ? -1 : 1
+  }
+  return declared.flatMap(kinds => kinds ?? []).sort(byTitle)
 }
 
 /**

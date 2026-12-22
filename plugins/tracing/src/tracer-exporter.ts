@@ -1,0 +1,63 @@
+import { Cause, type Exit, Option, Tracer } from 'effect'
+
+/** What an exporter receives once a span ends: identities, timing and attributes, never the span object itself. */
+export interface FinishedSpan {
+  readonly name: string
+  readonly traceId: string
+  readonly spanId: string
+  readonly parentSpanId: string | undefined
+  readonly startTimeNanos: bigint
+  readonly endTimeNanos: bigint
+  readonly attributes: ReadonlyMap<string, unknown>
+  readonly status: 'ok' | 'error'
+}
+
+/**
+ * The exporter seam. An OpenTelemetry (or log, or file) exporter plugin implements `export` and the entry point
+ * provides `tracerLayer(exporter)`. `export` runs synchronously when a span ends: batch and ship asynchronously
+ * inside the exporter, and never throw.
+ */
+export interface SpanExporter {
+  readonly export: (span: FinishedSpan) => void
+}
+
+const interrupted = (exit: Exit.Exit<unknown, unknown>) => exit._tag === 'Failure' && Cause.hasInterruptsOnly(exit.cause)
+
+class ExportingSpan extends Tracer.NativeSpan {
+  readonly #exporter: SpanExporter
+
+  constructor(options: ConstructorParameters<typeof Tracer.NativeSpan>[0], exporter: SpanExporter) {
+    super(options)
+    this.#exporter = exporter
+  }
+
+  override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>) {
+    super.end(endTime, exit)
+    this.#exporter.export({
+      name: this.name,
+      traceId: this.traceId,
+      spanId: this.spanId,
+      parentSpanId: Option.getOrUndefined(Option.map(this.parent, parent => parent.spanId)),
+      startTimeNanos: this.startTime,
+      endTimeNanos: endTime,
+      // Marked, so durations leave out a call its caller stopped waiting for (a card's timeout) instead of timing the wait.
+      attributes: interrupted(exit) ? new Map([...this.attributes, ['exit.interrupted', true]]) : new Map(this.attributes),
+      // `exit.outcome`: the operation ended with an error it names as a planned outcome (see `Operation.outcomes`).
+      // A subscriber closing its stream interrupts it: that is how it ends, not a failure (Effect's OTLP tracer agrees).
+      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) || this.attributes.has('exit.outcome') ? 'ok' : 'error',
+    })
+  }
+}
+
+/**
+ * Effect's native tracer, plus a hand-off of every ended span to `exporter`. A span whose parent is another tracer's
+ * native span (a server's long-lived connection span, which this exporter never sees) starts its own trace, or every
+ * call over that connection would join one endless trace; a propagated `ExternalSpan` parent is kept.
+ */
+export const exportingTracer = (exporter: SpanExporter): Tracer.Tracer =>
+  Tracer.make({
+    span: options => {
+      const foreign = Option.isSome(options.parent) && options.parent.value._tag === 'Span' && !(options.parent.value instanceof ExportingSpan)
+      return new ExportingSpan(foreign ? { ...options, parent: Option.none() } : options, exporter)
+    },
+  })

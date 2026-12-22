@@ -1,0 +1,15 @@
+{
+  "name": "@notrecode/landing-store-worker-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/integration-queue": "workspace:*",
+    "@notrecode/landing-store-worker": "workspace:*",
+    "effect": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

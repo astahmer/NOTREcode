@@ -19,11 +19,11 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/fleet": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "rolldown": "catalog:"
   }
 }

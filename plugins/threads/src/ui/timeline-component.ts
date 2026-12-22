@@ -285,6 +285,7 @@ const statusWords = {
   done: 'Done',
   failed: 'Failed',
   stopped: 'Stopped',
+  interrupted: 'Interrupted',
   idle: 'Not run',
 } satisfies Record.ReadonlyRecord<ToolRow['status'], string>
 
@@ -299,7 +300,7 @@ const steerWords = {
  * and a row whose turn was stopped before it answered. The other states keep the dot alone, with the word for screen
  * readers.
  */
-const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true } satisfies Record.ReadonlyRecord<
+const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true, interrupted: true } satisfies Record.ReadonlyRecord<
   ToolRow['status'],
   boolean
 >
@@ -679,6 +680,7 @@ const styles = {
     '&[data-status="failed"]': { color: 'danger-ink' },
     '&[data-status="approval"]': { color: 'warning-ink' },
     '&[data-status="stopped"]': { color: 'fg-muted' },
+    '&[data-status="interrupted"]': { color: 'fg-muted' },
   }),
   toolName: css.class({ flex: 'none', color: 'fg' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),

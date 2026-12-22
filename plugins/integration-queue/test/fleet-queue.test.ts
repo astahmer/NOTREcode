@@ -487,6 +487,17 @@ describe('landing writes', () => {
           const running = yield* Effect.flip(kernel.invoke(landingReorder, { bookmark: 'l-ledger-run' }).pipe(withInvocation(alice)))
           assert.strictEqual(running._tag, 'LandingNotFound')
           assert.include(running.message, 'running')
+          // 2026-12-22: an excused line (2923, 2950) answered "not in the fleet landing queue"; it is held, and says until when.
+          yield* fs.writeFileString(
+            fleet.ledger,
+            `${yield* fs.readFileString(fleet.ledger)}54\t2026-12-22 01:57:29\tl-ledger-held\tqueued\texcused: main red? lint first line also refused fix-x (2947, 2026-12-22 01:50:37); held until main moves off 6ff06c9d732f key=l-ledger-held@6ff06c9d732f\n`,
+          )
+          const held = yield* Effect.flip(kernel.invoke(landingReorder, { bookmark: 'l-ledger-held' }).pipe(withInvocation(alice)))
+          assert.strictEqual(held._tag, 'LandingNotFound')
+          assert.strictEqual(
+            held.message,
+            'l-ledger-held is held until main moves off 6ff06c9d732f (excused: main red? lint first line also refused fix-x (2947, 2026-12-22 01:50:37))',
+          )
         }),
       ),
     20_000,

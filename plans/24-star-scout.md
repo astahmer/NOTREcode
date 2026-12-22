@@ -48,7 +48,7 @@ Date 2026-11-25. Inventory, not a decision (`CANDIDATE` in the plans legend) unt
 2. **The integration queue should adopt a merge driver, not grow conflict heuristics.** `weave` reports entity-level merges on git; jj-only repos keep the manual path. Scope the queue by backend instead of inventing rules.
 3. **Two "missing" verification gaps are driver problems, not framework problems.** Browser verification (G23) and real-terminal TUI proof are solved by a CLI and a test harness; building either inside the kernel would be the fourth thing we own that nobody replaces.
 4. **A run needs a status vocabulary richer than `running`.** herdr and Orchestrator both model `blocked`/`needs you` as first-class state; ours is inferred in the inbox. If that lands later as a field, every consumer changes — decide it before the run inspector is built.
-5. **One VISION row is stale.** 14.2 lists OpenTelemetry export as `○`, but `plugins/observability/src/tracer-exporter.ts` and `makeOtlpExporter` already ship OTLP/HTTP export; `lmnr` is therefore a dashboards/evals gap, not an export gap. Fix the row or stop quoting the count.
+5. **One VISION row is stale.** 14.2 lists OpenTelemetry export as `○`, but `plugins/tracing/src/tracer-exporter.ts` and `makeOtlpExporter` already ship OTLP/HTTP export; `lmnr` is therefore a dashboards/evals gap, not an export gap. Fix the row or stop quoting the count.
 
 ## Re-running the filter
 

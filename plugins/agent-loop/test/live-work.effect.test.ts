@@ -7,6 +7,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { stackBanner } from '@notrecode/web-plugin/stack-card'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -62,12 +63,23 @@ describe('the Working row', () => {
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('calls', ['t1']), Subscription.keyOf('turn', ['r1']), 'tick'])
       const turn = Subscription.keyOf('calls', ['t1'])
       // The first call can arrive before the run's start is read: the start then fills in under it.
-      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'fs.glob', detail: 'Fs glob *.md', at: 1_500 }))
+      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'fs.glob', detail: 'Fs glob', input: { pattern: '*.md' }, at: 1_500 }))
       s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
       s.subscription(turn, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 1_800 }))
-      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c1', tool: 'fs.read', detail: 'Fs read README.md', at: 2_000 }))
+      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c1', tool: 'fs.read', detail: 'Fs read', input: { path: 'README.md' }, at: 2_000 }))
       s.subscription(turn, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c1', failed: false, at: 3_000 }))
-      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c2', tool: 'shell.exec', detail: 'pnpm exec vitest run', at: 4_000 }))
+      s.subscription(
+        turn,
+        LiveWorkMessage.Called({
+          runId: 'r1',
+          callId: 'c2',
+          tool: 'shell.exec',
+          detail: 'Shell exec',
+          input: { command: 'pnpm exec vitest run' },
+          command: 'pnpm exec vitest run',
+          at: 4_000,
+        }),
+      )
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('pnpm exec vitest run')
       // The turn's time moves with each tick, while the call that started at 4 s has run only 2 s.
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 6_000 }))
@@ -85,7 +97,7 @@ describe('the Working row', () => {
     }),
   )
 
-  it.effect('draws a shell call as its command: one line with its joiners, whole and copyable once unfolded', () =>
+  it.effect('draws a shell call as its command: one line with its joiners and a copy button, and its steps as rows', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       const command = 'cd plugins/agent-loop && pnpm exec vitest run | tee log'
@@ -95,7 +107,41 @@ describe('the Working row', () => {
       s.expect(Locator.attr('data-joiner', '&&')).toHaveText('&&')
       s.expect(Locator.attr('aria-label', 'Copy command')).toHaveAttribute('data-copy-command', command)
       s.click(Locator.attr('data-part', 'working-toggle'))
-      s.expect(Locator.attr('data-part', 'command-lines')).toHaveText('cd plugins/agent-loop&& pnpm exec vitest run| tee log')
+      const row = s.get(Locator.attr('data-step', 'c1'))
+      assert.include(Locator.textOf(row) ?? '', command)
+      s.expect(Locator.attr('data-part', 'command-lines')).toBeAbsent()
+      s.expect(Locator.attr('data-step-action', 'runs')).toExist()
+    }),
+  )
+
+  it.effect('shows a tool call by its human summary and structured rows, never raw JSON', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      s.subscription(
+        calls,
+        LiveWorkMessage.Called({
+          runId: 'r1',
+          callId: 'c0',
+          tool: 'banner.hold',
+          detail: 'Banner hold query select:banner.hold · nested {"mode":"fast","limit":3} · labels ["alpha","beta"]',
+          input: { query: 'select:banner.hold', nested: { mode: 'fast', limit: 3 }, labels: ['alpha', 'beta'] },
+          at: 1_000,
+        }),
+      )
+      s.subscription('tick', LiveWorkMessage.Ticked({ now: 2_000 }))
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Banner hold select:banner.hold')
+      s.click(Locator.attr('data-part', 'working-toggle'))
+      s.expect(Locator.attr('data-step', 'c0')).toHaveAttribute('class', stackBanner.row)
+      const text = Locator.textOf(s.get(Locator.attr('data-step', 'c0'))) ?? ''
+      assert.include(text, 'Banner hold')
+      assert.include(text, 'select:banner.hold')
+      assert.include(text, '1s')
+      assert.include(text, 'Open in Runs')
+      assert.notInclude(text, 'nested')
+      assert.notInclude(text, '{"')
+      s.expect(Locator.attr('data-part', 'command-lines')).toBeAbsent()
+      s.expect(Locator.attr('data-step-action', 'runs')).toExist()
     }),
   )
 
@@ -108,7 +154,7 @@ describe('the Working row', () => {
       s.expect(Locator.attr('data-part', 'working')).toBeAbsent()
       s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
       s.expect(Locator.attr('data-part', 'working')).toExist()
-      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('ls -la')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shell run ls -la')
       s.click(Locator.attr('data-part', 'working-toggle'))
       s.expect(Locator.attr('data-part', 'working-steps')).toHaveText(/ls -la/u)
     }),
@@ -233,7 +279,7 @@ describe('the Working row', () => {
       const turn = Subscription.keyOf('turn', ['r1'])
       s.subscription(turn, LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
       s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
-      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('ls -la')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shell run ls -la')
       assert.notInclude([...s.subscriptions], Subscription.keyOf('work', ['t1', 'r1', '1000']))
       s.expect(Locator.attr('data-part', 'turn-work')).toBeAbsent()
     }),

@@ -1,7 +1,7 @@
 ---
-readme: plugins/observability/README.md
-screenshots: plugins/observability/artifacts/traces-desktop-02-list.png, plugins/observability/artifacts/traces-desktop-03-waterfall.png, plugins/observability/artifacts/traces-phone-03-waterfall.png
-recordings: plugins/observability/artifacts/traces-list.txt, plugins/observability/artifacts/traces-get.txt, plugins/runs/artifacts/runs-inspect.txt
+readme: plugins/tracing/README.md
+screenshots: plugins/tracing/artifacts/traces-desktop-02-list.png, plugins/tracing/artifacts/traces-desktop-03-waterfall.png, plugins/tracing/artifacts/traces-phone-03-waterfall.png
+recordings: plugins/tracing/artifacts/traces-list.txt, plugins/tracing/artifacts/traces-get.txt, plugins/runs/artifacts/runs-inspect.txt
 ---
 
 One span per operation call in a local trace store, a waterfall view of each run, and optional export to an OpenTelemetry collector. Off by default.

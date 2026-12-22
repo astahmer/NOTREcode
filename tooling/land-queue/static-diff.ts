@@ -241,7 +241,9 @@ const parseLint = (text: string, root: string): Parsed => {
       .split(',')
       .map(name => name.trim())
       .filter(name => name !== '')
-    const unread = names.filter(name => name !== 'oxlint' && name !== 'unused')
+    // cycles is read only when it named its finding: a red cycles step with no `cycle:` or `unused:` row is unknown.
+    const cyclesRead = text.split('\n').some(line => /^(?:cycle|unused): \S/u.test(line))
+    const unread = names.filter(name => name !== 'oxlint' && name !== 'unused' && !(name === 'cycles' && cyclesRead))
     if (unread.length > 0) {
       complete = false
       why = `the lint step was red in ${unread.join(', ')}, whose findings this comparison does not parse`
@@ -257,6 +259,12 @@ const parseLint = (text: string, root: string): Parsed => {
     }
     const unused = /^\s+(\S+?):(\d+)\s+(unused\s+[a-z]+)\s+(.+)$/u.exec(line)
     if (unused?.[1] !== undefined) rows.push(...rowOf(unused[1], 'knip', `${unused[3] ?? ''} ${unused[4] ?? ''}`, unused[4] ?? '', root))
+    // workspace-cycles: the package that starts the cycle (or lists the unused dependency) stands for its file.
+    const cycle = /^cycle: (\S+) → (.+)$/u.exec(line)
+    if (cycle?.[1] !== undefined) rows.push(...rowOf(`<package>/${cycle[1]}`, 'cycle', `${cycle[1]} → ${cycle[2] ?? ''}`, '', root))
+    const workspaceUnused = /^unused: (\S+) → (\S+)\s*$/u.exec(line)
+    if (workspaceUnused?.[1] !== undefined)
+      rows.push(...rowOf(`<package>/${workspaceUnused[1]}`, 'workspace-unused', `${workspaceUnused[1]} → ${workspaceUnused[2] ?? ''}`, '', root))
   }
 
   const red = rows.length > 0 || jsonRed || /✗|over cap:|\b[1-9]\d* errors?\b/u.test(text) || (summary !== undefined && !summary.startsWith('lint: all '))
@@ -375,7 +383,7 @@ const stepOfRule = (rule: string): StaticStep | 'other' => {
   if (rule === 'stale' || rule === 'unchecked') return 'regen'
   if (rule === 'features' || rule.startsWith('features-')) return 'features'
   if (rule.startsWith('map-')) return 'map'
-  if (rule.includes('(') || rule.includes('/') || rule === 'knip' || rule === 'knip-cap' || rule === 'oxlint') return 'lint'
+  if (rule.includes('(') || rule.includes('/') || ['knip', 'knip-cap', 'oxlint', 'cycle', 'workspace-unused'].includes(rule)) return 'lint'
 
   return 'other'
 }

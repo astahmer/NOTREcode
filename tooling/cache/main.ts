@@ -42,6 +42,7 @@ const usage = `node tooling/cache/main.ts <command>
                                 a CI runner's secret store, and write nothing)
   enroll [--name <machine>] [--write]
                                 add this machine's public key to trusted-keys.json (--write edits the file, then commit it)
+  signer                        name this machine's signer and whether trusted-keys.json lists it (a gate hits nothing else)
 
   --no-read                     run everything, still storing results (the uncached baseline)
   --trust signed                count only entries a key in trusted-keys.json signed (what a gate uses)
@@ -152,6 +153,7 @@ type Report =
   | (AuditOutcome & { readonly audit: 'summary' })
   | { readonly name: string; readonly publicKey: string; readonly file?: string }
   | { readonly enrolled: string; readonly changed: boolean; readonly file?: string }
+  | { readonly signer: string | null; readonly trusted: boolean }
 
 /** One `typecheck` report as lines a gate counts: one per unit, then the verdict. */
 const reportTypecheck = Effect.fn('cache report typecheck')(function* (outcome: TypecheckOutcome) {
@@ -295,6 +297,16 @@ const program = Effect.gen(function* () {
     }
     case 'enroll':
       return yield* enroll(rest)
+    case 'signer': {
+      const context = yield* contextOf(rest)
+      if (context.signer === undefined) return yield* report({ signer: null, trusted: false })
+      // The gate's own acceptance path: sign a probe and verify it against trusted-keys.json.
+      const probe = yield* Stores.sign({
+        entry: { version: 1, key: 'signer probe', task: 'signer', ok: true, millis: 0, at: new Date(0).toISOString(), log: '' },
+        signer: context.signer,
+      })
+      return yield* report({ signer: context.signer.name, trusted: yield* Stores.verify({ entry: probe, trusted: context.trusted }) })
+    }
     default:
       return yield* new CacheUsage({ message: command === undefined ? 'missing command' : `unknown command ${command}`, hint: usage })
   }

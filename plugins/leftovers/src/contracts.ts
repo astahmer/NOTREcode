@@ -265,23 +265,37 @@ export type OwnedRecord = typeof OwnedRecord.Type
 
 /** What a caller says when it records ownership: the record's id and start time are the ledger's. */
 export const OwnedInput = Schema.Struct({
-  kind: Schema.Literals(ownedKinds),
-  key: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(1024)),
-  title: Schema.String.check(Schema.isNonEmpty()),
-  detail: Schema.String.check(Schema.isNonEmpty()),
+  kind: Schema.Literals(ownedKinds).annotate({
+    description: 'What the thread created: a bookmark, remote branch, workspace, process, trigger, folder or other owned kind.',
+  }),
+  key: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(1024)).annotate({
+    description: 'The resource key unique within its kind, such as a bookmark name, a remote branch, a trigger id or a folder path.',
+  }),
+  title: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'Short title the ledger shows for the record.' }),
+  detail: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'One sentence saying what the thread created and why it outlives the call.' }),
   owner: LeftoverOwner,
   /** The epoch that started it, when the starter has one (`<worker>:<generation>`); a record needs no epoch. */
-  epoch: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  epoch: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: 'The execution epoch that started it (`<worker>:<generation>`), when it came from a fleet worker; omit for a local starter.',
+  }),
   /** The worker that holds it, when it is not this installation. */
-  worker: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  pid: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-  command: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  path: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  marker: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  worker: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'The fleet worker id that holds it, when it is not this installation.' }),
+  pid: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({ description: 'The pid of the started process, when it has one; omit for a folder.' }),
+  command: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: 'The command line recorded at start; removal signals the pid only while it still matches.',
+  }),
+  path: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'The directory the resource owns, when it has one.' }),
+  marker: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: 'A marker file inside `path` holding the record id; a folder without it is never deleted.',
+  }),
   /** The process group that runs inside `path`, which keeps the folder while it is alive. */
-  processGroup: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  processGroup: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({
+    description: 'A process group that runs inside `path`; the folder is kept while that group is alive.',
+  }),
   /** The commit the declared ref pointed at, for a bookmark or a remote branch. */
-  revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  revision: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: 'The commit a declared bookmark or remote branch points at; release acts only while the ref still matches.',
+  }),
 })
 export type OwnedInput = typeof OwnedInput.Type
 

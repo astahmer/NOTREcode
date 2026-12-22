@@ -19,15 +19,15 @@ const build = (options: { readonly health: string; readonly vendor: string; read
     chunk('assets/index-E.js', true),
     chunk(options.vendor),
     chunk(options.palette),
-    chunk('views/island-loaders.js'),
+    chunk('views/plugin-islands.js'),
     chunk(options.health),
     chunk('assets/discover-D.js'),
     chunk(rows),
   ]
   const tables: ReadonlyArray<ViewTable> = [
     {
-      kind: 'island',
-      fileName: 'views/island-loaders.js',
+      kind: 'plugin',
+      fileName: 'views/plugin-islands.js',
       views: [
         { key: 'health', fileName: options.health },
         { key: 'discover', fileName: 'assets/discover-D.js' },
@@ -43,8 +43,8 @@ describe('the view manifest', () => {
       const before = await build({ health: 'assets/health-A.js', vendor: 'assets/vendor-V.js', palette: 'assets/palette-P.js' })
       const after = await build({ health: 'assets/health-B.js', vendor: 'assets/vendor-V.js', palette: 'assets/palette-P.js' })
       assert.strictEqual(after.shell, before.shell, 'the shell never goes through the table')
-      assert.notStrictEqual(after.views['island:health'], before.views['island:health'])
-      assert.strictEqual(after.views['island:discover'], before.views['island:discover'])
+      assert.notStrictEqual(after.views['plugin:health'], before.views['plugin:health'])
+      assert.strictEqual(after.views['plugin:discover'], before.views['plugin:discover'])
       assert.notStrictEqual(after.build, before.build)
       assert.deepStrictEqual(
         await build({ health: 'assets/health-A.js', vendor: 'assets/vendor-V.js', palette: 'assets/palette-P.js' }),
@@ -59,8 +59,8 @@ describe('the view manifest', () => {
       const before = await build({ health: 'assets/health-A.js', vendor: 'assets/vendor-V.js', palette: 'assets/palette-P.js' })
       const palette = await build({ health: 'assets/health-A.js', vendor: 'assets/vendor-V.js', palette: 'assets/palette-Q.js' })
       assert.notStrictEqual(palette.shell, before.shell, 'a lazy shell part is shell code')
-      assert.strictEqual(palette.views['island:health'], before.views['island:health'])
-      assert.strictEqual(before.views['island:health'], 'assets/health-A.js')
+      assert.strictEqual(palette.views['plugin:health'], before.views['plugin:health'])
+      assert.strictEqual(before.views['plugin:health'], 'assets/health-A.js')
     }),
   )
 
@@ -75,7 +75,7 @@ describe('the view manifest', () => {
   it('reads each key and chunk out of a table chunk, minified or not', () => {
     const minified =
       'const t={health:()=>e(()=>import("../assets/health-component-Ab12Cd34.js"),__vite__mapDeps([0,1])).then(o=>({component:o.Health})),"@notrecode/threads/ui/thread-list":()=>e(()=>import("../assets/thread-list-Zz99Yy88.js"),__vite__mapDeps([2]))};'
-    assert.deepStrictEqual(ViewManifests.tableViewsOf({ code: minified, fileName: 'views/island-loaders.js' }), [
+    assert.deepStrictEqual(ViewManifests.tableViewsOf({ code: minified, fileName: 'views/plugin-islands.js' }), [
       { key: 'health', fileName: 'assets/health-component-Ab12Cd34.js' },
       { key: '@notrecode/threads/ui/thread-list', fileName: 'assets/thread-list-Zz99Yy88.js' },
     ])

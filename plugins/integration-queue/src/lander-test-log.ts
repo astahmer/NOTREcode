@@ -24,10 +24,44 @@ const failingId = (line: string) => {
   return testId.test(id) ? [id] : []
 }
 
+/** vitest opens its failure summary with `⎯⎯⎯ Failed Tests N ⎯⎯⎯` (or `Failed Suites N`) and closes it with `Test Files`. */
+const summaryStart = /^⎯+ Failed (?:Tests|Suites) ([0-9]+) ⎯+$/u
+const summaryEnd = /^ +Test Files /u
+
+/**
+ * The lines of vitest's failure summaries: a FAIL line a test printed (a stub's fake vitest in a `stdout |` block, an
+ * error message quoting one) is not vitest naming a red.
+ */
+const summaryLines = (log: string) => {
+  let inside = false
+
+  return plainLines(log).filter(line => {
+    if (summaryStart.test(line)) inside = true
+    else if (summaryEnd.test(line)) inside = false
+    else return inside
+
+    return false
+  })
+}
+
 const ranFile = /^ +(?:✓|❯|×) +(?:\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx?)(?: .*)?$/u
 
+/**
+ * The ids vitest's summaries name, or every FAIL line of the log when they name fewer than their headers count: an error
+ * text that prints ` Test Files ` closes a summary early, and a killed run cuts one off. Too many reds refuse a line a
+ * person reads again; too few land a red.
+ */
+const failingIds = (log: string) => {
+  const lines = plainLines(log)
+  const counted = lines.reduce((total, line) => total + Number(summaryStart.exec(line)?.[1] ?? 0), 0)
+  const named = summaryLines(log).filter(line => line.startsWith(' FAIL '))
+  const source = named.length < counted ? lines : named
+
+  return sortedUnique(source.flatMap(failingId))
+}
+
 export const LanderTestLog = {
-  failingIds: (log: string) => sortedUnique(plainLines(log).flatMap(failingId)),
+  failingIds,
   ranFiles: (log: string) => sortedUnique(plainLines(log).flatMap(line => ranFile.exec(line)?.[1] ?? [])),
   complete: (log: string) => plainLines(log).some(line => /^ +Test Files /u.test(line)),
 }

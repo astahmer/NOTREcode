@@ -14,7 +14,7 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export W=$T/work
 git init -q -b main "$W" && cd "$W" || exit 1
-printf 'base\n' >README && git add -A && git commit -qm 'recorded run'
+mkdir -p apps/web/test && : >apps/web/test/shell-regions.system.test.ts && printf 'base\n' >README && git add -A && git commit -qm 'recorded run'
 MAIN=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$MAIN"
 mkdir -p "$T/x/gates" "$T/bin"
@@ -26,7 +26,7 @@ TEST='the shell draws its regions'
 printf '#!/usr/bin/env bash\ncase "$1" in *lander-main.ts) exec %s "$@" ;; esac\nfor a in "$@"; do case "$a" in *.test.ts) echo "unknown $a" ;; esac; done\nexit 0\n' "$(command -v node)" >"$T/bin/node"
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
-case "\$*" in *vitest*) printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n FAIL  |system| %s > %s\\n Test Files  1 failed (1)\\n' "$FILE" "$TEST" "$FILE" "$TEST" ;; esac
+case "\$*" in *vitest*) printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\\n FAIL  |system| %s > %s\\n Test Files  1 failed (1)\\n' "$FILE" "$TEST" "$FILE" "$TEST" ;; esac
 exit 0
 EOF
 chmod +x "$T/bin/"*
@@ -54,6 +54,16 @@ check "the second fixture is the dangling gitfile" '! git -C "$T/mainwt" rev-par
 rm -f "$T/x/gates/main-rerun.log"; : >"$T/x/known-reds.txt"
 rerun
 check "a dangling gitfile is replaced too" 'git -C "$T/mainwt" rev-parse --verify -q HEAD >/dev/null && [ -s "$T/x/gates/main-rerun.log" ]'
+
+# A package main deleted keeps its ignored node_modules behind, and a test that checks the package is gone passed in the
+# main rerun (seq 3020 deleted plugins/observability; feature-map.test.ts passed on main there, and 3004 took the blame).
+printf 'node_modules\n' >"$W/.gitignore" && mkdir -p "$W/plugins/gone/src" && printf 'export {}\n' >"$W/plugins/gone/src/index.ts"
+git -C "$W" add -A && git -C "$W" commit -qm 'a plugin' && git -C "$W" update-ref refs/remotes/origin/main HEAD
+git -C "$T/mainwt" checkout -q -f --detach "$(git -C "$W" rev-parse HEAD)" && mkdir -p "$T/mainwt/plugins/gone/node_modules/dep" && : >"$T/mainwt/plugins/gone/node_modules/dep/index.js"
+git -C "$W" rm -rq plugins/gone && git -C "$W" commit -qm 'the plugin deleted' && git -C "$W" update-ref refs/remotes/origin/main HEAD
+rm -f "$T/x/gates/main-rerun.log"; : >"$T/x/known-reds.txt"
+rerun
+check "a package main deleted leaves no folder in the main rerun checkout" '[ -s "$T/x/gates/main-rerun.log" ] && [ "$(git -C "$T/mainwt" rev-parse HEAD)" = "$(git -C "$W" rev-parse HEAD)" ] && [ ! -e "$T/mainwt/plugins/gone" ]'
 
 # The clone is never a worktree to replace: that would delete the lander's fetch target.
 rm -rf "$T/mainwt"; : >"$T/out"

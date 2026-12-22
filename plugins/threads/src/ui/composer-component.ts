@@ -181,7 +181,7 @@ const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.subagentWorking) return 'The subagent is working: a reply starts a turn of its own'
   if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
   if (facts.answerWait) return 'Or write a message'
-  return facts.busyEnter === 'queue' ? 'Queue a message for after this turn' : 'Steer the turn at its next step'
+  return facts.busyEnter === 'queue' ? 'Queue a message for after this turn' : 'Steer the turn now'
 }
 
 const ComposerModel = Schema.Struct({
@@ -210,8 +210,13 @@ const ComposerDef = Html.component({
   events: ComposerEvents,
 })
 
-/** The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise. */
-export const receive = (model: Pick<ComposerModel, 'draft' | 'echoes'>, facts: ComposerFacts) => {
+/**
+ * The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise.
+ * A send, command or another thread replaced the draft (`draftReplaces`), so that draw is authoritative even when it equals
+ * an echo the person cleared long before (owner 2026-12-21: the sent text stayed in the composer).
+ */
+export const receive = (model: Pick<ComposerModel, 'facts' | 'draft' | 'echoes'>, facts: ComposerFacts) => {
+  if (facts.threadId !== model.facts.threadId || facts.draftReplaces !== model.facts.draftReplaces) return { facts, draft: facts.draft, echoes: [] }
   const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
   return { facts, draft: field.field, echoes: field.echoes }
 }
@@ -374,11 +379,10 @@ export const Composer = ComposerDef.make({
                 if (key === 'Meta' || key === 'Control') {
                   return model.modifierHeld ? undefined : ComposerMessage.ModifierHeld({ held: true })
                 }
-                // While a turn runs (DSH): Enter does what `web.busyEnter` says (queue by default, or steer at the next
-                // step), Alt+Enter the other, Cmd/Ctrl+Enter steers when Enter queues (and interrupts and sends now when
-                // Enter steers).
+                // While a turn runs (DSH): Enter does what `web.busyEnter` says (queue by default, or steer now), Alt+Enter
+                // the other, Cmd/Ctrl+Enter steers now when Enter queues (and interrupts and sends now when Enter steers).
                 const queue = ComposerMessage.SubmittedQueue()
-                const steer = ComposerMessage.Submitted()
+                const steer = ComposerMessage.SubmittedNow()
                 if (key === 'Enter' && alt && !shift && facts.busy) return facts.busyEnter === 'queue' ? steer : queue
                 if (key !== 'Enter' || shift || alt) return undefined
                 if (facts.busy && (meta || ctrl)) return facts.busyEnter === 'queue' && model.draft.trim() !== '' ? steer : ComposerMessage.SubmittedNow()

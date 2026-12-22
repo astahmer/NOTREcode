@@ -14,7 +14,7 @@ export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_C
 export W=$T/work G=$T/gates
 git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
-printf 'base\n' >README && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
+mkdir -p apps && : >apps/flaky.test.ts && printf 'base\n' >README && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
@@ -26,7 +26,7 @@ cat >"$T/rr.sh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$T/rr.called"
 if [ "\${RR_PASS:-1}" = 1 ]; then printf ' Test Files  1 passed (1)\n' >"\$2"; exit 0; fi
-printf ' FAIL  %s > flakes under load 42ms\n' "\${3:-apps/flaky.test.ts}" >"\$2"
+printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  %s > flakes under load 42ms\n' "\${3:-apps/flaky.test.ts}" >"\$2"
 exit 1
 EOF
 chmod +x "$T/rr.sh"
@@ -50,7 +50,7 @@ run_triage() { # run_triage <gate> <line's own test files>; TRIAGE_RC, TRIAGE_NO
     . "$1"
     MEMBERS=(one); TESTS=$TRIAGE_TESTS; RERUN_ALONE='"$T"'/rr.sh; TESTNOTE=""
     known_reds() { :; }
-    printf " FAIL  apps/flaky.test.ts > flakes under load 42ms\n" >"$G/$TRIAGE_GATE.log"
+    printf "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/flaky.test.ts > flakes under load 42ms\n" >"$G/$TRIAGE_GATE.log"
     triage "$TRIAGE_GATE"
     printf "%s\n" "$TESTNOTE" >"'"$T"'/note"
   ' _ "$LG" >"$T/out" 2>&1

@@ -194,6 +194,17 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: draftsAppend.id,
+      title: 'Append to a shared draft',
+      cli: { positional: ['draftId'], capabilities: [] },
+      complete: { draftId: { list: draftsList.id, rows: 'drafts' } },
+      render: {
+        _tag: 'Text',
+        lines: ['{draft.title}', { status: '{draft.characters} characters · seq {seq}' }],
+      },
+    },
+    {
+      _tag: 'Tool',
       operation: draftsClaim.id,
       title: 'Claim a shared draft revision for one send',
       cli: { positional: ['draftId'], capabilities: [] },

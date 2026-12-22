@@ -25,7 +25,6 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/models": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/presence": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
@@ -33,6 +32,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

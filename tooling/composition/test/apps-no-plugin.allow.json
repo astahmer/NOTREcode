@@ -11,6 +11,7 @@
     "apps/cli/src/runtime.ts": 1,
     "apps/cli/src/serve-handoff.ts": 1,
     "apps/cli/src/shared-server/thin-repl.ts": 1,
+    "apps/landing-store-worker/src/object.ts": 2,
     "apps/tui/src/app/commands.ts": 7,
     "apps/tui/src/app/first-frame.ts": 1,
     "apps/tui/src/app/timeline.ts": 2,

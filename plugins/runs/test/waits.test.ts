@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
-import { runsCancel, runsGet, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
+import { runsCancel, runsGet, runsResume, runsSignal, runsStart, runsWatch, WaitOutcome } from '../src/index.ts'
 import { activity } from '../src/authoring.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 import { RunStates } from '../src/contracts.ts'
@@ -319,9 +319,87 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
       assert.include(reported.hint, '`notre runs resume drift-1 --re-pin`')
     }).pipe(Effect.provide(platform)),
   )
+
+  it.effect('a PlanDrift health report recovers once the run reaches a terminal state', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const reports = yield* Queue.unbounded<HealthReportType>()
+      yield* restart({
+        db,
+        plugins: [...plugins, healthProbe(reports, [])],
+        use: session => session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 1 }, runId: 'drift-recover' }),
+      })
+      const problem = 'run drift-recover waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it'
+      const recovered = yield* restart({
+        db,
+        version: '2.0.0',
+        plugins: [...plugins, healthProbe(reports, [])],
+        use: session =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust('2 minutes')
+            for (;;) {
+              const report = yield* Queue.take(reports)
+              if (report.source === 'runs.timer') {
+                assert.strictEqual(report.status, 'failed')
+                break
+              }
+            }
+            yield* session.kernel.invoke(runsResume, { runId: 'drift-recover', rePin: true })
+            yield* TestClock.adjust('1 minute')
+            for (;;) {
+              const report = yield* Queue.take(reports)
+              if (report.source === 'runs.timer' && report.problem === problem && report.status === 'recovered') return report
+            }
+          }),
+      })
+      assert.strictEqual(recovered.status, 'recovered')
+      assert.include(recovered.problem, 'run drift-recover waits on plugins that changed since it started (PlanDrift)')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a stale PlanDrift health row for a completed run recovers at boot, while a running run keeps its failure', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 5 }, runId: 'stale-done' })
+            yield* session.kernel.invoke(runsCancel, { runId: 'stale-done' })
+            yield* session.kernel.invoke(runsStart, { kind: 'fixture.sleep', input: { path: file, minutes: 5 }, runId: 'still-running' })
+          }),
+      })
+      const reports = yield* Queue.unbounded<HealthReportType>()
+      const driftRow = (runId: string): HealthEntryType => ({
+        source: 'runs.timer',
+        problem: `run ${runId} waits on plugins that changed since it started (PlanDrift), so its timer cannot wake it`,
+        state: 'failing',
+      })
+      const health = healthProbe(reports, [driftRow('stale-done'), driftRow('still-running')])
+      const recovered = yield* restart({
+        db,
+        plugins: [...plugins, health],
+        use: () =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust('1 second')
+            for (;;) {
+              const report = yield* Queue.take(reports)
+              if (report.source === 'runs.timer' && report.status === 'recovered') return report
+            }
+          }),
+      })
+      assert.include(recovered.problem, 'run stale-done waits on plugins that changed since it started (PlanDrift)')
+      yield* TestClock.adjust('30 seconds')
+      assert.strictEqual(yield* Queue.size(reports), 0)
+    }).pipe(Effect.provide(platform)),
+  )
 })
 
 const HealthReport = Schema.Struct({ source: Schema.String, problem: Schema.String, hint: Schema.String, status: Schema.String })
+type HealthReportType = typeof HealthReport.Type
+const HealthEntry = Schema.Struct({ source: Schema.String, problem: Schema.String, state: Schema.String })
+type HealthEntryType = typeof HealthEntry.Type
 
 /** The `health.report` contract by id, as the observability plugin defines it; the runs plugin calls it without depending on it. */
 const healthReport = defineOperation({
@@ -331,3 +409,29 @@ const healthReport = defineOperation({
   input: HealthReport,
   output: Schema.Struct({}),
 })
+
+const healthList = defineOperation({
+  id: 'health.list',
+  kind: 'query',
+  description: 'Lists background failures.',
+  input: Schema.Struct({
+    source: Schema.optionalKey(Schema.String),
+    includeRecovered: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Number),
+  }),
+  output: Schema.Struct({ entries: Schema.Array(HealthEntry) }),
+})
+
+const healthProbe = (reports: Queue.Queue<HealthReportType>, existing: ReadonlyArray<HealthEntryType>) =>
+  definePlugin({
+    id: 'health-probe',
+    version: '1.0.0',
+    operations: [healthReport, healthList],
+    setup: Effect.succeed([
+      contribute(healthReport).impl({ name: 'queue', run: input => Effect.as(Queue.offer(reports, input), {}) }),
+      contribute(healthList).impl({
+        name: 'list',
+        run: filter => Effect.succeed({ entries: existing.filter(entry => filter.source === undefined || entry.source === filter.source) }),
+      }),
+    ]),
+  })

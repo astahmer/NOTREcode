@@ -782,6 +782,35 @@ describe('codex app-server: a runtime that names the protocol', () => {
     ),
   )
 
+  live('a partly answered batch hands the given answer to the CLI and names the withdrawn ones', () =>
+    questionSession(
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const threadId = yield* threadWith('tidy greet()')
+        const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex' })
+        yield* statesUntil(started.runId, 'waitingApproval')
+        const open = (yield* kernel.invoke(questionsList, { threadId })).toSorted((left, right) => (left.batch?.index ?? 0) - (right.batch?.index ?? 0))
+        assert.strictEqual(open.length, 3, 'one form of three questions')
+        yield* kernel.invoke(questionsAnswer, { id: open[0]?.id ?? '', selected: ['start'] })
+        // Deciding the run's card withdraws the two still open while the first answer stands.
+        yield* kernel.invoke(runsApprove, { runId: started.runId })
+        yield* statesUntil(started.runId, 'completed')
+        assert.include(
+          textOf(yield* messagesOf(threadId)),
+          'decision:{"answers":{"q1":{"answers":["start"]},"q2":{"answers":["withdrawn"]},"q3":{"answers":["withdrawn"]}}}',
+        )
+        const settled = (yield* kernel.invoke(questionsList, { threadId, status: 'all' })).toSorted(
+          (left, right) => (left.batch?.index ?? 0) - (right.batch?.index ?? 0),
+        )
+        assert.deepStrictEqual(
+          settled.map(question => question.status),
+          ['answered', 'withdrawn', 'withdrawn'],
+        )
+      }),
+      '--fake-user-input-three',
+    ),
+  )
+
   live('a call the server asks about waits on the run’s approval card, and the approval reaches the same process', () =>
     Effect.flatMap(scratch, dirs =>
       Effect.gen(function* () {

@@ -25,6 +25,7 @@ mkdir -p "$T/gates" "$T/x" "$T/logs" && : >"$T/gates/tests.failing" && : >"$T/ga
 # A failing log shaped like vitest's: 100 numbered lines, then the FAIL line the verdict names.
 {
   for i in $(seq 1 100); do echo "log line $i"; done
+  echo "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯"
   echo " FAIL  apps/web/test/a.test.ts > the picker > draws one header 12ms"
   echo "      AssertionError: expected 2 to be 1"
   echo " Test Files  1 failed | 3 passed (4)"
@@ -49,7 +50,7 @@ check "the last 40 lines of the failing log are kept beside the gate logs" '[ -s
 check "the kept tail is exactly the last 40 lines, never the head" 'f=$(ls "$T/logs"/*/tail-40.log 2>/dev/null | head -1); [ -n "$f" ] && [ "$(wc -l <"$f" | tr -d " ")" = 40 ] && grep -qx "log line 100" "$f" && ! grep -q "log line 60" "$f"'
 check "the kept tail carries the assertion" 'grep -q "AssertionError: expected 2 to be 1" "$T/logs"/*/tail-40.log 2>/dev/null'
 check "the gate record carries repro{sha,run}" 'grep -q "\"repro\":{\"sha\":\"$sha\",\"run\":\"pnpm install --frozen-lockfile && pnpm exec vitest run --project unit" "$T/gates.jsonl"'
-check "the gate record carries the kept tail, last line first" 'grep -q "\"tail\":\"log line 64" "$T/gates.jsonl" && grep -q "Test Files  1 failed" "$T/gates.jsonl"'
+check "the gate record carries the kept tail, last line first" 'grep -q "\"tail\":\"log line 65" "$T/gates.jsonl" && grep -q "Test Files  1 failed" "$T/gates.jsonl"'
 # `landq.sh status --json` carries the same two fields: it mirrors gates.jsonl and splices the record it finds there.
 mkdir -p "$T/fleet/landq" "$T/fleet/state"
 cp "$T/gates.jsonl" "$T/fleet/landq/gates.jsonl"
@@ -58,7 +59,7 @@ printf 'fleet=%s\nstate=%s\nrepo=%s\ncheckout=%s\n' "$T/fleet" "$T/fleet/state" 
 json=$(LANDQ_CONFIG=$T/q.conf LANDQ_LANDERS=fake bash "$(dirname "$LG")/landq.sh" status --json)
 check "landq.sh status --json is one JSON object" 'echo "$json" | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>JSON.parse(s))"'
 check "landq.sh status --json carries the refusal's repro" 'echo "$json" | grep -q "\"repro\":{\"sha\":\"$sha\",\"run\":\"pnpm install --frozen-lockfile && pnpm exec vitest run --project unit"'
-check "landq.sh status --json carries the refusal's kept tail" 'echo "$json" | grep -q "\"tail\":\"log line 64" && echo "$json" | grep -q "Test Files  1 failed"'
+check "landq.sh status --json carries the refusal's kept tail" 'echo "$json" | grep -q "\"tail\":\"log line 65" && echo "$json" | grep -q "Test Files  1 failed"'
 check "an entry with no gate record stays as it was, without the fields" '! echo "$json" | grep -q "\"repro\":null"'
 # A static red reproduces with the project's own command, not a vitest call.
 out=$(refuse lint)

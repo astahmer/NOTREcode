@@ -11,7 +11,7 @@ export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_C
 export W=$T/work G=$T/gates
 git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
-echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
+mkdir -p apps/cli/test apps/web/test && : >apps/cli/test/generated.test.ts && : >apps/web/test/copy-guard.test.ts && echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
@@ -86,7 +86,7 @@ check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HE
 cp "$T/bin/node.good" "$T/bin/node"
 cat >"$T/bin/rerun-stand" <<'EOF2'
 #!/usr/bin/env node
-console.log(" FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current")
+console.log("⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current")
 process.exit(1)
 EOF2
 chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.ts
@@ -95,7 +95,7 @@ run_gate_with_derived_reader() {
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo 1 >"$G/tests.ran"; echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"; return 1; }
+    unit_tests() { echo 1 >"$G/tests.ran"; printf "%s\n" "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯"; echo " FAIL  apps/cli/test/generated.test.ts > sdk:gen > the checked-in registry is current"; return 1; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
 }
@@ -105,7 +105,7 @@ check "the reader test ran again on the repaired tree" '[ -f "$G/tests-derived.l
 # A test red no generator explains still refuses, and the repair leaves no commit behind.
 cat >"$T/bin/rerun-stand" <<'EOF3'
 #!/usr/bin/env node
-console.log(" FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file")
+console.log("⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file")
 process.exit(1)
 EOF3
 chmod +x "$T/bin/rerun-stand" && cp "$T/bin/rerun-stand" tooling/land-shard/rerun-alone.ts
@@ -115,7 +115,7 @@ run_gate_test_red() {
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo 1 >"$G/tests.ran"; echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"; return 1; }
+    unit_tests() { echo 1 >"$G/tests.ran"; printf "%s\n" "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯"; echo " FAIL  apps/web/test/copy-guard.test.ts > the copy guard > names the file"; return 1; }
     gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc")
 }

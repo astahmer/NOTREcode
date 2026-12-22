@@ -55,7 +55,7 @@ const markCacheBreakpoints = (prompt: Array<Prompt.MessageEncoded>, request: Mod
 const catalog: ReadonlyArray<CatalogEntry> = [
   { name: 'claude-opus-4-5', price: dollarsPerMillion(5, 25, 0.5) },
   { name: 'claude-opus-4-1', price: dollarsPerMillion(15, 75, 1.5) },
-  { name: 'claude-sonnet-4-5', price: dollarsPerMillion(3, 15, 0.3) },
+  { name: 'claude-sonnet-5-6', price: dollarsPerMillion(2, 10, 0.1) },
   { name: 'claude-haiku-4-5', price: dollarsPerMillion(1, 5, 0.1) },
 ]
 

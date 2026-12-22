@@ -41,7 +41,6 @@
     "@notrecode/language-host": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/relay": "workspace:*",
     "@notrecode/runs": "workspace:*",

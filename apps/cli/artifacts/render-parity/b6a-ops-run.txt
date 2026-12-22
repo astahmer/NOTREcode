@@ -20,6 +20,7 @@ $ notre ops run threads.list
   "next": null,
   "empty": [
     "<id>"
-  ]
+  ],
+  "since": "<cursor>"
 }
 

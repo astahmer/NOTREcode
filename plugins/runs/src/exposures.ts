@@ -296,6 +296,20 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'runs.compactDatabase',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{compacted|yes:compacted}{compacted|no:not compacted} · {bytesBefore} → {bytesAfter} bytes'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'runs.reclaimSpace',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{steps} steps · {pagesFreed} pages freed · {freePagesLeft} left'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.decideMany',
     render: {
       _tag: 'Text',

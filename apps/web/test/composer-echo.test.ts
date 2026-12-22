@@ -21,12 +21,23 @@ describe('composer keystroke facts', () => {
     assert.isFalse(other.model.composerTyped, 'another update draws the composer facts again')
   })
 
+  it('marks a send or command as replacing the draft, never the field’s own typing', () => {
+    const opened = openThread(ThreadViewPart.init().model, 't1', 'One', undefined)
+    const typed = ThreadViewPart.update(opened, ThreadViewMessage.ComposerTyped({ value: 'hello' }))
+    assert.strictEqual(typed.model.draftReplaces, 0, 'a keystroke is not a replacement')
+    const sent = ThreadViewPart.update(typed.model, ThreadViewMessage.Submitted({}))
+    assert.strictEqual(sent.model.draftReplaces, 1, 'the send cleared the draft')
+    const command = ThreadViewPart.update(sent.model, ThreadViewMessage.UpdatedDraft({ value: 'from a command' }))
+    assert.strictEqual(command.model.draftReplaces, 2)
+  })
+
   it.effect('keeps a keystroke for the next reader without drawing the composer again; any other fact draws', () =>
     Effect.gen(function* () {
       const base: ComposerFacts = {
         scope: '',
         threadId: 't1',
         draft: 'a',
+        draftReplaces: 0,
         recalling: false,
         busy: false,
         subagentWorking: false,

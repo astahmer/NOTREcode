@@ -93,6 +93,18 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'memory.import',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'imported {imported} note(s), skipped {skipped}, redacted {redacted} secret(s)',
+        { each: 'changedUpstream', lines: ['  changed upstream: source {sourceId} → n:{noteId} (kept as imported)'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'memory.apply',
     cli: { positional: ['proposal'] },
     render: {

@@ -339,6 +339,40 @@ describe('questions.ask with several questions', () => {
     ),
   )
 
+  it.live('a partly answered batch lists each question with its answer or withdrawn, and keeps the answer given', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const asking = yield* kernel
+          .invoke(questionsAsk, {
+            questions: [
+              { question: 'Which database?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] },
+              { question: 'Which runtime?', options: [{ label: 'Node' }, { label: 'Bun' }] },
+              { question: 'Which cache?', options: [{ label: 'Memory' }, { label: 'Disk' }] },
+            ],
+          })
+          .pipe(withInvocation(agentIn('t-partial', 'run-partial')), Effect.forkScoped)
+        const [first, second] = yield* pendingBatch(kernel, 3)
+        yield* kernel.invoke(questionsAnswer, { id: first?.id ?? '', selected: ['SQLite'] }).pipe(withInvocation(alice))
+        // Withdrawing one open question of the batch withdraws its open siblings; the answered one keeps its answer.
+        yield* kernel.invoke(questionsWithdraw, { id: second?.id ?? '' }).pipe(withInvocation(agentIn('t-partial', 'run-partial')))
+        const outcome = yield* Fiber.join(asking)
+        assert.strictEqual(outcome.status, 'answered')
+        assert.deepStrictEqual(
+          outcome.answers.map(answer => [answer.question, answer.status, answer.selected, answer.custom]),
+          [
+            ['Which database?', 'answered', ['SQLite'], null],
+            ['Which runtime?', 'withdrawn', [], null],
+            ['Which cache?', 'withdrawn', [], null],
+          ],
+        )
+        assert.include(outcome.note, '1 of 3')
+        assert.include(outcome.note, 'Which database? → SQLite')
+        assert.include(outcome.note, 'Which runtime? → withdrawn')
+        assert.include(outcome.note, 'Which cache? → withdrawn')
+      }),
+    ),
+  )
+
   it.live('withdrawing one question of a batch withdraws the whole batch and returns the waiting call', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {

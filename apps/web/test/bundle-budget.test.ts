@@ -90,25 +90,18 @@ describe('web bundle budget', () => {
           [],
           'the triggers contract loads with its view, not with the page',
         )
-        // An island's component is a chunk of its own, never part of the page: the registry carries its metadata only
-        // (`id`, `label`, `icon`, `place`, `params`) and each `load` is a dynamic `import()`. A component imported
-        // statically by the registry, by a contract its metadata names, or by the shell would land in an initial chunk
-        // (the entry included) and make every island eager.
+        // The dev-only sync inspector is not a build artifact: `import.meta.env.DEV` is a literal false in a build, so
+        // neither its entry nor its chunk ships.
         assert.deepStrictEqual(
-          initialModules.filter(id => /\/web\/views\/islands\/[^/]+-component\.ts$/u.test(id)),
+          measured.chunks
+            .filter(chunk => chunk.modules.some(module => module.id.endsWith('/web/views/sync-inspector.ts')) || chunk.fileName.includes('sync-inspector'))
+            .map(chunk => chunk.fileName),
           [],
-          'an island component module loads with the page: keep every registry `load` a dynamic import()',
+          'the dev-only sync inspector ships in no chunk of a build',
         )
-        // The registry's load half — twenty `import()` specifiers and their `.then` shapes — is a chunk of its own: the
-        // page keeps each entry's id, label, icon and place, and the table arrives with the first island opened.
-        const loaders = measured.chunks.filter(chunk => chunk.modules.some(module => module.id.endsWith('/web/effect-ui/island-loaders.ts')))
-        assert.isTrue(
-          loaders.length === 1 && loaders[0]!.isDynamicEntry && !loaders[0]!.initial,
-          'the island specifier table must be a lazy dynamic entry: `effect-ui/islands.ts` may not import it statically',
-        )
-        // The plugins' half of that table (`web/plugin-islands.gen.ts`, one `import()` per plugin UI module) is lazy the
-        // same way: the page keeps every contribution's id, label, icon and place, and the specifiers arrive with the
-        // first plugin island opened (`shell/plugin-contributions.ts`).
+        // The plugins' table (`web/plugin-islands.gen.ts`, one `import()` per plugin UI module) is lazy: the page keeps
+        // every contribution's id, label, icon and place, and the specifiers arrive with the first plugin island opened
+        // (`shell/plugin-contributions.ts`).
         assert.deepStrictEqual(
           initialModules.filter(id => id.endsWith('/web/plugin-islands.gen.ts')),
           [],

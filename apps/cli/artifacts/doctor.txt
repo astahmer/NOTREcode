@@ -1,9 +1,12 @@
 $ notre doctor
-! 3 warnings
+! 4 warnings
+  ! plugins   1 plugin(s) have unmet requirements: cli-repl
+              next: cli-repl: tools-core
+→ install it: notre plugins install <source of tools-core>
   ! lkg       no last known good build under <home>/lkg
               next: `notre lkg promote` stores this build as the last known good one; `notre lkg --help` lists the rest.
-  ! model     nothing answers but the offline demo
+  ! model     no model account: nothing answers a turn yet
               next: notre setup (adopt a login) or notre accounts adopt
   ! secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
-              next: Make the keyring usable so keys stop living in a plain file: Unlock the login keychain: `security unlock-keychain ~/Library/Keychains/login.keychain-db`..
-✓ 10 checks ok · --json has the detail
+              next: Make the keyring usable so keys stop living in a plain file: Install `secret-tool`: `sudo apt install libsecret-tools` (Debian/Ubuntu) or `sudo dnf install libsecret` (Fedora), then retry..
+✓ 15 checks ok · --json has the detail

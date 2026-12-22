@@ -20,8 +20,9 @@ const scratch = Effect.gen(function* () {
     return ran.stdout.trim()
   })
   const work = path.join(directory, 'work')
-  const push = Effect.fn('scratch push')(function* (text: string) {
-    yield* fs.writeFileString(path.join(work, 'code.ts'), text)
+  const push = Effect.fn('scratch push')(function* (text: string, file = 'code.ts') {
+    yield* fs.makeDirectory(path.dirname(path.join(work, file)), { recursive: true })
+    yield* fs.writeFileString(path.join(work, file), text)
     yield* run('git', ['-C', work, 'add', '-A'])
     yield* run('git', ['-C', work, '-c', 'user.name=Scratch', '-c', 'user.email=scratch@example.invalid', 'commit', '-q', '-m', text.trim()])
     yield* run('git', ['-C', work, 'push', '-q', 'origin', 'HEAD:refs/heads/main'])
@@ -95,6 +96,25 @@ describe('the consumer checkout', () => {
         const third = yield* t.push('v3\n')
         assert.deepStrictEqual(yield* self.moveTo({ from: local, to: third }), Option.some(`${local.slice(0, 12)} is not on main: left as it is`))
         assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), local)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+  it.live(
+    'reads main as ahead only when it changed a file the consumer runs',
+    () =>
+      Effect.gen(function* () {
+        const t = yield* scratch
+        yield* t.push(`console.log('code.ts')\n`, 'tooling/land-queue/consumer-runs.ts')
+        const checkout = t.path.join(t.directory, 'plain')
+        yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
+        const from = yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD'])
+        const self = makeConsumerCheckout({ checkout })
+
+        yield* t.push('unrelated\n', 'apps/tui/other.ts')
+        assert.deepStrictEqual(yield* self.behind, Option.none())
+
+        const runs = yield* t.push('v2\n')
+        assert.deepStrictEqual(yield* self.behind, Option.some({ from, to: runs }))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

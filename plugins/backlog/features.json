@@ -76,7 +76,7 @@
         {
           "kind": "unit",
           "file": "plugins/backlog/test/backlog.test.ts",
-          "test": "with reviewMode off the run completes; reconcile moves the item to review, never to done"
+          "test": "with reviewMode off the run completes; the item is put in review flagged and unclaimed, never done"
         },
         {
           "kind": "unit",

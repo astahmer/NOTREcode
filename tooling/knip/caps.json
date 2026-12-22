@@ -11,8 +11,6 @@
   "plugins/ai-accounts exports": 35,
   "plugins/docklayout exports": 6,
   "plugins/docklayout types": 5,
-  "plugins/models exports": 28,
-  "plugins/models types": 12,
-  "plugins/observability exports": 1,
-  "plugins/observability types": 3
+  "plugins/models exports": 27,
+  "plugins/models types": 12
 }

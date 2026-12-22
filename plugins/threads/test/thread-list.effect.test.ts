@@ -1708,7 +1708,21 @@ describe('the thread list empty drafts', () => {
       // Idle and Done both sit under Earlier: the row stays, its glyph reads done.
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'quiet'))).toExist()
       s.expect(glyph).toHaveAttribute('data-state', 'done')
-      s.subscription(Subscription.keyOf('facts', ['quiet', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
+      s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
+    }),
+  )
+
+  // Live :7340 2026-12-21: one row aging read the facts of all 129 drawn rows again, in calls of 100 and 29.
+  it.effect('scene: a row that ages past the settle delay reads its own facts again, not the rows that did not age', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('quiet', 6_000), thread('fresh', 11_000)])
+      s.subscription(Subscription.keyOf('facts', ['fresh,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false), fact('fresh', false)] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 2 } }) }),
+      )
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 12_000 }))
+      s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
     }),
   )
 
@@ -2176,7 +2190,7 @@ describe('the thread list rows', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
       s.subscription('thread-pin-marks', ThreadListMessage.RemotePinned({ threadId: 'a', pinned: true }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
-      s.subscription(Subscription.keyOf('facts', ['a', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
     }),
   )

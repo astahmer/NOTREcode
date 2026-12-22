@@ -317,6 +317,47 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'threads.titles',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'threads',
+          lines: ['{ref}\t{id}\t{updatedAt|time}\t{title}'],
+          empty: 'no thread matched.',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.archiveMessages',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{threads} threads · {messages} messages · {bytes} bytes → segments {segmentBytes} bytes'] },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.adopt',
+    reason: 'hosting seam: a server move takes an exported thread over keeping its ids; threads.import is the user-facing copy',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.countsWatch',
+    reason: 'subscription: the thread list and sidebar follow the counts live; threads.counts is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.countsChanges',
+    reason: 'subscription: internal to threads.countsWatch, which merges the changes that move the counts',
+  },
+
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
 
   {
@@ -324,6 +365,12 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'threads.placementFacts',
     reason:
       'Internal to `threads.counts`: every unarchived thread’s placement facts in one read per plugin; threads.counts and threads.facts are the exposed reads',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.many',
+    reason: 'Internal to the thread list: the Active section reads the named threads it holds none of in one call; threads.get is the exposed read',
   },
 
   {

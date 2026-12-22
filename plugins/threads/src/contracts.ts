@@ -332,6 +332,22 @@ export const threadsTitles = defineOperation({
   error: ReadError,
 })
 
+export const threadsMany = defineOperation({
+  id: 'threads.many',
+  kind: 'query',
+  exposure: ['default', 'guest'],
+  description:
+    'Read several threads by id in one call, as `threads.get` reads one: what a list reads for the threads it names but holds none of. `missing` names the ids no thread answers.',
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The ids to read, at most 100.' }),
+  }),
+  output: Schema.Struct({
+    threads: Schema.Array(Thread),
+    missing: Schema.Array(Schema.String),
+  }),
+  error: ReadError,
+})
+
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
@@ -1008,6 +1024,7 @@ export const operations = [
   threadsCreate,
   threadsGet,
   threadsTitles,
+  threadsMany,
   threadsList,
   threadsSearch,
   threadsWatch,

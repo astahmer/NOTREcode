@@ -18,6 +18,7 @@
     "@notrecode/skills": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "effect": "catalog:"
   }
 }

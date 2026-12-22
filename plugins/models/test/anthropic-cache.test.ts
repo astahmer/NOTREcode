@@ -16,7 +16,7 @@ const answer = [
       id: 'msg_1',
       type: 'message',
       role: 'assistant',
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-5-6',
       content: [],
       stop_reason: null,
       stop_sequence: null,
@@ -129,7 +129,7 @@ const messagesServer = Effect.gen(function* () {
 })
 
 const conversation = {
-  ...ask('anthropic/claude-sonnet-4-5', 'first'),
+  ...ask('anthropic/claude-sonnet-5-6', 'first'),
   system: 'frozen prefix',
   messages: [
     { role: 'user' as const, content: 'first' },
@@ -181,8 +181,8 @@ describe('Anthropic prompt caching over HTTP', () => {
       assert(finish?._tag === 'Finish')
       assert.strictEqual(finish.usage.inputTokens, 1_000)
       assert.strictEqual(finish.usage.cachedTokens, 900)
-      // 100 × $3 + 900 × $0.30 + 5 × $15 per million tokens
-      assert.strictEqual(finish.costMicros, 300 + 270 + 75)
+      // 100 × $2 + 900 × $0.10 + 5 × $10 per million tokens
+      assert.strictEqual(finish.costMicros, 200 + 90 + 50)
 
       const marked = breakpointsOf(decodeBody(server.received[0]))
       assert.deepStrictEqual(marked.system, [{ type: 'ephemeral', ttl: '1h' }])
@@ -202,12 +202,12 @@ describe('Anthropic prompt caching over HTTP', () => {
         accounts: [{ id: 'work', provider: 'anthropic', apiKey: 'secret:ANTHROPIC_TEST_KEY', baseUrl: server.baseUrl }],
       }).pipe(Effect.provide(Logger.layer([logger])))
       yield* collect(kernel, {
-        ...ask('anthropic/claude-sonnet-4-5', 'second'),
+        ...ask('anthropic/claude-sonnet-5-6', 'second'),
         system: 'frozen prefix',
         messages: conversation.messages,
         cache: { key: 'thread-1' },
       })
-      yield* collect(kernel, { model: 'anthropic/claude-sonnet-4-5', system: 'frozen prefix', messages: longConversation, cache: { key: 'thread-1' } })
+      yield* collect(kernel, { model: 'anthropic/claude-sonnet-5-6', system: 'frozen prefix', messages: longConversation, cache: { key: 'thread-1' } })
 
       // Turn one, three messages: the system end, the message before the newest user turn, and that user turn (the last
       // message), which takes the last-message breakpoint without being paid twice.
@@ -238,10 +238,10 @@ describe('Anthropic prompt caching over HTTP', () => {
         { role: 'assistant' as const, content: [{ _tag: 'Text' as const, text: 'ok' }] },
         { role: 'user' as const, content: 'fifth' },
       ]
-      yield* collect(kernel, { model: 'anthropic/claude-sonnet-4-5', system: 'frozen prefix', messages: extra, cache: { key: 'thread-1' } })
+      yield* collect(kernel, { model: 'anthropic/claude-sonnet-5-6', system: 'frozen prefix', messages: extra, cache: { key: 'thread-1' } })
       assert.strictEqual(spentOf(decodeBody(server.received[2])), 3)
       assert.deepStrictEqual(markedIndexes(decodeBody(server.received[2])), [7, 8])
-      yield* collect(kernel, { model: 'anthropic/claude-sonnet-4-5', system: 'frozen prefix', messages: extra, cache: { key: 'thread-1' } })
+      yield* collect(kernel, { model: 'anthropic/claude-sonnet-5-6', system: 'frozen prefix', messages: extra, cache: { key: 'thread-1' } })
       assert.deepStrictEqual(yield* Ref.get(logs), [])
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ANTHROPIC_TEST_KEY: 'sk-ant-test' })))),
   )
@@ -272,8 +272,8 @@ describe('Anthropic prompt caching over HTTP', () => {
       assert.strictEqual(finish.usage.cachedTokens, 200)
       // Every prompt token, written ones included.
       assert.strictEqual(finish.usage.inputTokens, 1_000)
-      // 100 uncached × $3 + 200 read × $0.30 + 700 written × $3.75 + 5 out × $15 per million tokens
-      assert.strictEqual(finish.costMicros, 300 + 60 + 2_625 + 75)
+      // 100 uncached × $2 + 200 read × $0.10 + 700 written × $2.50 + 5 out × $10 per million tokens
+      assert.strictEqual(finish.costMicros, 200 + 20 + 1_750 + 50)
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ANTHROPIC_TEST_KEY: 'sk-ant-test' })))),
   )
 })
@@ -285,8 +285,8 @@ describe('OpenAI prompt caching over HTTP', () => {
       const kernel = yield* modelsKernel([openAiProvider()], {
         accounts: [{ id: 'work', provider: 'openai', apiKey: 'secret:OPENAI_TEST_KEY', baseUrl: server.baseUrl }],
       })
-      yield* collect(kernel, { model: 'openai/gpt-5', system: 'frozen prefix', messages: conversation.messages, cache: { ttl: '1h', key: 'thread-1' } })
-      yield* collect(kernel, { model: 'openai/gpt-5', system: 'frozen prefix', messages: conversation.messages, cache: { key: 'thread-1' } })
+      yield* collect(kernel, { model: 'openai/gpt-5.5', system: 'frozen prefix', messages: conversation.messages, cache: { ttl: '1h', key: 'thread-1' } })
+      yield* collect(kernel, { model: 'openai/gpt-5.5', system: 'frozen prefix', messages: conversation.messages, cache: { key: 'thread-1' } })
       assert.deepInclude(server.received[0], { prompt_cache_key: 'thread-1', prompt_cache_retention: '24h' })
       assert.deepInclude(server.received[1], { prompt_cache_key: 'thread-1' })
       assert.notProperty(server.received[1] ?? {}, 'prompt_cache_retention', 'a request with no TTL keeps the automatic lifetime')

@@ -33,12 +33,12 @@ root was not stored.
 
 `notre runs inspect <run>` is the one-shot join: the run journal timeline, every trace that touched the run as span
 trees, the guard verdicts recorded under those traces' correlation ids, and the run thread's usage. Start there when
-the slow or failed unit is a run. Recorded output: [runs-inspect.txt](../../../plugins/observability/artifacts/runs-inspect.txt).
+the slow or failed unit is a run. Recorded output: [runs-inspect.txt](../../../plugins/tracing/artifacts/runs-inspect.txt).
 
 ## 2. Read the span tree
 
 `notre traces get <trace>` prints the tree depth-first with offset and duration per span and `✗` on a failed one; the
-recorded shape is in [traces-get.txt](../../../plugins/observability/artifacts/traces-get.txt). Read it top-down:
+recorded shape is in [traces-get.txt](../../../plugins/tracing/artifacts/traces-get.txt). Read it top-down:
 
 1. The **deepest long span** owns the time. `op runs.body` → `run activity` → `op models.invoke` → `model call` →
    `LanguageModel.streamText` means the provider call, not the run driver; fix the layer the span names.

@@ -31,6 +31,7 @@ import {
   memoryDismiss,
   memoryForget,
   memoryHistory,
+  memoryImport,
   memoryList,
   memoryNote,
   memoryPin,
@@ -41,6 +42,7 @@ import {
   memoryUnarchive,
   operations,
 } from './contracts.ts'
+import { DshImport } from './import-dsh.ts'
 import { Purify } from './purify.ts'
 import { Review } from './review.ts'
 import { redactText } from '@notrecode/runtime-contracts/text'
@@ -59,6 +61,20 @@ const defaultDigestBytes = 1_200
 
 /** Who called: the participant id proposals record, or `unknown` when the invocation carries none. */
 const actorOf = (invocation: Invocation): string => (invocation.participant.id.length > 0 ? invocation.participant.id : 'unknown')
+
+/**
+ * Admitting rows or applying a proposal is a person's decision (MH3): a human participant passes, any other principal
+ * is refused with the contract's typed gate error and a recovery hint.
+ */
+const requirePerson = Effect.fn('memory person gate')(function* (
+  invocation: Invocation,
+  refusal: (principal: { readonly id: string; readonly kind: string }) => { readonly message: string; readonly hint: string },
+) {
+  const principal = principalOf(invocation.participant)
+  if (principal.kind === 'human') return
+
+  return yield* Effect.fail(new MemoryApplyRefused(refusal(principal)))
+})
 
 /** Candidate depth: score recency and kind boosts over more rows than the caller asked for, never fewer than 50. */
 const candidateLimit = (limit: number): number => Math.max(50, limit * 5)
@@ -541,6 +557,85 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             }),
         }),
 
+        contribute(memoryImport).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              yield* requirePerson(invocation, principal => ({
+                message: `${principal.kind} ${principal.id} may not import memory notes: only a person imports notes`,
+                hint: 'Ask the person to run `notre memory import --source dsh --projects <json mapping>`.',
+              }))
+              const path = input.path ?? (yield* DshImport.defaultPath)
+              const rows = yield* DshImport.readNotes({ path })
+              const mapped = DshImport.mapped({ rows, projects: input.projects, redactLiterals })
+              const known = new Map((yield* store.importedNotes(input.source)).map(row => [row.sourceId, row] as const))
+              const resolved = new Map<string, string>()
+              const pending: Array<(typeof mapped.notes)[number]> = []
+              const changedUpstream: Array<{ readonly sourceId: string; readonly noteId: string }> = []
+              let skipped = mapped.skipped
+              for (const note of mapped.notes) {
+                const existing = known.get(note.sourceId)
+                if (existing === undefined) {
+                  pending.push(note)
+                  continue
+                }
+                if (existing.sourceHash === note.sourceHash) {
+                  skipped += 1
+                  resolved.set(note.sourceId, existing.noteId)
+                  continue
+                }
+                changedUpstream.push({ sourceId: note.sourceId, noteId: existing.noteId })
+              }
+              const redacted = pending.reduce((sum, note) => sum + note.redactions, 0)
+              if (input.dryRun === true) return { imported: pending.length, skipped, changedUpstream, redacted }
+
+              const planned = pending.map(note => ({ note, id: WallClock.randomId() }))
+              for (const entry of planned) resolved.set(entry.note.sourceId, entry.id)
+              const actor = actorOf(invocation)
+              const now = yield* Clock.currentTimeMillis
+              yield* Effect.forEach(
+                planned,
+                entry =>
+                  store.insertNote({
+                    note: {
+                      id: entry.id,
+                      scope: entry.note.scope,
+                      kind: entry.note.kind,
+                      text: entry.note.text,
+                      tags: [],
+                      project: entry.note.project,
+                      thread: null,
+                      redactions: entry.note.redactions,
+                      createdAt: entry.note.createdAt,
+                    },
+                    replaces: [],
+                    actor,
+                    historyAction: 'import',
+                    imported: {
+                      source: input.source,
+                      sourceId: entry.note.sourceId,
+                      sourceHash: entry.note.sourceHash,
+                      importedAt: now,
+                    },
+                  }),
+                { discard: true },
+              )
+              const written = new Set(planned.map(entry => entry.note.sourceId))
+              const links = mapped.notes.flatMap(note => {
+                if (note.supersededBySourceId === undefined) return []
+                if (!written.has(note.sourceId) && !written.has(note.supersededBySourceId)) return []
+                const replacedId = resolved.get(note.sourceId)
+                const byId = resolved.get(note.supersededBySourceId)
+                return replacedId === undefined || byId === undefined || replacedId === byId ? [] : [{ replacedId, byId }]
+              })
+              yield* Effect.forEach(links, link => store.linkSuperseded({ ...link, actor, at: now }), { discard: true })
+
+              return { imported: pending.length, skipped, changedUpstream, redacted }
+            }),
+        }),
+
         contribute(memoryProposals).impl({
           name: 'sqlite',
           strength: 'default',
@@ -560,14 +655,10 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const picked = input.items
               if (picked === undefined && input.all !== true) return { proposal, preview: true, applied: 0, stale: 0 }
               const invocation = yield* CurrentInvocation
-              const principal = principalOf(invocation.participant)
-              if (principal.kind !== 'human')
-                return yield* Effect.fail(
-                  new MemoryApplyRefused({
-                    message: `${principal.kind} ${principal.id} may not apply a memory proposal: only a person applies one`,
-                    hint: 'Ask the person to review it in the Memory panel’s Review tab, or to run `notre memory apply <proposal> --yes`.',
-                  }),
-                )
+              yield* requirePerson(invocation, principal => ({
+                message: `${principal.kind} ${principal.id} may not apply a memory proposal: only a person applies one`,
+                hint: 'Ask the person to review it in the Memory panel’s Review tab, or to run `notre memory apply <proposal> --yes`.',
+              }))
               const now = yield* Clock.currentTimeMillis
               const actor = actorOf(invocation)
               const items = yield* Effect.forEach(proposal.items, item =>

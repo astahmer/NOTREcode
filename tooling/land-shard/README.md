@@ -17,7 +17,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `<name> <ssh-target|local> <port> <cores> <max-workers> <speed>`. Each is probed first (load, free memory):
    `workers = min(max, cores − load1, free GB / 1.5)`; under two it is skipped, and an unreachable host is skipped. The
    lander itself (`local`) always keeps two workers, because the other gates run beside its shard. When the hosts left
-   offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers.
+   offer fewer than `SHARD_MIN_CAPACITY` (8) workers, the reachable skipped ones are taken back at two workers, except a
+   host gating its own landing: it is left alone and the run goes smaller (`<host> left alone (landing, <n>w left)`).
+   With no other host at all, the run waits for that gate to end, re-probing every `SHARD_LANDING_POLL` (15) s for up to
+   `SHARD_LANDING_WAIT` (300) s, then exits 75 (a host failure, never a red).
    `SHARD_EXCLUDE=<regex>` leaves hosts out; `SHARD_RESERVE=<regex>` keeps them in reserve, used only when the others'
    capacity is under `SHARD_MIN_CAPACITY` (main-check reserves the lander, so a run with emi down and cachyos loaded still
    completes; `test/reserve-stub.sh [<shard-unit.ts>]`).
@@ -55,6 +58,9 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    each host's speed so the next plan keeps one unit. Each shard also runs with `NOTRECODE_TRACE_READS=1` (off with
    `SHARD_TRACE=0`), and the per-file read traces it ships back are merged into `reads.json`, the trace
    [test-select](../test-select/README.md#read-traces-package-consumers-and-the-fallback) answers data paths from.
+   A split whose host share, from the recorded durations at that host's workers and speed, overruns `SHARD_TIMEOUT` is
+   not started (rc 69; main-check leaves the sha for its next tick), and a share that timed out (rc 124) is retried only
+   on a host that completed its own, never again on itself.
 
 Measured on 2026-12-07 (the lander m1-perso M1 Pro, emi-fixe Ryzen 7 3800X under WSL, cachyos Ryzen 5 2600). These rows
 are the static split; the numbers of the queue are in [verification/bench/unit-speed](../../verification/bench/unit-speed/README.md):
@@ -88,6 +94,9 @@ the previous version beside it as `<script>.bak-shard`.
 |                 | batch …`with the`Budget-Raise:` trailers.                                                                              |
 | `main-check.ts` | Runs on the lander's own worktree `~/fleet/wt/_main-check` through `shard-unit.ts --record` instead of on cachyos      |
 |                 | alone; keeps the merged map and copies the merged durations to `~/fleet/test-map/results.json` for the next plan.      |
+|                 | It passes its last complete record's age (`--record-age`): under `SHARD_RECORD_FRESH_MINUTES` (60 min) no landing      |
+|                 | host joins; older or unknown, the reserve joins even while it lands. An INCOMPLETE run installs nothing and pauses     |
+|                 | new runs for `MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES` (30 min), whatever the sha; `MAIN_CHECK_IGNORE_PAUSE=1` runs now.   |
 
 The same change made a conflict in the research index, the scene index, a `*.gen.json`, a `generated/` file or a capture
 stamp count as generated in a batch (take the incoming side, regenerate once): every line regenerates

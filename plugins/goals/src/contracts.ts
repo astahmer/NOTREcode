@@ -270,7 +270,7 @@ export const goalsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Edits an open goal’s objective or round limit. Only a person may edit; an agent extends rounds with goals.extend. `revision`, when given, must be the current one (compare-and-set). Runs only when the user asked.',
+    'Edits an open goal’s objective, round limit or workstream node. A person may edit any goal; the agent of the goal’s own thread may edit it too, but only a person may change `doneWhen` or `selfHeal` (the conditions that decide its completion). `revision`, when given, must be the current one (compare-and-set). Runs only when the user asked or the goal’s round calls for it.',
   input: Schema.Struct({
     ...Target,
     objective: Schema.optionalKey(Objective),
@@ -292,7 +292,8 @@ export const goalsPause = defineOperation({
   id: 'goals.pause',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Pauses an active goal: no more rounds until goals.resume; its rounds and budget are kept. Runs only when the user asked.',
+  description:
+    'Pauses an active goal: no more rounds until goals.resume; its rounds and budget are kept. A person or the agent of the goal’s own thread may pause it. Runs only when the user asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))) }),
   output: Goal,
   error: GoalsError,
@@ -303,7 +304,7 @@ export const goalsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a paused or blocked goal (a stall, a budget refusal, an interrupted turn, a reported block) and starts the next round when no turn is running. Only a person may resume; a goal out of rounds needs goals.extend. Runs only when the user asked.',
+    'Resumes a paused or blocked goal (a stall, a budget refusal, an interrupted turn, a reported block) and starts the next round when no turn is running. A person or the agent of the goal’s own thread may resume it; a goal out of rounds needs goals.extend. Runs only when the user asked or the goal’s round calls for it.',
   input: Schema.Struct(Target),
   output: Goal,
   error: GoalsError,

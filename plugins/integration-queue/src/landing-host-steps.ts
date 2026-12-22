@@ -87,6 +87,25 @@ export class MainCheckRules {
   }
 }
 
+export class BaseStatusRules {
+  /**
+   * The static-only base-status run (`landq.sh base-status`, 2026-12-22): due when main's tip has no record; one start
+   * per tip every `retry` seconds. The run itself takes the sha's claim, so a main-check already on that sha (or an
+   * earlier start still going) makes it end at once: one writer per sha.
+   */
+  static due(input: {
+    readonly sha: string
+    readonly recorded: boolean
+    readonly last: { readonly sha: string; readonly at: number }
+    readonly now: number
+    readonly retry: number
+  }) {
+    if (input.sha === '' || input.recorded) return false
+
+    return input.last.sha !== input.sha || input.now - input.last.at >= input.retry
+  }
+}
+
 export class MainSystemRules {
   /**
    * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
@@ -596,6 +615,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             budget: config.limits.maxSelected,
             pollSeconds: config.limits.poll,
             graceSeconds: config.limits.grace,
+            verdictSeconds: config.limits.verdictGrace,
           },
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
           read: script => Effect.map(remote(lander, `bash -c ${quoted(script)}`), answer => (answer.ok ? answer.output.trim() : '')),
@@ -781,6 +801,18 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     yield* Ref.set(lastPostMerge, now)
     yield* background(`bash ${quoted(config.launcher.value)} post-merge`, 'post-merge.log')
   }).pipe(Effect.ignore)
+  /** A record for main's tip, from main-check or the static-only run; neither yet: start the static-only run. */
+  const lastBaseStatus = yield* Ref.make({ sha: '', at: 0 })
+  const baseStatusTick = Effect.gen(function* () {
+    if (Option.isNone(config.mainCheck) || Option.isNone(config.launcher)) return
+    const sha = yield* mainSha
+    const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    const recorded = names.some(name => name.startsWith(`base-status-${sha}`) && name.endsWith('.json'))
+    const now = yield* seconds
+    if (!BaseStatusRules.due({ sha, recorded, last: yield* Ref.get(lastBaseStatus), now, retry: 900 })) return
+    yield* Ref.set(lastBaseStatus, { sha, at: now })
+    yield* background(`bash ${quoted(config.launcher.value)} base-status`, 'base-status.log')
+  }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
     yield* importReds
     if (Option.isSome(config.mainCheck)) {
@@ -791,6 +823,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }
     }
     yield* systemBaseline
+    yield* baseStatusTick
     yield* postMergeTick
   })
 

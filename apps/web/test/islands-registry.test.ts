@@ -5,20 +5,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { Effect, Layer, Queue, Schema } from 'effect'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
-import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
-import { islands } from '../src/web/effect-ui/islands.ts'
-import { islandActions, panelOpenAction } from '../src/web/shell-actions.ts'
+import { panelOpenAction } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { IslandHostMessage } from '../src/web/shell/chrome-parts.ts'
-import { islandChild } from '../src/web/shell/children.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
- * The registry every web view lands in (plans/work/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
- * that mounts the view with its own params. The entries here are the example the plan asks for: a real Effect UI
- * component reading `IslandParams`, mounted twice, so two panels never share one.
+ * Panel kinds and Effect UI islands: a plugin kind is offered by `page.panel.open` from the one registry, and
+ * `mountIsland` mounts a real Effect UI component into its own element with its own params, so two panels never share
+ * one.
  */
 const FakeMessage = UiSchema.TaggedEnum({ Loaded: { threadId: Schema.String } })
 
@@ -42,17 +39,6 @@ const FakeIsland = Html.component({ name: 'FakeIsland', model: Schema.Struct({ t
   })
   .pipe(Component.provide([ReadParams.layer]))
 
-const entry = (id: string, label: string, place: IslandEntry['place'], onLoad: () => void = () => undefined): IslandEntry => ({
-  id,
-  label,
-  icon: '',
-  place,
-  load: () => {
-    onLoad()
-    return Promise.resolve({ component: FakeIsland, events: IslandEvents })
-  },
-})
-
 const everything = {
   query: '',
   threadId: 't1',
@@ -75,41 +61,7 @@ const withThread = (threadId: string) => {
   return { ...shell, currentPanel: 'p1', threads: { p1: { ...panel, threadView: { ...panel.threadView, threadId } } } }
 }
 
-describe('islands registry', () => {
-  it('gives each island one palette row, whose panel row opens that kind', () => {
-    const [panelRow] = islandActions([entry('fake-panel', 'Fake panel', 'panel')])
-    assert.isDefined(panelRow)
-    if (panelRow === undefined) return
-    assert.deepStrictEqual(
-      panelRow.palette(everything).map(row => row.label),
-      ['Open Fake panel'],
-    )
-    assert.deepStrictEqual(panelRow.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'fake-panel', params: {} }) }),
-    ])
-  })
-
-  it('opens a Settings section island on its own tab', () => {
-    const [settingsRow] = islandActions([entry('fake-settings', 'Fake settings', 'settings')])
-    assert.isDefined(settingsRow)
-    if (settingsRow === undefined) return
-    assert.deepStrictEqual(
-      settingsRow.palette(everything).map(row => row.label),
-      ['Settings: Fake settings'],
-    )
-    assert.deepStrictEqual(settingsRow.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
-      ShellMessage.OpenedSettings(),
-      ShellMessage.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
-    ])
-  })
-
-  it('lists only views the core answers: a plugin’s view is its plugin’s own panel kind or Settings section', () => {
-    assert.deepStrictEqual(
-      islands.map(each => each.id),
-      [],
-    )
-  })
-
+describe('panel kinds', () => {
   it('opens a plugin’s per-thread panel kind on the focused thread, as a built-in island did', () => {
     // Approval mode is tools-core's panel now (audit finding 3): the generic opener reads its `params` and fills the
     // focused thread, so two threads' panels never share one mode control.
@@ -140,18 +92,9 @@ describe('islands registry', () => {
       remove()
     }
   })
+})
 
-  it('loads an island’s component on its first draw, not when the shell names it', () => {
-    let loads = 0
-    const fake = entry('fake-panel', 'Fake panel', 'panel', () => loads++)
-    const first = islandChild(fake, { threadId: 't1' }, 'p1')
-    assert.strictEqual(loads, 0, 'naming the child loads nothing')
-    assert.strictEqual(islandChild(fake, { threadId: 't1' }, 'p1'), first, 'one child per entry, params and panel, kept between draws')
-    assert.notStrictEqual(islandChild(fake, { threadId: 't2' }, 'p1'), first, 'another thread is another child')
-    // Each panel reads its own `IslandInstance`, so its `PanelUrl` state is its own (rule 7).
-    assert.notStrictEqual(islandChild(fake, { threadId: 't1' }, 'p2'), first, 'another panel is another child')
-  })
-
+describe('islands', () => {
   it.effect('mounts two panels of one view into their own elements, each reading its own params', () =>
     Effect.scoped(
       Effect.gen(function* () {

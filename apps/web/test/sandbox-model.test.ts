@@ -26,56 +26,35 @@ const listedOf = (index: ReadonlyArray<SceneIndexEntry>): ReadonlyArray<ListedPl
 
 describe('the viewer lists every declared scene', () => {
   it.layer(NodeServices.layer)(it => {
-    it.effect('groups the Health declaration into its ten scenes (the meter line’s among them), in declaration order, named for their plugin', () =>
+    it.effect('groups the Health declaration into its six scenes, in declaration order, named for their plugin', () =>
       Effect.gen(function* () {
         const index = yield* sandboxIndex()
         const listed = listedOf(index)
         const health = listed.find(plugin => plugin.plugin === 'health')
-        assert.isDefined(health, 'health declares scenes in plugins/observability/ui/scenes.ts')
+        assert.isDefined(health, 'health declares scenes in plugins/health/ui/scenes.ts')
         assert.deepStrictEqual(
           health.scenes.map(scene => scene.id),
-          [
-            'health-empty',
-            'health-loading',
-            'health-error',
-            'health-populated',
-            'health-populated-doctor',
-            'health-phone',
-            // The meter line under the composer and its two popovers (owner round 38).
-            'health-meter-populated',
-            'health-meter-stats',
-            'health-meter-tokens',
-            'health-meter-phone',
-          ],
+          ['health-empty', 'health-loading', 'health-error', 'health-populated', 'health-populated-doctor', 'health-phone'],
         )
         assert.deepStrictEqual(
           health.scenes.map(scene => `${scene.state} ${scene.viewport}`),
-          [
-            'empty desktop',
-            'loading desktop',
-            'error desktop',
-            'populated desktop',
-            'populated desktop',
-            'phone phone',
-            'populated desktop',
-            'populated desktop',
-            'populated desktop',
-            'phone phone',
-          ],
+          ['empty desktop', 'loading desktop', 'error desktop', 'populated desktop', 'populated desktop', 'phone phone'],
         )
         // Every id one declaration declares, sorted: the same read a capture runner and a feature reference make.
         assert.deepStrictEqual(Scenes.ids(index.filter(entry => entry.scenes.plugin === 'health')), [
           'health-empty',
           'health-error',
           'health-loading',
-          'health-meter-phone',
-          'health-meter-populated',
-          'health-meter-stats',
-          'health-meter-tokens',
           'health-phone',
           'health-populated',
           'health-populated-doctor',
         ])
+        const usage = listed.find(plugin => plugin.plugin === 'usage')
+        assert.isDefined(usage, 'the meter line declares scenes in plugins/usage/ui/scenes.ts')
+        assert.deepStrictEqual(
+          usage.scenes.map(scene => scene.id),
+          ['usage-empty', 'usage-loading', 'usage-error', 'usage-meter-populated', 'usage-meter-stats', 'usage-meter-tokens', 'usage-meter-phone'],
+        )
       }),
     )
 

@@ -65,10 +65,9 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     "the tester's operation picker is a popover over a pending choice; its search is cleared when it opens or a pick closes it",
   ],
   [
-    'apps/web/src/web/views/settings-sections-component.ts',
-    'the Settings list island draws the query `settings-sections.ts` keeps in the URL (`settingsQ`) as props, not as its own state',
+    'plugins/config/src/ui/settings-sections-component.ts',
+    "the Settings list's own filter narrows this column only (VS Code's settings filter); the page's Settings search (`configQ`) stays in the URL",
   ],
-  ['apps/web/src/web/views/settings-sections-facts.ts', 'these are facts derived from that model: `settings-sections.ts` is where `settingsQ` lives'],
   ['plugins/inbox/src/ui/bell.ts', "the bell's filter belongs to its drawer, a popover gone when it closes"],
   ['plugins/launcher/src/ui/launcher.ts', "Choose a view's search is a picker over a pending choice: the pick replaces the tab and the query with it"],
   ['plugins/threads/src/ui/project-picker.ts', "the project picker's query is a combobox popover over a pending folder choice"],

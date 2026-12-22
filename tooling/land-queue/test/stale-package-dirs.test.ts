@@ -67,7 +67,8 @@ const fixture = (root: string) =>
     yield* fs.writeFileString(join('apps', 'stale', 'node_modules', 'dep', 'index.js'), 'module.exports = 1\n')
     yield* fs.makeDirectory(join('packages', 'gone', 'node_modules', 'dep'), { recursive: true })
     yield* fs.writeFileString(join('packages', 'gone', 'node_modules', 'dep', 'index.js'), 'module.exports = 1\n')
-    yield* fs.writeFileString(join('.gitignore'), 'node_modules\n')
+    // The lander's own config and folders sit in the fixture root: ignored, so the checkout's `git clean` keeps them.
+    yield* fs.writeFileString(join('.gitignore'), 'node_modules\nlander.conf\nLANDER_*\n')
     yield* mustRun('git', ['init', '-q'], { cwd: root })
     yield* mustRun('git', ['add', '-f', '.gitignore', 'apps/live'], { cwd: root })
     yield* mustRun('git', ['-c', 'user.email=land@test', '-c', 'user.name=lander', 'commit', '-qm', 'fixture'], { cwd: root })
@@ -96,7 +97,7 @@ const fixture = (root: string) =>
 const landerDrops = (input: { readonly config: string; readonly worktree: string; readonly land: string }) =>
   run('bash', [
     '-c',
-    'cd "$2" || exit 1; LANDER_CONFIG=$1 LAND_W=$2 LAND_SOURCE_ONLY=1 . "$3"; drop_stale_package_dirs',
+    'cd "$2" || exit 1; LANDER_CONFIG=$1 LAND_W=$2 LAND_SOURCE_ONLY=1 . "$3"; clean_checkout',
     'land',
     input.config,
     input.worktree,

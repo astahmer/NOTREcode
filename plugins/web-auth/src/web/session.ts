@@ -4,6 +4,7 @@ import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
 import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'
+import { passkeysOffered, recoverWithPasskey as recoverPasskey, savePasskey } from './passkey-ceremony.ts'
 import { disabledPluginServing, ServingPlugin } from './plugin-off.ts'
 import type { SessionProblem } from './session-watch.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -309,6 +310,13 @@ const resume = () => keptFrom('/web/resume')
 /** A sign-in with no link for a tailnet login the owner listed: the server checks that tailscaled carried the request. */
 const tailnet = () => keptFrom('/web/tailnet')
 
+/** Signs this phone back in with the passkey it saved: the session is kept like a redeemed link. */
+const recoverWithPasskey = () =>
+  recoverPasskey().pipe(
+    Effect.map(keptOf),
+    Effect.tap(session => Effect.sync(() => save(session))),
+  )
+
 /**
  * The page's credential when this server signs nobody in (`web-auth` off on loopback): `GET /web/local` answers it to the
  * page's own origin only. Any other answer (a server that signs people in, an older one) is `None`, and the page signs in
@@ -457,6 +465,9 @@ export class LoginSession {
   static readonly signIn = signIn
   static readonly resume = resume
   static readonly tailnet = tailnet
+  static readonly savePasskey = savePasskey
+  static readonly recoverWithPasskey = recoverWithPasskey
+  static readonly passkeysOffered = passkeysOffered
   static readonly probe = probe
   static readonly check = check
   static readonly strictNext = strictNext

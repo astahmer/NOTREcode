@@ -1,7 +1,7 @@
 /**
  * What a served build says about its code, so a page built from an older one can tell how far behind it is
- * (`web/build-skew.ts`): each view a table loads (`effect-ui/island-loaders.ts` for the built-in islands,
- * `plugin-islands.gen.ts` for the plugins'), by its own chunk, and the shell: every other chunk, the entry's and the
+ * (`web/build-skew.ts`): each view a table loads (`plugin-islands.gen.ts` for the plugins'), by its own chunk, and the
+ * shell: every other chunk, the entry's and the
  * ones only views share alike. A shared chunk is a module two views may both hold: swapping one view onto a new copy of
  * it while the other keeps the old one would run two copies of one module side by side, so a change there is a shell
  * change, and the page asks for a reload instead of swapping.
@@ -23,8 +23,8 @@ export interface ManifestChunk {
 
 /** One view table chunk and what it maps each key to: the chunk file its `import()` names. */
 export interface ViewTable {
-  /** `island` or `plugin`: the key prefix in the manifest. */
-  readonly kind: 'island' | 'plugin'
+  /** `plugin`: the key prefix in the manifest. */
+  readonly kind: 'plugin'
   readonly fileName: string
   readonly views: ReadonlyArray<{ readonly key: string; readonly fileName: string }>
 }
@@ -35,7 +35,7 @@ interface ViewManifest {
   readonly shell: string
   /** The one atomic stylesheet; a view swap brings the new one in when it changed. */
   readonly stylesheet: string | null
-  /** `island:<id>` / `plugin:<module>` → that view's own chunk, whose content-hashed name moves when it changes. */
+  /** `plugin:<module>` → that view's own chunk, whose content-hashed name moves when it changes. */
   readonly views: Readonly<Record<string, string>>
 }
 

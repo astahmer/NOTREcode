@@ -222,6 +222,7 @@ describe('leftovers', () => {
         'Tool:leftovers.land',
         'Tool:leftovers.abandon',
         'Tool:leftovers.rescue',
+        'Tool:leftovers.declare',
         'Internal:leftovers.scan',
         'Internal:leftovers.reap',
         'Internal:leftovers.detail',
@@ -230,6 +231,8 @@ describe('leftovers', () => {
         'Internal:leftovers.own',
         'Internal:leftovers.disown',
         'Internal:leftovers.ownerGone',
+        'Internal:leftovers.releaseCheck',
+        'Internal:leftovers.release',
       ])
       const remove = (yield* kernel.invoke(toolsExposed, {})).find(entry => entry._tag === 'Tool' && entry.operation === 'leftovers.remove')
       assert.deepInclude(remove, { destructive: true })

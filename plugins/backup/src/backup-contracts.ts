@@ -155,7 +155,11 @@ export const installationRecentBackup = defineOperation({
   exposure: ['admin'],
   description:
     'The newest backup archive in <home>/backups when its checksums verify and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the user asked or such a pass needs it.',
-  input: Schema.Struct({ maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })) }),
+  input: Schema.Struct({
+    maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })).annotate({
+      description: 'Reuse a verified backup younger than this many hours; otherwise take and verify a new one (1 to 720).',
+    }),
+  }),
   output: Schema.Struct({ archive: Schema.String, createdAt: Schema.Int, taken: Schema.Boolean }),
   error: BackupError,
 })

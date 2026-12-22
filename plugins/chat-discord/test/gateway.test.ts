@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Fiber, Queue, Redacted } from 'effect'
+import { TestClock } from 'effect/testing'
 import { DiscordGateway, type DiscordMessage, mirrorIntents } from '../src/gateway.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 
@@ -21,7 +22,9 @@ const session = Effect.gen(function* () {
 })
 
 describe('discord gateway session', () => {
-  it.live('identifies with the token and exactly the mirror intents, then heartbeats with the last sequence', () =>
+  // The beat rides Discord's interval: on the test clock it fires when the test says so, never a millisecond early under
+  // load (a beat read before READY carried `d: null`).
+  it.effect('identifies with the token and exactly the mirror intents, then heartbeats with the last sequence', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { gateway, ready } = yield* session
@@ -32,6 +35,7 @@ describe('discord gateway session', () => {
         assert.strictEqual(mirrorIntents, 1 + 512 + 32_768, 'guilds, guild messages and message content, nothing more')
         yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' } } })
         assert.strictEqual(yield* Queue.take(ready), 'notrebot')
+        yield* TestClock.adjust('5 millis')
         const beat = yield* gateway.next
         assert.deepStrictEqual(beat, { op: 1, d: 1 })
       }),

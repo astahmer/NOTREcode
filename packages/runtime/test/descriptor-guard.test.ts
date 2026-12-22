@@ -1,6 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type FinishedSpan, exportingTracer } from '@notrecode/observability'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type DescriptorGuard, type DescriptorGuardOptions, Descriptors, DescriptorsExhausted } from '../src/descriptor-guard.ts'
@@ -83,8 +82,14 @@ describe('descriptorGuard', () => {
   )
 
   it.effect('the wait shows as a "descriptors wait" span carrying the free count and the margin', () => {
-    const spans: Array<FinishedSpan> = []
-    const tracer = exportingTracer({ export: span => void spans.push(span) })
+    const spans: Array<Tracer.NativeSpan> = []
+    const tracer = Tracer.make({
+      span: options => {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+        return span
+      },
+    })
     return Effect.gen(function* () {
       const host = yield* fakeHost(2)
       const guard = yield* guardOf(host, { margin: 64, perSpawn: 8 })

@@ -63,6 +63,7 @@ const review = (threadId: string, over: Partial<Review> = {}): Review => ({
 
 const part = (name: string) => Locator.attr('data-review-part', name)
 const action = (name: string) => Locator.attr('data-review-action', name)
+const card = (id: string) => Locator.attr('data-review-card', id)
 
 const DecideArgs = Schema.Struct({ reviewId: Schema.String, decision: Schema.String, text: Schema.String })
 const CommentArgs = Schema.Struct({
@@ -93,11 +94,72 @@ describe('the review card', () => {
     }),
   )
 
+  it.effect('hides a stored review with no changed files', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t1', { changes: { source: 'none', truncated: false, files: [] } })
+      s.expect(card('none')).toHaveAttribute('hidden', '')
+    }),
+  )
+
+  it.effect('is one collapsed row by default; expanded, its answer is Markdown with folded commands and diff', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t1', { summary: '## Notes\n\nAdded **the** helper.\n\n- one\n- two' })
+      s.expect(card('review-t1')).toHaveAttribute('data-expanded', 'false')
+      s.expect(part('title')).toHaveText('Review · builder')
+      s.expect(part('status')).toHaveText('waiting for you')
+      s.expect(part('stats')).toHaveText('1 file · +1 −0')
+      s.expect(action('accept')).toExist()
+      s.expect(action('reject')).toExist()
+      s.expect(part('toggle')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(part('summary')).toBeAbsent()
+      s.expect(part('commands-toggle')).toBeAbsent()
+      s.expect(part('diff-toggle')).toBeAbsent()
+      s.expect(part('changes')).toBeAbsent()
+
+      s.click(part('toggle'))
+      s.expect(card('review-t1')).toHaveAttribute('data-expanded', 'true')
+      s.expect(part('toggle')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(part('summary')).toExist()
+      s.expect(Locator.attr('data-markdown-heading', '2')).toHaveText('Notes')
+      s.expect(part('commands-toggle')).toHaveText('1 command · 1 test')
+      s.expect(part('commands')).toBeAbsent()
+      s.click(part('commands-toggle'))
+      s.expect(part('commands')).toExist()
+      s.expect(Locator.inside(part('commands'), Locator.tag('code'))).toHaveText('pnpm test')
+      s.expect(part('diff-toggle')).toHaveText('Diff · 1 file · +1 −0')
+      s.expect(part('diff')).toBeAbsent()
+      s.click(part('diff-toggle'))
+      s.expect(part('diff')).toExist()
+      s.expect(Locator.attr('data-line', 'src/add.ts:2')).toHaveAttribute('data-kind', 'add')
+      s.expect(part('changes')).toExist()
+      s.expect(action('changes')).toHaveAttribute('disabled', '')
+    }),
+  )
+
+  it.effect('a decided review is the same collapsed row without buttons', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t1', { status: 'accepted', decidedBy: 'ana', decidedAt: 1 })
+      s.expect(card('review-t1')).toHaveAttribute('data-expanded', 'false')
+      s.expect(part('decided')).toHaveText('accepted by ana')
+      s.expect(action('accept')).toBeAbsent()
+      s.expect(action('reject')).toBeAbsent()
+      s.click(part('toggle'))
+      s.expect(part('changes')).toBeAbsent()
+      s.expect(action('changes')).toBeAbsent()
+      s.expect(part('summary')).toExist()
+      s.expect(part('diff-toggle')).toExist()
+    }),
+  )
+
   it.effect('the diff, the commands and the decision buttons; Accept calls reviews.accept once', () =>
     Effect.gen(function* () {
       const s = yield* opened('t1')
       s.expect(part('title')).toHaveText('Review · builder')
       s.expect(part('status')).toHaveText('waiting for you')
+      s.click(part('toggle'))
+      s.click(part('commands-toggle'))
+      s.expect(Locator.inside(part('commands'), Locator.tag('code'))).toHaveText('pnpm test')
+      s.click(part('diff-toggle'))
       s.expect(Locator.attr('data-line', 'src/add.ts:2')).toHaveAttribute('data-kind', 'add')
       s.expect(action('changes')).toHaveAttribute('disabled', '')
       s.click(action('accept'))
@@ -109,12 +171,15 @@ describe('the review card', () => {
       s.resolve(DecideReview, ReviewCardMessage.Answered({ review: review('t1', { status: 'accepted', decidedBy: 'ana', decidedAt: 1 }) }))
       s.expect(part('decided')).toHaveText('accepted by ana')
       s.expect(action('accept')).toBeAbsent()
+      s.expect(action('reject')).toBeAbsent()
     }),
   )
 
   it.effect('a line number opens a comment; Add comment sends the typed text on that line', () =>
     Effect.gen(function* () {
       const s = yield* opened('t1')
+      s.click(part('toggle'))
+      s.click(part('diff-toggle'))
       s.click(Locator.attr('aria-label', 'Comment on src/add.ts:2'))
       s.type(part('comment-draft'), 'name it')
       s.click(action('comment-add'))
@@ -142,6 +207,8 @@ describe('the review card', () => {
     Effect.gen(function* () {
       const first = yield* opened('t1')
       const second = yield* opened('t2')
+      first.click(part('toggle'))
+      second.click(part('toggle'))
       first.type(part('changes'), 'rename the helper')
       first.expect(action('changes')).toHaveAttribute('disabled', false)
       second.expect(part('changes')).toHaveValue('')

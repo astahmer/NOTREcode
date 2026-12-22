@@ -10,7 +10,7 @@ const map = `# Feature map
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
 | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |
@@ -104,13 +104,13 @@ const jjConflict = `# Feature map
 <<<<<<< conflict 1 of 1
 +++++++ tnxzlrut 82266c2f
 | threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.report\` | \`notre usage\` | none |
 %%%%%%% diff from: smwlsxrm 3b85d051 "base"
 \\\\\\\\\\\\\\        to: squuplzo f6fd6a1a
 +| lanterns | TODO | TODO | TODO | TODO |
  | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
--| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
-+| usage | \`plugins/observability\` | \`usage.report\` \`usage.record\` | \`notre usage\` | none |
+-| usage | \`plugins/usage\` | \`usage.report\` | \`notre usage\` | none |
++| usage | \`plugins/usage\` | \`usage.report\` \`usage.record\` | \`notre usage\` | none |
 >>>>>>> conflict 1 of 1 ends
 `
 
@@ -141,7 +141,7 @@ describe('feature map fix', () => {
 | ------- | ---------- | ---------- | --- | -------- |
 | goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
 | threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
 `,
     )
@@ -154,15 +154,15 @@ describe('feature map fix', () => {
 
   it('resolves a git diff3 conflict the same way, dropping the base section', () => {
     const gitConflict = map.replace(
-      '| usage | `plugins/observability` | `usage.report` | `notre usage` | none |',
+      '| usage | `plugins/usage` | `usage.report` | `notre usage` | none |',
       `<<<<<<< stack a
 | threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.report\` | \`notre usage\` | none |
 ||||||| base
 | threads | \`plugins/threads\` | \`threads.create\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
 =======
 | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 >>>>>>> stack b`,
     )
     expect(FeatureMap.fix({ text: gitConflict, operations: conflictRegistry }).text).toBe(`# Feature map
@@ -174,7 +174,7 @@ describe('feature map fix', () => {
 | goals | TODO | \`goals.create\` | TODO | TODO |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
 | threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |
@@ -195,7 +195,7 @@ describe('feature map fix', () => {
 | Feature | Defined in | Operations | CLI | Evidence |
 | ------- | ---------- | ---------- | --- | -------- |
 | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 >>>>>>> stack b
 
 ## After
@@ -211,7 +211,7 @@ describe('feature map fix', () => {
 | goals | \`plugins/goals\` | \`goals.create\` | \`notre goals\` | none |
 | lanterns | TODO | \`lanterns.light\` | TODO | TODO |
 | threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`notre threads new\` | \`apps/cli/artifacts/threads-*\` |
-| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
+| usage | \`plugins/usage\` | \`usage.record\` \`usage.report\` | \`notre usage\` | none |
 
 ## After
 | not | a | row | of | the map |

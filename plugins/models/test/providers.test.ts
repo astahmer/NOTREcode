@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore } from '@notrecode/usage/store'
+import { usagePlugin } from '@notrecode/usage'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { modelsList, modelsRecommend } from '../src/contracts.ts'

@@ -79,6 +79,27 @@ const otherRequests = {
       ],
     },
   },
+  '--fake-user-input-three': {
+    method: 'item/tool/requestUserInput',
+    params: {
+      isBlocking: true,
+      questions: [
+        {
+          id: 'q1',
+          header: 'Style',
+          question: 'Trim both ends?',
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: 'both', description: 'trim()' },
+            { label: 'start', description: 'trimStart()' },
+          ],
+        },
+        { id: 'q2', header: 'Name', question: 'What name?', isOther: true, isSecret: false, options: null },
+        { id: 'q3', header: 'Cache', question: 'Which cache?', isOther: false, isSecret: false, options: [{ label: 'Memory' }, { label: 'Disk' }] },
+      ],
+    },
+  },
   '--fake-elicitation': {
     method: 'mcpServer/elicitation/request',
     params: {

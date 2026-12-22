@@ -75,7 +75,7 @@ describe('web: which plugin a settings section is about', () => {
 
   it("the shell's own pages are about no plugin, and neither is nothing shown", () => {
     assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'general' })), '')
-    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'island:health' })), '')
+    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'plugin:health.settings' })), '')
     assert.strictEqual(SettingsGroups.shownPlugin(undefined), '')
   })
 })

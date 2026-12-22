@@ -1,5 +1,4 @@
 import { assert, describe, it } from '@effect/vitest'
-import { islands } from '../src/web/effect-ui/islands.ts'
 import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../src/web/settings-groups.ts'
 
 const section = (value: string, label: string, over: Partial<SettingsSection> = {}): SettingsSection => ({
@@ -28,7 +27,7 @@ const index: SettingsIndex = {
 const listed = [
   section('general', 'General', { plugin: 'web' }),
   section('plugins', 'Plugins'),
-  section('island:health', 'Health', { category: 'advanced' }),
+  section('plugin:health.settings', 'Health', { category: 'advanced' }),
   section('plugin:webmcp.settings', 'WebMCP', { group: 'plugins', category: 'plugins', plugin: 'webmcp', keywords: 'browser agent pair' }),
 ]
 
@@ -38,10 +37,10 @@ const none = { origin: 'all', query: '', modified: false } as const
 describe('Settings sections grouping', () => {
   it('puts the sections under their headings in a fixed order and leaves an empty heading out', () => {
     const groups = SettingsGroups.group([
-      section('island:health', 'Health', { category: 'advanced' }),
+      section('plugin:health.settings', 'Health', { category: 'advanced' }),
       section('config:x', 'X', { group: 'plugins', category: 'plugins' }),
       section('general', 'General'),
-      section('island:models', 'Models', { category: 'models' }),
+      section('plugin:models.settings', 'Models', { category: 'models' }),
       section('plugin:members', 'Members', { category: 'people' }),
     ])
     assert.deepStrictEqual(
@@ -105,17 +104,5 @@ describe('Settings sections grouping', () => {
     assert.strictEqual(SettingsGroups.labelOf('ai-accounts.enabled'), 'AI accounts enabled')
     assert.strictEqual(SettingsGroups.labelOf('mcp.serverUrl'), 'Server URL')
     assert.strictEqual(SettingsGroups.labelOf('tools.idle'), 'Idle')
-  })
-
-  it('never lets two Settings tabs differ only by a trailing s', () => {
-    // A tab is picked by reading its label: `Session` and `Sessions` would read as one tab spelled two ways, so the two
-    // labels name what each tab is about instead of the noun they share.
-    const labels = new Map<string, { id: string; label: string }>()
-    for (const entry of islands.filter(island => island.place === 'settings')) {
-      const stem = entry.label.toLowerCase().replace(/s$/u, '')
-      const taken = labels.get(stem)
-      assert.isUndefined(taken, `Settings tabs ${taken?.id} ("${taken?.label}") and ${entry.id} ("${entry.label}") differ only by a trailing s`)
-      labels.set(stem, entry)
-    }
   })
 })

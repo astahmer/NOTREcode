@@ -9,8 +9,7 @@ import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Schedule, Stream } fr
 import { draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../src/contracts.ts'
 import { draftsPlugin } from '../src/plugin.ts'
 import type { SharedPresence } from '../src/ui/composer-cursors.ts'
-import { bindWhenShared } from '../src/ui/composer-presence.ts'
-import type { SharedComposerClient } from '../src/ui/shared-composer.ts'
+import { bindWhenShared, type PresenceGateClient } from '../src/ui/composer-presence.ts'
 
 /**
  * The owner's report (multiplayer M76): "sometimes the text I type in a thread's composer is written twice since I
@@ -32,11 +31,12 @@ const database = Layer.unwrap(
 const invocationOf = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 
 /** One browser on the shared kernel; its draft feed waits for `opened` when given, as a slow network delivers it late. */
-const browserOf = (options: { readonly kernel: KernelShape; readonly id: string; readonly opened?: Deferred.Deferred<void> }): SharedComposerClient => {
+const browserOf = (options: { readonly kernel: KernelShape; readonly id: string; readonly opened?: Deferred.Deferred<void> }): PresenceGateClient => {
   const invocation = invocationOf(options.id)
   const opened = options.opened
   return {
     participant: invocation.participant,
+    generations: options.kernel.generations,
     invoke: (operation, input) => options.kernel.invoke(operation, input).pipe(withInvocation(invocation)),
     stream: (operation, input) => {
       const live = options.kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, invocation))
@@ -47,7 +47,7 @@ const browserOf = (options: { readonly kernel: KernelShape; readonly id: string;
 }
 
 /** A browser whose edits wait for `sent` before they leave, as a slow network delivers them late. */
-const slowSender = (client: SharedComposerClient, sent: Deferred.Deferred<void>): SharedComposerClient => ({
+const slowSender = (client: PresenceGateClient, sent: Deferred.Deferred<void>): PresenceGateClient => ({
   ...client,
   invoke: (operation, input) =>
     operation.id === draftsUpdate.id ? Deferred.await(sent).pipe(Effect.andThen(client.invoke(operation, input))) : client.invoke(operation, input),
@@ -57,7 +57,7 @@ const slowSender = (client: SharedComposerClient, sent: Deferred.Deferred<void>)
  * A browser whose draft feed goes quiet once `frozen` completes, its binder still mounted: a phone's tab frozen in the
  * background and then discarded, which runs no `pagehide` and no cleanup.
  */
-const freezable = (client: SharedComposerClient, frozen: Deferred.Deferred<void>): SharedComposerClient => ({
+const freezable = (client: PresenceGateClient, frozen: Deferred.Deferred<void>): PresenceGateClient => ({
   ...client,
   stream: (operation, input) => {
     const live = client.stream(operation, input)
@@ -149,7 +149,7 @@ const twoPeople: SharedPresence = {
  * The page's own update: it draws every text the binder reports back into the field, as `.value(model.draft)` does. The
  * binding owns its scope, as the composer's mount does: interrupting it is the field leaving the page.
  */
-const bind = (options: { readonly client: SharedComposerClient; readonly dom: Composer; readonly thread: string }) =>
+const bind = (options: { readonly client: PresenceGateClient; readonly dom: Composer; readonly thread: string }) =>
   Effect.forkScoped(
     Effect.scoped(
       bindWhenShared({

@@ -17,9 +17,9 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Record, Schema, Stream } from 'effect'
+import { Duration, Effect, Record, Schema, Stream } from 'effect'
 import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
-import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
+import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard, questionsWatch } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -99,6 +99,8 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   UseReply: { id: Schema.String, messageId: Schema.String },
   OpenedLink: { threadId: Schema.String, revision: Schema.String },
   Answered: { id: Schema.String },
+  /** A question of the panel's thread changed, or any question of the caller's: read the board again. */
+  Changed: {},
   /** `questions.answer` refused the row's answer: the row goes back to waiting, with why. */
   AnswerFailed: { id: Schema.String, message: Schema.String },
   /** A group's or an "Earlier" subgroup's header pressed: it folds, or opens again. */
@@ -731,6 +733,14 @@ const watchBoard = ([thread]: readonly [string]) =>
     Stream.map(board => QuestionsMessage.Watched({ board })),
   )
 
+/** Every write to a question the panel shows (answered in the inbox, the thread card or elsewhere): read the board again. */
+const watchQuestionWrites = ([thread]: readonly [string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(questionsWatch, thread === '' ? {} : { threadId: thread })))).pipe(
+    Stream.debounce(Duration.millis(100)),
+    Stream.map(() => QuestionsMessage.Changed()),
+    Stream.catch(() => Stream.empty),
+  )
+
 /** The rows a panel pinned to a thread shows: that thread's own, whatever an older read still holds. */
 const scoped = (rows: ReadonlyArray<QuestionRow>, thread: string): ReadonlyArray<QuestionRow> =>
   thread === '' ? rows : rows.filter(row => row.threadId === null || row.threadId === thread)
@@ -789,6 +799,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       return $.model.tabTitle === '' ? next : next.emit(IslandEvents.TitleChanged({ title: '' }))
     },
     Watched: ($, { board }) => $.evolve({ board }),
+    Changed: $ => $.run(LoadBoard.make({ thread: $.model.url.thread })),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
     Searched: ($, { value }) => $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value })),
     Filtered: ($, { status }) => $.evolve({ url: { ...$.model.url, status } }).run(questionsUrl.save({ ...$.model.url, status })),
@@ -835,6 +846,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
   subscriptions: $ => [
     Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
     Subscription.make('board', [$.model.url.thread] as const, watchBoard),
+    Subscription.make('questionWrites', [$.model.url.thread] as const, watchQuestionWrites),
   ],
   view: (h, model) => {
     const rows = scoped(model.board?.rows ?? [], model.url.thread)

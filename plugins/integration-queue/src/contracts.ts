@@ -1,8 +1,10 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
 import { FleetSettings } from './landing-config.ts'
+import * as Store from './landing-store-model.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 
 /**
@@ -365,7 +367,13 @@ export class LandingWriteFailed extends Schema.TaggedError<LandingWriteFailed>()
   hint: Schema.String,
 }) {}
 
-const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, LandingNotFound, LandingWriteFailed])
+/** A landing request named no source, named both, or missed a field its source needs. */
+export class LandingSourceInvalid extends Schema.TaggedError<LandingSourceInvalid>()('LandingSourceInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, LandingNotFound, LandingWriteFailed, LandingSourceInvalid])
 
 /**
  * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
@@ -386,6 +394,29 @@ export const LandingFleet = Schema.Struct({
     }),
   ),
   ...FleetSettings.fields,
+  leases: Schema.optionalKey(
+    Schema.Union([
+      Schema.Literal('local'),
+      Schema.Struct({
+        url: Schema.String.check(
+          Schema.isPattern(/^https:\/\/\S+\/queues\/[a-z0-9][a-z0-9-]{0,62}$/u, { message: 'a store queue is https://<worker>/queues/<name>' }),
+        ).annotate({ description: 'One queue on the shared store, e.g. https://notrecode-landing-store.<account>.workers.dev/queues/notrecode.' }),
+        // runtime-contracts' SecretReference, inlined: this hub is loaded by most unit test files, and importing it put
+        // secret-reference.ts past the G15 fan-in limit (1118 of 2857 unit files against 1105).
+        token: Schema.String.check(
+          Schema.isPattern(/^secret:[A-Za-z0-9_]+$/u, { message: 'expected a secret reference such as "secret:CLI_TOKEN" (letters, digits, underscores)' }),
+        ).annotate({
+          format: 'secret-ref',
+          [settingKindKey]: 'secret',
+          description: 'The store’s LANDING_STORE_TOKEN as a secret reference, resolved on each host from its secrets store.',
+          default: 'secret:LANDING_STORE_TOKEN',
+        }),
+      }),
+    ]).annotate({
+      description:
+        'Where fleet hosts take landing leases (`landing.claim`): `local` keeps them in `leases.json` beside the ledger; `{url, token}` uses the shared Cloudflare store. Absent: claims are refused and the central consumer alone lands.',
+    }),
+  ),
 })
 export type LandingFleet = typeof LandingFleet.Type
 
@@ -498,6 +529,25 @@ const EnqueueExpectedSourceCommit = Schema.optionalKey(
   }),
 )
 
+const EnqueueThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+
+/** The commit a revision source lands: exactly 12 lowercase hex characters. */
+const RevisionId12 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u))
+
+/**
+ * A fleet bookmark the landing files are named for (`refused/<bookmark>.txt`, `gate-logs/<ts>-<bookmark>`): jj's own
+ * `intake/pr-36` slashes are kept, so each slash-separated part starts with a letter or digit, which also refuses `..`
+ * and an empty part before the name reaches a path.
+ */
+const FleetBookmark = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/u),
+)
+
+/** What a landing request names: its thread workspace (`thread`) or its fleet revision (`revision`). */
+const LandingSource = Schema.Literals(['thread', 'revision'])
+
 export const integrationsEnqueue = defineOperation({
   id: 'integrations.enqueue',
   kind: 'mutation',
@@ -505,7 +555,7 @@ export const integrationsEnqueue = defineOperation({
   description:
     'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+    thread: EnqueueThread,
     description: EnqueueDescription,
     expectedSourceCommit: EnqueueExpectedSourceCommit,
   }),
@@ -636,25 +686,97 @@ export const landingEntry = defineOperation({
   error: LandingError,
 })
 
+/**
+ * One landing request, in the one public shape: `source` names what lands. A `thread` source queues that thread
+ * workspace in the integration store; a `revision` source queues commit `id` on fleet bookmark `bookmark` in the ledger
+ * `landq.sh` drains. The compatibility `{ id, bookmark }` input without `source` is the revision source, and a thread
+ * input without `source` is the thread source.
+ */
+const LandingEnqueueInput = Schema.Struct({
+  source: Schema.optionalKey(LandingSource).annotate({
+    description: 'What lands: `thread` (a thread workspace) or `revision` (commit `id` on fleet bookmark `bookmark`). Omitted, the fields name it.',
+  }),
+  thread: Schema.optionalKey(EnqueueThread).annotate({
+    description: 'Thread id, as `notre threads list` prints it. Required for a thread source, refused for a revision source.',
+  }),
+  description: EnqueueDescription,
+  expectedSourceCommit: EnqueueExpectedSourceCommit,
+  id: Schema.optionalKey(RevisionId12).annotate({
+    description: 'The commit to land, exactly 12 lowercase hex characters. Required for a revision source, refused for a thread source.',
+  }),
+  bookmark: Schema.optionalKey(FleetBookmark).annotate({
+    description: 'The fleet branch to queue a revision as, e.g. `l-r115-landq`. Required for a revision source, refused for a thread source.',
+  }),
+}).check(
+  Schema.makeFilter(input => {
+    const threadFields = input.thread !== undefined || input.description !== undefined || input.expectedSourceCommit !== undefined
+    const revisionFields = input.id !== undefined || input.bookmark !== undefined
+    const sourceOf = (): 'thread' | 'revision' | undefined => {
+      if (input.source !== undefined) return input.source
+      if (threadFields && revisionFields) return undefined
+      if (threadFields) return 'thread'
+      if (revisionFields) return 'revision'
+      return undefined
+    }
+    const kind = sourceOf()
+    if (kind === undefined) {
+      if (threadFields && revisionFields) return 'name one source: thread fields or revision fields, not both'
+      return 'name a source: thread, or a revision with id and bookmark'
+    }
+    if (kind === 'thread') {
+      if (input.thread === undefined) return 'a thread source needs thread'
+      if (revisionFields) return 'a thread source takes no id or bookmark'
+      return true
+    }
+    if (input.id === undefined) return 'a revision source needs id'
+    if (input.bookmark === undefined) return 'a revision source needs bookmark'
+    if (input.thread !== undefined) return 'a revision source takes no thread'
+    if (input.description !== undefined || input.expectedSourceCommit !== undefined) return 'a revision source takes no description or expectedSourceCommit'
+    return true
+  }),
+)
+
+/** The validated source of one landing request: a thread workspace or a fleet revision. */
+const LandingThreadRequest = Schema.Struct({
+  source: Schema.Literal('thread'),
+  thread: EnqueueThread,
+  description: EnqueueDescription,
+  expectedSourceCommit: EnqueueExpectedSourceCommit,
+})
+
+const LandingRevisionRequest = Schema.Struct({
+  source: Schema.Literal('revision'),
+  id: RevisionId12,
+  bookmark: FleetBookmark,
+})
+
+export const LandingRequest = Schema.Union([LandingThreadRequest, LandingRevisionRequest])
+export type LandingRequest = typeof LandingRequest.Type
+
+/** What `landing.enqueue` answers for either source: the thread entry it queued, or the fleet queue after a revision. */
+const LandingEnqueueOutput = Schema.Struct({
+  integration: Schema.NullOr(IntegrationEntry).annotate({
+    description: 'The integration entry a thread source queued; null for a revision source.',
+  }),
+  entries: Schema.Array(LandingQueueEntry).annotate({
+    description: 'The fleet landing queue after a revision source; empty for a thread source.',
+  }),
+  workItems: Schema.Array(Schema.String).annotate({
+    description: 'The `Work-Item` ids the lander stamps on each revision of the line that names no work; empty when none is stamped.',
+  }),
+  warning: Schema.NullOr(Schema.String).annotate({ description: 'Set when the line lands attributed to no work: what to link and how.' }),
+})
+
+const LandingEnqueueError = Schema.Union([LandingError, IntegrationSourcePinConflict, IntegrationWorkspaceUnavailable, IntegrationStorageFailure])
+
 export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
   description:
-    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it, then answers the queue as it now reads. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
-  input: Schema.Struct({
-    id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
-      description: 'The fleet branch to queue it as, e.g. `l-r115-landq`.',
-    }),
-  }),
-  output: Schema.Struct({
-    entries: Schema.Array(LandingQueueEntry),
-    workItems: Schema.Array(Schema.String).annotate({
-      description: 'The `Work-Item` ids the lander stamps on each revision of the line that names no work; empty when none is stamped.',
-    }),
-    warning: Schema.NullOr(Schema.String).annotate({ description: 'Set when the line lands attributed to no work: what to link and how.' }),
-  }),
-  error: LandingError,
+    'One landing request for a thread workspace or a fleet revision: `source: thread` (or `thread` alone) queues the thread in the integration queue, and `source: revision` (or the compatibility `{ id, bookmark }`) queues the commit `id` on fleet bookmark `bookmark` in the ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it. A thread source is idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit; `expectedSourceCommit` pins the reviewed source. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. A revision is refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
+  input: LandingEnqueueInput,
+  output: LandingEnqueueOutput,
+  error: LandingEnqueueError,
 })
 
 export const landingReorder = defineOperation({
@@ -685,17 +807,6 @@ export const landingDrop = defineOperation({
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
 })
-
-/**
- * A fleet bookmark the landing files are named for (`refused/<bookmark>.txt`, `gate-logs/<ts>-<bookmark>`): jj's own
- * `intake/pr-36` slashes are kept, so each slash-separated part starts with a letter or digit, which also refuses `..`
- * and an empty part before the name reaches a path.
- */
-const FleetBookmark = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(128),
-  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/u),
-)
 
 export const landingRequeue = defineOperation({
   id: 'landing.requeue',
@@ -792,6 +903,45 @@ export const landingWait = defineOperation({
   error: LandingError,
 })
 
+const leaseNote =
+  'A shared-store landing worker runs it (plans/work/shared-landing-store.md); refused unless the fleet setting `leases` is set. Runs only when the user or a landing worker asked.'
+
+export const landingClaim = defineOperation({
+  id: 'landing.claim',
+  kind: 'mutation',
+  description: `Claims up to \`max\` queued lines of the fleet landing queue for one host on a lease that lasts \`leaseMillis\` from the store's clock, marking them running in the ledger. With \`seqs\`, exactly the lines among them still queued, in queue order, never topped up. An expired lease's lines are queued again first. ${leaseNote}`,
+  input: Store.ClaimInput,
+  output: Store.ClaimResult,
+  error: LandingError,
+})
+
+export const landingRenew = defineOperation({
+  id: 'landing.renew',
+  kind: 'mutation',
+  description: `Extends a live lease by \`leaseMillis\` from now; \`Lost\` once it expired and its lines went back to the queue. ${leaseNote}`,
+  input: Store.RenewInput,
+  output: Store.RenewResult,
+  error: LandingError,
+})
+
+export const landingPushTurn = defineOperation({
+  id: 'landing.pushTurn',
+  kind: 'mutation',
+  description: `Takes the one push turn for a live lease, answering the fence its settle must carry; \`Busy\` names the lease holding it. ${leaseNote}`,
+  input: Store.PushTurnInput,
+  output: Store.PushTurnResult,
+  error: LandingError,
+})
+
+export const landingSettle = defineOperation({
+  id: 'landing.settle',
+  kind: 'mutation',
+  description: `Ends a lease with its verdict: \`pushed\` (needs the current fence) and \`refused\` end its lines, \`host-failed\` queues them again. \`Fenced\` or \`Lost\` means another lease owns the push now: do not report the push as this host's. ${leaseNote}`,
+  input: Store.SettleInput,
+  output: Store.SettleResult,
+  error: LandingError,
+})
+
 export const operations = [
   integrationsEnqueue,
   integrationsList,
@@ -812,4 +962,8 @@ export const operations = [
   landingLanders,
   landingStats,
   landingWait,
+  landingClaim,
+  landingRenew,
+  landingPushTurn,
+  landingSettle,
 ] as const

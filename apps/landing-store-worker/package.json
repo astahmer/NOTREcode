@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/landing-store-worker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "plan": "alchemy plan --stage prod alchemy.run.ts",
+    "deploy": "alchemy deploy --stage prod alchemy.run.ts",
+    "dev": "wrangler dev --port 0"
+  },
+  "dependencies": {
+    "@notrecode/integration-queue": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "alchemy": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

@@ -1,10 +1,10 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ usage.report ───────────────────────────────────────────────────────────┐ │
 │ │ by model · 2 models · 3 calls · $2.0900                                  │ │
-│ │ anthropic/claude-sonnet · 2 calls · 48.0k in · 3.2k out · 83% cached ·   │ │
-│ │ $1.8500                                                                  │ │
-│ │ openai/gpt-5 · 1 call · 9.0k in · 900 out · 0% cached · $0.2400 · 1      │ │
-│ │ estimated                                                                │ │
+│ │ claude-sonnet · 2 calls · 48.0k in · 3.2k out · 83% cached · $1.8500     │ │
+│ │ gpt-5 · 1 call · 9.0k in · 900 out · 0% cached · $0.2400 · 1 estimated   │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

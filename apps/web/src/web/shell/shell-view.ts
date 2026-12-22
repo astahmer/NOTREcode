@@ -13,7 +13,6 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { css } from '@notrecode/design/css'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
-import { islands } from '../effect-ui/islands.ts'
 import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -22,9 +21,9 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '@notrecode/threads/web/attachments'
 import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
-import { ConfigChild, islandChild, ShortcutsChild } from './children.ts'
+import { ConfigChild, ShortcutsChild, SyncInspectorChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
-import { IslandHostMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
+import { SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
@@ -57,8 +56,8 @@ const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.tab
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
- * shell's own panel kinds, Settings, the board, the picker, the palette and the `?` sheet. Every view that was an island
- * is a child here, with the props and events its island host passed.
+ * shell's own panel kinds, Settings, the board, the picker, the palette and the `?` sheet. A shell-owned view is a child
+ * here, with the props and events its host passed.
  */
 
 type H = Html.H<ShellMessage>
@@ -477,34 +476,6 @@ export const makeShellView = (options: ShellViewOptions) => {
   }
 
   /**
-   * One registered island (`effect-ui/islands.ts`) with its params and its panel (`''` in a Settings tab, one per page):
-   * its one event opens the panel it names.
-   */
-  const island = (h: H, entry: (typeof islands)[number], options: { readonly params: Panel['params']; readonly key: string; readonly instance: string }) =>
-    h.div
-      .key(options.key)
-      .attr('id', `island-${entry.id}`)
-      .children(
-        islandChild(
-          entry,
-          options.params,
-          options.instance,
-        )(h, {
-          key: options.key,
-          onEmit: event =>
-            event._tag === 'OpenPanel'
-              ? ShellMessage.GotIslandHostMessage({
-                  message: IslandHostMessage.OpenPanel({
-                    kind: event.kind,
-                    params: event.params,
-                    ...(event.background === true ? { background: true } : {}),
-                  }),
-                })
-              : undefined,
-        }),
-      )
-
-  /**
    * Settings' settings form: one plugin's, or every plugin's under the search and the Modified filter. Keyed by its
    * panel too: two Settings panels (the sidebar's and a tab of the main area) draw two of these.
    */
@@ -526,17 +497,10 @@ export const makeShellView = (options: ShellViewOptions) => {
         }),
       )
 
-  /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
+  /** One Settings section's panel: the General form or a plugin's section (`plugin:<id>`). */
   const settingsSectionPanel = (h: H, model: ShellModel, panel: string, value: string): Content => {
     if (value === 'general') return settingsForm(h, panel, { plugin: '', query: '', modified: false })
     const id = value.slice(7)
-    if (value.startsWith('island:')) {
-      const entry = islands.find(candidate => candidate.id === id)
-      return h.div
-        .key(`${panel}:${value}`)
-        .class(settingsPanel)
-        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, { params: {}, key: `${panel}:${value}`, instance: '' }))
-    }
     return h.div
       .key(`${panel}:${value}`)
       .class(settingsPanel)
@@ -599,16 +563,22 @@ export const makeShellView = (options: ShellViewOptions) => {
           DocumentColumnChild(h, { key: `document-column:${panel.id}`, props: { panel: panel.id, kind: panel.kind } }),
         )
     }
-    const entry = islands.find(candidate => candidate.id === panel.kind)
-    // Every panel page comes from the shell (golden rule 16): the kind declares its column, the shell draws it and the
-    // one width handle beside it, so a view needs no page class of its own, and one that declares `false` fills its pane.
-    if (entry !== undefined)
+    // The dev-only sync inspector: `SyncInspectorChild` is `undefined` in a build, so neither its entry nor its chunk
+    // ships. Every panel page comes from the shell (golden rule 16): the kind declares its column, the shell draws it and
+    // the one width handle beside it, so a view needs no page class of its own, and one that declares `false` fills its
+    // pane.
+    if (panel.kind === shellKinds.syncInspector && SyncInspectorChild !== undefined)
       return h.div.class(shellStyles.panelPadding).children(
         PanelPage(h, {
           panel: panel.id,
           kindId: panel.kind,
           kind: registry.kind(panel.kind),
-          children: [island(h, entry, { params: panel.params, key: panel.id, instance: panel.id })],
+          children: [
+            h.div
+              .key(panel.id)
+              .attr('id', `island-${panel.kind}`)
+              .children(SyncInspectorChild(h, { key: panel.id, onEmit: () => undefined })),
+          ],
         }),
       )
     return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)

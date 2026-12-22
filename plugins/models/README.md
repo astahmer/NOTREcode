@@ -1,6 +1,6 @@
 # @notrecode/models
 
-Language-model access as operations on top of Effect AI (`effect/ai` `LanguageModel`, `Prompt`, `Response`, `Tool`, `Toolkit`). Providers are plugins; fallback chains, usage metering and the scripted test provider are contributions to the same two operations. Fallback attribution and micro-dollar costing come from the retired `poc/observability` spike, whose product replacement is [`plugins/observability`](../observability/README.md); this package keeps them in `src/models-plugin.ts` (fallback) and `src/provider.ts` (cost).
+Language-model access as operations on top of Effect AI (`effect/ai` `LanguageModel`, `Prompt`, `Response`, `Tool`, `Toolkit`). Providers are plugins; fallback chains, usage metering and the scripted test provider are contributions to the same two operations. Fallback attribution and micro-dollar costing come from the retired `poc/observability` spike, whose product replacement is [`plugins/usage`](../usage/README.md); this package keeps them in `src/models-plugin.ts` (fallback) and `src/provider.ts` (cost).
 
 ## What it provides
 
@@ -66,7 +66,7 @@ The preset offers `mistral-large-latest` (the default), `mistral-small-latest`, 
 
 ```ts
 import { layer as kernelLayer } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { memoryUsageStore, usagePlugin } from '@notrecode/usage'
 import { anthropicProvider, deepseekProvider, envSecrets, modelsConfig, modelsInvoke, modelsPlugin } from '@notrecode/models'
 import { Layer, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -82,12 +82,12 @@ const services = Layer.mergeAll(
       { id: 'cheap', provider: 'deepseek', apiKey: 'secret:DEEPSEEK_API_KEY' },
       { id: 'local', provider: 'ollama', apiKey: 'secret:OLLAMA', baseUrl: 'http://127.0.0.1:11434/v1', models: ['llama3.1:8b'] },
     ],
-    fallbacks: [['anthropic/claude-sonnet-4-5', 'deepseek/deepseek-chat']],
+    fallbacks: [['anthropic/claude-sonnet-5-6', 'deepseek/deepseek-chat']],
   }),
 )
 const app = kernelLayer(plugins).pipe(Layer.provideMerge(services))
 
-// Anywhere with the Kernel: kernel.stream(modelsInvoke, { model: 'anthropic/claude-sonnet-4-5', messages: [{ role: 'user', content: 'hi' }] })
+// Anywhere with the Kernel: kernel.stream(modelsInvoke, { model: 'anthropic/claude-sonnet-5-6', messages: [{ role: 'user', content: 'hi' }] })
 ```
 
 A provider this package does not ship (Ollama, vLLM, a gateway) lists the `models` its accounts name as `<provider>/<name>` in `models.list`; every account naming that provider adds to the same list, and a known provider ignores `models` and keeps its own catalog.

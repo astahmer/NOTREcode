@@ -143,8 +143,8 @@ default because it spends model tokens on every stall.
 2. The round limit blocks at 2/2 with an inbox notification naming `notre goals extend`; resume is refused; extend
    reopens one more round.
 3. The blocked rule end to end (three consecutive `goals_block` rounds), one report per round, a person blocks at once.
-4. Stall: four identical rounds pause the goal (`stalled`) with a notification; an agent cannot resume; a person can,
-   which starts round 5.
+4. Stall: four identical rounds pause the goal (`stalled`) with a notification; the goal’s own agent can resume it and
+   another thread’s is refused; a person can, which starts round 5.
 5. A paused goal starts no round when a person's turn ends (`triggers.history`), resuming starts one.
 6. Restart: round 1 ends in a process without a supervisor; the next process continues and completes it (fails without
    the source's catch-up).

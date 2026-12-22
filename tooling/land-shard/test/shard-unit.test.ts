@@ -129,6 +129,7 @@ exit 0
       SHARD_HOSTS_FILE: hosts,
       SHARD_DURATIONS: durations,
       SHARD_REMOTE_ROOT: path.join(root, 'remote'),
+      SHARD_LAND_LOCK: path.join(root, 'no-land-lock'),
       PATH: `${bin}:${globalThis.process.env['PATH'] ?? ''}`,
     },
   })
@@ -148,13 +149,21 @@ exit 0
 })
 
 describe('shard-unit', () => {
-  it.effect(
+  /**
+   * The two stub cases are a fleet of fake *Linux* hosts: the probe a shard host answers reads `/proc/loadavg`,
+   * `/proc/meminfo` and `ps -eLo cls=`. Off Linux each fake host answers nothing, reads as unusable, and only the local
+   * host runs chunks, so the cases assert a fleet this machine cannot simulate. The `--record` case is local and runs
+   * everywhere.
+   */
+  const linuxOnly = globalThis.process.platform !== 'linux'
+
+  it.effect.skipIf(linuxOnly)(
     'the shared queue, its reds, a dead host and a selection against the fake fleet',
     () => runStub(queueStub).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )
 
-  it.effect(
+  it.effect.skipIf(linuxOnly)(
     'a reserve host joins only when the capacity others offer is under the minimum',
     () => runStub(reserveStub).pipe(Effect.provide(NodeServices.layer)),
     timeout,

@@ -31,6 +31,8 @@ const waiting: UpdateStatus = {
   behind: 2,
   ahead: 0,
   restart: 0,
+  notRunning: [],
+  restartPlan: null,
   incoming: [
     revision('yxvllqnt', 'fix(ui): align the backdrop fade', 'neolectron', now - 3 * 60 * 60_000),
     revision('tnwrytty', 'feat(ui): add the Koi Pond theme', 'Josselin', now - 2 * 24 * 60 * 60_000),

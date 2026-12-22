@@ -24,6 +24,10 @@ const flag = (name) => {
 }
 const out = flag('out') ?? ''
 const diagnostics = flag('diagnostics')
+if (process.env.STUB_STATIC_INTERRUPT === '1') {
+  console.error('static-steps: interrupted (fmt 137: timed out, killed or never started)')
+  process.exit(75)
+}
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(diagnostics ?? `${out}/static-diagnostics`, 'lint\t<ws>/tooling/static-check.ts\tno-unused-vars\tVariable x is declared but never used.\n')
 console.log('static: typecheck 0 0s lint 1 0s fmt 0 0s regen 0 0s map 0 0s features 0 0s 1 finding(s)')
@@ -31,11 +35,20 @@ JS
 cat >"$T/src/tooling/land-shard/shard-unit.ts" <<'JS'
 import fs from 'node:fs'
 const out = process.argv[3]
+// STUB_UNIT_HOLD=<path>: the unit run says it started, then waits (30 s at most) for <path>.release.
+const hold = process.env.STUB_UNIT_HOLD
+if (hold) {
+  fs.writeFileSync(`${hold}.started`, '')
+  const until = Date.now() + 30_000
+  while (!fs.existsSync(`${hold}.release`) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+}
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(out + '/tests.log', ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
 fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
 fs.writeFileSync(out + '/dependencies.json', '{}')
 fs.writeFileSync(out + '/results.json', '{}')
+if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
+process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
 JS
 git -C "$T/src" add -A && git -C "$T/src" commit -q -m one && git -C "$T/src" push -q "$T/origin.git" main
 MAIN=$(git -C "$T/src" rev-parse HEAD)
@@ -89,7 +102,8 @@ EOF
 chmod +x "$T/bin2/"*
 node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq2.conf" --fleet "$T/fleet" --state "$T/state" --repo "$T/push.git" \
   --checkout "$T/fleet" --main-check "$MC" --main-check-wt "$T/mcwt" --main-check-out "$T/mcout" --host "lander1,ssh=lander-alias,config=/l/lander.conf" >/dev/null
-rm -f "$T/remote-calls" "$T/out"
+# The unreachable lander above left the incomplete run's pause; this case is a fresh lander.
+rm -f "$T/remote-calls" "$T/out" "$T/fleet/main-check/incomplete"
 (cd "$T/fleet" && PATH="$T/bin2:$PATH" LANDQ_CONFIG="$T/landq2.conf" bash "$MC" >"$T/out" 2>&1; echo $? >"$T/rc")
 check "an incomplete run retries once, says which step failed, and warns loudly" 'grep -q "WARNING main-check .*INCOMPLETE (rc=128 git worktree add failed" "$T/out" && grep -q "retrying once on lander-alias" "$T/out" && grep -q "INCOMPLETE after 2 attempts" "$T/out"'
 check "the retry runs the lander twice, so a transient failure gets its second chance" '[ "$(grep -c "^ssh " "$T/remote-calls")" = 2 ]'
@@ -159,8 +173,14 @@ mkdir -p "$T/fleet3/main-system"
 : >"$T/fleet3/main-system/reds.txt"
 rm -f "$T/calls3"; run3 landq3.conf
 check "a green run installs the map and a record for main's tip" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "main-check ${MAIN:0:12}: 0 red" "$T/out3" && grep -q "^main $MAIN " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MAIN" ]'
-check "the run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
-check "a red static step is its own answer and never makes the unit run incomplete" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out/static.log" && [ -s "$T/fleet3/main-check/static-$MAIN.diagnostics" ]'
+check "main-check runs no static step and writes no base-status record: that is landq.sh base-status's" '! grep -q "static-steps.ts" "$T/calls3" && [ ! -e "$L/base-status/$MAIN.json" ] && [ ! -e "$T/fleet3/main-check/base-status-$MAIN.json" ]'
+# --- base-status (owner, 2026-12-22): `landq.sh base-status` (main-check --static-only) runs the static steps alone on
+# main's tip and is the record's only writer; two starts take turns on main-check/.static-lock.
+MCD=$T/fleet3/main-check
+static3() { (cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" bash "$MC" --static-only >"$T/out3" 2>&1; echo $? >"$T/rc3"); }
+rm -f "$T/calls3"; static3
+check "the static-only run stores main's static diagnostics beside the lander's known reds, step-annotated" '[ -s "$L/base-status/$MAIN.json" ] && grep -qF "lint\t<ws>/tooling/static-check.ts\t" "$L/base-status/$MAIN.json"'
+check "a red static step is its own answer: the record holds its finding" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "static: .*lint 1 " "$L/out-static/static.log" && [ -s "$MCD/static-$MAIN.diagnostics" ]'
 check "a queue host without a main checkout says the hold misses the sha's static diagnostics" 'grep -q "WARNING no checkout= in .* names a main checkout" "$T/out3"'
 # The clone prunes a worktree's registration but the working directory survives: every git command there now answers
 # `fatal: gitfile does not point to a valid repository`.
@@ -169,15 +189,70 @@ check "the fixture is the real failure: a checkout whose gitfile names a removed
 advance dangle; run3 landq3.conf
 check "a worktree the clone no longer has is removed and re-added, not trusted" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "not a usable git checkout" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && git -C "$L/mcwt" rev-parse --is-inside-work-tree >/dev/null 2>&1'
 check "the repaired run installs a record for the new tip" 'grep -q "^main $NEW " "$L/known-reds.txt"'
+check "the checkout takes the lander's clean step, which drops a package main deleted" 'grep -q "lander-main.ts clean-checkout" "$T/calls3"'
 # A run that dies before the shard used to scp the shards' previous tests.log back and install it as this run's record.
 printf '#!/usr/bin/env bash\nexit 1\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 advance stall; run3 landq3.conf
 check "a run that stalls before the shard is incomplete, naming pnpm install, and installs no record" 'grep -q "INCOMPLETE (rc=1 pnpm install failed" "$T/out3" && grep -q "^main $PREV " "$L/known-reds.txt" && ! grep -q "^main $NEW " "$L/known-reds.txt"'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
+# 2026-12-22: an incomplete run fell through to the install whenever its log had a vitest summary, and last-sha is also
+# the "checked" mark, so without a pause every tick would start the same failing run (and take m1 from the landings).
+MARK=$T/fleet3/main-check/incomplete
+check "an incomplete run marks its sha and the time" 'grep -q "^$NEW [0-9][0-9]* *$" "$MARK"'
+advance paused; rm -f "$T/calls3"; run3 landq3.conf
+check "inside the pause a new sha starts nothing and says when the next try is" '! grep -q "main-check $NEW (attempt" "$T/out3" && grep -q "main-check ${NEW:0:12}: not started, paused after the incomplete run on ${PREV:0:12}; next try from " "$T/out3" && ! grep -q "^ssh " "$T/calls3"'
+(cd "$T/fleet3" && MAIN_CHECK_IGNORE_PAUSE=1 PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" bash "$MC" >"$T/out3" 2>&1)
+check "a manual rerun ignores the pause, and its complete record clears the marker" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && [ ! -e "$MARK" ]'
+# Each attempt takes 3 s: the pause counts from the run's end, not from attempt 2's start (a 25 min timeout left 5 min).
+advance partial; export FAKE_SHARD_RC=75 FAKE_SHARD_SECONDS=3; BEFORE=$(date +%s); run3 landq3.conf; unset FAKE_SHARD_RC FAKE_SHARD_SECONDS
+check "the pause counts from the end of the incomplete run" '[ "$(cut -d" " -f2 "$MARK")" -ge $((BEFORE + 6)) ]'
+check "an incomplete run with a vitest summary installs nothing: known reds, test map, base-status and last-sha kept" 'grep -q "INCOMPLETE after 2 attempts" "$T/out3" && [ -s "$T/fleet3/main-check/total" ] && grep -q "^main $PREV " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$PREV" ] && [ ! -e "$L/base-status/$NEW.json" ] && [ "$(cat "$T/fleet3/main-check/last-sha")" = "$PREV" ]'
+echo "$NEW $(($(date +%s) - 31 * 60))" >"$MARK"
+run3 landq3.conf
+check "after the pause the next tick starts, and its complete record clears the marker" 'grep -q "main-check $NEW (attempt 1)" "$T/out3" && grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && [ ! -e "$MARK" ]'
 # main-check owns one worktree; the lander's own are never removed, even when the config names one.
 mkdir -p "$L/never"; : >"$L/never/keep"
-landerconf landq4.conf "$L/never"; run3 landq4.conf
+advance refuse; landerconf landq4.conf "$L/never"; run3 landq4.conf
 check "a main_check_wt that names the lander's own worktree is refused, and nothing is removed" 'grep -q "names the lander" "$T/out3" && [ -f "$L/never/keep" ]'
+check "a refusal before the shard never installs the previous run's tests.log as a record" '! grep -q "main-check ${NEW:0:12}: 0 red" "$T/out3" && grep -q "^main $PREV " "$L/known-reds.txt"'
+# The refused run above left the incomplete run's pause; the cases below are fresh ticks.
+rm -f "$MARK"
+
+advance outside; rm -f "$T/calls3"; static3
+check "a tip with no record: the static-only run writes its record in its own worktree, with no unit run" '[ "$(cat "$T/rc3")" = 0 ] && grep -q "base-status $NEW (static steps only" "$T/out3" && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ] && grep -q "W=$L/mcwt-static" "$T/calls3" && ! grep -q shard-unit "$T/calls3"'
+check "the static-only run drops its lock" '[ ! -e "$MCD/.static-lock" ]'
+rm -f "$T/calls3"; static3
+check "a second start for the same tip runs nothing" 'grep -q "record is already written" "$T/out3" && [ ! -s "$T/calls3" ]'
+advance locked; mkdir -p "$MCD/.static-lock"; echo $$ >"$MCD/.static-lock/pid"
+rm -f "$T/calls3"; static3
+check "a second static-only start while one runs (live lock): no second run" 'grep -q "another static-only run holds" "$T/out3" && [ ! -s "$T/calls3" ] && [ ! -e "$MCD/base-status-$NEW.json" ] && [ "$(cat "$MCD/.static-lock/pid")" = $$ ]'
+bash -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" >"$MCD/.static-lock/pid"
+static3
+check "a lock whose holder is gone is cleared and the sha gets its record" '[ -s "$MCD/base-status-$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+advance killed; export STUB_STATIC_INTERRUPT=1; static3; unset STUB_STATIC_INTERRUPT
+check "an interrupted static run writes no record anywhere and drops its lock" 'grep -q "no base-status record" "$T/out3" && [ ! -e "$MCD/base-status-$NEW.json" ] && [ ! -e "$L/base-status/$NEW.json" ] && [ ! -e "$MCD/.static-lock" ]'
+# Tonight's case (53bb474e): main-check took the tip first and the record waited for its unit run. Now the record is
+# written while main-check is still in its units.
+advance busy; rm -f "$T/hold.started" "$T/hold.release"
+(cd "$T/fleet3" && PATH="$L/bin:$PATH" LANDQ_CONFIG="$T/landq3.conf" STUB_UNIT_HOLD="$T/hold" bash "$MC" >"$T/out-units" 2>&1) & units=$!
+for _ in $(seq 300); do [ -e "$T/hold.started" ] && break; sleep 0.1; done
+static3
+check "main-check in its unit run on the tip: base-status writes the record before the units end" '[ -e "$T/hold.started" ] && kill -0 "$units" 2>/dev/null && [ -s "$MCD/base-status-$NEW.json" ] && [ -s "$L/base-status/$NEW.json" ]'
+: >"$T/hold.release"; wait "$units"
+check "the held unit run then ends on its own" 'grep -q "main-check ${NEW:0:12}: 0 red" "$T/out-units"'
+
+# Main moves while attempt 1 runs (owner, 2026-12-22: 210baf0a stayed the last full unit result for three hours): the
+# retry checks the new tip, not the sha main has left.
+cat >"$L/bin/pnpm" <<EOF
+#!/usr/bin/env bash
+[ -e "$T/moved" ] && exit 0
+: >"$T/moved"; git -C "$T/src" commit -q --allow-empty -m "moved during attempt 1" && git -C "$T/src" push -q "$T/origin.git" main
+exit 1
+EOF
+chmod +x "$L/bin/pnpm"
+advance retry; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
+check "a retry after main moved checks the new tip, not the old sha" 'grep -q "main-check ${NEW} (attempt 1)" "$T/out3" && grep -q "main moved on to ${MOVED:0:12}" "$T/out3" && grep -q "main-check ${MOVED} (attempt 2)" "$T/out3" && grep -q "^main $MOVED " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MOVED" ]'
+printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/remote-calls" 2>/dev/null; }
 echo "pass=$pass fail=$fail"

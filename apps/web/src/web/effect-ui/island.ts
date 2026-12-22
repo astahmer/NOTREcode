@@ -1,7 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Schema, Scope } from 'effect'
-import type { KernelClient } from '../kernel-client.ts'
 
 export { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 
@@ -70,11 +69,3 @@ export const mountIsland = Effect.fn('mount island')(function* <Props, Events, R
   })
   return yield* BrowserHost.mountEffect(Island, {}, options.element, { head: false }).pipe(Effect.provide(Layer.merge(options.layer, devtools)), Effect.asVoid)
 })
-
-/** What a component module exports for its island: the component and its events schema, side by side. */
-export interface IslandModule<Events, R = KernelClient, Props = {}> {
-  readonly component: Component.Mountable<Props, Events, R, never>
-  readonly events: Schema.Codec<Events>
-  /** The URL parameters this view owns ( in ), decoded by its host. */
-  readonly urlParams?: Schema.Struct<Schema.Struct.Fields>
-}

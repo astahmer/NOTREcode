@@ -26,7 +26,8 @@ export const goalCard = {
   title: 'Goal',
   icon: 'target',
   rank: 310,
-  query: { operation: 'goals.get', input: { threadId: '{threadId}' } },
+  strip: false,
+  query: { operation: 'goals.get', input: { threadId: '{threadId}' }, watch: 'goals.watch' },
   has: { field: 'goal' },
   // A paused or blocked goal is what a person must look at: the head says which, and the facts below say why it stopped,
   // once, the same way the row draws it.

@@ -248,6 +248,50 @@ if (mode === 'hang') {
       request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'hello.txt', content: 'hi' }, tool_use_id: 'toolu-w' },
     })
   }
+  /** A Claude Code `AskUserQuestion` control request: the answer map the CLI receives comes back in the assistant text. */
+  const ask = questions => {
+    const input = { questions }
+    write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+    write({
+      type: 'assistant',
+      session_id: session,
+      message: { content: [{ type: 'tool_use', id: 'toolu-q', name: 'AskUserQuestion', input }] },
+    })
+    pending = response => {
+      const answers = response.response?.response?.updatedInput?.answers ?? {}
+      write({
+        type: 'user',
+        session_id: session,
+        message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-q', content: JSON.stringify(answers), is_error: false }] },
+      })
+      write({
+        type: 'assistant',
+        session_id: session,
+        message: { content: [{ type: 'text', text: `answers:${JSON.stringify(answers)}` }] },
+      })
+      // Like `claude -p`, a turn whose result is printed ends and the CLI exits, its stdin still open or not.
+      process.stdout.write(
+        `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } })}\n`,
+        () => process.exit(0),
+      )
+    }
+    write({
+      type: 'control_request',
+      request_id: 'req-q',
+      request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'toolu-q', input },
+    })
+  }
+  const batchQuestions = [
+    {
+      question: 'Which database?',
+      header: 'Database',
+      multiSelect: false,
+      options: [{ label: 'SQLite', description: 'the file on disk' }, { label: 'Postgres' }],
+    },
+    { question: 'Which runtime?', header: 'Runtime', multiSelect: false, options: [{ label: 'Node' }, { label: 'Bun' }] },
+    { question: 'Which cache?', header: 'Cache', multiSelect: false, options: [{ label: 'Memory' }, { label: 'Disk' }] },
+  ]
+  const singleQuestions = [{ question: 'Ship the release?', header: 'Release', multiSelect: false, options: [{ label: 'Yes' }, { label: 'No' }] }]
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', chunk => {
     buffer += chunk
@@ -261,7 +305,9 @@ if (mode === 'hang') {
           .map(block => block.text)
           .join('\n')
         // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
-        if (text.includes('write hello')) start()
+        if (text.includes('ask batch')) ask(batchQuestions)
+        else if (text.includes('ask single')) ask(singleQuestions)
+        else if (text.includes('write hello')) start()
         else claude(text)
       }
       if (line.type === 'control_response' && pending !== null) {

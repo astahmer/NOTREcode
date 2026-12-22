@@ -112,17 +112,17 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 0.75,
-    // It gives way inside the composer row before the row can pass the card's edge: the label cuts to its ellipsis.
-    minWidth: 0,
+    // Its label cuts to an ellipsis before the row overflows, while the clock stays whole inside the chip.
     maxWidth: '200px',
     height: '28px',
     paddingInline: 1,
     color: 'fg-muted',
     fontSize: 'sm',
     whiteSpace: 'nowrap',
-    phone: { maxWidth: '120px' },
+    phone: { maxWidth: '120px', paddingInline: 0.5 },
   }),
-  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg' }),
+  // A phone keeps the clock alone: the Working row above the composer names the tool, so the row has room for the seat.
+  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', phone: { display: 'none' } }),
   time: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
 }
 

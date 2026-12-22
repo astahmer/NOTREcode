@@ -8,8 +8,6 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import type { UiSnapshot } from '@notrecode/ui-control'
 import { Array, JsonSchema, Option, Record, Result, Schema, SchemaRepresentation, Struct, type Types } from 'effect'
-import type { IslandEntry } from './effect-ui/islands.ts'
-import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { PanelActions } from './shell/panel-actions.ts'
@@ -645,8 +643,8 @@ const reopened = (panel: Panel, params: JsonObject): LayoutMessage => {
 /**
  * Opens a kind where this device last put it, else where it declares: a `threadId` it reads and the caller left out is the
  * focused thread's, and a place the person picked (`chosen`) is remembered for the kind (VS Code's view containers, the
- * places chevron's Reset to default place clearing it). The one path for the built-in islands, a plugin's `PanelKind` and
- * a `PageCommand` that opens one.
+ * places chevron's Reset to default place clearing it). The one path for the shell's own kinds, a plugin's `PanelKind`
+ * and a `PageCommand` that opens one.
  */
 const openPanel = (
   call: ActionCall,
@@ -712,8 +710,6 @@ const openPanel = (
   ]
 }
 
-const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label })
-
 /** Something a plugin owns, named for the person: a page action or a plugin's Settings section. */
 interface PluginOwned {
   readonly label: string
@@ -732,44 +728,11 @@ const refusal = (entry: PluginOwned): string =>
   `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run notre plugins enable ${entry.plugin}.`
 
 /**
- * One action per registered core island: its panel opens in the layout (the layout keeps the tab), its Settings section
- * opens the Settings dialog on the island's own tab. The core answers each, so no plugin switch hides one. Injected
- * `entries` because a test builds its own example, `islands` in the app.
+ * The kinds a built-in action already lists: the generic opener would add a second row for them. Settings has its dialog
+ * (`settings.open`) and tab (`settings.tab`); `panel.open` still opens it, so WebMCP and the layout keep one callable
+ * action.
  */
-export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArray<ShellAction> =>
-  entries.map(entry =>
-    entry.place === 'panel'
-      ? action({
-          name: `island.${entry.id}`,
-          affects: ['layout.panels'],
-          title: `Open ${entry.label}`,
-          description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
-          input: noInput,
-          run: call => openPanel(call, islandOpening(entry), {}),
-          palette: () => [{ label: `Open ${entry.label}`, icon: entry.icon, tone: `view:${entry.id}`, keywords: `${entry.id} panel view`, input: empty }],
-        })
-      : action({
-          name: `island.${entry.id}`,
-          affects: [WebPaths.overlays],
-          title: `Settings: ${entry.label}`,
-          description: `Opens Settings on its ${entry.label} section.`,
-          input: noInput,
-          run: call => [
-            call.m.OpenedSettings(),
-            call.m.GotSettingsSectionsMessage({
-              message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }),
-            }),
-          ],
-          palette: () => [{ label: `Settings: ${entry.label}`, icon: entry.icon, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
-        }),
-  )
-
-/**
- * The kinds a built-in action already lists: the generic opener would add a second row for them. Each panel island has
- * its own row, and Settings its dialog (`settings.open`) and tab (`settings.tab`); `panel.open` still opens them, so
- * WebMCP and the layout keep one callable action.
- */
-const supersededKinds: ReadonlySet<string> = new Set([...islands.flatMap(entry => (entry.place === 'panel' ? [entry.id] : [])), shellKinds.settings])
+const supersededKinds: ReadonlySet<string> = new Set([shellKinds.settings])
 
 /**
  * The rows a plugin's own page command already lists as it opens a kind, keyed `<kind>\u0000<label>`: where a command
@@ -2212,7 +2175,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a Settings section',
     description:
-      'Opens Settings on one section: `general`, `plugin:plugins`, one island panel’s own tab as `island:<id>`, or a plugin’s section as `plugin:<id>` (`plugin:usage`). The section ids are the ones Settings lists. `query` then searches the settings for it, as the search field does: a setting key (`backlog.readinessAdvice`) shows that one setting.',
+      'Opens Settings on one section: `general`, `plugin:plugins`, or a plugin’s section as `plugin:<id>` (`plugin:usage`). The section ids are the ones Settings lists. `query` then searches the settings for it, as the search field does: a setting key (`backlog.readinessAdvice`) shows that one setting.',
     input: Schema.Struct({
       section: Schema.String.check(Schema.isNonEmpty()),
       query: Schema.optionalKey(Schema.String).annotate({ description: 'Search the settings for this after opening: a key shows that one setting.' }),
@@ -3290,7 +3253,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
   }),
   panelPlaceReset,
-  ...islandActions(islands),
 ]
 
 /** The page's own actions: a contributed command never takes one of their names. */

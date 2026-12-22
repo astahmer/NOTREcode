@@ -69,7 +69,7 @@ verdict or sat in its own wait.
    leaves the verified commit in its clone as branch `_lander` and prints `LANDED <token> <sha>` with one `READY`
    verdict per line. The consumer fetches that sha from `<lander>:dev/notrecode` into `$LANDQ_DIR/git`, checks it is a
    fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
-   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + 2 min); output
+   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + grace + verdict wait + 2 min, read by nothing); output
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
@@ -475,7 +475,9 @@ gate's result-cache wrapper (`{task, key, ok, detail}`) is unwrapped; `detail: "
 store, so it is `unknown`. The tested fixture set is `tooling/land-queue/test/fixtures/static-diff/` (one real capture per
 step, then a base/line pair per falsifiable case), driven by `test/static-diff.test.ts`.
 
-**Who writes the record.** main-check runs the gate's own six commands on main after a complete run
+**Who writes the record.** `landq.sh base-status` (`main-check.ts --static-only`), which the consumer starts when main's
+tip has no record, is its only writer; main-check itself runs the units, the test map and the known reds, so a fresh tip
+never waits for a unit run to get its record. It runs the gate's own six commands on main's tip in its own worktree
 (`tooling/land-queue/static-steps.ts`, in parallel and below a gate's test steps), lists their findings with
 `static-diff-main.ts --findings` (one `step<TAB>path<TAB>rule<TAB>message` line each) and writes them three places: the
 queue state's record for the hold (`base-status-main.ts write --source main-check --diagnostics`, on the queue host) and

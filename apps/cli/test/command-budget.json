@@ -1018,6 +1018,7 @@
     "questions batch": "the fixture cannot answer callId",
     "threads facts": "the fixture cannot answer threads",
     "threads seen-many": "the fixture cannot answer threads",
+    "threads titles": "the fixture cannot answer threads",
     "vcs file": "the fixture cannot answer the vcs.file operation (not registered in this boot)",
     "vcs paths": "the fixture cannot answer the vcs.paths operation (not registered in this boot)",
     "vcs resolve-source": "the fixture cannot answer the vcs.resolveSource operation (not registered in this boot)",

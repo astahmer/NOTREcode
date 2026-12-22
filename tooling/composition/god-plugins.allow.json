@@ -163,12 +163,6 @@
       "reason": "The tool registry is the interface and every tool here is one entry in it; a different filesystem or shell is a contribution, which plugins already make."
     },
     {
-      "plugin": "plugins/observability",
-      "verdict": "keep",
-      "concerns": ["tracing", "usage store", "decisions"],
-      "reason": "`UsageStore` is the interface with a memory and a SQLite implementation (`usage-store-sql.ts`), and the tracer already exports through OTLP or the inspector: the seams are cut inside the plugin, so there is nothing left to move out."
-    },
-    {
       "plugin": "plugins/artifacts",
       "verdict": "keep",
       "concerns": ["blob store", "catalog", "sources"],

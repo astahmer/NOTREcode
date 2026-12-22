@@ -17,6 +17,8 @@ interface VerifyResult {
   readonly code: 0 | 1 | 2
   readonly pushed: ReadonlyArray<string>
   readonly why: Option.Option<PushWhy>
+  /** git's own error for that failure, one line, when it said one (a fetch the lander's clone refused names why). */
+  readonly detail: Option.Option<string>
   /** The lander's output with each pushed commit's READY verdicts turned PUSHED (the shell's `$out.pushed`). */
   readonly output: string
 }
@@ -24,15 +26,26 @@ interface VerifyResult {
 const git = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { stdin: 'ignore', stderr: 'ignore' }))
-    const text = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-    const code = yield* handle.exitCode
+    const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { stdin: 'ignore' }))
+    const [text, error, code] = yield* Effect.all(
+      [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+      { concurrency: 'unbounded' },
+    )
 
-    return { ok: code === 0, text: text.trim() }
+    return { ok: code === 0, text: text.trim(), error: oneLine(error) }
   }).pipe(
     Effect.scoped,
-    Effect.orElseSucceed(() => ({ ok: false, text: '' })),
+    Effect.orElseSucceed(() => ({ ok: false, text: '', error: '' })),
   )
+
+/** git's error text clipped to one line for a ledger note. */
+const oneLine = (text: string) =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '')
+    .join(' / ')
+    .slice(0, 300)
 
 /** The shell's text rules for a lander's output. */
 export class LandedOutput {
@@ -146,24 +159,33 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return (yield* inRepo(['remote', 'add', 'origin', input.origin.value])).ok
   })
 
-  /** `fetch_verified_once`: the sha itself, else the `_lander` branch the gate just moved, if it names that sha. */
+  /**
+   * `fetch_verified_once`: the sha itself, else the `_lander` branch the gate just moved, if it names that sha. The
+   * lander's clone serves the sha whatever its own config: a clone without `uploadpack.allowAnySHA1InWant` refused it as
+   * an unadvertised object once `_lander` had moved to the next bisection gate (2026-12-22, #2925 on a lander).
+   * Answers git's error when it fails, empty when fetched.
+   */
   const fetchOnce = Effect.fnUntraced(function* (remote: string, sha: string) {
-    if (!(yield* ensureRepo())) return false
-    if ((yield* inRepo(['fetch', '-q', '--no-tags', remote, sha])).ok) return true
-    if (!(yield* inRepo(['fetch', '-q', '--no-tags', remote, 'refs/heads/_lander:refs/landq/lander'])).ok) return false
+    if (!(yield* ensureRepo())) return Option.some('no push repository')
+    const bySha = yield* inRepo(['fetch', '-q', '--no-tags', '--upload-pack=git -c uploadpack.allowAnySHA1InWant=true upload-pack', remote, sha])
+    if (bySha.ok) return Option.none()
+    const byBranch = yield* inRepo(['fetch', '-q', '--no-tags', remote, 'refs/heads/_lander:refs/landq/lander'])
+    if (byBranch.ok && (yield* inRepo(['rev-parse', 'refs/landq/lander'])).text === sha) return Option.none()
 
-    return (yield* inRepo(['rev-parse', 'refs/landq/lander'])).text === sha
+    return Option.some(bySha.error === '' ? 'git fetch failed with no message' : bySha.error)
   })
 
-  /** `fetch_verified`: four tries, 15, 30 and 45 s apart. */
+  /** `fetch_verified`: four tries, 15, 30 and 45 s apart; git's last error when every try failed. */
   const fetchVerified = Effect.fn('landing push fetch')(function* (remote: string, sha: string) {
     const step = input.fetchBackoffSeconds ?? 15
+    let error = Option.none<string>()
     for (let attempt = 1; attempt <= 4; attempt++) {
-      if (yield* fetchOnce(remote, sha)) return true
+      error = yield* fetchOnce(remote, sha)
+      if (Option.isNone(error)) return error
       if (attempt < 4) yield* Effect.sleep(Duration.seconds(attempt * step))
     }
 
-    return false
+    return error
   })
 
   /** `push_verified`: fetch main, prove it is an ancestor of the commit, push fast-forward only. */
@@ -179,21 +201,25 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   /** `verify_landing`: every LANDED line under this lane's token, each commit fetched and pushed in order. */
   const verify = Effect.fn('landing push verify')(function* (output: string, token: string, remote: string): Effect.fn.Return<VerifyResult> {
     const shas = LandedOutput.shas(output)
-    if (Array.isReadonlyArrayEmpty(shas)) return { code: 2, pushed: [], why: Option.none(), output }
-    if (LandedOutput.token(output) !== token) return { code: 1, pushed: [], why: Option.some('token-mismatch'), output }
-    if (!(yield* ours(token))) return { code: 1, pushed: [], why: Option.some('lock-taken'), output }
+    if (Array.isReadonlyArrayEmpty(shas)) return { code: 2, pushed: [], why: Option.none(), detail: Option.none(), output }
+    if (LandedOutput.token(output) !== token) return { code: 1, pushed: [], why: Option.some('token-mismatch'), detail: Option.none(), output }
+    if (!(yield* ours(token))) return { code: 1, pushed: [], why: Option.some('lock-taken'), detail: Option.none(), output }
     const pushed: Array<string> = []
-    let last: Option.Option<PushWhy> = Option.none()
+    // The first failure names the batch: a later half that pushed must not hide an earlier half it left unpushed.
+    let failed: Option.Option<PushWhy> = Option.none()
+    let detail: Option.Option<string> = Option.none()
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
-      if (yield* fetchVerified(remote, sha)) {
-        const why = yield* pushVerified(sha)
-        if (Option.isNone(why)) pushed.push(sha)
-        last = why
-      } else last = Option.some('fetch-failed')
+      const fetchError = yield* fetchVerified(remote, sha)
+      const why = Option.isNone(fetchError) ? yield* pushVerified(sha) : Option.some<PushWhy>('fetch-failed')
+      if (Option.isNone(why)) pushed.push(sha)
+      else if (Option.isNone(failed)) {
+        failed = why
+        detail = fetchError
+      }
     }
 
-    return { code: Option.isNone(last) ? 0 : 1, pushed, why: last, output: LandedOutput.promote(output, pushed) }
+    return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, output: LandedOutput.promote(output, pushed) }
   })
 
   return { begin, ours, end, acquire, release, fetchVerified, pushVerified, verify }

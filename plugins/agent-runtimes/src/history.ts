@@ -110,6 +110,21 @@ const isStoredImage = (part: Attachment) => isImage(part) && part.uri.startsWith
 const storedImagesOf = (message: Message) => message.parts.filter((part): part is Attachment => part._tag === 'AttachmentRef' && isStoredImage(part))
 
 /**
+ * A file that reads as text: a long paste the composer turned into a file (owner 2026-12-22: a pasted message the CLI
+ * was only told it could not read), a source file, a log.
+ */
+const isTextual = (mediaType: string) =>
+  mediaType.startsWith('text/') ||
+  /^application\/(json|xml|yaml|x-yaml|toml|x-toml|javascript|typescript|x-sh|sql|csv|x-ndjson)\b/.test(mediaType) ||
+  /\+(json|xml|yaml)\b/.test(mediaType)
+
+/** How much of one text attachment a prompt carries, in characters: about 50k tokens; the CLI reads on past it. */
+const inlineTextLimit = 200_000
+
+const ArtifactText = Schema.Struct({ text: Schema.NullOr(Schema.String), truncated: Schema.optionalKey(Schema.Boolean) })
+const decodeArtifactText = Schema.decodeUnknownOption(ArtifactText)
+
+/**
  * What the CLI is told about one attachment. A picture this turn hands the CLI is only named; one it cannot take is
  * named with `vision_look` (the `vision.look` operation as a tool), which describes it for a text-only reader; any other
  * file says it was not passed.
@@ -379,6 +394,35 @@ export class ExternalThreadHistory {
     messages.filter(
       message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent) && !isSteered(message),
     )
+
+  /**
+   * The messages with each stored text attachment's content in its place, so a text-only CLI reads a long paste or a
+   * text file instead of being told it was not passed. `read` is `artifacts.get` with `include: "text"` for one id. An
+   * attachment that cannot be read stays an attachment line; one past `inlineTextLimit` says where to read on.
+   */
+  static readonly withTexts = <E, R>(messages: ReadonlyArray<Message>, read: (id: string, maxChars: number) => Effect.Effect<unknown, E, R>) =>
+    Effect.forEach(messages, message => {
+      if (!message.parts.some(part => part._tag === 'AttachmentRef' && isTextual(part.mediaType) && part.uri.startsWith('artifact:')))
+        return Effect.succeed(message)
+      return Effect.forEach(message.parts, part => {
+        if (part._tag !== 'AttachmentRef' || !isTextual(part.mediaType) || !part.uri.startsWith('artifact:')) return Effect.succeed(part)
+        const id = part.uri.slice('artifact:'.length)
+        return read(id, inlineTextLimit).pipe(
+          Effect.map(answer => {
+            const stored = decodeArtifactText(answer)
+            if (Option.isNone(stored) || stored.value.text === null) return part
+            const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
+            const clipped =
+              stored.value.truncated === true
+                ? `\n[clipped at ${inlineTextLimit} characters; read on with notrecode's artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}}]`
+                : ''
+            const text = `[attachment ${label}, ${part.uri}: its text follows]\n<attachment name="${part.name ?? id}">\n${stored.value.text}\n</attachment>${clipped}`
+            return { _tag: 'Text', text } as const satisfies Message['parts'][number]
+          }),
+          Effect.orElseSucceed(() => part),
+        )
+      }).pipe(Effect.map((parts): Message => ({ ...message, parts })))
+    })
 
   /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */
   static readonly promptOf = (

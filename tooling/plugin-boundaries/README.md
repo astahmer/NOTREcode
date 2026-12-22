@@ -14,8 +14,8 @@ that crosses into another plugin's files instead of the specifier its package pu
 
 ### What counts
 
-1. `unexported-subpath`: `import { x } from '@notrecode/observability/src/usage-store.ts'`, when that package's
-   `exports` publishes `@notrecode/observability` and `@notrecode/observability/usage` but not that subpath.
+1. `unexported-subpath`: `import { x } from '@notrecode/usage/src/usage-store.ts'`, when that package's
+   `exports` publishes `@notrecode/usage` and `@notrecode/usage/contracts` but not that subpath.
 2. `relative-into-another-plugin`: `import { x } from '../../observability/src/usage-store.ts'`, a relative path whose
    target lands inside another plugin's directory.
 

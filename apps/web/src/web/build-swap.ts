@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { pageRegistry } from './shell/page-registry.ts'
-import { type IslandTable, type PluginTable, type Tables, ViewTables } from './view-tables.ts'
+import { type PluginTable, type Tables, ViewTables } from './view-tables.ts'
 
 /**
  * The swap itself (`build-skew.ts`), a chunk of its own: the page loads it only when its connection came back or a
@@ -27,13 +27,6 @@ const decoded = (text: string | undefined): ViewManifest | undefined => {
 const servedUrl = (options: { readonly file: string; readonly build: string }) => `/views/${options.file}?build=${encodeURIComponent(options.build)}`
 
 /** The same source built again, so the same shape; checked by the export the page calls, never assumed. */
-const servedIslands = (build: string): Promise<IslandTable> =>
-  import(/* @vite-ignore */ servedUrl({ file: 'island-loaders.js', build })).then((module: Partial<IslandTable>) => {
-    const loadIsland = module.loadIsland
-    if (typeof loadIsland !== 'function') throw new Error('the served island table has no loadIsland')
-    return { loadIsland }
-  })
-
 const servedPlugins = (build: string): Promise<PluginTable> =>
   import(/* @vite-ignore */ servedUrl({ file: 'plugin-islands.js', build })).then((module: { readonly pluginIslands?: PluginTable }) => {
     if (module.pluginIslands === undefined) throw new Error('the served plugin table has no pluginIslands')
@@ -42,9 +35,8 @@ const servedPlugins = (build: string): Promise<PluginTable> =>
 
 /** The tables of the build `build` serves, fetched once so a swap and the loads after it share them. */
 const servedTables = (build: string): Tables => {
-  const islands = servedIslands(build)
   const plugins = servedPlugins(build)
-  return { islands: () => islands, plugins: () => plugins }
+  return { plugins: () => plugins }
 }
 
 /**
@@ -98,9 +90,7 @@ const swapStylesheet = (own: string | null, to: string | null): Promise<void> =>
 
 /** Loads one changed view from the new build's table, so its drawn body is replaced only by one that loaded. */
 const preload = (tables: Tables, key: string): Promise<void> => {
-  const [kind, ...rest] = key.split(':')
-  const name = rest.join(':')
-  if (kind === 'island') return tables.islands().then(table => table.loadIsland(name).then(() => undefined))
+  const name = key.slice(key.indexOf(':') + 1)
   return tables.plugins().then(table => {
     const load = Object.hasOwn(table, name) ? table[name] : undefined
     if (load === undefined) throw new Error(`the new build has no island ${name}`)
@@ -154,7 +144,7 @@ export const look = (options: {
   const drawn = Object.keys(served.views).filter(key => own.views[key] !== served.views[key] && ViewTables.drawnBy(key).length > 0)
   // The hints this build linked: the swap brings its own, and these are dead the moment it lands.
   const replaced = preloadHints()
-  return Promise.all([tables.islands(), tables.plugins(), swapStylesheet(own.stylesheet, served.stylesheet), ...drawn.map(key => preload(tables, key))]).then(
+  return Promise.all([tables.plugins(), swapStylesheet(own.stylesheet, served.stylesheet), ...drawn.map(key => preload(tables, key))]).then(
     () => {
       ViewTables.adopt(tables)
       swappedTo = served

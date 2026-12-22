@@ -6,7 +6,7 @@ import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Effect, Schema } from 'effect'
 import { triggersDisable, triggersFire, triggersList, wakeMe } from '../contracts.ts'
 
@@ -161,44 +161,7 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 }
 
 const styles = {
-  part: css.class({ display: 'flex', flexDirection: 'column' }),
-  fold: css.class({
-    display: 'flex',
-    flex: 1,
-    alignItems: 'center',
-    gap: 1,
-    minWidth: 0,
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    '&[aria-expanded="true"] [data-part="reminders-chevron"]': { transform: 'rotate(90deg)' },
-  }),
-  chevron: css.class({ color: 'fg-muted' }),
-  count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  rows: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 0.5 }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'sm' }),
-  summary: css.class({ minWidth: 0, flex: 1, color: 'fg' }),
-  when: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
-  fires: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, paddingInline: 1.5 }),
-  action: css.class({
-    flex: 'none',
-    alignSelf: 'center',
-    minHeight: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-  }),
 }
 
 const picks = [
@@ -225,20 +188,20 @@ export const ThreadRemindersNoDeps = Def.make({
   view: (h, model) => {
     if (model.reminders.length === 0 && model.error === '') return h.div.attr('data-part', 'reminders').attr('hidden', '')
     const button = (options: { readonly label: string; readonly message: ThreadRemindersMessage; readonly attrs: Readonly<Record<string, string>> }) =>
-      h.button.attr('type', 'button').class(classes(styles.action, phoneTargets)).attrs(options.attrs).on('click', options.message).children(options.label)
+      h.button.attr('type', 'button').class(classes(stackBanner.action, phoneTargets)).attrs(options.attrs).on('click', options.message).children(options.label)
     const reminderRow = (reminder: typeof Reminder.Type) =>
       h.div
         .key(reminder.id)
-        .class(styles.row)
+        .class(stackBanner.row)
         .attr('data-reminder', reminder.id)
         .children(
           h.span.class(iconMasks.clock).attr('aria-hidden', 'true'),
-          h.span.class(classes(styles.summary, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
+          h.span.class(classes(stackBanner.title, stackText)).attrs(stackReadable(reminder.title)).children(reminder.title),
           h.span
-            .class(styles.when)
+            .class(stackBanner.meta)
             .attr('data-reminder-when', reminder.id)
             .children(reminder.nextText ?? reminder.summary),
-          reminder.fires !== 0 && h.span.class(styles.fires).children(`fired ${reminder.fires}×`),
+          reminder.fires !== 0 && h.span.class(stackBanner.meta).children(`fired ${reminder.fires}×`),
           button({
             label: 'Run now',
             message: ThreadRemindersMessage.RanNow({ id: reminder.id }),
@@ -252,14 +215,14 @@ export const ThreadRemindersNoDeps = Def.make({
         )
     const next = nextOf(model.reminders)
     return h.div
-      .class(classes(stackCard, styles.part))
+      .class(classes(stackCard, stackBanner.card))
       .attr('data-part', 'reminders')
       .attr('aria-label', 'Automations')
       .children(
         h.div.class(classes(stackRow.line, phoneTargets)).children(
           h.button
             .attr('type', 'button')
-            .class(styles.fold)
+            .class(stackBanner.fold)
             .attr('data-reminders-action', 'toggle')
             .attr('aria-expanded', model.open ? 'true' : 'false')
             .on('click', ThreadRemindersMessage.ToggledOpen())
@@ -267,11 +230,17 @@ export const ThreadRemindersNoDeps = Def.make({
               h.span
                 .class(stackRow.toggle)
                 .attr('data-part', 'reminders-fold')
-                .children(h.span.class(classes(stackIcons.chevron, styles.chevron)).attr('data-part', 'reminders-chevron').attr('aria-hidden', 'true')),
-              h.span.class(stackRow.word).children('Automations'),
-              h.span.class(styles.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
-              !model.open && next !== undefined && h.span.class(classes(stackRow.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
-              !model.open && next !== undefined && h.span.class(styles.when).children(next.nextText ?? next.summary),
+                .children(
+                  h.span
+                    .class(classes(stackIcons.chevron, stackBanner.chevron))
+                    .attr('data-part', 'reminders-chevron')
+                    .attr('data-banner-chevron', '')
+                    .attr('aria-hidden', 'true'),
+                ),
+              h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
+              h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
+              !model.open && next !== undefined && h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
+              !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.nextText ?? next.summary),
             ),
           button({
             label: '+ Remind',
@@ -287,7 +256,7 @@ export const ThreadRemindersNoDeps = Def.make({
                 button({ label, message: ThreadRemindersMessage.PickedRemind({ after }), attrs: { 'data-remind-after': after } }),
               ),
             ),
-        model.open && h.div.class(styles.rows).children(...bySoonest(model.reminders).map(reminderRow)),
+        model.open && h.div.class(stackBanner.rows).children(...bySoonest(model.reminders).map(reminderRow)),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

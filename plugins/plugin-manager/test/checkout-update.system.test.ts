@@ -351,6 +351,36 @@ describe('Update notrecode: the checkout it runs from', () => {
     30_000,
   )
 
+  it.effect(
+    'lists the commits the checkout holds that the server does not run yet, skipping empty commits',
+    () =>
+      Effect.gen(function* () {
+        const { origin, checkout } = yield* fixture([])
+        const update = yield* CheckoutUpdate.make({
+          checkout,
+          remote: 'origin',
+          branch: 'main',
+          restartPlan: Effect.succeed({ by: 1234, whenIdle: false }),
+        })
+        // The server read its running commit at boot, before the checkout moved.
+        yield* update.version()
+        yield* commit(origin, 'one.txt', 'feat: one')
+        yield* git(checkout, 'fetch', '--quiet', 'origin')
+        yield* git(checkout, 'merge', '--ff-only', '--quiet', 'origin/main')
+        yield* commit(checkout, 'local.txt', 'fix: local')
+        yield* git(checkout, 'commit', '--quiet', '--allow-empty', '-m', 'chore: empty')
+
+        const status = yield* update.status()
+        assert.strictEqual(status.restart, 2, 'the empty commit is not counted')
+        assert.deepStrictEqual(
+          status.notRunning.map(revision => revision.subject),
+          ['fix: local', 'feat: one'],
+        )
+        assert.deepStrictEqual(status.restartPlan, { by: 1234, whenIdle: false })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   /**
    * A live recording (2026-12-19, 5 min idle) read `installation.updates` again after every land twice for one change: the
    * refs moving, then the fetch that moved them finishing. The background fetch every 3 minutes, and the build an update

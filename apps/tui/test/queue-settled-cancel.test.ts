@@ -208,7 +208,7 @@ describe('the landing queue screen’s cancel key', () => {
         const refused = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('already landed'), 'the landed entry refusal')
         assert.isFalse(armedOn(landed.id)(refused), 'a refused cancel never arms')
         assert.include(refused.text, 'already landed', 'the answer names the state the row settled in')
-        assert.include(refused.text, 'notre integrations enqueue', 'and the command that queues the thread again')
+        assert.include(refused.text, 'notre landing enqueue --thread', 'and the command that queues the thread again')
         assert.deepStrictEqual(
           cancels(yield* Ref.get(calls)),
           [{ operation: 'integrations.cancel', input: { id: waiting.id } }],
@@ -221,7 +221,11 @@ describe('the landing queue screen’s cancel key', () => {
         // placeholder they would have to fill in from another screen.
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => seen.model.width === 120 && seen.text.includes('already landed'), 'the wide refusal')
-        assert.include(wide.text, `notre integrations enqueue ${landed.thread}`, 'the refusal names the row’s own thread, so queueing it again is one paste')
+        assert.include(
+          wide.text,
+          `notre landing enqueue --thread ${landed.thread}`,
+          'the refusal names the row’s own thread, so queueing it again is one paste',
+        )
         yield* capture('queue-settled-cancel-wide', wide)
         yield* term.resize(80, 24)
         yield* frameMatching(frames, seen => seen.model.width === 80 && onRow(0)(seen), 'the narrow screen again')

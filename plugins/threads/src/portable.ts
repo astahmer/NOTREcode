@@ -56,6 +56,7 @@ import {
   threadsFork,
   threadsGet,
   threadsImport,
+  threadsMany,
   threadsTitles,
   threadsList,
   threadsPurge,
@@ -97,7 +98,7 @@ import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations, type ThreadsStore } from './store.ts'
-import { makeMessageArchive } from './message-archive.ts'
+import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -201,6 +202,11 @@ export interface ThreadsOptions {
    * reused or taken first, and refuses without one. Default false; an installation turns it on.
    */
   readonly requireBackup?: boolean
+  /**
+   * The archive over the database file; the Node entry passes `makeMessageArchive()` and a Worker leaves it absent, so
+   * the archive module and its `node:zlib` import stay out of the Worker bundle.
+   */
+  readonly messageArchive?: ReturnType<typeof makeMessageArchive> | undefined
 }
 
 const toRef = (participant: Participant): ParticipantRef => ({
@@ -328,7 +334,7 @@ export const makePortableThreadsPlugin = (
           Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
         ),
       )
-      const messageArchive = yield* makeMessageArchive()
+      const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
         onNone: () => makeStore({ sql, fullTextSearch }),
@@ -553,6 +559,31 @@ export const makePortableThreadsPlugin = (
 
               return { threads: read.flatMap(found => (Option.isSome(found) ? [found.value] : [])) }
             }).pipe(Effect.withSpan('threads titles read', { attributes: { threads: input.threads.length } })),
+        }),
+        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for the
+        // threads a list names but holds none of instead of one per thread queued behind the server's other work.
+        contribute(threadsMany).impl({
+          name: 'threads.get',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const read = yield* Effect.forEach(
+                [...new Set(input.threads)],
+                id =>
+                  kernel.invoke(threadsGet, { thread: id }).pipe(
+                    Effect.map(thread => ({ _tag: 'found' as const, thread })),
+                    Effect.catchTag('ThreadNotFound', () => Effect.succeed({ _tag: 'missing' as const, id })),
+                    Effect.catch(() => Effect.succeed({ _tag: 'skipped' as const })),
+                  ),
+                { concurrency: 8 },
+              )
+
+              return {
+                threads: read.flatMap(entry => (entry._tag === 'found' ? [entry.thread] : [])),
+                missing: read.flatMap(entry => (entry._tag === 'missing' ? [entry.id] : [])),
+              }
+            }).pipe(Effect.withSpan('threads many read', { attributes: { threads: input.threads.length } })),
         }),
         // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
         contribute(threadsSeen).impl({

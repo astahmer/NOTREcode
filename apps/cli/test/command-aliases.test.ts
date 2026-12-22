@@ -20,6 +20,9 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 // A first call in a fresh home boots the runtime to build the exposed manifest: 5-6 s on an idle M4, more under load.
 const bootsRuntime = 60_000
 
+/** The watch cursor names the process that minted it; two CLI calls get two generations and print the same list. */
+const withoutCursor = (text: string) => text.replace(/"since": "[^"]+"/gu, '"since": "<cursor>"')
+
 const exposed = (operation: string): ExposedOperation => ({
   operation,
   kind: 'query',
@@ -231,7 +234,7 @@ describe('the shorthand a person types', () => {
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'aliased thread')
         const spelled = yield* notre(dirs, ['threads', 'list', '--json'])
-        assert.strictEqual(listed.stdout, spelled.stdout)
+        assert.strictEqual(withoutCursor(listed.stdout), withoutCursor(spelled.stdout))
         // A declared row's letter too: `notre t n` creates a thread, `notre t s` shows it.
         const another = yield* notre(dirs, ['t', 'n', 'second', '--json'])
         assert.isTrue(another.success, another.output)

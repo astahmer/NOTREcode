@@ -437,16 +437,16 @@ export const questionsPending = defineOperation({
   error: QuestionError,
 })
 
-/** One write to a question: the threads that show it, so a view of another thread ignores it. */
-const QuestionChange = Schema.Struct({ questionId: Schema.String, threads: Schema.Array(Schema.String) })
+/** One write to a question: the threads that show it, so a view of another thread ignores it, and the person it waits on. */
+const QuestionChange = Schema.Struct({ questionId: Schema.String, threads: Schema.Array(Schema.String), recipient: Schema.String })
 
 export const questionsWatch = defineOperation({
   id: 'questions.watch',
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every write to a question shown in one thread as it happens (asked, answered, passed up, expired): what an open question form follows to read its thread again. Refused without read access to the thread. Read-only.',
-  input: Schema.Struct({ threadId: Schema.NonEmptyString }),
+    'Every write to a question as it happens (asked, answered, passed up, expired): one thread’s questions with `threadId` (refused without read access to it), or every question waiting on the caller without it, so an open question form or the Questions panel reads again. Read-only.',
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.NonEmptyString) }),
   output: QuestionChange,
   error: QuestionRefused,
 })

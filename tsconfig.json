@@ -20,6 +20,7 @@
     "packages/*/src",
     "packages/*/test",
     "apps/chat-bridge-worker/alchemy.run.ts",
+    "apps/landing-store-worker/alchemy.run.ts",
     "poc/*/src",
     "poc/*/test",
     "poc/*/*.ts",

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { localConnection } from '@notrecode/sdk'
+import { skillsPlugin } from '@notrecode/skills'
 import { Effect, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -24,7 +25,7 @@ const showsError = (seen: Seen, id: string) => inScreen(seen, id) && (errorOf(se
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+const config = { plugins: { builtin: { inbox: { enabled: false }, skills: { enabled: false } } } }
 
 type Term = Effect.Success<ReturnType<typeof makeTestTerminal>>
 type Frames = Effect.Success<typeof makeFrames>
@@ -46,21 +47,13 @@ describe('a key pressed on a screen that holds nothing', () => {
         const home = yield* scratchHome(config)
         const path = yield* Path.Path
         const otherHarnesses = path.join(home, 'harness-home')
-        // The screen's emptiness belongs to the installation, not to the machine: the skills built-in reads the other
-        // harnesses under `HOME` and each harness's own variable, which a session run from inside one sets
-        // (`CLAUDE_CONFIG_DIR`), so every one of them starts in an empty folder inside it.
+        // The built-in skills plugin always lists the shipped pack, so an empty screen needs the plugin over empty
+        // folders: the installation's own and the other harnesses', all under this scratch home.
         const connection = localConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
-          env: {
-            HOME: otherHarnesses,
-            CODEX_HOME: path.join(otherHarnesses, '.codex'),
-            XDG_CONFIG_HOME: path.join(otherHarnesses, '.config'),
-            CLAUDE_CONFIG_DIR: path.join(otherHarnesses, '.claude'),
-            OPENCODE_DATA_HOME: path.join(otherHarnesses, '.local', 'share', 'opencode'),
-            PI_HOME: path.join(otherHarnesses, '.pi'),
-          },
+          plugins: [skillsPlugin({ installed: path.join(home, 'skills'), project: [], harnessHome: otherHarnesses })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 

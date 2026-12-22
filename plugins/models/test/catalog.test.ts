@@ -113,8 +113,8 @@ describe('models.catalog.refresh', () => {
           'the next kernel reads what the refresh stored',
         )
         assert.strictEqual(
-          (yield* kernel.invoke(modelsLimits, { model: 'anthropic/claude-sonnet-4-5' }))?.contextWindow,
-          200_000,
+          (yield* kernel.invoke(modelsLimits, { model: 'anthropic/claude-sonnet-5-5' }))?.contextWindow,
+          1_000_000,
           'the bundled snapshot still answers for a model the refresh did not list',
         )
       }).pipe(Effect.provide(Layer.merge(file, NodeServices.layer)))

@@ -15,12 +15,14 @@ import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace/contracts'
-import { Effect, Fiber, FileSystem, Path, Ref, Schedule, Schema, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Path, PlatformError, Ref, Schedule, Schema, type Scope } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
 import { checksDone, checksGet, checksList, checksRun, checksRuns, operations, projectChecksPlugin, ProjectChecksOptions } from '../src/index.ts'
 import { ChecksModel } from '../src/model.ts'
 import { TestReport } from '../src/report.ts'
+import { runCheck } from '../src/runner.ts'
 
 /** A check that runs `script` in /bin/sh (absolute, no PATH lookup); `$1` is `argument`. */
 const sh = (id: string, script: string, extra: Partial<CheckDefinition> = {}, argument = ''): CheckDefinition => ({
@@ -441,6 +443,39 @@ describe('checks operations', () => {
         ),
       ),
     // One check waits out its 1 s timeout on purpose.
+    10_000,
+  )
+
+  it.live(
+    'a spawn the loaded host refuses for a moment is tried again, inside the check’s own timeout',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-check-refused-' })
+        const real = yield* ChildProcessSpawner.ChildProcessSpawner
+        let attempts = 0
+        // The process table full: what a busy machine answers a fork with, once.
+        const refusedOnce = ChildProcessSpawner.make(command => {
+          attempts += 1
+          if (attempts > 1) return real.spawn(command)
+          return Effect.fail(
+            PlatformError.systemError({
+              _tag: 'Unknown',
+              module: 'ChildProcess',
+              method: 'spawn',
+              syscall: 'spawn /bin/sh',
+              pathOrDescriptor: '/bin/sh',
+              cause: Object.assign(new Error('spawn /bin/sh EAGAIN'), { code: 'EAGAIN' }),
+            }),
+          )
+        })
+        const result = yield* runCheck({ check: sh('slow', 'exec /bin/sleep 5', { timeoutMs: 1_000 }), cwd: root, outputTail: 0 }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, refusedOnce),
+        )
+        assert.strictEqual(attempts, 2, 'the refused spawn was tried again')
+        assert.strictEqual(result.status, 'timed-out')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // The attempted spawn waits out the check's 1 s timeout.
     10_000,
   )
 

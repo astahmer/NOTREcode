@@ -15,7 +15,7 @@ const event = (type: string, data: Readonly<Record<string, Schema.Json>>) => `ev
 const answer = [
   event('response.created', {
     sequence_number: 0,
-    response: { id: 'resp_1', object: 'response', created_at: 0, status: 'in_progress', model: 'gpt-5-mini', output: [] },
+    response: { id: 'resp_1', object: 'response', created_at: 0, status: 'in_progress', model: 'gpt-5.4-mini', output: [] },
   }),
   event('response.output_text.delta', { sequence_number: 1, item_id: 'msg_1', output_index: 0, content_index: 0, delta: 'a dot', logprobs: [] }),
   event('response.completed', {
@@ -25,7 +25,7 @@ const answer = [
       object: 'response',
       created_at: 0,
       status: 'completed',
-      model: 'gpt-5-mini',
+      model: 'gpt-5.4-mini',
       output: [
         {
           id: 'msg_1',
@@ -76,7 +76,7 @@ const responsesServer = Effect.gen(function* () {
 })
 
 const turnWithImage: ModelRequest = {
-  model: 'openai/gpt-5-mini',
+  model: 'openai/gpt-5.4-mini',
   messages: [{ role: 'user', content: 'look', attachments: [{ _tag: 'File', mediaType: 'image/png', data: pngBase64, name: 'screen.png' }] }],
 }
 

@@ -533,6 +533,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
                   kernel,
                   report: line => Effect.logWarning(line),
                   update: (yield* Runtime).hotUpdate,
+                  cover: (yield* Runtime).hotCover,
                 }),
                 Ref.get(draining).pipe(Effect.repeat({ until: handedOff => handedOff, schedule: Schedule.spaced('200 millis') })),
               ),

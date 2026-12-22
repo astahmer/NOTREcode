@@ -90,7 +90,7 @@ describe('the screenshot writer', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const bytes = yield* fs.readFile(path.join((yield* checkout).web, 'artifacts', 'accounts-desktop-01-detected.png'))
+      const bytes = yield* fs.readFile(path.join((yield* checkout).root, 'plugins', 'ai-accounts', 'artifacts', 'accounts-desktop-01-detected.png'))
       const decoded = yield* Effect.promise(() => decodeScreenshot(bytes))
       assert.isAbove(decoded.width, 1000)
       assert.isAbove(decoded.height, 500)

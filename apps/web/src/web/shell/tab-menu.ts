@@ -94,7 +94,10 @@ const pointOf = (layout: ShellModel['panels']): { readonly x: number; readonly y
   return point === null || point.menu !== layout.menu ? null : { x: point.x, y: point.y }
 }
 
-/** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
+/**
+ * ui-kit's Menu and its modal machinery stay a chunk of their own, not in the page's entry; `preload` fetches it with the
+ * shell so the first press on ⋯ opens the menu at once instead of waiting on the network while the state already toggled.
+ */
 const TabMenuChild = Component.lazy('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
 
 /**
@@ -234,4 +237,8 @@ export class TabMenu {
   static readonly act = ActOnThread
   static readonly saveNames = SavePanelNames
   static readonly layer = Layer.mergeAll(ActOnThread.layer, SavePanelNames.layer)
+  /** Fetches the menu chunk before its first open, so a press never opens onto a blank until the chunk lands. */
+  static readonly preload = () => {
+    void TabMenuChild.preload()
+  }
 }

@@ -1,7 +1,9 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
@@ -11,7 +13,6 @@ import {
   type LandingStats,
   type LandingWait,
   landingDrop,
-  landingEnqueue,
   landingEntry,
   landingFleetSetup,
   landingHistory,
@@ -22,6 +23,10 @@ import {
   landingRequeue,
   landingStats,
   landingWait,
+  landingClaim,
+  landingPushTurn,
+  landingRenew,
+  landingSettle,
   LandingQueueBusy,
   LandingQueueUnavailable,
   LandingWriteFailed,
@@ -32,6 +37,9 @@ import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup, findConf } from './landing-setup.ts'
+import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
+import { makeHttpLandingStore } from './landing-store-http.ts'
+import { makeLocalLandingStore } from './landing-store-local.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -45,7 +53,7 @@ import { WorkStamp } from './work-stamp.ts'
  */
 
 /** Where the queue's files are, and what to run to append a line: the plugin's decoded `fleet` option. */
-interface LandingDeps {
+export interface LandingDeps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly fleet: LandingFleet | undefined
@@ -144,7 +152,7 @@ const missing = (want: string) =>
   new LandingNotFound({
     bookmark: want,
     message: `${want} is not in the fleet landing queue`,
-    hint: 'Run `notre landing queue` to see the lines it holds; enqueue with `notre landing enqueue <id12> <bookmark>`.',
+    hint: 'Run `notre landing queue` to see the lines it holds; enqueue a thread with `notre landing enqueue --thread <thread>`, or a revision with `notre landing enqueue <id12> <bookmark>`.',
   })
 
 const requireBookmark =
@@ -188,7 +196,10 @@ const ledgerFailure = (file: string) => (error: { readonly message: string }) =>
  * the operation's own (an unmergeable commit, a red preflight stamp). `land-queue.txt` is never written: the consumer
  * does not read it, so a line there would wait forever.
  */
-const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDeps, input: { readonly id: string; readonly bookmark: string }) {
+export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function* (
+  deps: LandingDeps,
+  input: { readonly id: string; readonly bookmark: string },
+) {
   const fleet = yield* fleetOf(deps)
   if (fleet.repo === undefined)
     return yield* Effect.fail(
@@ -215,7 +226,7 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
   yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
   if (thread !== undefined) yield* ownPushedLine(deps, { repo: fleet.repo, bookmark: input.bookmark, thread })
 
-  return { entries: yield* entriesNow(deps), ...work }
+  return { integration: null, entries: yield* entriesNow(deps), workItems: work.workItems, warning: work.warning }
 })
 
 /**
@@ -307,6 +318,17 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
   return yield* entriesNow(deps)
 })
 
+/** A held line keeps its excuse only while no event replaces it, so it is not moved: the refusal says why and until when. */
+const heldLine = (row: LedgerRow) => {
+  const until = /held until (.+?)(?: key=\S+)?$/u.exec(row.detail)?.[1]
+  const reason = row.detail.replace(/;? ?held until .*$/u, '')
+  return new LandingNotFound({
+    bookmark: row.branch,
+    message: `${row.branch} is held${until === undefined ? '' : ` until ${until}`}${reason === '' ? '' : ` (${reason})`}`,
+    hint: 'It takes its place again once the hold ends; moving it now would drop the excuse. Drop and enqueue it again to gate it at once.',
+  })
+}
+
 /**
  * Moves a line in front of another (or first). A file line moves in the file; a line the ledger alone holds (everything
  * `landing.enqueue` queues) gets a `moved order=<x>` event the consumer takes it by. Only a waiting line moves: a running
@@ -325,6 +347,7 @@ const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDep
   const moving = waiting.find(row => row.branch === input.bookmark)
   if (moving === undefined || moving.detail.startsWith('excused:')) {
     const now = LedgerFormat.latest(rows).findLast(row => row.branch === input.bookmark)
+    if (now !== undefined && (now.state === 'held' || now.detail.startsWith('excused:'))) return yield* Effect.fail(heldLine(now))
     if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark))
     return yield* Effect.fail(
       new LandingNotFound({
@@ -371,6 +394,40 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, boo
 
   return yield* entriesNow(deps)
 })
+
+/** The shared landing store beside the ledger, when the fleet setting `leases` opts in; refused otherwise. */
+const httpStoreOf = Effect.fn('fleet landing store http open')(function* (leases: { readonly url: string; readonly token: string }) {
+  const secrets = yield* Effect.serviceOption(Secrets)
+  if (Option.isNone(secrets))
+    return yield* new LandingQueueUnavailable({
+      message: `the fleet’s landing store token ${leases.token} cannot be resolved: no Secrets service is loaded`,
+      hint: 'Run the landing operations on a `notre serve` host, which provides Secrets at boot.',
+    })
+  const token = yield* secrets.value
+    .resolve(leases.token)
+    .pipe(Effect.mapError(error => new LandingQueueUnavailable({ message: error.message, hint: error.hint })))
+  return yield* makeHttpLandingStore({ url: leases.url, token }).pipe(Effect.provide(FetchHttpClient.layer))
+})
+
+const storeOf = Effect.fn('fleet landing store open')(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  if (fleet.leases === undefined)
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: 'landing leases are off: the central consumer alone lands',
+        hint: 'Set `leases: "local"` in the fleet setting once every lander runs the shared-store worker (plans/work/shared-landing-store.md).',
+      }),
+    )
+  if (fleet.leases !== 'local') return yield* httpStoreOf(fleet.leases)
+  return yield* makeLocalLandingStore({ directory: deps.path.dirname(fleet.ledger) }).pipe(
+    Effect.provideService(FileSystem.FileSystem, deps.fs),
+    Effect.provideService(Path.Path, deps.path),
+    Effect.mapError(ledgerFailure(fleet.ledger)),
+  )
+})
+
+const onStore = <A>(deps: LandingDeps, use: (store: LandingStore) => Effect.Effect<A, LandingStoreUnavailable>) =>
+  Effect.flatMap(storeOf(deps), store => use(store).pipe(Effect.mapError(error => new LandingQueueBusy({ message: error.message, hint: error.hint }))))
 
 /** Every `landq.conf` / `LANDQ_*` variable the queue config decoder reads, from this host's environment. */
 const setupEnv = Effect.gen(function* () {
@@ -634,10 +691,13 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
           return LandingQueueFiles.entryOf({ ledger, n: input.n })
         }),
     }),
-    contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
     contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
     contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
     contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
+    contribute(landingClaim).impl({ name: 'leases', run: input => onStore(deps, store => store.claim(input)) }),
+    contribute(landingRenew).impl({ name: 'leases', run: input => onStore(deps, store => store.renew(input)) }),
+    contribute(landingPushTurn).impl({ name: 'leases', run: input => onStore(deps, store => store.pushTurn(input)) }),
+    contribute(landingSettle).impl({ name: 'leases', run: input => onStore(deps, store => store.settle(input)) }),
     contribute(landingFleetSetup).impl({
       name: 'detect',
       run: () =>

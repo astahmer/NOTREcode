@@ -43,7 +43,7 @@
     {
       "id": "goal-row",
       "title": "The thread's goal above the composer: edit, stop, pause and resume",
-      "summary": "The goals plugin's slot item of `thread.composer.dock` (`goals.row`) draws DSH's Ongoing Goal row for the thread's goal: its phase, the objective on one line and its rounds. It follows `goals.watch`, so it changes as rounds run, with no polling. The pencil edits the objective in place (`goals.update`, a person only), the trash stops the goal once the page dialog says yes (`goals.block`, reversed by resume), and pause / resume run `goals.pause` / `goals.resume`. A cut objective reads whole without editing: a pointer's tip on a wide screen, a tap on a phone or a keyboard's focus unfolds it in place. Its fold, like every row of the stack, opens the whole objective, the round it is on, its last progress (`goals.get`'s newest event) and why it stopped; a stopped or blocked goal resumes from the row.",
+      "summary": "The goals plugin's slot item of `thread.composer.dock` (`goals.row`) draws DSH's Ongoing Goal row for the thread's goal: its phase, the objective on one line and its rounds. It follows `goals.watch`, so it changes as rounds run, with no polling. The pencil edits the objective in place (`goals.update`, a person or the goal’s own agent), the trash stops the goal once the page dialog says yes (`goals.block`, reversed by resume), and pause / resume run `goals.pause` / `goals.resume`. A cut objective reads whole without editing: a pointer's tip on a wide screen, a tap on a phone or a keyboard's focus unfolds it in place. Its fold, like every row of the stack, opens the whole objective, the round it is on, its last progress (`goals.get`'s newest event) and why it stopped; a stopped or blocked goal resumes from the row.",
       "surfaces": ["web"],
       "operations": ["goals.update", "goals.block", "goals.pause", "goals.resume"],
       "settings": [],
@@ -165,7 +165,7 @@
     {
       "id": "rounds-and-extension",
       "title": "Stop at the round limit, then extend deliberately",
-      "summary": "A goal that uses all its rounds becomes blocked with a notification carrying the command that reopens it. goals.extend adds 1 to 32 rounds with a justification, never past 256 and never changing the objective; an agent may extend only on its last round or once its round limit blocked it, while a person may edit the objective with goals.update.",
+      "summary": "A goal that uses all its rounds becomes blocked with a notification carrying the command that reopens it. goals.extend adds 1 to 32 rounds with a justification, never past 256 and never changing the objective; an agent may extend only on its last round or once its round limit blocked it, while a person or the goal’s own agent may edit the objective with goals.update, though only a person changes doneWhen or selfHeal.",
       "surfaces": ["cli", "agent"],
       "operations": ["goals.extend", "goals.update", "goals.list"],
       "settings": ["goals.defaultMaxRounds"],
@@ -189,7 +189,7 @@
     {
       "id": "pause-and-resume",
       "title": "Pause a stuck goal, resume it tomorrow",
-      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume. From the web thread header and from any composer (`/goal-pause`, `/goal-resume`, declared by the goals plugin) the same two operations run for the open thread, and the status item the plugin declares draws the goal's rounds and phase.",
+      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and a person or the goal’s own agent may resume or pause it. From the web thread header and from any composer (`/goal-pause`, `/goal-resume`, declared by the goals plugin) the same two operations run for the open thread, and the status item the plugin declares draws the goal's rounds and phase.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["goals.pause", "goals.resume"],
       "settings": ["goals.stallRounds"],
@@ -197,7 +197,12 @@
         {
           "kind": "unit",
           "file": "plugins/goals/test/goals.test.ts",
-          "test": "rounds that repeat themselves pause the goal as stalled and notify; only a person resumes it"
+          "test": "rounds that repeat themselves pause the goal as stalled and notify; the goal’s own agent resumes it, another thread’s is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goals.test.ts",
+          "test": "the goal’s own agent may pause it and edit it, another thread’s agent is refused, and a person keeps doneWhen and selfHeal"
         },
         {
           "kind": "unit",

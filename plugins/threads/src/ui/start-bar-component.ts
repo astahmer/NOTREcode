@@ -36,7 +36,45 @@ const StartOptions = Schema.Struct({
   mode: StartMode,
 })
 const decodeOptions = Schema.decodeUnknownEffect(StartOptions)
-const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String })) }))
+const ServerLink = Schema.Struct({ name: Schema.String, status: Schema.String })
+const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(ServerLink) }))
+const FleetHost = Schema.Struct({ id: Schema.String, name: Schema.String, connected: Schema.Boolean, status: Schema.String, paused: Schema.Boolean })
+const decodeFleetHosts = Schema.decodeUnknownEffect(Schema.Struct({ hosts: Schema.Array(FleetHost) }))
+const HostEntry = Schema.Struct({
+  /** The paired server a thread can start on; a fleet-only host keeps its worker id and stays disabled. */
+  id: Schema.String,
+  label: Schema.String,
+  /** Why the row cannot be picked now (`offline`, `online · not paired`), or `''` while it can. */
+  state: Schema.String,
+  disabled: Schema.Boolean,
+})
+type HostEntry = typeof HostEntry.Type
+
+/**
+ * Every machine the start bar can name: the paired servers first (picked by their configured name), then the fleet hosts
+ * that are not paired with one. A paired server that is offline or redialing stays listed, disabled with its state; a
+ * fleet host that is not a paired server stays listed too, disabled with its fleet state, since it cannot host a thread.
+ */
+export const hostChoices = (
+  servers: ReadonlyArray<{ readonly name: string; readonly status: string }>,
+  fleetHosts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly connected: boolean; readonly status: string; readonly paused: boolean }>,
+): ReadonlyArray<HostEntry> => {
+  const matches = (server: string, host: (typeof fleetHosts)[number]) =>
+    host.id.toLowerCase() === server.toLowerCase() || (host.name !== '' && host.name.toLowerCase() === server.toLowerCase())
+  const paired = servers.map(server => {
+    const state = server.status === 'offline' || server.status === 'connecting' ? server.status : ''
+    return { id: server.name, label: server.name, state, disabled: state !== '' }
+  })
+  const fleet = fleetHosts
+    .filter(host => !servers.some(server => matches(server.name, host)))
+    .map(host => ({
+      id: host.id,
+      label: host.name === '' ? host.id : host.name,
+      state: `${host.paused && host.status !== 'offline' ? 'paused' : host.status} · not paired`,
+      disabled: true,
+    }))
+  return [...paired, ...fleet]
+}
 
 const StartBarProps = Schema.Struct({
   id: Schema.String,
@@ -72,7 +110,7 @@ type RefScope = typeof RefScope.Type
 export const StartBarMessage = UiSchema.TaggedEnum({
   /** `now` dates each row's last revision ("3h", "2d") without the view reading a clock. */
   LoadedOptions: { options: Schema.NullOr(StartOptions), now: Schema.Number },
-  LoadedHosts: { hosts: Schema.Array(Schema.String) },
+  LoadedHosts: { hosts: Schema.Array(HostEntry) },
   ToggledWhere: { open: Schema.Boolean },
   ToggledHost: { open: Schema.Boolean },
   Typed: { value: Schema.String },
@@ -107,17 +145,38 @@ export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Optio
   )
 }
 
+/** Reads the paired servers and the fleet's hosts, then answers the rows the Runs on menu draws. */
+export const loadHostChoices = (client: typeof KernelClient.Service) =>
+  Effect.all(
+    [
+      client.invokeById('web.servers', {}).pipe(
+        Effect.flatMap(decodeServers),
+        Effect.map(answer => answer.servers),
+        Effect.orElseSucceed((): ReadonlyArray<{ readonly name: string; readonly status: string }> => []),
+      ),
+      client.invokeById('fleet.hosts', {}).pipe(
+        Effect.flatMap(decodeFleetHosts),
+        Effect.map(answer => answer.hosts),
+        Effect.orElseSucceed(
+          (): ReadonlyArray<{
+            readonly id: string
+            readonly name: string
+            readonly connected: boolean
+            readonly status: string
+            readonly paused: boolean
+          }> => [],
+        ),
+      ),
+    ],
+    { concurrency: 'unbounded' },
+  ).pipe(Effect.map(([servers, fleetHosts]) => StartBarMessage.LoadedHosts({ hosts: [...hostChoices(servers, fleetHosts)] })))
+
 export class LoadHosts extends Command.Service<LoadHosts>()('start-bar/Hosts', { args: {}, success: StartBarMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return () =>
-        client.invokeById('web.servers', {}).pipe(
-          Effect.flatMap(decodeServers),
-          Effect.map(answer => StartBarMessage.LoadedHosts({ hosts: answer.servers.map(server => server.name) })),
-          Effect.orElseSucceed(() => StartBarMessage.LoadedHosts({ hosts: [] })),
-        )
+      return () => loadHostChoices(client)
     }),
   )
 }
@@ -279,9 +338,11 @@ const styles = {
     userSelect: 'none',
     outline: 'none',
     '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { opacity: 0.55, cursor: 'default' },
     phone: { minHeight: '44px' },
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
+  hostState: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   check: css.class({ flex: 'none', color: 'fg-muted' }),
   spacer: css.class({ flex: 'none', width: '16px' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
@@ -294,7 +355,7 @@ const StartBarModel = Schema.Struct({
   options: Schema.NullOr(StartOptions),
   now: Schema.Number,
   refs: RefScope,
-  hosts: Schema.Array(Schema.String),
+  hosts: Schema.Array(HostEntry),
   whereOpen: Schema.Boolean,
   hostOpen: Schema.Boolean,
   query: Schema.String,
@@ -318,6 +379,8 @@ interface Row {
   readonly meta?: string
   /** When that revision was committed, epoch milliseconds. */
   readonly date?: number | null
+  /** A row the menu lists but cannot pick yet, with its state beside its name. */
+  readonly disabled?: boolean
 }
 
 const metaOf = (entry: { readonly author: string; readonly description: string }) =>
@@ -357,8 +420,15 @@ const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): Read
 }
 
 const hostRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => [
-  { value: 'host:', label: 'This machine', section: 'Runs on', selected: props.host === '' },
-  ...model.hosts.map(name => ({ value: `host:${name}`, label: name, section: 'Runs on', selected: props.host === name })),
+  { value: 'host:', label: 'This machine', section: 'Runs on', selected: props.host === '', disabled: false },
+  ...model.hosts.map(host => ({
+    value: `host:${host.id}`,
+    label: host.label,
+    section: 'Runs on',
+    selected: props.host === host.id,
+    meta: host.state,
+    disabled: host.disabled,
+  })),
 ]
 
 /** The Runs on menu's last row (Linear's and Raycast's "Add…" at a list's foot): never a host name, which is `host:<name>`. */
@@ -403,11 +473,14 @@ export const StartBarNoDeps = StartBarDef.make({
     FilteredRefs: ($, { refs }) => $.evolve({ refs }),
     Picked: ($, { value }) => {
       if (value === addMachineValue) return $.evolve({ hostOpen: false }).emit(StartBarEvents.AnsweredHost()).emit(StartBarEvents.RequestedAddMachine())
-      if (value.startsWith('host:'))
+      if (value.startsWith('host:')) {
+        const host = value.slice('host:'.length)
+        if ($.model.hosts.some(entry => entry.id === host && entry.disabled)) return $
         return $.evolve({ hostOpen: false })
           .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
           .emit(StartBarEvents.AnsweredHost())
-          .emit(StartBarEvents.ChoseHost({ host: value.slice('host:'.length) }))
+          .emit(StartBarEvents.ChoseHost({ host }))
+      }
       if (value.startsWith('workspace:'))
         return $.evolve({ whereOpen: false, query: '' }).emit(StartBarEvents.ChoseFolder({ project: value.slice('workspace:'.length) }))
       const options = $.model.options
@@ -594,7 +667,10 @@ export const StartBarNoDeps = StartBarDef.make({
           id: `${props.id}-host-menu`,
           triggerId: `${props.id}-host`,
           anchor: `${props.id}-host`,
-          items: [...hosts.map(row => ({ value: row.value, label: row.label })), { value: addMachineValue, label: 'Add a machine…' }],
+          items: [
+            ...hosts.map(row => ({ value: row.value, label: row.label, disabled: row.disabled === true })),
+            { value: addMachineValue, label: 'Add a machine…' },
+          ],
           side: 'top',
           align: 'start',
           sideOffset: 4,
@@ -629,6 +705,7 @@ export const StartBarNoDeps = StartBarDef.make({
                       .children(
                         row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
                         h.span.class(classes(styles.label, truncate)).children(row.label),
+                        row.meta !== undefined && row.meta !== '' && h.span.class(styles.hostState).children(row.meta),
                       ),
                   ),
                 ),

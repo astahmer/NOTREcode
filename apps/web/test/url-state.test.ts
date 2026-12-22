@@ -25,14 +25,14 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&configQ=git'),
+      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=plugin:webmcp.settings&configQ=git'),
       // Spelled from the defaults, so a new parameter states its own case here instead of failing this one.
       {
         ...PageUrl.initial,
         thread: 't1',
         panel: 'p2',
         view: 'usage',
-        settings: 'island:health',
+        settings: 'plugin:webmcp.settings',
         configQ: 'git',
       },
     )

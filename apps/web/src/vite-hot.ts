@@ -101,6 +101,7 @@ if (import.meta.hot) {
   import.meta.hot.on('vite:beforeFullReload', () => {
     globalThis[hotKey]?.()
     saveScrolls()
+    globalThis.__notrecodeReloadSave?.()
   })
 }
 restoreScrolls()
@@ -178,6 +179,7 @@ const hotFooter = (exports: ReadonlyArray<readonly [string, string]>): string =>
     `    if (swap?.(__notreHotFirst, next, ${names}) === true) return;`,
     '    globalThis[Symbol.for("@effect/ui/hot")]?.();',
     '    globalThis[Symbol.for("notrecode/hot/scroll/save")]?.();',
+    '    globalThis.__notrecodeReloadSave?.();',
     '    location.reload();',
     '  });',
     '}',

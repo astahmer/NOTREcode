@@ -1,7 +1,7 @@
 # json-size bench
 
 What sizing one traced answer costs. The tracing `around` contribution annotates every operation span with
-`output.bytes` (`plugins/observability/src/json-size.ts`), so a thread page of messages is sized on every
+`output.bytes` (`plugins/tracing/src/json-size.ts`), so a thread page of messages is sized on every
 `messages.list` call.
 
 ```sh

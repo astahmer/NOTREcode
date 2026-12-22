@@ -16,6 +16,7 @@ import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { HistoryMenuNode } from './history-menu.ts'
 import { ThemeMessage } from './theme-part.ts'
+import { HotIndicator } from './hot-indicator.ts'
 
 /**
  * A launcher's tip with the key its command answers to (Linear's "Create issue  C"), and the chord for
@@ -39,16 +40,6 @@ const connectionDots = {
   connected: css.class(dotBase, { backgroundColor: 'success' }),
   closed: css.class(dotBase, { backgroundColor: 'danger' }),
 }
-
-/** `notre serve --hot`'s bolt beside the connection dot: muted while idle, pulsing while a save rebuilds, red once one failed. */
-const hotGlyph = { display: 'inline-flex', flex: 'none', marginInline: 0.5 } as const
-const hotStyles = {
-  idle: css.class(hotGlyph, { color: 'fg-muted' }),
-  updating: css.class(hotGlyph, { color: 'warning-ink', animation: 'pulse 1.2s ease-in-out infinite' }),
-  failed: css.class(hotGlyph, { color: 'danger-ink' }),
-}
-
-const hotTips = { idle: 'Hot', updating: 'Hot update…', failed: 'Hot update failed' } as const
 
 const connectionDot = (status: string): string =>
   status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
@@ -275,16 +266,21 @@ export const shellStyles = {
   // A launcher's count (DSH's Inbox pill): over the rail button's top right corner, or at the end of the menu's row.
   railButtonBadge: css.class({ position: 'absolute', top: '-2px', right: '-4px' }),
   menuButtonBadge: css.class({ marginLeft: 'auto' }),
-  // DSH's rail foot (owner round 6, r6-img3): a hairline over the column of controls.
+  // DSH's rail foot (owner round 6, r6-img3): a hairline over the column of controls. Every control takes a row of its
+  // own; the hot bolt and the connection dot share the foot's last row.
   railFoot: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
+    display: 'grid',
+    gridTemplateColumns: 'auto auto',
+    justifyContent: 'center',
+    justifyItems: 'center',
+    alignItems: 'center',
     gap: 0.5,
+    columnGap: 0.75,
     padding: 1,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    '& > [data-ui-region] > [data-ui-item]:not([data-ui-item="core:hot"]):not([data-ui-item="core:connection"])': { gridColumn: '1 / -1' },
   }),
   // Discord's server column at the rail's top (VP8, B8): the projects' tiles, then a hairline over the launchers. Many
   // projects scroll inside it, as Discord's servers do, and it never takes more than half the rail: the launchers and the
@@ -555,17 +551,7 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
-  'core:hot': () =>
-    model.hot === null
-      ? null
-      : h.span
-          .attr('id', 'hot')
-          .class(hotStyles[model.hot.phase])
-          .attr('data-phase', model.hot.phase)
-          .attr('data-tip', model.hot.problem === null ? hotTips[model.hot.phase] : `${hotTips[model.hot.phase]}: ${model.hot.problem}`)
-          .attr('role', 'status')
-          .attr('aria-label', hotTips[model.hot.phase])
-          .children(h.span.class(iconMasks.bolt).attr('aria-hidden', 'true')),
+  'core:hot': () => (model.hot === null ? null : HotIndicator(h, { key: 'hot-indicator', props: { hot: model.hot } })),
   'core:connection': () =>
     h.span
       .attr('id', 'connection')

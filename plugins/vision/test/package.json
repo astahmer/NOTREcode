@@ -13,10 +13,10 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@notrecode/vision": "workspace:*",
     "effect": "catalog:"
   }

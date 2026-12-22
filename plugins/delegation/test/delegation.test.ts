@@ -972,6 +972,13 @@ describe('coordinator and subagents', () => {
   )
 })
 
+/**
+ * Whether a `messages.list` or `runs.get` read belongs to the row's facts call: the session's own followers read a
+ * thread on their own schedule (a child's late failure, the stalled sweep, the queue answering a post), and their reads
+ * are not this row's, so a count of every read in the session would move with load.
+ */
+const countsTheRowsReads = Context.Reference<boolean>('notrecode/test/counts-the-rows-reads', { defaultValue: () => false })
+
 describe('the subagents of each running turn', () => {
   // Owner 2026-12-11: the thread list showed no subagent of a running thread, and a CLI's own Agent calls nowhere.
   it.live(
@@ -981,9 +988,8 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
-        // Once `thread` is set, only that thread's transcript reads count: the delegation's background fibers read a child's
-        // thread on their own clock, and a slower boot (more built-ins loaded) lands those reads inside the counted window.
-        const reads = yield* Ref.make<{ messages: number; runs: number; largest: number; thread?: string }>({ messages: 0, runs: 0, largest: 0 })
+        const reads = yield* Ref.make({ messages: 0, runs: 0, largest: 0 })
+        const factsStarted = yield* Deferred.make<void>()
         const counter = definePlugin({
           id: 'fixture.fact-reads',
           version: '1.0.0',
@@ -991,22 +997,32 @@ describe('the subagents of each running turn', () => {
             contribute(messagesList).around({
               name: 'count-messages-list',
               wrap: next => input =>
-                Effect.andThen(
-                  Ref.update(reads, count =>
-                    count.thread !== undefined && input.thread !== count.thread
-                      ? count
-                      : { ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) },
-                  ),
-                  next(input),
+                Effect.flatMap(countsTheRowsReads, counts =>
+                  counts
+                    ? Effect.andThen(
+                        Ref.update(reads, count => ({ ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) })),
+                        next(input),
+                      )
+                    : next(input),
                 ),
             }),
             contribute(runsGet).around({
               name: 'count-runs-get',
               wrap: next => input =>
-                Effect.andThen(
-                  Ref.update(reads, count => ({ ...count, runs: count.runs + 1 })),
-                  next(input),
+                Effect.flatMap(countsTheRowsReads, counts =>
+                  counts
+                    ? Effect.andThen(
+                        Ref.update(reads, count => ({ ...count, runs: count.runs + 1 })),
+                        next(input),
+                      )
+                    : next(input),
                 ),
+            }),
+            // A reader of the same thread on its own fiber, let loose while the row's facts call runs: its read is the
+            // session's, not the row's, and must not count.
+            contribute(threadsFacts).around({
+              name: 'runs-another-reader',
+              wrap: next => input => Effect.andThen(Deferred.succeed(factsStarted, undefined), next(input)),
             }),
           ]),
         })
@@ -1148,13 +1164,17 @@ describe('the subagents of each running turn', () => {
                 { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
               ],
             })
-            // The wake turn above runs on its own: it reads this thread to build its prompt, so the window opens once it ended.
-            yield* kernel.stream(runsWatch, { runId: wake.runId }).pipe(
-              Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
-              Stream.runHead,
+            /**
+             * Another fiber reads the same parent transcript while the row's facts call runs (the session's followers do
+             * that on a loaded host); the join after the call keeps its read inside the window.
+             */
+            const elsewhere = yield* Effect.forkChild(
+              Effect.andThen(Deferred.await(factsStarted), kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 200 })),
             )
-            yield* Ref.set(reads, { messages: 0, runs: 0, largest: 0, thread: thread.id })
-            const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            yield* Ref.set(reads, { messages: 0, runs: 0, largest: 0 })
+            const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] }).pipe(Effect.provideService(countsTheRowsReads, true))).facts
+            const elsewhereRead = yield* Fiber.join(elsewhere)
+            assert.isAbove(elsewhereRead.messages.length, 0, 'the other fiber read the parent transcript while the row did')
             // Owner 2026-12-18: the page's facts poll read the parent's messages and runs once per recent turn (≈90
             // messages.list of 500 rows every 15 s) and grew serve past 1.5 GB. Two recent turns here: one read serves both.
             const factReads = yield* Ref.get(reads)

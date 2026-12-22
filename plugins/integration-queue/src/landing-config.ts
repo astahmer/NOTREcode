@@ -17,6 +17,7 @@ const budgetCount = (description: string) =>
 const FleetBudgets = Schema.Struct({
   maxSelected: budgetPart('Seconds one gate may run before the lander lands what it has (LANDQ_MAX_SELECTED, default 600).'),
   grace: budgetPart('Seconds the lander gets to land what it has after a gate overran its deadline (LANDQ_GRACE, default 60).'),
+  verdictGrace: budgetPart('Seconds more, after the grace, a gate whose steps have all ended gets to print its verdict (LANDQ_VERDICT_GRACE, default 180).'),
   poll: budgetPart('Seconds between two checks of a running gate (default 30).'),
   batch: budgetPart('Most lines one batch carries (LANDQ_BATCH; default every queued line).'),
   batchSeconds: budgetPart('Predicted seconds one batch’s lines may take together (LANDQ_BATCH_SECONDS, default 900).'),
@@ -169,6 +170,7 @@ export interface QueueConfig {
     readonly heavyChanged: number
     readonly heavySelected: number
     readonly grace: number
+    readonly verdictGrace: number
     readonly poll: number
     readonly batch: number
     /** Predicted seconds one batch's lines may take together (`LANDQ_BATCH_SECONDS`, 900); lines over it go alone. */
@@ -296,6 +298,7 @@ export const configEnvironmentNames = [
   'LANDQ_SPARE_ALERT',
   'LANDQ_STATE',
   'LANDQ_STATS_CMD',
+  'LANDQ_VERDICT_GRACE',
   'NOTRECODE_FLEET_DIR',
 ] as const
 
@@ -557,6 +560,7 @@ export class QueueConfigRules {
         heavyChanged: budget('heavyChanged', 'LANDQ_HEAVY_CHANGED', 150),
         heavySelected: budget('heavySelected', 'LANDQ_HEAVY_SELECTED', 1000),
         grace: budget('grace', 'LANDQ_GRACE', 60),
+        verdictGrace: budget('verdictGrace', 'LANDQ_VERDICT_GRACE', 180),
         poll: budget('poll', 'LANDQ_POLL', 30),
         // Every queued line by default (owner, 2026-12-20): the gate-time budget cuts a batch, and a red one bisects.
         batch: budget('batch', 'LANDQ_BATCH', Number.POSITIVE_INFINITY),

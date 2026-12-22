@@ -924,6 +924,7 @@ describe("the palette's generated forms", () => {
           },
         },
         outputSchema: {},
+        complete: { threadId: { list: 'threads.list', rows: 'threads', label: 'title' } },
       }
       yield* loadShellActions
       yield* loadPaletteTools

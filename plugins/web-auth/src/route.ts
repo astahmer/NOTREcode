@@ -3,7 +3,21 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus, webResume, webTailnet } from './contracts.ts'
+import {
+  AccessRequestRole,
+  AccessRequestThread,
+  webRedeem,
+  webRequestAccess,
+  webRequestStatus,
+  webResume,
+  webTailnet,
+  PasskeyAssertion,
+  PasskeyAttestation,
+  webPasskeyChallenge,
+  webPasskeyRecover,
+  webPasskeyRecoverChallenge,
+  webPasskeySave,
+} from './contracts.ts'
 import { tailnetLogin } from './tailnet-identity.ts'
 
 /**
@@ -233,6 +247,84 @@ const tailnet = Effect.fn('web tailnet route')(function* (options: { readonly ke
     )
 })
 
+const maxPasskeyBodyBytes = 32 * 1024
+const saveBody = Schema.Struct({ credential: PasskeyAttestation })
+const recoverBody = Schema.Struct({ credential: PasskeyAssertion })
+
+/** The page's own session: the bearer token it holds, or the cookie the sign-in set when its storage was cleared. */
+const presentedToken = (request: HttpServerRequest.HttpServerRequest): string | undefined => {
+  const bearer = /^Bearer (\S{1,100})$/u.exec(request.headers['authorization'] ?? '')?.[1]
+  const token = bearer ?? request.cookies[sessionCookie]
+  return token === undefined || token === '' || token.length > 100 ? undefined : token
+}
+
+const passkeyBody = <A>(request: HttpServerRequest.HttpServerRequest, schema: Schema.Codec<A, unknown>) =>
+  Effect.map(request.text, body =>
+    new TextEncoder().encode(body).byteLength > maxPasskeyBodyBytes ? Option.none<A>() : Schema.decodeUnknownOption(Schema.fromJsonString(schema))(body),
+  )
+
+const badPasskeyBody = () => json(400, { error: 'the body is not the passkey the browser answered', hint: 'Try the passkey again from the page.' })
+
+/**
+ * `POST /web/passkey/challenge` and `/web/passkey/save`: a signed-in paired phone saves a passkey for itself. `POST
+ * /web/passkey/recover/challenge` and `/web/passkey/recover`: a signed-out phone answers with it and is signed in again.
+ */
+const passkey = Effect.fn('web passkey route')(function* (options: { readonly kernel: KernelShape; readonly path: string }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  // `sameOrigin` matched both against each other, so they are present and name this server.
+  const host = request.headers['host'] ?? ''
+  const origin = request.headers['origin'] ?? ''
+  const address = Option.getOrUndefined(request.remoteAddress)
+  const userAgent = request.headers['user-agent']
+  const asService = Effect.provideService(CurrentInvocation, serviceInvocation)
+  const refusedWith = (status: number) => (failure: { readonly message: string; readonly hint: string }) =>
+    Effect.succeed(json(status, { error: failure.message, hint: failure.hint }))
+
+  if (options.path === '/web/passkey/recover/challenge')
+    return yield* options.kernel.invoke(webPasskeyRecoverChallenge, address === undefined ? { host } : { host, address }).pipe(
+      asService,
+      Effect.map(answer => json(200, answer)),
+      Effect.catchTag('WebRateLimited', refusedWith(429)),
+      Effect.catchTag('WebFailure', refusedWith(400)),
+    )
+  if (options.path === '/web/passkey/recover') {
+    const body = yield* passkeyBody(request, recoverBody)
+    if (Option.isNone(body)) return badPasskeyBody()
+    return yield* options.kernel
+      .invoke(webPasskeyRecover, {
+        host,
+        origin,
+        credential: body.value.credential,
+        ...(address === undefined ? {} : { address: address.slice(0, 100) }),
+        ...(userAgent === undefined ? {} : { userAgent: userAgent.slice(0, 200) }),
+      })
+      .pipe(
+        asService,
+        Effect.map(signedIn => keepSession(signedIn.token)(json(200, signedIn))),
+        Effect.catchTag('WebRateLimited', refusedWith(429)),
+        Effect.catchTag('WebFailure', refusedWith(401)),
+      )
+  }
+  const token = presentedToken(request)
+  if (token === undefined) return json(401, { error: 'this browser holds no session', hint: 'Sign in first, then save a passkey.' })
+  if (options.path === '/web/passkey/challenge')
+    return yield* options.kernel.invoke(webPasskeyChallenge, { token, host }).pipe(
+      asService,
+      Effect.map(answer => json(200, answer)),
+      Effect.catchTag('WebFailure', refusedWith(401)),
+    )
+  const body = yield* passkeyBody(request, saveBody)
+  if (Option.isNone(body)) return badPasskeyBody()
+  return yield* options.kernel.invoke(webPasskeySave, { token, host, origin, credential: body.value.credential }).pipe(
+    asService,
+    Effect.map(answer => json(200, answer)),
+    Effect.catchTag('WebFailure', refusedWith(401)),
+  )
+})
+
+const passkeyPaths = new Set(['/web/passkey/challenge', '/web/passkey/save', '/web/passkey/recover/challenge', '/web/passkey/recover'])
+
 export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   readonly kernel: KernelShape
 }): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> {
@@ -242,6 +334,7 @@ export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   if (path === '/web/request') return yield* askAccess(options)
   if (path === '/web/request/status') return yield* pollAccess(options)
   if (path === '/web/resume') return yield* resume(options)
+  if (passkeyPaths.has(path)) return yield* passkey({ kernel: options.kernel, path })
   if (path === '/web/tailnet') return yield* tailnet(options)
 
   return json(404, {

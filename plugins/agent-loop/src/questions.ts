@@ -333,7 +333,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   /** Agents hold a question for half its timeout at most, so the person still sees it before a timeout answers it. */
   const climbEnds = (question: { readonly createdAt: number; readonly expiresAt: number }) =>
     question.createdAt + Math.floor((question.expiresAt - question.createdAt) / 2)
-  const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string> }>()
+  const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string>; readonly recipient: string }>()
   /** Tells `questions.watch` which threads show these questions now: the asking one, where it is relayed, who holds it. */
   const announce = (questions: ReadonlyArray<Question>) =>
     Effect.forEach(
@@ -342,6 +342,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         PubSub.publish(changes, {
           questionId: question.id,
           threads: [question.threadId, question.relayThreadId, question.heldBy?.threadId].flatMap(thread => (thread == null ? [] : [thread])),
+          recipient: question.recipient,
         }),
       { discard: true },
     )
@@ -1911,12 +1912,20 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return yield* notFound(`for call ${input.callId}`)
     })
 
-  /** One thread's question writes, for a reader of that thread: another thread's ids and writes never leave the server. */
+  /** One thread's question writes, for a reader of that thread, or every question waiting on the caller without a thread. */
   const watch = (input: typeof questionsWatch.input.Type) =>
     Stream.unwrap(
-      readableThread(input.threadId, `the questions of thread ${input.threadId}`).pipe(
-        Effect.as(Stream.fromPubSub(changes).pipe(Stream.filter(change => change.threads.includes(input.threadId)))),
-      ),
+      Effect.gen(function* () {
+        const threadId = input.threadId
+        if (threadId === undefined) {
+          const invocation = yield* CurrentInvocation
+          const recipient = humanBehind(invocation.participant)
+          return Stream.fromPubSub(changes).pipe(Stream.filter(change => change.recipient === recipient))
+        }
+        return yield* readableThread(threadId, `the questions of thread ${threadId}`).pipe(
+          Effect.as(Stream.fromPubSub(changes).pipe(Stream.filter(change => change.threads.includes(threadId)))),
+        )
+      }),
     )
 
   /** The thread's one form: what waits on the person there, oldest ask first, its own and what its subagents passed up. */

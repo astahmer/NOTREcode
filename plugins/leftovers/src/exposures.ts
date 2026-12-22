@@ -108,6 +108,7 @@ export const leftoversExposureEntries = [
     cli: { path: ['leftovers', 'rescue'], positional: ['ids'] },
     render: { _tag: 'Text', lines: [{ each: 'saved', lines: ['{path} → {to}'], empty: 'nothing saved' }] },
   },
+  { _tag: 'Tool', operation: 'leftovers.declare', title: 'Declare a leftover', render: { _tag: 'Text', lines: ['declared {id} ({kind})'] } },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },
   { _tag: 'Internal', operation: 'leftovers.reap', reason: 'plugin seam: each owner removes only ids a fresh scan still lists' },
   { _tag: 'Internal', operation: 'leftovers.detail', reason: 'plugin seam: an owner lists the commits and ignored files its own rows hold' },
@@ -116,4 +117,10 @@ export const leftoversExposureEntries = [
   { _tag: 'Internal', operation: 'leftovers.own', reason: 'plugin seam: a starter records what it leaves running, under its owner' },
   { _tag: 'Internal', operation: 'leftovers.disown', reason: 'plugin seam: a starter drops the record it wrote once it stops what it started' },
   { _tag: 'Internal', operation: 'leftovers.ownerGone', reason: 'plugin seam: threads and this plugin answer whether a recorded owner is gone' },
+  {
+    _tag: 'Internal',
+    operation: 'leftovers.releaseCheck',
+    reason: 'plugin seam: the owner of a declared resource says what releasing it would do; leftovers.preview is the exposed read',
+  },
+  { _tag: 'Internal', operation: 'leftovers.release', reason: 'plugin seam: the owner of a declared resource releases it after leftovers.preview checked it' },
 ] as const satisfies ReadonlyArray<Exposure>

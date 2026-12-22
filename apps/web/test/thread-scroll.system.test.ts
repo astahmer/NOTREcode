@@ -102,12 +102,28 @@ describe('web: thread panel scroll', () => {
             const back = await firstInView(current)
             assert.strictEqual(back.text, left.text, 'coming back shows the paragraph being read first')
             assert.isAtMost(Math.abs(back.top - left.top), 1, 'coming back keeps that paragraph where it was')
+
+            // A full page reload (the build-skew update path) puts the reader back, not at the newest message.
+            await page.waitForURL(url => url.searchParams.get('thread') === long)
+            const loaded = page.waitForEvent('load')
+            await page.addScriptTag({
+              type: 'module',
+              content: "setTimeout(() => import('/src/web/reload-moment.ts').then(module => module.ReloadMoment.reload({ wallClockMs: Date.now() })), 50)",
+            })
+            await loaded
+            const reloaded = page.locator(`${activeGroup} [data-part="thread-scroll"]`).first()
+            await reloaded.getByText(back.text, { exact: true }).waitFor({ timeout: 15_000 })
+            await settled(page, `${activeGroup} [data-part="thread-scroll"]`, back)
+            const kept = await firstInView(reloaded)
+            assert.strictEqual(kept.text, back.text, 'a reload keeps the paragraph being read first')
+            assert.isAtMost(Math.abs(kept.top - back.top), 1, 'a reload keeps that paragraph where it was')
           })
+          yield* paths.shoot(page, 'thread-scroll-reloaded-desktop.png')
           yield* paths.shoot(page, 'thread-scroll-pinned-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two scripted turns.
-      120_000,
+      // Boots the dev server (Vite + runtime) and Chromium, two scripted turns and a full page reload, under 8x CPU throttling.
+      180_000,
     )
   })
 })

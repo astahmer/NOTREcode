@@ -14,8 +14,8 @@ import {
   ThreadsEvent,
   threadsArchive,
   threadsFork,
-  threadsGet,
   threadsList,
+  threadsMany,
   threadsPurge,
   threadsRename,
   threadsSearch,
@@ -725,32 +725,28 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
   ).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))))
 }
 
+/** The most threads one `threads.many` call takes (its input's max length). */
+const activeThreadsPerRead = 100
+
 /**
- * The threads no page loaded that the list names (`missingThreads`): read one by one, a thread gone since is left out
- * and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`) until it answers, so a counts
- * change during it neither cancels it nor asks the same ids twice; a read that fails answers with none, so the first
- * paint never waits on it again.
+ * The threads no page loaded that the list names (`missingThreads`): read in calls of `activeThreadsPerRead`, a thread
+ * gone since is left out and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`) until it
+ * answers, so a counts change during it neither cancels it nor asks the same ids twice; a read that fails answers with
+ * none, so the first paint never waits on it again.
  */
-const readActiveSubagents = (ids: string) =>
+export const readActiveSubagents = (ids: string) =>
   Stream.concat(
     Stream.succeed(ThreadListMessage.ReadingActiveSubagents({ ids })),
     Stream.fromEffect(
       KernelClient.use(client =>
-        Effect.forEach(
-          ids.split(','),
-          thread =>
-            client.invoke(threadsGet, { thread }).pipe(
-              Effect.map(found => ({ id: thread, found: Option.some(found), gone: false })),
-              Effect.catchTag('ThreadNotFound', () => Effect.succeed({ id: thread, found: Option.none(), gone: true })),
-              Effect.catch(() => Effect.succeed({ id: thread, found: Option.none(), gone: false })),
-            ),
-          { concurrency: 4 },
-        ),
+        Effect.forEach(Array.chunksOf(ids.split(','), activeThreadsPerRead), chunk => client.invoke(threadsMany, { threads: chunk }), {
+          concurrency: 1,
+        }),
       ).pipe(
         Effect.map(read =>
           ThreadListMessage.LoadedActiveSubagents({
-            threads: read.flatMap(entry => Option.toArray(entry.found)),
-            gone: read.filter(entry => entry.gone).map(entry => entry.id),
+            threads: read.flatMap(answer => answer.threads),
+            gone: read.flatMap(answer => answer.missing),
           }),
         ),
         // A read nobody asked a person for draws the section without it, as the facts read answers instead.
@@ -3952,11 +3948,13 @@ const makeThreadList = (compact: boolean) =>
       },
       RemotePinned: ($, { threadId, pinned }) => {
         const current = $.model.facts[threadId]
-        if (current === undefined || current.pinned === pinned) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
+        // Only the pinned row reads its facts again: the other rows did not move.
+        const factsAt = { ...$.model.factsAt, [threadId]: factsStale }
+        if (current === undefined || current.pinned === pinned) return $.evolve({ factsAt })
         const facts = { ...$.model.facts, [threadId]: { ...current, pinned } }
         const from = sectionOfModel($.model, threadId)
         const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
-        return $.evolve({ facts, counts: adjustCounts($.model.counts, from, to), factsVersion: $.model.factsVersion + 1 })
+        return $.evolve({ facts, factsAt, counts: adjustCounts($.model.counts, from, to) })
       },
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
       CopiedLink: ($, { copied }) => {
@@ -4065,12 +4063,16 @@ const makeThreadList = (compact: boolean) =>
               LoadThreadsPage.make(moreRequest($.model, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
-      // A row that just aged past the settle delay reads its facts again.
-      Ticked: ($, { now }) =>
-        $.evolve({
+      // A row that just aged past the settle delay reads its facts again, and only it: a new version read every drawn row
+      // again (100 and 29 rows on :7340 2026-12-21 for one aged row).
+      Ticked: ($, { now }) => {
+        const before = new Set(agedRows($.model).map(facts => facts.thread))
+        const aged = agedRows({ ...$.model, now }).filter(facts => !before.has(facts.thread))
+        return $.evolve({
           now,
-          factsVersion: agedRows({ ...$.model, now }).length > agedRows($.model).length ? $.model.factsVersion + 1 : $.model.factsVersion,
-        }),
+          factsAt: aged.length === 0 ? $.model.factsAt : { ...$.model.factsAt, ...Object.fromEntries(aged.map(facts => [facts.thread, factsStale])) },
+        })
+      },
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its

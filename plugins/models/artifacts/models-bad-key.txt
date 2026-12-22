@@ -9,7 +9,5 @@ error: account mine: secret:OPENCODE_GO_KEY is not stored in any backend and NOT
 hint: Run `notre runs show <run>` to see why, or `notre runs retry <run>` to try it again.
 
 $ NOTRECODE_HOME=<scratch> notre -p "hi" --model opencode-go/deepseek-v4.1-flash   # fresh home, no account configured
-[run failed]
-run <run>: failed
-error: no opencode-go account is configured; add { id, provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_API_KEY' } to models.accounts, or add an API-key account with accounts.add (ai-accounts)
-hint: Add a opencode-go account to models.accounts (notre onboarding walks through it), or accounts.add an API-key account.
+error: no opencode-go account here can serve opencode-go/deepseek-v4.1-flash, so no turn was started
+hint: Add a opencode-go account (`notre accounts add`, or { id, provider: 'opencode-go', apiKey: 'secret:OPENCODE_GO_API_KEY' } in models.accounts), or name a model an account here serves (`notre models list`).

@@ -210,8 +210,8 @@ Files: new `apps/web/src/web/effect-ui/island.ts`, new `apps/web/test/island.tes
 
 ### Chunk D — first view: Settings › Usage on Effect UI (executor 1, after A–C)
 
-Files: new `plugins/observability/src/ui/usage-parts.ts`, `plugins/observability/src/ui/usage-overview.ts`,
-`plugins/observability/src/ui/usage-tabs.ts`, new `plugins/observability/test/ui-usage.effect.test.ts`, `apps/web/test/empty-states.scene.test.ts`
+Files: new `plugins/usage/src/ui/usage-parts.ts`, `plugins/usage/src/ui/usage-overview.ts`,
+`plugins/usage/src/ui/usage-tabs.ts`, new `plugins/usage/test/ui-usage.effect.test.ts`, `apps/web/test/empty-states.scene.test.ts`
 (usage case only).
 
 1. Copy the planner's PoC `usage.ts` component (scratch, not versioned: `.tmp/plans/effect-ui-poc/src/usage.ts` in the

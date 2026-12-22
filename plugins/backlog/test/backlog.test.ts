@@ -33,6 +33,12 @@ const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | 
 const alice: Participant = { id: 'agent:alice', kind: 'agent' }
 const bob: Participant = { id: 'agent:bob', kind: 'agent' }
 
+/** One scripted turn that writes a file, so the run has a real diff and its review gate opens. */
+const reviewedTurn = (file: string): ReadonlyArray<ScriptedStep> => [
+  { toolCalls: [{ name: 'fs_write', params: { path: file, content: 'changed\n' } }] },
+  { text: ['done'] },
+]
+
 describe('b: references', () => {
   it('parses item ids and rejects look-alikes', () => {
     assert.deepStrictEqual(ItemRefs.inText('see b:k3f9, b:K3F9 and (b:a2b4c).'), ['k3f9', 'a2b4c'])
@@ -183,7 +189,7 @@ describe('lifecycle', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['fixed the login form'] }] },
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('login.ts') },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Fix login', body: 'The form drops the password.', status: 'todo' })
@@ -226,7 +232,7 @@ describe('lifecycle', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['nothing to change'] }] },
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('notes.txt') },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Look at notes', status: 'todo' })
@@ -257,7 +263,7 @@ describe('lifecycle', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }] },
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('risky.txt') },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Risky', status: 'todo' })
@@ -275,7 +281,109 @@ describe('lifecycle', () => {
     }),
   )
 
-  live('with reviewMode off the run completes; reconcile moves the item to review, never to done', () =>
+  live('a run that completes with zero changed files puts the item in review, released and flagged, never done', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['nothing to change'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'No-op', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
+          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          assert.strictEqual(after.status, 'review', 'a run that changed nothing is not left doing')
+          assert.strictEqual(after.attention, 'review')
+          assert.isNull(after.claim, 'no review decision exists to release the claim later')
+          assert.include(after.attentionNote ?? '', 'completed without a review')
+          assert.isFalse(
+            after.links.some(link => link.type === 'review'),
+            'no review gate opened',
+          )
+          assert.lengthOf((yield* kernel.invoke(backlogReconcile, {})).runs, 0, 'the item was settled when the run ended')
+        }),
+      )
+    }),
+  )
+
+  live('a question in an old attempt thread leaves the item to the attempt working it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      const gate = path.join(dirs.root, 'second-attempt-goes-on')
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          turns: [
+            { text: ['nothing to change'] },
+            // The second attempt's turn waits on this file, so it is still working when the question arrives.
+            { toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e "${gate}" ]; do sleep 0.05; done` } }] },
+            { text: ['still working'] },
+            { text: ['just a question'] },
+            { text: ['answered'] },
+            { text: ['done'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Twice', status: 'todo' })
+          const first = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          // A person sends it back, then starts it again without waiting: the second attempt holds the item and works.
+          yield* kernel.invoke(backlogMove, { id: item.id, status: 'todo' })
+          const second = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: false })
+          const held = yield* untilItem(item.id, each => each.status === 'doing' && each.claim !== null)
+          assert.notStrictEqual(first.threadId, second.threadId, 'two attempts, two threads')
+          const attemptOf = (each: typeof held) => each.links.findLast(link => link.type === 'run' && link.relation === 'attempt')?.target
+          const runBefore = attemptOf(held)
+          // Someone asks a question in the first attempt's thread: its run changes nothing, and that is not this item's attempt.
+          yield* kernel.invoke(messagesSend, { thread: first.threadId, parts: [{ _tag: 'Text', text: 'what did you find?' }] })
+          yield* kernel.invoke(agentRun, { threadId: first.threadId, wait: true })
+          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          assert.strictEqual(after.status, 'doing', 'the attempt working it keeps its column')
+          assert.deepStrictEqual(after.claim, held.claim, "the second attempt's claim stays its own")
+          assert.strictEqual(attemptOf(after), runBefore, "an old thread's run is not the attempt")
+          // Release the blocked turn so nothing outlives the test.
+          yield* fs.writeFileString(gate, 'go\n')
+        }),
+      )
+    }),
+  )
+
+  live('a question in the thread of a rejected attempt leaves the item in todo', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [...reviewedTurn('risky.txt'), { text: ['nothing to change'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Rejected', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
+          if (review === undefined) return yield* Effect.die('no pending review')
+          yield* kernel.invoke(reviewsReject, { reviewId: review.id, reason: 'wrong approach' })
+          const rejected = yield* untilItem(item.id, each => each.status === 'todo')
+          const runBefore = rejected.links.findLast(link => link.type === 'run' && link.relation === 'attempt')?.target
+          yield* kernel.invoke(messagesSend, { thread: started.threadId, parts: [{ _tag: 'Text', text: 'why that approach?' }] })
+          yield* kernel.invoke(agentRun, { threadId: started.threadId, wait: true })
+          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          assert.strictEqual(after.status, 'todo', 'a rejected item stays where the decision left it')
+          assert.strictEqual(after.attention, 'blocked')
+          assert.isNull(after.claim)
+          assert.strictEqual(
+            after.links.findLast(link => link.type === 'run' && link.relation === 'attempt')?.target,
+            runBefore,
+            "the question's run is not the attempt",
+          )
+        }),
+      )
+    }),
+  )
+
+  live('with reviewMode off the run completes; the item is put in review flagged and unclaimed, never done', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -285,14 +393,10 @@ describe('lifecycle', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'Ungated', status: 'todo' })
           const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
-          const report = yield* kernel.invoke(backlogReconcile, {})
-          assert.deepStrictEqual(
-            report.runs.map(flag => flag.id),
-            [item.id],
-          )
           const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
           assert.strictEqual(after.status, 'review')
           assert.strictEqual(after.attention, 'review')
+          assert.isNull(after.claim)
           assert.lengthOf((yield* kernel.invoke(backlogReconcile, {})).runs, 0, 'reconcile is idempotent')
         }),
       )
@@ -304,7 +408,7 @@ describe('lifecycle', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['fixed'] }, { text: ['checked again'] }] },
+        { home: dirs.home, workspace: dirs.workspace, turns: [...reviewedTurn('first.txt'), ...reviewedTurn('checked.txt')] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Finished', status: 'todo' })
@@ -568,7 +672,7 @@ describe('done governance', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }] },
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('pending.txt') },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const item = yield* kernel.invoke(backlogCreate, { title: 'Pending', status: 'todo' })
@@ -600,7 +704,7 @@ describe('done governance', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }], backlog: { doneWhen: 'integrated' }, workspaces: {} },
+        { home: dirs.home, workspace: dirs.workspace, turns: reviewedTurn('unlanded.txt'), backlog: { doneWhen: 'integrated' }, workspaces: {} },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           // No project: the attempt has no JJ workspace, so there is nothing workspaces.integrate can land.

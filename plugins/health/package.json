@@ -1,0 +1,52 @@
+{
+  "name": "@notrecode/health",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/health-plugin.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/health-contracts.ts",
+    "./notification": "./src/notification.ts",
+    "./settings": "./src/settings.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/health": "./src/ui/health.ts",
+    "./tui/health": "./src/tui/health.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "health",
+    "cliGroups": [
+      {
+        "path": [
+          "health"
+        ],
+        "summary": "Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed."
+      }
+    ],
+    "tui": [
+      {
+        "screen": "health",
+        "title": "Health",
+        "slash": "health",
+        "module": "./tui/health",
+        "operations": [
+          "health.list",
+          "health.dismiss"
+        ]
+      }
+    ]
+  }
+}

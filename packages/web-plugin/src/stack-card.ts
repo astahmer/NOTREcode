@@ -228,3 +228,69 @@ export const stackRow = {
     phone: { display: 'none' },
   }),
 }
+
+/**
+ * One folded banner above the composer, modelled on the Automations banner (owner 2026-12-21): a quiet card whose
+ * folded line is the fold, a bold label, a count or summary and the right-side meta, and whose expanded body is rows of
+ * the same height with an icon, an ellipsis title, right-aligned meta and actions. Working, Goal, Automations, Workstream
+ * and Since you left share these parts, so their border, padding, row height and gap stay one style.
+ */
+export const stackBanner = {
+  /** The banner's card: the stack card around a column of line and rows. */
+  card: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  /** The button that folds and unfolds: its chevron turns down while open. */
+  fold: css.class({
+    display: 'flex',
+    flex: 1,
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    phone: { gap: 0.75 },
+    '&[aria-expanded="true"] [data-banner-chevron]': { transform: 'rotate(90deg)' },
+  }),
+  chevron: css.class({ color: 'fg-muted' }),
+  count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  rows: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 0.5 }),
+  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'sm' }),
+  /** A row's title: one line, cut to an ellipsis by `stackText` or `truncate`. */
+  title: css.class({ minWidth: 0, flex: 1, color: 'fg' }),
+  /** A row's right-aligned fact: a time, a count, a state word. */
+  meta: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  /** A quiet text action at a row's end (Run now, Cancel, Open in Runs). */
+  action: css.class({
+    flex: 'none',
+    alignSelf: 'center',
+    minHeight: '28px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  }),
+  /** A banner that is not folded (Since you left): the same padding, height and gap as a folded line. */
+  bar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    minHeight: '34px',
+    paddingInline: 0.5,
+    paddingRight: 1,
+    fontSize: 'sm',
+    color: 'fg-muted',
+    phone: { minHeight: '46px', gap: 0.75 },
+  }),
+  /** A banner without a fold keeps the fold's column, so its text starts on the same x as the others. */
+  lead: css.class({ flex: 'none', width: '28px', touch: { width: '44px' }, phone: { width: '44px' } }),
+}

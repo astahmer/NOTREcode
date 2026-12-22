@@ -70,8 +70,6 @@
     "plugins/memory/src/index.ts": "plugin entry `@notrecode/memory` forwards values from 2 modules; 5 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/models/src/index.ts": "plugin entry `@notrecode/models` forwards values from 16 modules; 105 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/notification-os/src/index.ts": "plugin entry `@notrecode/notification-os` forwards values from 2 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/observability/src/index.ts": "plugin entry `@notrecode/observability` forwards values from 13 modules; 49 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/observability/src/tracing-entry.ts": "package subpath `@notrecode/observability/tracing` forwards values from 3 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/pairing/src/index.ts": "plugin entry `@notrecode/pairing` forwards values from 2 modules and 1 whole module(s) with `export *`; 6 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/participants/src/index.ts": "plugin entry `@notrecode/participants` forwards values from 3 modules; 6 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/plans/src/index.ts": "plugin entry `@notrecode/plans` forwards values from 7 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",

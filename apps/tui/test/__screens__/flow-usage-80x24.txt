@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Usage · by model · 2 ───────────────────────────────────────────────────┐ │
-│ │ › anthropic/claude-sonnet 2 calls · 48.0k in · 3.2k out · $1.8500        │ │
-│ │   openai/gpt-5            1 call · 9.0k in · 900 out · $0.2400 · est.    │ │
+│ │ › claude-sonnet 2 calls · 48.0k in · 3.2k out · $1.8500                  │ │
+│ │   gpt-5         1 call · 9.0k in · 900 out · $0.2400 · est.              │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ [g] Group by  [t] Details  [esc] close                                   │ │

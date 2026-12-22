@@ -12,9 +12,9 @@
     "@notrecode/compute-local": "workspace:*",
     "@notrecode/compute-microvm": "workspace:*",
     "@notrecode/compute-ssh": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/tools-core": "workspace:*"
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/usage": "workspace:*"
   }
 }

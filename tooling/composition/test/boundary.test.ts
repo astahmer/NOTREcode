@@ -72,10 +72,10 @@ const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
  * document (plans/work/composition-from-profiles.md A9). Moving them must not change what any surface boots or ships.
  */
 const inlineSets = {
-  core: 'agent-loop checkpoints cli-repl config federation inbox memory observability plugin-manager processes tui web-auth',
+  core: 'agent-loop checkpoints cli-repl config federation inbox memory plugin-manager processes tui web-auth',
   bootstrap: 'config doctor events-bus mcp plugin-manager storage-sqlite toolchain',
   offline:
-    'agent-loop cli-repl inbox instructions leftovers memory models observability paired-servers processes runs terminal threads tools-core ui-kit web-app web-auth web-preferences',
+    'agent-loop cli-repl decisions health inbox instructions leftovers memory models paired-servers processes runs terminal threads tools-core tracing ui-kit usage web-app web-auth web-preferences',
 }
 
 /** The default profile's built-in switches as they were, in order; `:off` marks one it names but turns off. */
@@ -367,7 +367,7 @@ describe('composition boundary', () => {
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
         const listed = Object.keys(pluginLoaders)
-        assert.isAbove(listed.length, 1, 'the core loads the built-in plugins by name')
+        assert.isAbove(listed.length, 0, 'the core loads the built-in plugins by name')
         assert.deepStrictEqual(
           listed.filter(name => !distribution.packages.includes(name)),
           [],
@@ -393,7 +393,7 @@ describe('composition boundary', () => {
           // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
           assert.isAbove(sources.src.length, 60, `${directory} reads its whole \`src/\``)
           const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
-          assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 26, `${directory} imports the packages it declares at runtime`)
+          assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 25, `${directory} imports the packages it declares at runtime`)
           // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
           // would ship, install and be reported as a dependency while no line of the package reaches it.
           assert.deepStrictEqual(

@@ -13,6 +13,7 @@ import { layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/dock
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Clock, Effect, Layer, Match, Option, Record, Schedule, Schema } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
+import { ReloadMoment } from '../reload-moment.ts'
 import { promptInstall } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
 import type { PageActions } from '../shell-actions.ts'
@@ -280,7 +281,12 @@ const OpenThreadPanel = Command.make(
 
 /** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
 /** The bar's Reload once the transport gave up (a refused token or protocol): a fresh page dials, or shows sign-in. */
-const ReloadPage = Command.make('ReloadPage', { args: {} }, () => Effect.sync(() => globalThis.location.reload()).pipe(Effect.as(Component.noop)))
+const ReloadPage = Command.make('ReloadPage', { args: {} }, () =>
+  Effect.sync(() => {
+    ReloadMoment.saveBeforeReload()
+    globalThis.location.reload()
+  }).pipe(Effect.as(Component.noop)),
+)
 /**
  * `web.reloadOnUpdate`: looks every second for the moment a reload onto the newer build loses nothing (`reload-moment.ts`);
  * the update then reloads unless the setting turned off meanwhile. A moment that never comes hands the choice to the card.

@@ -521,6 +521,7 @@ const meter = (h: View, model: ThreadContextModel) => {
   return (
     h.button
       .attr('id', id('context-meter'))
+      .attr('data-context-meter', '')
       .class(meterButton)
       .attr('type', 'button')
       .attr('data-level', level)
@@ -633,6 +634,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       return h.span.class(styles.part).children(
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ToggledQuotaResume() })
           .attr('id', id('quota-toggle'))
+          .attr('data-quota-toggle', '')
           .attr('aria-pressed', on ? 'true' : 'false')
           .attr('aria-label', words)
           .attr('data-tip', on ? `${words}: this thread waits for the reset and answers` : `${words}: press to wait for the reset and answer`)

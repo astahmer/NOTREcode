@@ -14,7 +14,10 @@ const empty = { log: '', rc: '1', failing: [], mainReds: [], newIds: [], flaky: 
 
 describe('LanderRedLine', () => {
   it('names a test gate by its first failing id, or by vitest exit code when it names none', () => {
-    assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'tests', log: ' FAIL  a.test.ts > b\n FAIL  c.test.ts > d\n' }), 'a.test.ts > b')
+    assert.strictEqual(
+      LanderRedLine.of({ ...empty, gate: 'tests', log: '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  a.test.ts > b\n FAIL  c.test.ts > d\n' }),
+      'a.test.ts > b',
+    )
     assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'system', rc: '137' }), 'vitest exited 137 without naming a failing test (gate-logs/system.log)')
   })
 

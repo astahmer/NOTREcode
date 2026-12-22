@@ -5,7 +5,7 @@ import { type Caller, withCaller } from '../caller.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { builtinOperations } from '../exposed/builtin-operations.gen.ts'
 import { formats } from '../format.ts'
-import { onServer, ownedByTheInstallation } from '../on-server.ts'
+import { onServer, ownedCall } from '../on-server.ts'
 import { ServerCalls } from '../remote.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
@@ -194,9 +194,6 @@ const parseInput = Effect.fn('input parse')(function* (options: OpsCallOptions) 
 const InputObject = Schema.Record(Schema.String, Schema.Json)
 const TopLevelProperties = Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) })
 
-/** What `ops run` adds to the generated routing: a turn belongs to the serve that keeps its runtimes warm. */
-const servedOperations: ReadonlySet<string> = new Set([...ownedByTheInstallation, 'agent.run'])
-
 /** Mutations whose `thread` only labels or scopes the call, so filling it from the turn cannot act on that thread. */
 const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
 
@@ -210,13 +207,42 @@ const threadLabelMutations: ReadonlySet<string> = new Set(['fleet.run'])
 const withTurnThread = Effect.fn('ops turn thread fill')(function* (operationId: string, input: Schema.Json) {
   const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const object = Schema.decodeUnknownOption(InputObject)(input)
-  // A served operation is a mutation that acts on what it names: it is never filled, and never needs the registry to say so.
-  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value || servedOperations.has(operationId)) return input
+  if (Option.isNone(thread) || Option.isNone(object) || 'thread' in object.value) return input
   const operation = yield* contractOf(operationId)
 
   if (operation === undefined || (operation.kind !== 'query' && !threadLabelMutations.has(operationId))) return input
   const declared = Schema.decodeUnknownOption(TopLevelProperties)(operation.inputSchema)
   return Option.isSome(declared) && 'thread' in declared.value.properties ? { ...object.value, thread: thread.value } : input
+})
+
+/** The input a call sends, read before routing: a declared server route can depend on it (`CliNaming.server`). */
+const callInput = Effect.fn('ops call input')(function* (options: OpsCallOptions) {
+  return yield* withTurnThread(options.operation, yield* parseInput(options))
+})
+
+/**
+ * The server route the operation's exposure declares, from the generated table on disk: no runtime is booted to read it
+ * while the table lists the operation. A table that is not current (no manifest yet, an older format, a key that moved)
+ * falls back to the shipped snapshot, which lists no plugin that is off by default: there "not listed" proves nothing, so
+ * one boot writes the current table and the route is read from that.
+ */
+const declaredRoute = Effect.fn('ops declared route')(function* (operationId: string) {
+  const { manifestFile } = yield* Effect.promise(() => import('../exposed/manifest-file.ts'))
+  const table = yield* manifestFile.inspect
+  const listed = table.operations.find(operation => operation.operation === operationId)
+  if (listed !== undefined || (table.fresh && !table.fromSnapshot)) return listed?.cli?.server
+  const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
+  const current = yield* exposedManifest.load({
+    mode: 'fresh',
+    inspected: table,
+    boot: write =>
+      Effect.flatMap(
+        Effect.promise(() => import('../runtime.ts')),
+        runtime => runtime.withCliRuntime(services => write(services.kernel)),
+      ),
+  })
+
+  return current.find(operation => operation.operation === operationId)?.cli?.server
 })
 
 /** The kernel says `UnknownOperation` when the id names nothing; a typo deserves the ids it probably meant. */
@@ -272,14 +298,19 @@ const suggestStreaming = Effect.fn('suggest streaming')(function* (wanted: strin
  * installation-owned mutation or `agent.run` on the live `notre serve` (a one-shot boot drove the whole turn itself,
  * ~450 MB per waiting agent), and everything else in this process. `undefined` is this process; `--local` forces it.
  */
-const routeOf = Effect.fn('ops route')(function* (options: { readonly operationId: string; readonly local: boolean }) {
+const routeOf = Effect.fn('ops route')(function* (options: { readonly operationId: string; readonly input: Schema.Json; readonly local: boolean }) {
   if (options.local) return undefined
-  if (servedOperations.has(options.operationId)) {
+  const contract = yield* contractOf(options.operationId)
+  // What `ops run` adds to the generated routing: a turn belongs to the serve that keeps its runtimes warm.
+  if (
+    options.operationId === 'agent.run' ||
+    (contract?.kind !== 'query' && ownedCall({ route: yield* declaredRoute(options.operationId), input: options.input }))
+  ) {
     // No live serve is no owner: the call runs here, as it always did.
     const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
     return Option.getOrUndefined(Option.map(live, url => ({ _tag: 'Remote' as const, url })))
   }
-  if ((yield* contractOf(options.operationId))?.kind === 'query') {
+  if (contract?.kind === 'query') {
     const route = yield* Effect.flatMap(
       Effect.promise(() => import('../shared-server/query-target.ts')),
       module => module.queryRoute,
@@ -336,11 +367,11 @@ const invokeOn = Effect.fn('ops invoke')(function* (caller: Caller, operationId:
  * process. `use` needs nothing a runtime provides, so the same body serves all three.
  */
 const routed = <A, E>(
-  options: { readonly operation: string; readonly target: RemoteTarget; readonly local: boolean },
+  options: { readonly operation: string; readonly input: Schema.Json; readonly target: RemoteTarget; readonly local: boolean },
   use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliRequirements>,
 ) => {
   if (options.target._tag === 'Remote') return onServer(options.target, server => use(ServerCalls.caller(server)))
-  return Effect.flatMap(routeOf({ operationId: options.operation, local: options.local }), route =>
+  return Effect.flatMap(routeOf({ operationId: options.operation, input: options.input, local: options.local }), route =>
     route === undefined ? withCaller(options.target, {}, use) : onServer(route, server => use(ServerCalls.caller(server))),
   )
 }
@@ -351,29 +382,31 @@ const routed = <A, E>(
  * the same document. Without a target it routes like a generated command (`routeOf`).
  */
 const run = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly local: boolean }) =>
-  routed(options, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const input = yield* withTurnThread(options.operation, yield* parseInput(options))
-      const output = yield* invokeOn(caller, options.operation, input).pipe(
-        Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
-        Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)),
-      )
-      yield* out.line(yield* formats.prettyJson(output))
-    }),
+  Effect.flatMap(callInput(options), input =>
+    routed({ ...options, input }, caller =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const output = yield* invokeOn(caller, options.operation, input).pipe(
+          Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
+          Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)),
+        )
+        yield* out.line(yield* formats.prettyJson(output))
+      }),
+    ),
   )
 
 /** `notre ops watch`: every encoded element of a streaming operation, one compact JSON document per line. */
 const watch = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly local: boolean }) =>
-  routed(options, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const input = yield* withTurnThread(options.operation, yield* parseInput(options))
-      yield* caller.streamEncoded(options.operation, input).pipe(
-        Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))),
-        Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
-      )
-    }),
+  Effect.flatMap(callInput(options), input =>
+    routed({ ...options, input }, caller =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        yield* caller.streamEncoded(options.operation, input).pipe(
+          Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))),
+          Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
+        )
+      }),
+    ),
   )
 
 /** `notre ops explain`: the plan for this caller in the live generation, so it boots the profile the operation lives in. */

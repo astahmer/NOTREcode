@@ -16,7 +16,8 @@
     "./ui/portable": "./src/ui/portable.ts",
     "./ui/profiles": "./src/ui/profiles.ts",
     "./save-target": "./src/ui/save-target.ts",
-    "./settings-form": "./src/ui/settings-form.ts"
+    "./settings-form": "./src/ui/settings-form.ts",
+    "./settings-sections": "./src/ui/settings-sections.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

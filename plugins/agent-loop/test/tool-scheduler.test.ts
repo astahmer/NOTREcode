@@ -267,8 +267,8 @@ describe('tool scheduling', () => {
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.sameMembers([...(yield* Ref.get(tools.seen))], [0, 1])
           const results = yield* resultsOf(threadId)
-          assert.include(JSON.stringify(results[0]?.output), 'cancelled:')
-          assert.include(JSON.stringify(results[1]?.output), 'cancelled:')
+          assert.include(JSON.stringify(results[0]?.output), 'interrupted:')
+          assert.include(JSON.stringify(results[1]?.output), 'interrupted:')
           assert.include(JSON.stringify(results[2]?.output), 'skipped:')
         }),
       )
@@ -289,7 +289,7 @@ describe('tool scheduling', () => {
           assert.strictEqual((yield* settled(run.runId)).state, 'completed')
           assert.deepEqual(yield* Ref.get(tools.seen), [0])
           const results = yield* resultsOf(threadId)
-          assert.include(JSON.stringify(results[0]?.output), 'cancelled:')
+          assert.include(JSON.stringify(results[0]?.output), 'interrupted:')
           assert.include(JSON.stringify(results[1]?.output), 'skipped:')
         }),
       )

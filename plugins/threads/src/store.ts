@@ -868,14 +868,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.map(rows => (rows[0] === undefined ? undefined : toLinked(rows[0]))),
       ),
 
-    /** Threads that may hang under `parent`: linked to it, forked from it or imported from it. The caller decides each one's effective parent. */
+    /**
+     * Threads that may hang under `parent`: linked to it, forked from it or imported from it. The caller decides each
+     * one's effective parent. Oldest first, and a thread's insert order decides between two recorded in the same
+     * millisecond: `threads.tree` keeps the newest children, which the ids (random) would otherwise decide.
+     */
     childCandidates: (parent: string) =>
       sql`SELECT ${joinedThreadFields}, thread_links.parent_thread AS link_parent, thread_links.kind AS link_kind, thread_links.seq AS link_seq
           FROM threads LEFT JOIN thread_links ON thread_links.thread_id = threads.id
           WHERE thread_links.parent_thread = ${parent}
             OR json_extract(threads.forked_from, '$.threadId') = ${parent}
             OR json_extract(threads.imported_from, '$.threadId') = ${parent}
-          ORDER BY threads.created_at ASC, threads.id ASC`.pipe(
+          ORDER BY threads.created_at ASC, threads.rowid ASC`.pipe(
         Effect.flatMap(decodeLinkedRows),
         Effect.mapError(storageFailure),
         Effect.map(rows => rows.map(toLinked)),

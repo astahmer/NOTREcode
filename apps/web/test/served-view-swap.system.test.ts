@@ -7,7 +7,9 @@ import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notre
 /**
  * A page open on `notre serve` when a new web build is served (`notre-update` then `notre serve --restart`): a build whose shell
  * is the page's own swaps the views that changed in place — no reload, the address, the window's state and the draft
- * kept — and a build whose shell changed, or whose changed view cannot load, swaps nothing and offers the reload ("Reload to continue": the build came from a restarted server).
+ * kept. A build whose shell changed reloads the page once on reconnect onto the new build (default `web.reloadOnUpdate`,
+ * owner 2026-12-20); with that setting off, or a changed chunk views share, or a view that cannot load, it swaps nothing
+ * and offers the reload ("Reload to continue": the build came from a restarted server).
  *
  * The page's build is a real `vite build` of this tree (`src/build.ts --out-dir`), served from source with
  * `NOTRECODE_WEB_DIST`. The next build is that one with only the thread list's chunk changed — new content under a new
@@ -80,16 +82,11 @@ const manifestOf = (directory: string) =>
       ...(yield* fs.readDirectory(path.join(directory, 'assets'))).map(name => `assets/${name}`),
       ...(yield* fs.readDirectory(path.join(directory, 'views'))).map(name => `views/${name}`),
     ].filter(fileName => fileName.endsWith('.js'))
-    const tables = yield* Effect.forEach(
-      [
-        { kind: 'island' as const, fileName: 'views/island-loaders.js' },
-        { kind: 'plugin' as const, fileName: 'views/plugin-islands.js' },
-      ],
-      table =>
-        Effect.map(fs.readFileString(path.join(directory, table.fileName)), code => ({
-          ...table,
-          views: ViewManifests.tableViewsOf({ code, fileName: table.fileName }),
-        })),
+    const tables = yield* Effect.forEach([{ kind: 'plugin' as const, fileName: 'views/plugin-islands.js' }], table =>
+      Effect.map(fs.readFileString(path.join(directory, table.fileName)), code => ({
+        ...table,
+        views: ViewManifests.tableViewsOf({ code, fileName: table.fileName }),
+      })),
     )
     return yield* Effect.promise(() =>
       ViewManifests.of({ chunks: files.map(fileName => ({ fileName, isEntry: fileName === entry })), tables, stylesheet, hash: ViewManifests.contentHash }),
@@ -165,7 +162,13 @@ interface Opened {
  * Serves `own` from a scratch home, opens the page with a draft in the composer and a marker on its window, then serves
  * `next` through `notre serve --restart`: what the page does next is the test's.
  */
-const servedThenRestarted = (options: { readonly root: string; readonly own: string; readonly next: string }) =>
+const servedThenRestarted = (options: {
+  readonly root: string
+  readonly own: string
+  readonly next: string
+  /** Default on: a build the page cannot swap reloads it on reconnect; off leaves the Reload to continue bar. */
+  readonly reloadOnUpdate?: boolean
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -174,7 +177,9 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     const served = path.join(options.root, 'served')
     for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
     yield* fs.copy(options.own, served)
-    yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
+    const config =
+      options.reloadOnUpdate === false ? { plugins: { builtin: { web: { config: { setupOpens: 'never', reloadOnUpdate: false } } } } } : setupLeft({})
+    yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
     const env = { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served }
     const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env, args: ['--no-hot'] })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
@@ -219,7 +224,7 @@ declare global {
 describe('web: a new build swaps the views it can, in place', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a changed view swaps without a reload; a changed shell, a changed chunk views share, or a view that cannot load offers Reload to update and keeps the page',
+      'a changed view swaps without a reload; a changed shell reloads once onto the new build; with reload-on-update off, a changed shared chunk or an unloadable view offers Reload to continue',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -242,21 +247,32 @@ describe('web: a new build swaps the views it can, in place', () => {
             'no prompt for a view swap',
           )
 
-          // The shell changed: nothing is swapped, the bar offers the reload, and the page stays as it was.
+          // The shell changed: under the default setting the reconnect reloads once onto the new build, keeping the draft.
           const shell = yield* servedThenRestarted({ root: path.join(scratch, 'shell'), own, next: path.join(scratch, 'build-shell') })
-          yield* seen(shell.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
-          yield* keptThePage(shell)
-          assert.isAbove(yield* Effect.promise(() => shell.page.getByText('All threads').count()), 0, 'the views keep the page’s own build')
+          yield* seen(shell.page.getByText('Every thread').first(), 'the thread list from the reloaded build')
+          assert.strictEqual(shell.loads(), 1, 'the page reloaded once onto the new shell')
+          assert.strictEqual(shell.page.url(), shell.url, 'the address is unchanged')
+          assert.include(yield* Effect.promise(() => composer(shell.page).innerText()), 'a draft typed before the update', 'the draft is kept')
 
           // The changed view cannot load from the new build: the drawn one stays, and the bar offers the reload.
-          const broken = yield* servedThenRestarted({ root: path.join(scratch, 'broken'), own, next: path.join(scratch, 'build-broken') })
+          const broken = yield* servedThenRestarted({
+            root: path.join(scratch, 'broken'),
+            own,
+            next: path.join(scratch, 'build-broken'),
+            reloadOnUpdate: false,
+          })
           yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
           yield* keptThePage(broken)
           assert.isAbove(yield* Effect.promise(() => broken.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
 
           // A chunk the drawn thread list and another, undrawn view share changed: no swap, so no view ever holds a second
           // copy of it; the bar offers the reload, the drawn view stays old, and no table of the new build was even read.
-          const shared = yield* servedThenRestarted({ root: path.join(scratch, 'shared'), own, next: path.join(scratch, 'build-shared') })
+          const shared = yield* servedThenRestarted({
+            root: path.join(scratch, 'shared'),
+            own,
+            next: path.join(scratch, 'build-shared'),
+            reloadOnUpdate: false,
+          })
           yield* seen(shared.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
           yield* keptThePage(shared)
           assert.isAbove(yield* Effect.promise(() => shared.page.getByText('All threads').count()), 0, 'the drawn view keeps the page’s own build')

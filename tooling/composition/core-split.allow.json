@@ -13,10 +13,6 @@
       "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
     },
     {
-      "package": "@notrecode/observability",
-      "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/health; packages/runtime/src/profiles.ts \u2192 @notrecode/observability/usage-store-sql (+2)"
-    },
-    {
       "package": "@notrecode/relay",
       "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },

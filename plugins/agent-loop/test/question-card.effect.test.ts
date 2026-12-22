@@ -51,15 +51,17 @@ const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComp
   s: S,
   values: ReadonlyArray<Question>,
 ): S => {
-  const shown = values.slice(0, 1).filter(value => value.status === 'open' && value.heldBy === undefined)
-  const fences = shown.flatMap(value => QuestionAnswer.richParts(value.question).flatMap(part => (part._tag === 'Html' ? [part.title || 'Preview'] : [])))
-  const choices = shown.flatMap(value => value.options.flatMap(option => (option.preview == null ? [] : [`Preview: ${option.label}`])))
-  // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
-  const framed = [...fences.map(label => FitFrame({ label, min: 48, max: 320 })), ...choices.map(label => FitFrame({ label, min: 48, max: 200 }))].reduce(
-    (scene, frame) => scene.expectMount(frame),
-    s,
-  )
-  return shown.some(value => value.allowCustom) ? framed.expectMount(PluginComposer.Completion({})) : framed
+  const shown = values.filter(value => value.status === 'open' && value.heldBy === undefined)
+  return shown.reduce((scene, value) => {
+    const fences = QuestionAnswer.richParts(value.question).flatMap(part => (part._tag === 'Html' ? [part.title || 'Preview'] : []))
+    const choices = value.options.flatMap(option => (option.preview == null ? [] : [`Preview: ${option.label}`]))
+    // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
+    const framed = [...fences.map(label => FitFrame({ label, min: 48, max: 320 })), ...choices.map(label => FitFrame({ label, min: 48, max: 200 }))].reduce(
+      (next, frame) => next.expectMount(frame),
+      scene,
+    )
+    return value.allowCustom ? framed.expectMount(PluginComposer.Completion({})) : framed
+  }, s)
 }
 
 const loaded = (value: Question) =>
@@ -212,7 +214,7 @@ describe('the question card', () => {
     }),
   )
 
-  it.effect('scene: a batch of questions is one form with a pager, and Submit answers every question in one go', () =>
+  it.effect('scene: a batch of questions is one inline card with every question and one Submit for all of them', () =>
     Effect.gen(function* () {
       const first = question({
         id: 'q-1',
@@ -234,34 +236,31 @@ describe('the question card', () => {
       s.expect(Locator.attr('data-question-batch'))
         .toExist()
         .expect(Locator.attr('data-question-progress'))
-        .toHaveText('1 / 2')
-        .expect(Locator.attr('data-question-header'))
-        .toHaveText('Database')
-        .expect(Locator.attr('data-question-next', 'q-1'))
-        .toHaveAttribute('disabled', '')
-        .expect(Locator.attr('data-question-submit'))
         .toBeAbsent()
-        .expect(Locator.attr('data-question-choice', 'SQLite'))
-        .toHaveAttribute('role', 'radio')
-        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'SQLite' }))
-        .expect(Locator.attr('data-question-next', 'q-1'))
-        .toHaveAttribute('disabled', false)
-        .click(Locator.attr('data-question-next', 'q-1'))
-        .expect(Locator.attr('data-question-progress'))
-        .toHaveText('2 / 2')
-        .expect(Locator.attr('data-question-header'))
+        .expect(Locator.attr('data-question-next'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-prompt', 'q-1'))
+        .toExist()
+        .expect(Locator.attr('data-question-prompt', 'q-2'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-question-item', 'q-1'), Locator.attr('data-question-header')))
+        .toHaveText('Database')
+        .expect(Locator.inside(Locator.attr('data-question-item', 'q-2'), Locator.attr('data-question-header')))
         .toHaveText('Runtime')
-        .expect(Locator.attr('data-question-submit', 'q-2'))
+        .expect(Locator.attr('data-question-choice', 'SQLite'))
+        .toExist()
+        .expect(Locator.attr('data-question-choice', 'Node'))
+        .toExist()
+        .expect(Locator.attr('data-question-submit'))
         .toHaveAttribute('disabled', '')
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'SQLite' }))
         .childEmit(Checkbox, 'choice:q-2:Node', CheckboxEvents.Toggled({ checked: true }))
         .childEmit(Checkbox, 'choice:q-2:Bun', CheckboxEvents.Toggled({ checked: true }))
         .expect(Locator.attr('data-question-choice', 'Bun'))
-        .toHaveAttribute('role', 'checkbox')
-        .expect(Locator.attr('data-question-choice', 'Bun'))
         .toHaveAttribute('aria-checked', 'true')
-        .expect(Locator.attr('data-question-submit', 'q-2'))
+        .expect(Locator.attr('data-question-submit'))
         .toHaveAttribute('disabled', false)
-        .click(Locator.attr('data-question-submit', 'q-2'))
+        .click(Locator.attr('data-question-submit'))
         .expectHas(
           AnswerQuestions.make({
             entries: [
@@ -290,7 +289,7 @@ describe('the question card', () => {
     }),
   )
 
-  it.effect('scene: Skip marks the current batch question skipped and Submit sends the skips with the answers', () =>
+  it.effect('scene: Skip toggles one question of a batch skipped and Submit sends the skips with the answers', () =>
     Effect.gen(function* () {
       const first = question({ id: 'q-1', question: 'Ship today?', options: [{ label: 'Yes' }], allowCustom: false })
       const second = question({
@@ -300,14 +299,14 @@ describe('the question card', () => {
         batch: { id: 'q-1', index: 1, total: 2 },
       })
       const s = yield* loadedMany([first, second])
-      s.expect(Locator.attr('data-question-progress'))
-        .toHaveText('1 / 2')
-        .click(Locator.attr('data-question-skip', 'q-1'))
-        .expect(Locator.attr('data-question-progress'))
-        .toHaveText('2 / 2')
+      s.click(Locator.attr('data-question-skip', 'q-1'))
+        .expect(Locator.attr('data-question-skipped', 'q-1'))
+        .toHaveText('Skipped')
         .expectMount(PluginComposer.Completion({}))
-        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
-        .click(Locator.attr('data-question-submit', 'q-2'))
+        .fireElement(PluginComposer.Editor, Locator.attr('data-question-own-answer', 'q-2'), 'draft-input', { value: 'next week' })
+        .expect(Locator.attr('data-question-submit'))
+        .toHaveAttribute('disabled', false)
+        .click(Locator.attr('data-question-submit'))
         .expectHas(
           AnswerQuestions.make({
             entries: [
@@ -462,7 +461,7 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
-  it.effect('scene: a question a CLI run parked on is answered on the run card, so the timeline card only says it waits', () =>
+  it.effect('scene: one CLI question parked on the run card leaves the timeline card waiting; a batch is answered inline in the timeline card', () =>
     Effect.gen(function* () {
       const parked = question({ id: 'q-run', header: 'Layout', question: 'Which layout?', onRunCard: true })
       const card = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
@@ -473,6 +472,43 @@ describe('a question rendered rich, recommended and gathered', () => {
         .toHaveText('Layout — Waiting')
         .expect(Locator.attr('data-question-choice', 'Yes'))
         .toBeAbsent()
+      const first = question({
+        id: 'q-b1',
+        header: 'Database',
+        question: 'Which database?',
+        allowCustom: false,
+        onRunCard: true,
+        batch: { id: 'q-b1', index: 0, total: 2 },
+      })
+      const second = question({
+        id: 'q-b2',
+        header: 'Runtime',
+        question: 'Which runtime?',
+        options: [{ label: 'Node' }],
+        onRunCard: true,
+        batch: { id: 'q-b1', index: 1, total: 2 },
+      })
+      const batch = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        composing(
+          scene
+            .expectHas(ReadQuestion.make())
+            .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [first, second], pending: [first, second], thread: 't-1' })),
+          [first, second],
+        ),
+      )
+      batch
+        .expect(Locator.attr('data-question-batch'))
+        .toExist()
+        .expect(Locator.attr('data-question-prompt', 'q-b1'))
+        .toExist()
+        .expect(Locator.attr('data-question-prompt', 'q-b2'))
+        .toExist()
+        .expect(Locator.attr('data-question-choice', 'Node'))
+        .toExist()
+        .expect(Locator.attr('data-question-own-answer', 'q-b2'))
+        .toExist()
+        .expect(Locator.attr('data-question-answer', 'q-b1'))
+        .toExist()
     }),
   )
 

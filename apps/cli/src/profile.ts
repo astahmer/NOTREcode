@@ -145,6 +145,6 @@ export const cliRuntimeLayer = Effect.fn('cli runtime layer')(function* (options
 /**
  * The services every profile layer provides: the kernel, the runtime and what a command handler may use. Read off
  * `cliRuntimeLayer`'s own answer so the CLI names no plugin for the services a plugin also provides (`UsageStore` and
- * `DecisionRing` are `@notrecode/observability`'s).
+ * `DecisionRing` are `@notrecode/usage`'s).
  */
 export type ProfileLayer = Effect.Success<ReturnType<typeof cliRuntimeLayer>>

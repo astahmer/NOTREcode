@@ -8,7 +8,18 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { webOrigins, webRevoke, webSessions, WebSession } from '../src/contracts.ts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, RevokeSession, SignInElsewhere } from '../src/ui/browsers.ts'
+import {
+  AskRemovePasskey,
+  AskSignOut,
+  CurrentSession,
+  LoadSessions,
+  RemovePasskey,
+  SessionsMessage,
+  SessionsNoDeps,
+  RevokeSession,
+  SavePasskey,
+  SignInElsewhere,
+} from '../src/ui/browsers.ts'
 
 /**
  * Settings › Signed-in browsers (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
@@ -91,7 +102,10 @@ describe('Settings › Signed-in browsers', () => {
           LoadSessions.layer,
           RevokeSession.layer,
           SignInElsewhere.layer,
+          SavePasskey.layer,
+          RemovePasskey.layer,
           AskSignOut.toLayer(Effect.succeed(({ id }) => Effect.succeed(SessionsMessage.SignOut({ id })))),
+          AskRemovePasskey.toLayer(Effect.succeed(() => Effect.succeed(SessionsMessage.Cancelled()))),
         ]),
         Component.provide(Layer.succeed(CurrentSession, { id: Option.some(current) })),
       )
@@ -185,6 +199,25 @@ describe('Settings › Signed-in browsers', () => {
       )
       s.expect(HtmlLocator.role('alert')).toHaveText('this page may not end browser sessions; sign in as the owner, or end it with `notre web revoke <id>`.')
       s.expect(action('sign-out')).toExist()
+    }),
+  )
+
+  it.effect('a device with a passkey says so and when it last recovered, and loses the passkey alone behind a confirmation', () =>
+    Effect.gen(function* () {
+      const phone = session({ id: other.id, paired: true, passkey: { savedAt: start, lastRecoveredAt: start + day, synced: true } })
+      const s = yield* HtmlScene.make(SessionsNoDeps, {})
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), phone], current, elsewhere: [] }))
+      s.expect(Locator.text('synced passkey, recovered 2025-06-16 15:06')).toExist()
+
+      s.click(action('remove-passkey'))
+      s.expectExact(AskRemovePasskey.make({ id: phone.id, name: 'Safari on iPhone' }))
+      s.resolve(AskRemovePasskey, SessionsMessage.RemovePasskey({ id: phone.id }))
+      s.expectHas(RemovePasskey.make({ id: phone.id }))
+      s.resolve(RemovePasskey, SessionsMessage.PasskeyChanged())
+      s.expectHas(LoadSessions.make())
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), session({ id: phone.id, paired: true })], current, elsewhere: [] }))
+      s.expect(action('remove-passkey')).toBeAbsent()
+      s.expect(Locator.attr('data-session', phone.id)).toExist()
     }),
   )
 })

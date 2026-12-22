@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type Invocation, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
@@ -12,7 +12,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Effect, Fiber, Schema, type Scope } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
@@ -25,6 +25,7 @@ import {
   questionsGet,
   questionsList,
   QuestionStored,
+  questionsWatch,
   questionsWithdraw,
   type QuestionsOptions,
 } from '../src/question-contracts.ts'
@@ -323,7 +324,8 @@ describe('questions (ask the user)', () => {
         const pending = yield* pendingOf(kernel)
 
         assert.strictEqual(pending.relayThreadId, parent.id)
-        const [call] = yield* relayedCallsIn(kernel, parent.id)
+        // The relay climbs every agent of the chain before it is posted: wait for it rather than read once.
+        const [call] = yield* relayedCallsIn(kernel, parent.id).pipe(Effect.repeat({ until: calls => calls.length > 0 }))
         assert.strictEqual(call?.callId, `question:${pending.id}`)
         assert.deepNestedInclude(call?.input ?? {}, { question: 'Ship it today?', questionId: pending.id, askedIn: grandchild.id })
         assert.deepStrictEqual(
@@ -331,7 +333,6 @@ describe('questions (ask the user)', () => {
           [pending.id],
         )
         assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: parent.id, callId: call?.callId ?? '' }).pipe(withInvocation(alice))).id, pending.id)
-        // The relay climbs every agent of the chain before the notice is written: wait for it rather than read once.
         const item = yield* kernel.invoke(inboxList, {}).pipe(
           withInvocation(alice),
           Effect.map(inbox => inbox.items.find(each => each.title === 'Ship it today?')),
@@ -513,6 +514,39 @@ describe('questions (ask the user)', () => {
 
         const missing = yield* Effect.flip(kernel.invoke(questionsGet, { id: 'deadbeef' }).pipe(withInvocation(alice)))
         assert.strictEqual(missing._tag, 'QuestionNotFound')
+      }),
+    ),
+  )
+
+  it.live('questions.watch without a thread follows every question of the caller, and not another person’s', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const seen = yield* Queue.unbounded<{ readonly questionId: string; readonly recipient: string }>()
+        const watching = yield* kernel.stream(questionsWatch, {}).pipe(
+          Stream.provideService(CurrentInvocation, alice),
+          Stream.runForEach(change => Queue.offer(seen, change)),
+          Effect.forkScoped,
+        )
+        // Let the watch fiber subscribe to the pubsub before the first write is announced.
+        yield* Effect.yieldNow
+        yield* Effect.yieldNow
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }], wait: false })
+          .pipe(withInvocation(agentIn('t-watch')))
+        const first = yield* Queue.take(seen).pipe(Effect.timeout('5 seconds'))
+        assert.strictEqual(first.questionId, asking.questionId)
+        assert.strictEqual(first.recipient, 'alice')
+        // Another person's question never reaches alice's watch: the next change is alice's second question.
+        const bob = human('bob')
+        const bobAgent = agent('agent:coder', { onBehalfOf: bob.participant, scope: { thread: 't-bob' }, correlationId: 'run-bob' })
+        yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Bob only?', options: [{ label: 'Yes' }] }], wait: false }).pipe(withInvocation(bobAgent))
+        const second = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ship it now?', options: [{ label: 'Yes' }] }], wait: false })
+          .pipe(withInvocation(agentIn('t-watch')))
+        const next = yield* Queue.take(seen).pipe(Effect.timeout('5 seconds'))
+        assert.strictEqual(next.questionId, second.questionId, 'bob’s question did not reach alice’s watch')
+        assert.strictEqual(next.recipient, 'alice')
+        yield* Fiber.interrupt(watching)
       }),
     ),
   )

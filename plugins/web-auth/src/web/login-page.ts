@@ -75,6 +75,7 @@ export const LoginMessage = UiSchema.TaggedEnum({
   TypedName: { value: Schema.String },
   PickedRole: { role: AskedRole },
   Submitted: {},
+  PressedPasskey: {},
   /** A login link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
   LinkOpened: { code: Schema.String },
   PressedRequest: {},
@@ -174,6 +175,22 @@ const roleChoices: ReadonlyArray<{ readonly role: AskedRole; readonly label: str
 /** "view this thread": what the waiting page says this browser asked for. */
 const askedWords = (role: AskedRole): string =>
   role === 'viewer' ? 'You asked to view this thread.' : role === 'commenter' ? 'You asked to comment on this thread.' : 'You asked for full access.'
+
+/** A paired phone signs back in with the passkey it saved; the page reloads into the app like a redeemed link. */
+class RecoverWithPasskey extends Command.Service<RecoverWithPasskey>()('login/RecoverWithPasskey', {
+  args: {},
+  success: LoginMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() =>
+      LoginSession.recoverWithPasskey().pipe(
+        Effect.tap(() => Effect.sync(() => globalThis.location.reload())),
+        Effect.match({ onSuccess: () => LoginMessage.SignedIn(), onFailure: failure => LoginMessage.Failed({ message: failure.message, hint: failure.hint }) }),
+      ),
+    ),
+  )
+}
 
 /** One request, then the subscription polls it: the id stays in this tab and never appears on any owner screen. */
 const requestAccess = (input: { readonly name: string; readonly thread: string; readonly role: AskedRole }) =>
@@ -456,6 +473,7 @@ export const LoginNoDeps = LoginDef.make({
       TypedName: ({ value }) => $.evolve({ name: value }),
       PickedRole: ({ role }) => $.evolve({ role }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
+      PressedPasskey: () => $.evolve({ error: '', hint: '' }).run(RecoverWithPasskey.make()),
       LinkOpened: ({ code }) => $.evolve({ code: '', error: '', hint: '' }).run(SubmitCode.make({ code })),
       PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name, thread: $.model.pageThread, role: $.model.role })),
       Requested: ({ requestId, matchCode, host, expiresAt, approveCommand, otherHome }) =>
@@ -657,6 +675,15 @@ export const LoginNoDeps = LoginDef.make({
             ),
         signingIn &&
           !waiting &&
+          // Only on the owner's own page: an invited guest or an in-person code signs in with neither a paired phone nor its passkey.
+          owner &&
+          LoginSession.passkeysOffered() &&
+          Button(h, { props: { type: 'button' }, onPress: LoginMessage.PressedPasskey() })
+            .attr('id', 'login-passkey')
+            .class(buttonClasses.secondary)
+            .children('Sign in with a passkey'),
+        signingIn &&
+          !waiting &&
           owner &&
           h.div.class(styles.request).children(
             h.div.class(styles.field).children(
@@ -711,6 +738,7 @@ export const LoginNoDeps = LoginDef.make({
 
 const Login = LoginNoDeps.pipe(
   Component.provide(SubmitCode.layer),
+  Component.provide(RecoverWithPasskey.layer),
   Component.provide(RequestAccessCommand.layer),
   Component.provide(AdoptSession.layer),
   Component.provide(CopyCommand.layer),

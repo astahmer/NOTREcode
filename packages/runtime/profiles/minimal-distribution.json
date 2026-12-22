@@ -14,7 +14,6 @@
     "@notrecode/inbox",
     "@notrecode/mcp",
     "@notrecode/memory",
-    "@notrecode/observability",
     "@notrecode/plugin-manager",
     "@notrecode/processes",
     "@notrecode/storage-sqlite",

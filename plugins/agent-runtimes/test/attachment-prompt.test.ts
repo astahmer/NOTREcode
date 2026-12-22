@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
 import type { Message } from '@notrecode/threads/contracts'
 import { claudeCodeProtocol, codexProtocol } from '../src/protocols.ts'
 import { opencodeProtocol } from '../src/protocol-opencode.ts'
@@ -41,6 +42,26 @@ describe('attachments in an external runtime prompt', () => {
     assert.match(prompt, /\[attachment notes\.pdf \(application\/pdf\), artifact:sha256:b{64}: .*not passed to this runtime/)
     assert.deepStrictEqual(ExternalThreadHistory.imagesOf(messages, range), [screenshot])
   })
+
+  it.effect('a long paste or a text file reads as its text; a file that cannot be read stays named', () =>
+    Effect.gen(function* () {
+      const paste = { _tag: 'AttachmentRef', uri: `artifact:sha256:${'c'.repeat(64)}`, mediaType: 'text/plain', name: 'pasted.txt', size: 42 * 1024 } as const
+      const lost = { _tag: 'AttachmentRef', uri: `artifact:sha256:${'d'.repeat(64)}`, mediaType: 'application/json', name: 'lost.json' } as const
+      const messages = [person(1, [{ _tag: 'Text', text: 'read this' }, paste, lost, screenshot])]
+      const asked: Array<string> = []
+      const read = (id: string) => {
+        asked.push(id)
+        return id.startsWith('sha256:c') ? Effect.succeed({ text: 'the pasted words', truncated: false }) : Effect.fail('gone')
+      }
+      const inlined = yield* ExternalThreadHistory.withTexts(messages, read)
+      const prompt = ExternalThreadHistory.promptOf(inlined, { after: 0, through: 1, agent: 'claude' })
+      assert.deepStrictEqual(asked, [`sha256:${'c'.repeat(64)}`, `sha256:${'d'.repeat(64)}`])
+      assert.include(prompt, '<attachment name="pasted.txt">\nthe pasted words\n</attachment>')
+      assert.notMatch(prompt, /pasted\.txt.*not passed/)
+      assert.match(prompt, /\[attachment lost\.json \(application\/json\), artifact:sha256:d{64}: .*not passed to this runtime/)
+      assert.match(prompt, /shot\.png.*not passed/)
+    }),
+  )
 
   it('each CLI takes the pictures its own way: stream-json image blocks, --image=<file> per picture, --file per picture', () => {
     const images = [

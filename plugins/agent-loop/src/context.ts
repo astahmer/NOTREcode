@@ -10,6 +10,7 @@ import type { AgentContext } from './context-contracts.ts'
 import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
+import { liveGoalRounds } from './goal-rounds.ts'
 import { activeGoalTools } from './goal-tools.ts'
 import { memoryForPrompt } from './memory.ts'
 import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
@@ -189,7 +190,11 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
    */
   readonly forModel?: boolean
 }) {
-  const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
+  const raw = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
+  // Only an unread goal round prompt is dropped when its goal left active; rounds the agent already answered stay history.
+  const own = raw.findLast(message => message.author.kind === 'agent' && message.author.id === input.agent.participantId)?.seq ?? 0
+  const liveUnread = new Set((yield* liveGoalRounds(raw.filter(message => message.seq > own))).map(message => message.id))
+  const messages = raw.filter(message => message.seq <= own || liveUnread.has(message.id))
   const liveInstructions = yield* instructionsFor(input.threadId, input.model)
   const readMemory =
     input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })

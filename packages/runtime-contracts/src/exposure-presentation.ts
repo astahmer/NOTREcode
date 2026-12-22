@@ -119,6 +119,17 @@ export type CliVerdict = typeof CliVerdict.Type
 const CliAlias = Schema.Union([Schema.NonEmptyString, Schema.NonEmptyArray(Schema.NonEmptyString)])
 
 /**
+ * A local call that the installation's running server must receive, not this process: `{}` always, otherwise only when the
+ * input sets every `set` field and each `only` field it sets holds one of the listed values. Data, so the CLI reads it
+ * from its generated table without loading a runtime.
+ */
+export const CliServerRoute = Schema.Struct({
+  set: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  only: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+})
+export type CliServerRoute = typeof CliServerRoute.Type
+
+/**
  * How the generated `notre` command is spelled, when the operation id is not the name people know: `reviews.get` is
  * `notre review show` (`path`), also reachable as `notre review get` (`aliases` with a path, unlisted in help and
  * completion); `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files
@@ -154,5 +165,10 @@ export const CliNaming = Schema.Struct({
    * form prints its help unless a verb declares itself the default, so the choice is made where the command is declared.
    */
   default: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Where a local call goes when this home runs `notre serve`: a queue mutation whose pump lives in the installation's
+   * server is sent there, since a one-shot boot that forked it would die with the process (`CliServerRoute`).
+   */
+  server: Schema.optionalKey(CliServerRoute),
 })
 export type CliNaming = typeof CliNaming.Type

@@ -377,8 +377,9 @@ carry-change-ids <base> <original tip> [branch]
                        LAND_WORK_ITEMS ids as `Work-Item:` to each commit that names no work (WH25), print the tip to stage
 rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
                        at a stopped rebase: resolve each conflict as classify.ts names it, print REGEN=1/BUDGETS=1; exit 1 when one stays
-drop-stale-package-dirs
-                       drop each directory under apps, packages or plugins that git tracks no file in; print STALE_PKGDIR with their names
+clean-checkout
+                       after a checkout (gate, main rerun, main-check): git clean, then drop each directory under apps, packages or
+                       plugins that git tracks no file in; print STALE_PKGDIR with their names
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
 derived-commit <start epoch seconds>

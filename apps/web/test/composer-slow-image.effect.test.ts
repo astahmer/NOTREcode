@@ -2,7 +2,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -171,6 +171,16 @@ describe('a picture pasted while its read is slow', () => {
         const kernel = Layer.succeed(KernelClient, KernelClient.of(scene.client))
         const element = document.createElement('div')
         document.body.append(element)
+        // The paste listener lives in the view's subscriptions, which start after the DOM renders: wait until it is registered
+        // before dispatching the paste, instead of losing it to the mount race.
+        const pasteListening = yield* Deferred.make<void>()
+        const original = document.addEventListener
+        const add = document.addEventListener.bind(document)
+        Reflect.set(document, 'addEventListener', (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+          add(type, listener, options)
+          if (type === 'paste') Deferred.doneUnsafe(pasteListening, Effect.void)
+        })
+        yield* Effect.addFinalizer(() => Effect.sync(() => Reflect.set(document, 'addEventListener', original)))
         yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, kernel)))
 
         yield* waited(element, "the thread panel's composer", '[data-thread-panel="t1"] [data-part="composer"] #message-draft')
@@ -180,6 +190,7 @@ describe('a picture pasted while its read is slow', () => {
         yield* typed(element, 'What colour is the swatch?')
         yield* waited(element, "the seat's Queue for a draft with words", '[data-part="composer-seat"] #send[aria-label^="Queue for"]')
 
+        yield* Deferred.await(pasteListening)
         yield* paste(element)
         // The seat says it is reading, and the press is taken: what was asked for waits for the picture. The field's own
         // `aria-busy` is the signal that the read is in flight (it trails the seat by a frame, as the composer's facts

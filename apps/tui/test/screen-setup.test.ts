@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@notrecode/sdk'
-import { Effect, Fiber, FileSystem, Path, Schema, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Path, Schedule, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, type Seen } from './harness.ts'
@@ -72,6 +72,9 @@ describe('the setup screen', () => {
           Effect.forkScoped,
         )
         const skippedSteps = Effect.map(fs.readFileString(path.join(dirs.home, 'onboarding.json')), text => readOnboarding(text).skipped)
+        /** Waits on the skip record itself, not only the frame: the frame can land before the file read beside it under load. */
+        const skippedStepsWhen = (predicate: (steps: ReadonlyArray<string>) => boolean) =>
+          skippedSteps.pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: predicate, times: 400 }))
 
         /** Moves the selection onto the row of one step, from wherever it is. */
         const select = (id: string) =>
@@ -128,13 +131,17 @@ describe('the setup screen', () => {
         yield* select('harness/model-account')
         yield* term.type('s')
         const skipped = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('· skipped Add an API-key model a'), 'the skipped row')
-        assert.deepStrictEqual(yield* skippedSteps, ['harness/model-account'], 'skipping invoked onboarding.skip once')
+        assert.deepStrictEqual(
+          yield* skippedStepsWhen(steps => steps.length === 1 && steps[0] === 'harness/model-account'),
+          ['harness/model-account'],
+          'skipping invoked onboarding.skip once',
+        )
         yield* snapshot(dirs.root, 'setup-skipped', skipped)
 
         // `o` offers it again: the row is back to what the check answers, and nothing claims the step is done.
         yield* term.type('o')
         yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('! needs setup Add an API-key model a'), 'the offered-again row')
-        assert.deepStrictEqual(yield* skippedSteps, [], 'offering a step again cleared the skip')
+        assert.deepStrictEqual(yield* skippedStepsWhen(steps => steps.length === 0), [], 'offering a step again cleared the skip')
 
         // Enter on a step that needs a terminal shows what is left, with the command each one takes.
         yield* select('harness/first-thread')

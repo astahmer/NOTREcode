@@ -39,9 +39,15 @@ const FoldedFolder = Schema.Struct({ name: Schema.String, choosable: Schema.Bool
 const MoreMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Loaded: { entries: Schema.Array(Entry) },
-  /** What a phone folded out of its composer row: the folder chip, and whether the usage toggle is drawn here instead. */
-  Folded: { folder: Schema.NullOr(FoldedFolder), meter: Schema.NullOr(Schema.Boolean) },
+  /** What a narrow composer folded out of its row: the folder chip, the auto-retry tick, the context gauge and usage. */
+  Folded: {
+    folder: Schema.NullOr(FoldedFolder),
+    meter: Schema.NullOr(Schema.Boolean),
+    quota: Schema.NullOr(Schema.Boolean),
+    context: Schema.NullOr(Schema.String),
+  },
   ToggledUsage: { meter: Schema.Boolean },
+  ToggledQuota: { quota: Schema.Boolean },
   Picked: { value: Schema.String },
   Ran: { error: Schema.String },
 })
@@ -52,31 +58,66 @@ const reuse = 'page:reuse'
 const folderEntry = 'page:folder'
 /** The usage ⓘ beside the seat chip, folded into this menu on a phone (the row has no room for it). */
 const usageEntry = 'page:usage'
+/** The auto-retry tick beside plan mode, folded into this menu when the composer is narrow. */
+const quotaEntry = 'page:quota'
+/** The context gauge beside Send, folded into this menu when the composer is narrow. */
+const contextEntry = 'page:context'
 
 /**
- * Whether the composer this menu sits in shows its folder chip: the container query (`paneTight`) decides on screen,
- * and the menu reads that once as it opens, so the two never disagree. The usage ⓘ is the same: a phone folds it here.
+ * Whether the composer this menu sits in shows its folder chip, auto-retry tick and context gauge: the container
+ * queries (`paneCompact`) decide on screen, and the menu reads that once as it opens, so the two never disagree. The
+ * usage ⓘ is the same: a phone folds it here.
  */
+const panelOf = (menuId: string): HTMLElement | null => {
+  const menu = document.getElementById(menuId)
+  return menu?.closest<HTMLElement>('[data-thread-panel]') ?? menu?.closest<HTMLElement>('[data-part="composer-card"]') ?? null
+}
+
 const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
     // The new-thread page seats its chip in the start bar under the card, an open thread in the card: the panel holds one.
-    const menu = document.getElementById(menuId)
-    const panel = menu?.closest('[data-thread-panel]') ?? menu?.closest('[data-part="composer-card"]')
+    const panel = panelOf(menuId)
     const chip = panel?.querySelector<HTMLElement>('[data-project-chip]')
     const toggle = panel?.querySelector<HTMLElement>('[data-meter-toggle]')
+    const quotaButton = panel?.querySelector<HTMLElement>('[data-quota-toggle]')
+    const contextButton = panel?.querySelector<HTMLElement>('[data-context-meter]')
     const meter =
       toggle === null || toggle === undefined || toggle.checkVisibility({ visibilityProperty: true }) ? null : toggle.querySelector('input')?.checked === true
-    if (chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })) return MoreMessage.Folded({ folder: null, meter })
-    return MoreMessage.Folded({ folder: { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' }, meter })
+    const hidden = (element: HTMLElement | null | undefined) =>
+      element !== null && element !== undefined && !element.checkVisibility({ visibilityProperty: true })
+    const folder =
+      chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })
+        ? null
+        : { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' }
+    const quota = hidden(quotaButton) ? quotaButton?.getAttribute('aria-pressed') === 'true' : null
+    const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
+    return MoreMessage.Folded({ folder, meter, quota, context })
   }),
 )
 
 /** The folded usage ⓘ: the same checkbox press the row's toggle took, so the meter line keeps its one state. */
-const ToggleUsage = Command.make('composer-more/ToggleUsage', { args: {} }, () =>
+const ToggleUsage = Command.make('composer-more/ToggleUsage', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
-    const input = document.querySelector<HTMLInputElement>('[data-meter-toggle] > input')
+    const input = panelOf(menuId)?.querySelector<HTMLInputElement>('[data-meter-toggle] > input')
     input?.click()
     return MoreMessage.ToggledUsage({ meter: input?.checked === true })
+  }),
+)
+
+/** The folded auto-retry tick: the same press the hidden chip takes. */
+const ToggleQuota = Command.make('composer-more/ToggleQuota', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    const button = panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-quota-toggle]')
+    button?.click()
+    return MoreMessage.ToggledQuota({ quota: button?.getAttribute('aria-pressed') === 'true' })
+  }),
+)
+
+/** The folded context gauge: opens the same context sheet from its hidden anchor at the card's end. */
+const OpenContext = Command.make('composer-more/OpenContext', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-context-meter]')?.click()
+    return MoreMessage.Ran({ error: '' })
   }),
 )
 
@@ -185,6 +226,10 @@ const MoreDef = Html.component({
     folder: Schema.NullOr(FoldedFolder),
     /** `null` when the row draws the usage ⓘ; else whether its meter line is on, as this menu's entry toggles it. */
     meter: Schema.NullOr(Schema.Boolean),
+    /** `null` when the row draws the auto-retry tick; else whether this thread resumes after a quota reset. */
+    quota: Schema.NullOr(Schema.Boolean),
+    /** `null` when the row draws the context gauge; else its percent used (`''` when unknown). */
+    context: Schema.NullOr(Schema.String),
   }),
   message: MoreMessage,
 })
@@ -194,7 +239,7 @@ const sectionOrder = ['thread', 'commands', 'mcp']
 
 const ComposerMoreNoDeps = MoreDef.make({
   // The entries are read at once too, so a new thread's composer knows whether its ⋯ has anything to offer.
-  init: $ => $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null }).run(LoadEntries.make()),
+  init: $ => $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null, quota: null, context: null }).run(LoadEntries.make()),
   update: {
     Toggled: ($, { open }) =>
       open
@@ -203,12 +248,15 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, { folder, meter }) => $.evolve({ folder, meter }),
+    Folded: ($, { folder, meter, quota, context }) => $.evolve({ folder, meter, quota, context }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
+    ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
       if (value === folderEntry) return $.model.folder?.choosable === true ? closed.run(OpenFolder.make({ pickerId: $.props.folderId })) : closed
-      if (value === usageEntry) return closed.run(ToggleUsage.make())
+      if (value === usageEntry) return closed.run(ToggleUsage.make({ menuId: $.props.id }))
+      if (value === quotaEntry) return closed.run(ToggleQuota.make({ menuId: $.props.id }))
+      if (value === contextEntry) return closed.run(OpenContext.make({ menuId: $.props.id }))
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
       return entry === undefined ? closed : closed.run(RunEntry.make({ run: entry.run, threadId: $.props.threadId }))
@@ -225,8 +273,32 @@ const ComposerMoreNoDeps = MoreDef.make({
       model.meter === null
         ? []
         : [{ value: usageEntry, label: model.meter ? 'Hide usage of this thread' : 'Usage of this thread', icon: 'chart', disabled: false }]
+    const quota =
+      model.quota === null
+        ? []
+        : [
+            {
+              value: quotaEntry,
+              label: model.quota ? 'Turn off auto-retry on quota reset' : 'Turn on auto-retry on quota reset',
+              icon: 'clock',
+              disabled: false,
+            },
+          ]
+    const context =
+      model.context === null
+        ? []
+        : [
+            {
+              value: contextEntry,
+              label: model.context === '' ? 'Context window' : `Context window · ${model.context}% used`,
+              icon: 'chart',
+              disabled: false,
+            },
+          ]
     const pageEntries = [
       ...folder,
+      ...quota,
+      ...context,
       ...usage,
       ...(h.props.threadId === '' ? [] : [{ value: reuse, label: 'Reuse your last message', icon: 'copy', disabled: false }]),
     ]

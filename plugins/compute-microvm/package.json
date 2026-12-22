@@ -13,8 +13,8 @@
   "dependencies": {
     "@notrecode/compute": "workspace:*",
     "@notrecode/fleet": "workspace:*",
+    "@notrecode/health": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"
   },

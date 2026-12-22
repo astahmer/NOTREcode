@@ -1,4 +1,5 @@
 import { Effect, Option, Record, Schema } from 'effect'
+import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
 import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
@@ -68,7 +69,7 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
   const replied = yield* answerers.question(askable.map(entry => entry.question))
   askable.forEach((entry, index) => {
     const answer = replied[index] ?? { selected: [], custom: null }
-    answers[entry.id] = { answers: [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])] }
+    answers[entry.id] = { answers: [...cliAnswerWords(answer)] }
   })
 
   return { answers }

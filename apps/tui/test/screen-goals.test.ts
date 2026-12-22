@@ -4,7 +4,7 @@ import { type Goal, goalsList } from '@notrecode/goals/contracts'
 import goalsScreen from '@notrecode/goals/tui/goals'
 import { localConnection } from '@notrecode/sdk'
 import type { Thread } from '@notrecode/threads/contracts'
-import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
+import { Clock, Effect, Fiber, Ref, Schedule, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
@@ -30,6 +30,9 @@ const recorded = (calls: Ref.Ref<ReadonlyArray<Call>>, connection: ReturnType<ty
 })
 
 const of = (calls: ReadonlyArray<Call>, operation: string) => calls.filter(call => call.operation === operation)
+
+/** The next wall-clock millisecond after `at`: the fixture gives each created row a distinct time instead of ties sorted by a random id. */
+const laterThan = (at: number) => Clock.currentTimeMillis.pipe(Effect.repeat({ schedule: Schedule.spaced('1 millis'), until: now => now > at }))
 
 /** Goal and thread ids are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>`. */
 const clean = (text: string) => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>').replace(/[0-9a-f]{8}/gu, '<id>')
@@ -62,9 +65,16 @@ describe('the goals screen', () => {
         // Two goals on two threads, neither started: a goal's first round runs a turn, which is not what this screen reads.
         // SAFETY: `threads.create` answers the `Thread` it made; this test reads its id.
         const watcher = (yield* connection.invokeEncoded('threads.create', { title: 'Fix the flaky watcher test' })) as Thread
+        yield* laterThan(watcher.updatedAt)
         // SAFETY: as above, for the second thread.
         const inbox = (yield* connection.invokeEncoded('threads.create', { title: 'Port the inbox to the TUI' })) as Thread
-        yield* connection.invokeEncoded('goals.create', { threadId: watcher.id, objective: 'Make the watcher test deterministic', start: false })
+        // SAFETY: `goals.create` answers the `Goal` it made; this test reads its createdAt.
+        const first = (yield* connection.invokeEncoded('goals.create', {
+          threadId: watcher.id,
+          objective: 'Make the watcher test deterministic',
+          start: false,
+        })) as Goal
+        yield* laterThan(first.createdAt)
         // SAFETY: `goals.create` answers the `Goal` it made; this test reads its id.
         const second = (yield* connection.invokeEncoded('goals.create', {
           threadId: inbox.id,

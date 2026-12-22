@@ -2,10 +2,11 @@ $ notre config get --plugin threads
    KEY                               VALUE  SOURCE
    threads.enabled                   true   default
 *  threads.autoArchive               false  installation
-   threads.settleAfterHours          24     default
+   threads.settleAfterHours          6      default
    threads.archiveAfterDays          7      default
    threads.sweepEveryMinutes         60     default
    threads.archiveEmptyAfterMinutes  60     default
+   threads.archiveMessagesAfterDays  30     default
    threads.respectHolds              true   default
    threads.detectProjectImages       true   default
 

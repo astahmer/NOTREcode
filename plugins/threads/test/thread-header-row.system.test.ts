@@ -72,10 +72,22 @@ describe('web: the thread header keeps its icon buttons on the title row', () =>
             yield* run('messages.send', JSON.stringify({ thread: child, parts: [{ _tag: 'Text', text: title }] }))
             yield* run('threads.link', JSON.stringify({ threadId: child, parentId: parent, kind: 'delegation', seq: 1 }))
           }
-          const openThread = (viewport: Viewport) =>
+          const openThread = (viewport: Viewport, options: { readonly checkMenu?: boolean } = {}) =>
             Effect.gen(function* () {
               const page = yield* open(viewport)
-              yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${parent}`))
+              const url = `${new URL(page.url()).origin}/?thread=${parent}`
+              if (options.checkMenu === true) {
+                // The thread menu's lazy chunk preloads with the shell, before any press on ⋯: the response arrives with
+                // no menu opened. Without the preload the first press toggled the open state while the chunk loaded and
+                // drew nothing until it landed.
+                const menuChunk = page.waitForResponse(response => response.url().includes('tab-menu-view') && response.status() < 400, {
+                  timeout: 30_000,
+                })
+                yield* Effect.promise(() => page.goto(url))
+                const chunk = yield* Effect.promise(() => menuChunk)
+                assert.isBelow(chunk.status(), 400, 'the thread menu chunk loaded before any press on ⋯')
+              }
+              if (options.checkMenu !== true) yield* Effect.promise(() => page.goto(url))
               yield* seeVisible(page, '#thread-breadcrumb-trigger', 30_000)
               yield* Effect.promise(() =>
                 page
@@ -83,11 +95,18 @@ describe('web: the thread header keeps its icon buttons on the title row', () =>
                   .first()
                   .waitFor({ state: 'attached', timeout: 30_000 }),
               )
+              if (options.checkMenu === true) {
+                // Its first press opens the thread menu at once.
+                yield* Effect.promise(() => page.locator('#thread-menu').click())
+                yield* Effect.promise(() => page.locator('[data-tab-menu]').waitFor({ state: 'visible', timeout: 1_000 }))
+                yield* Effect.promise(() => page.keyboard.press('Escape'))
+                yield* Effect.promise(() => page.locator('[data-tab-menu]').waitFor({ state: 'hidden', timeout: 2_000 }))
+              }
 
               return page
             })
           for (const viewport of viewports) {
-            const page = yield* openThread(viewport)
+            const page = yield* openThread(viewport, { checkMenu: viewport.width === 1280 })
             let boxes = yield* measure(page)
             if (viewport.width === 1600 && boxes.header.width < 1280) {
               yield* Effect.promise(() => page.setViewportSize({ width: 1700, height: viewport.height }))

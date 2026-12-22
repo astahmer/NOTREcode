@@ -47,21 +47,6 @@
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/observability/decisions-sql",
-      "reason": "Same composition: the decision ring the kernel writes is the observability plugin's SQL-backed layer."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/observability/health",
-      "reason": "Same composition: the health registry every plugin reports to."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/observability/usage-store-sql",
-      "reason": "Same composition: the usage store the runtime passes to the built-ins."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/relay/carrier",
       "reason": "Same composition: the carrier the relay built-in uses to host its channels."
     },

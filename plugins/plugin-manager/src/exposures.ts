@@ -70,6 +70,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'plugins.forget' },
 
   {
+    _tag: 'Internal',
+    operation: 'plugins.followRevert',
+    reason: 'the plugin host calls it after plugins.revert, so the lock entry follows the files; it never runs on its own request',
+  },
+
+  {
     _tag: 'Tool',
     operation: 'plugins.revert',
     render: {

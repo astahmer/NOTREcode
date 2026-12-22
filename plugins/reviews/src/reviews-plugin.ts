@@ -429,8 +429,10 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           if (yield* isReviewerThread(input.threadId)) return { _tag: 'Off' } satisfies GateOutcome
           const { mode } = yield* kernel.invoke(reviewsMode, input)
           if (mode === 'off') return { _tag: 'Off' } satisfies GateOutcome
-          const messages = yield* RunChanges.messages(input.threadId, input.runId)
           const changes = yield* kernel.invoke(reviewsChanges, { threadId: input.threadId, runId: input.runId })
+          // Only a read that came back empty skips the gate; a failed read above keeps it.
+          if (changes.files.length === 0) return { _tag: 'Off' } satisfies GateOutcome
+          const messages = yield* RunChanges.messages(input.threadId, input.runId)
           const draft: Review = {
             id,
             runId: input.runId,
@@ -731,8 +733,9 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsWaiting).impl({
           name: 'store',
           run: input =>
-            Effect.map(store.list({ status: 'pending', threadId: input.threadId, limit: 1 }), reviews => {
-              const first = reviews[0]
+            Effect.map(store.list({ status: 'pending', threadId: input.threadId, limit: 50 }), reviews => {
+              // A zero-file review stored before the gate learned to skip it never asks for a decision.
+              const first = reviews.find(review => review.changes.files.length > 0)
               return { review: first === undefined ? null : summarize(first) }
             }),
         }),

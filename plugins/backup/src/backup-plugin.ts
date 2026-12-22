@@ -52,6 +52,12 @@ const backupExposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: installationRecentBackup.id,
+      cli: { path: ['backup', 'recent'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{archive} · {createdAt|time}{taken|yes: · taken now}'] },
+    },
+    {
+      _tag: 'Tool',
       operation: installationRestore.id,
       destructive: true,
       cli: { path: ['backup', 'restore'], positional: ['archive'], capabilities: [] },

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Ref } from 'effect'
+import { Effect, Path, Ref } from 'effect'
 import { makeHotGate } from '../src/hot-gate.ts'
 
 describe('the --hot watcher gate an update holds', () => {
@@ -18,6 +18,24 @@ describe('the --hot watcher gate an update holds', () => {
       yield* gate.release({ reload: false })
       assert.isFalse(yield* gate.held)
       assert.deepStrictEqual(yield* Ref.get(releases), [true])
-    }),
+    }).pipe(Effect.provide(Path.layer)),
+  )
+
+  it.effect('covers a file only when a hot watcher watches its directory (plugin dirs: source files only)', () =>
+    Effect.gen(function* () {
+      const gate = yield* makeHotGate
+      const root = '/repo'
+      assert.isFalse(yield* gate.covers({ root, files: ['plugins/runs/src/runs-plugin.ts'] }), 'nothing watched yet')
+      yield* gate.watch({ directories: ['/repo/plugins/runs/src'], sourceFiles: true })
+      assert.isTrue(yield* gate.covers({ root, files: ['plugins/runs/src/runs-plugin.ts'] }))
+      assert.isFalse(yield* gate.covers({ root, files: ['plugins/runs/src/runs.test.ts'] }), 'a test is not served')
+      assert.isFalse(yield* gate.covers({ root, files: ['plugins/other/src/other-plugin.ts'] }), 'another package')
+      yield* gate.watch({ directories: ['/repo/apps/web/src'], sourceFiles: false })
+      assert.isTrue(
+        yield* gate.covers({ root, files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts'] }),
+        'plugin and web sources both watched',
+      )
+      assert.isTrue(yield* gate.covers({ root, files: ['apps/web/src/base.css'] }), 'web sources are not only TS')
+    }).pipe(Effect.provide(Path.layer)),
   )
 })

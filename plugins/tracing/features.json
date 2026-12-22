@@ -1,0 +1,168 @@
+{
+  "plugin": "tracing",
+  "features": [
+    {
+      "id": "traces",
+      "title": "One span per call, a waterfall per trace",
+      "summary": "With tracing on, every operation call gets one span carrying the participant, correlation and scope but never a payload; a nested call nests inside its parent's trace, a stream gets one span for its whole life, and an operation that extends nothing compiles to its implementation when tracing is off. traces.list searches by run, thread, operation, correlation, errors and time, and traces.get returns the depth-first tree with offsets, durations and statuses.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["traces.list", "traces.get"],
+      "settings": ["tracing.enabled", "tracing.store", "tracing.otlp", "tracing.includeDatabase"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/tracing.test.ts",
+          "test": "wraps every operation, including nested ones, in a span with participant, scope and correlation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/tracing.test.ts",
+          "test": "is opt-in: without the plugin the operation compiles to its implementation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/trace-store.test.ts",
+          "test": "keeps each call as a trace whose span tree nests the calls it made, with identities and no payloads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/trace-store.test.ts",
+          "test": "does not trace the reads that serve the trace store: watching traces never adds the watcher"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/trace-store.test.ts",
+          "test": "calls under a foreign long-lived span (a server connection) are separate traces; a propagated external parent is kept"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/otlp.test.ts",
+          "test": "a collector error is reported as a failed batch instead of only logged"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/traces-list.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/traces-get.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tracing/artifacts/traces-desktop-02-list.png",
+          "phone": "plugins/tracing/artifacts/traces-phone-02-list.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tracing/artifacts/traces-desktop-03-waterfall.png",
+          "phone": "plugins/tracing/artifacts/traces-phone-03-waterfall.png"
+        }
+      ]
+    },
+    {
+      "id": "run-inspector",
+      "title": "One view of a run: journal, spans, verdicts and spend",
+      "summary": "runs.inspect joins what a run did with the traces its calls produced, the guard verdicts recorded under those traces' correlation ids and the usage of its thread, and names any peer that is not loaded in missing instead of failing. A run nobody traced still answers, saying what is missing, and the web inspector draws the timeline, the span waterfall and the verdicts together.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["runs.inspect"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/inspector.test.ts",
+          "test": "joins the run journal, the span trees that drove it, the verdicts they met and the usage they recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/inspector.test.ts",
+          "test": "a run nobody traced still answers, saying what is missing"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/runs-inspect.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tracing/artifacts/traces-desktop-04-inspector.png",
+          "phone": "plugins/tracing/artifacts/traces-phone-04-inspector.png"
+        }
+      ]
+    },
+    {
+      "id": "analytics",
+      "title": "Which operation is slow, and which one fails",
+      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service\u2026) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional since window, narrowed to one plugin and cut to a limit (default 20). It also names the declared operations no call reached in the window (idle, prune candidates) and since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe \u203a Usage \u203a Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["analytics.operations"],
+      "settings": ["tracing.enabled", "tracing.store"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/analytics.test.ts",
+          "test": "reports calls, failures, failure rate and the nearest-rank p50/p95 per operation, and no payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/analytics.test.ts",
+          "test": "narrows to one plugin, keeps the busiest first up to the limit, and windows by since"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/analytics.test.ts",
+          "test": "counts calls per caller after their spans are gone, and names the declared operations nobody called"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/analytics-operations.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/analytics-operations.txt"]
+        }
+      }
+    },
+    {
+      "id": "skill-loads",
+      "title": "Which skill is loaded most, and by whom",
+      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe \u203a Usage \u203a Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["analytics.skills"],
+      "settings": ["tracing.enabled", "tracing.store"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/analytics-skills.test.ts",
+          "test": "totals skill loads from the stored spans, by skill, busiest first and never a payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/analytics-skills.test.ts",
+          "test": "keeps the most loaded first up to the limit and windows by since"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/analytics-skills.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tracing/artifacts/usage-skills-desktop.webp",
+          "phone": "plugins/tracing/artifacts/usage-skills-phone.webp"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/analytics-skills.txt"]
+        },
+        "web": {
+          "scenes": [],
+          "screenshots": ["plugins/tracing/artifacts/usage-skills-desktop.webp", "plugins/tracing/artifacts/usage-skills-phone.webp"],
+          "recordings": []
+        }
+      }
+    }
+  ]
+}

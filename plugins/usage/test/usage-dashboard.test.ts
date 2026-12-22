@@ -1,0 +1,238 @@
+import { SqliteClient } from '@effect/sql-sqlite-node'
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { agent } from '@notrecode/kernel-test/invocation'
+import { Effect, Layer } from 'effect'
+import { TestClock } from 'effect/testing'
+import { usageDashboard, usageRequests } from '../src/usage-contracts.ts'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
+import { sqlUsageStore } from '../src/usage-store-sql.ts'
+import { UsageDashboards } from '../src/usage-dashboard.ts'
+import { usagePlugin } from '../src/usage-plugin.ts'
+
+/**
+ * `usage.dashboard` (the Usage overview, after dshfiles' Usage page): one read answers every chart, on both stores, from
+ * calls recorded through `usage.record` at the clock times the test sets. No fixture stands in for a figure.
+ */
+
+const day = 86_400_000
+const hour = 3_600_000
+
+const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
+  provider: 'anthropic',
+  model: 'anthropic/opus',
+  inputTokens: 100,
+  outputTokens: 10,
+  cachedTokens: 60,
+  cacheWriteTokens: 20,
+  costMicros: 1_000,
+  measured: true,
+  purpose: 'agent',
+  ...overrides,
+})
+
+const stores: ReadonlyArray<readonly [string, () => Layer.Layer<UsageStore, unknown>]> = [
+  ['memory', () => memoryUsageStore],
+  ['sql', () => sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' })))],
+]
+
+/** Records one call at `at` (epoch ms on the test clock), in `thread` when it names one. */
+const recordAt = (kernel: KernelShape, at: number, input: Partial<UsageRecordInput> & { readonly thread?: string }) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(at)
+    yield* kernel
+      .invoke(usageRecord, call(input))
+      .pipe(withInvocation(agent('agent:a', { scope: input.thread === undefined ? {} : { thread: input.thread }, correlationId: 'c' })))
+  })
+
+describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
+  it.effect('totals the window against the one before it, and splits it by day, model and purpose', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 10 * day
+      // The previous window: one call.
+      yield* recordAt(kernel, from - day, { costMicros: 500 })
+      // This window: two days of calls on two models, one failure, one compaction, two threads.
+      yield* recordAt(kernel, from + hour, { thread: 't1', costMicros: 3_000, ttftMs: 100, durationMs: 1_000 })
+      yield* recordAt(kernel, from + 2 * hour, { thread: 't1', costMicros: 1_000, ttftMs: 300, durationMs: 3_000 })
+      yield* recordAt(kernel, from + 3 * hour, { thread: 't2', model: 'openai/gpt', provider: 'openai', costMicros: 2_000, purpose: 'compaction' })
+      yield* recordAt(kernel, from + day + hour, {
+        thread: 't2',
+        model: 'openai/gpt',
+        provider: 'openai',
+        outcome: 'failed',
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        costMicros: 0,
+        durationMs: 9_000,
+      })
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + 2 * day })
+
+      assert.deepStrictEqual(
+        [dashboard.previousFrom, dashboard.grain, dashboard.group, dashboard.totals.requests, dashboard.totals.failures, dashboard.totals.threads],
+        [8 * day, 'day', 'model', 4, 1, 2],
+      )
+      assert.deepStrictEqual([dashboard.totals.costMicros, dashboard.previous.costMicros, dashboard.previous.requests], [6_000, 500, 1])
+
+      // Costliest first, in the table and in the series.
+      assert.deepStrictEqual(
+        dashboard.rows.map(row => [row.key, row.requests, row.threads, row.costMicros]),
+        [
+          ['opus', 2, 1, 4_000],
+          ['gpt', 2, 1, 2_000],
+        ],
+      )
+      assert.deepStrictEqual([dashboard.series, dashboard.other], [['opus', 'gpt'], false])
+
+      // One bar per day of the window, the empty one included.
+      const [first, second] = dashboard.buckets
+      assert.deepStrictEqual(
+        dashboard.buckets.map(bucket => bucket.start),
+        [from, from + day],
+      )
+      assert.deepStrictEqual(
+        first?.series.map(amount => amount.costMicros),
+        [4_000, 2_000],
+      )
+      assert.deepStrictEqual([first?.uncachedTokens, first?.cachedTokens, first?.cacheWriteTokens, first?.outputTokens], [3 * 20, 3 * 60, 3 * 20, 3 * 10])
+      // Latency is over answered calls only: the failure's nine seconds never reach a percentile.
+      assert.deepStrictEqual([first?.ttftP50, first?.ttftP90, first?.durationP50, first?.durationP90], [100, 300, 1_000, 3_000])
+      assert.deepStrictEqual([second?.requests, second?.failures, second?.durationP90], [1, 1, null])
+
+      assert.deepStrictEqual(
+        dashboard.shares.purpose.map(share => [share.key, share.costMicros]),
+        [
+          ['agent', 4_000],
+          ['compaction', 2_000],
+        ],
+      )
+      assert.deepStrictEqual(
+        dashboard.days.map(cell => [cell.start, cell.requests]),
+        [
+          [from, 3],
+          [from + day, 1],
+        ],
+      )
+      assert.deepStrictEqual(
+        dashboard.topThreads.map(thread => [thread.thread, thread.costMicros, thread.requests]),
+        [
+          ['t1', 4_000, 2],
+          ['t2', 2_000, 2],
+        ],
+      )
+
+      // A purpose filter narrows every figure, the previous window included.
+      const compaction = yield* kernel.invoke(usageDashboard, { from, to: from + 2 * day, purpose: 'compaction' })
+      assert.deepStrictEqual([compaction.totals.requests, compaction.previous.requests], [1, 0])
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('starts a day bar at the reader’s midnight, adds the long tail under Other, and draws a long window coarser', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 20 * day
+      // 23:30 UTC is 01:30 the next day two hours east: the call belongs to the reader's second day.
+      yield* recordAt(kernel, from + 23 * hour + hour / 2, { model: 'm/0', costMicros: 1 })
+      const east = yield* kernel.invoke(usageDashboard, { from, to: from + 2 * day, utcOffsetMinutes: 120 })
+      assert.deepStrictEqual(
+        east.days.map(cell => [cell.start, cell.requests]),
+        [
+          [from - 2 * hour, 0],
+          [from + day - 2 * hour, 1],
+          [from + 2 * day - 2 * hour, 0],
+        ],
+      )
+
+      // Eight models: the six costliest are series, the last two add up under Other.
+      for (let index = 1; index < 8; index++) yield* recordAt(kernel, from + hour * index, { model: `m/${index}`, costMicros: (index + 1) * 10 })
+      const many = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual([many.series, many.other], [['m/7', 'm/6', 'm/5', 'm/4', 'm/3', 'm/2'], true])
+      assert.deepStrictEqual(many.buckets[0]?.series.at(-1), { requests: 2, tokens: 220, costMicros: 20 + 1 }, 'Other holds m/1 and m/0')
+
+      // Hours over two years would be 17 520 bars: the read draws weeks instead.
+      const long = yield* kernel.invoke(usageDashboard, { from, to: from + 730 * day, grain: 'hour' })
+      assert.strictEqual(long.grain, 'week')
+      assert.isAtMost(long.buckets.length, 366)
+      assert.strictEqual(long.days.length, 366, 'the calendar keeps the last 366 days')
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('files one model under its own id, whichever provider prefix its recorder put in front of it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 40 * day
+      yield* recordAt(kernel, from + hour, { provider: 'claude-code', model: 'claude-opus-5-5', costMicros: 1 })
+      yield* recordAt(kernel, from + 2 * hour, { provider: 'claude-code', model: 'claude-code/claude-opus-5-5', costMicros: 2 })
+      yield* recordAt(kernel, from + 3 * hour, { provider: 'anthropic', model: 'anthropic/claude-opus-5-5', costMicros: 4 })
+      yield* recordAt(kernel, from + 4 * hour, { provider: 'openrouter', model: 'anthropic/claude-opus-5-5', costMicros: 8 })
+
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual(
+        dashboard.rows.map(row => [row.key, row.requests, row.costMicros]),
+        [
+          ['anthropic/claude-opus-5-5', 1, 8],
+          ['claude-opus-5-5', 3, 7],
+        ],
+      )
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model', from, to: from + day })
+      assert.deepStrictEqual(report.groups.map(group => [group.key, group.calls]).toSorted(), [
+        ['anthropic/claude-opus-5-5', 1],
+        ['claude-opus-5-5', 3],
+      ])
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('narrows every figure and the request log to one account', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 50 * day
+      yield* recordAt(kernel, from - hour, { account: 'codex-a', costMicros: 7 })
+      yield* recordAt(kernel, from + hour, { thread: 't1', account: 'codex-a', costMicros: 3_000 })
+      yield* recordAt(kernel, from + 2 * hour, { thread: 't2', account: 'claude-b', costMicros: 1_000 })
+      yield* recordAt(kernel, from + 3 * hour, { thread: 't3' })
+
+      const one = yield* kernel.invoke(usageDashboard, { from, to: from + day, account: 'codex-a' })
+      assert.deepStrictEqual([one.totals.requests, one.totals.costMicros, one.previous.costMicros], [1, 3_000, 7])
+      assert.deepStrictEqual(
+        one.topThreads.map(thread => thread.thread),
+        ['t1'],
+      )
+      const log = yield* kernel.invoke(usageRequests, { from, to: from + day, account: 'codex-a' })
+      assert.deepStrictEqual([log.total, log.requests.map(entry => entry.thread)], [1, ['t1']])
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('splits a slot that straddles the window start, and picks latencies by nearest rank over many calls', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 30 * day + 7 * 60_000
+      yield* recordAt(kernel, from - 60_000, { costMicros: 5 })
+      for (let index = 1; index <= 30; index++) yield* recordAt(kernel, from + index * 1_000, { durationMs: index * 10, ttftMs: 31 - index })
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual([dashboard.totals.requests, dashboard.previous.requests, dashboard.previous.costMicros], [30, 1, 5])
+      const [bar] = dashboard.buckets
+      assert.deepStrictEqual([bar?.durationP50, bar?.durationP90, bar?.ttftP50, bar?.ttftP90], [150, 270, 15, 27])
+    }).pipe(Effect.provide(store())),
+  )
+})
+
+describe('usage.dashboard on the sql store', () => {
+  it.effect('reads the calls of a slot added up, not one row per call', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 40 * day
+      for (let index = 0; index < 40; index++) yield* recordAt(kernel, from + index * 10_000, { thread: index % 2 === 0 ? 't1' : 't2' })
+      const usage = yield* UsageStore
+      const rows = yield* usage.dashboard(UsageDashboards.plan({ from, to: from + day }))
+      assert.deepStrictEqual(rows.slots.map(slot => [slot.thread, slot.requests, slot.slot]).toSorted(), [
+        ['t1', 20, from],
+        ['t2', 20, from],
+      ])
+    }).pipe(Effect.provide(sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' }))))),
+  )
+})

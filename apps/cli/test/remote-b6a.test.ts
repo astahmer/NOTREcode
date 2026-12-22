@@ -44,6 +44,7 @@ const recorded = (text: string, dirs: Scratch, url: string | undefined) =>
     // A JSON document prints its epoch-millisecond fields raw (`"createdAt": 1795668120896`).
     .replace(/\b1\d{12}\b/gu, '<ms>')
     .replace(uuid, '<id>')
+    .replace(/"since": "[0-9a-f]+:\d+"/gu, '"since": "<cursor>"')
     .replace(/boot \d+ ms/gu, 'boot <ms> ms')
     // `status` counts the profile's built-ins in its own row: a built-in that lands moved the number, so keep the row's
     // shape and mask the count the same way the boot time is masked.

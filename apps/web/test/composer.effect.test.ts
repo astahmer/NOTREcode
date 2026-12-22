@@ -21,6 +21,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   scope: '',
   threadId: 't1',
   draft: '',
+  draftReplaces: 0,
   recalling: false,
   busy: false,
   subagentWorking: false,
@@ -71,12 +72,12 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
-  it.effect('while a turn runs: Enter queues, Alt+Enter steers and Mod+Enter steers instead of queueing (DSH)', () =>
+  it.effect('while a turn runs: Enter queues, Alt+Enter steers now and Mod+Enter steers now instead of queueing (DSH)', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-busy', { busy: true, runId: 'r1', draft: 'more' })
       s.expect(field).toHaveAttribute('placeholder', 'Queue a message for after this turn')
-      s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.Submitted())
-      s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.Submitted())
+      s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
+      s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
     }),
   )
@@ -286,6 +287,19 @@ describe('the draft the thread view draws back', () => {
       const s = yield* opened('p-command')
       s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: 'typed by page.composer.type' }) }))
       s.expect(field).toHaveValue('typed by page.composer.type')
+    }),
+  )
+
+  // Owner 2026-12-21: on thread dc75809d the message posted, the turn ran, and the same text stayed in the composer.
+  it.effect('a send clears the field although the person emptied the draft earlier', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-send-after-clear')
+      s.fireElement(Editor, field, 'draft-input', { value: 'first' }).emitted(ComposerEvents.Typed({ value: 'first' }))
+      s.fireElement(Editor, field, 'draft-input', { value: '' }).emitted(ComposerEvents.Typed({ value: '' }))
+      s.fireElement(Editor, field, 'draft-input', { value: 'the message' }).emitted(ComposerEvents.Typed({ value: 'the message' }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: '', draftReplaces: 1 }) }))
+      s.expect(field).toHaveValue('')
     }),
   )
 })

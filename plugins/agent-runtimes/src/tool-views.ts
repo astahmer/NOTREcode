@@ -28,8 +28,8 @@ export const cliQuestionTool = 'question'
 
 /**
  * A run waiting on a CLI's question is answered, not approved: the web card shows the question's choices in place
- * (`question: true`), Answer opens the thread's Questions panel on it, and Skip approves the wait, which withdraws the
- * question and hands the CLI an empty answer.
+ * (`question: true`), a batch is answered inline in its thread card (the run card keeps only Skip, never a side panel or
+ * a dead Answer button), and Skip approves the wait, which withdraws the question and hands the CLI an empty answer.
  */
 export const cliQuestionApprovalView = (plugin: string): ApprovalView => ({
   _tag: 'ApprovalView',
@@ -39,15 +39,6 @@ export const cliQuestionApprovalView = (plugin: string): ApprovalView => ({
   decide: false,
   question: true,
   actions: [
-    {
-      label: 'Answer',
-      command: 'page.panel.open',
-      input: { kind: 'questions.questions', params: { thread: '$threadId' } },
-      primary: true,
-      cli: 'notre questions list --thread $threadId',
-      hint: 'Opens this thread’s Questions panel',
-      formLabel: 'See all questions',
-    },
     {
       label: 'Skip',
       command: 'runs.approve',

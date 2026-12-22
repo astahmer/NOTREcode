@@ -58,7 +58,11 @@ describe('toolkit.describe', () => {
           )
           // The rest of what the agent can use: skills, MCP servers, memory and the next turn's prompt. This profile
           // carries no plugin manager, but the core runtime's own `plugins.list` still answers the plugins part.
-          assert.deepStrictEqual(report.skills, [])
+          assert.include(
+            (report.skills ?? []).map(skill => `${skill.name}:${String(skill.pack)}`),
+            'megacook:notrecode-skills',
+            'the shipped skills pack is offered',
+          )
           assert.deepStrictEqual(report.mcp, [])
           assert.deepInclude(
             report.plugins?.find(plugin => plugin.id === 'agent-toolkit'),

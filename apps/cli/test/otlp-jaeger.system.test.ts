@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { runCliIn, scratch, withScript } from './harness.ts'
 
 /**
- * `plans/17-verification-debt.md` OB1: the OTLP exporter (`plugins/observability/src/otlp.ts`) against a real collector,
+ * `plans/17-verification-debt.md` OB1: the OTLP exporter (`plugins/tracing/src/otlp.ts`) against a real collector,
  * not a stand-in. A scratch home exports to a Jaeger all-in-one bound to loopback ports, one scripted turn runs a shell
  * tool, and the trace id the local store reports for that turn (`notre traces list`) is the trace id Jaeger answers with —
  * carrying the span names the turn produced. A span that never left the process is invisible here, which is the claim.
@@ -160,7 +160,7 @@ describe.skipIf(jaegerBinary === '')('the OTLP exporter against a real Jaeger co
           //
           // `exportIntervalMillis: 0` posts each span as it ends. With a batching interval the exporter can lose the spans
           // its batch loop has already taken: the loop holds them outside the queue while it waits for a fuller batch, and
-          // the shutdown flush drains only the queue (`plugins/observability/src/otlp.ts`, `exportBatch` next to `flush`),
+          // the shutdown flush drains only the queue (`plugins/tracing/src/otlp.ts`, `exportBatch` next to `flush`),
           // so a scope closing during that wait drops them. Measured here: half the runs lost `model call` and
           // `shell run` with 100 ms, none with 0. Reported, not fixed here: this order owns the proof, not the exporter.
           yield* fs.writeFileString(

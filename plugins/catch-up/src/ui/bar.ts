@@ -4,7 +4,9 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
 import { Effect, Match, Schema } from 'effect'
 import { catchUpRecap, Recap } from '../contracts.ts'
 import { Jump, Landing, LandingReport } from './landing.ts'
@@ -125,26 +127,11 @@ const styles = {
   // Sticky to the pane's foot: at the end of the column it rests under the newest message, above it it rides along.
   bar: css.class({
     position: 'sticky',
-    bottom: '8px',
+    bottom: '0px',
     zIndex: '5',
-    boxSizing: 'border-box',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
     width: '100%',
-    minHeight: '36px',
     marginBlockStart: '8px',
-    paddingBlock: 0.5,
-    paddingInlineStart: '10px',
-    paddingInlineEnd: '4px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
     backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    fontSize: 'sm',
-    color: 'fg-muted',
     animation: 'enter 160ms cubic-bezier(0.23, 1, 0.32, 1)',
   }),
   text: css.class(clampTwo),
@@ -194,15 +181,16 @@ export const CatchUpBarNoDeps = BarDef.make({
         ? null
         : h.div
             .key('bar')
-            .class(styles.bar)
+            .class(classes(stackCard, stackBanner.bar, styles.bar))
             .attr('data-catch-up', 'bar')
             .attr('role', 'status')
             .children(
+              h.span.class(stackBanner.lead).attr('aria-hidden', 'true'),
               h.span
                 .class(styles.text)
                 .attr('data-catch-up', 'recap')
                 .children(
-                  h.span.class(styles.label).children('Since you left'),
+                  h.span.class(styles.label).attr('data-banner-title', '').children('Since you left'),
                   ` · ${recapFacts(recap).join(' · ')}`,
                   status !== '' && h.span.children(' · ', h.span.class(statusClass[recap.status]).children(status)),
                   running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),

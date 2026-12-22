@@ -147,7 +147,7 @@ export class RunAnswer extends Command.Service<RunAnswer>()('notification-inbox/
     Effect.map(
       KernelClient,
       client => input =>
-        client.invokeById(input.operation, input.input).pipe(
+        client.invokeById(input.operation, input.input, input.operation === 'questions.answer' ? { invalidates: ['questions.*', 'inbox.*'] } : undefined).pipe(
           Effect.match({
             onSuccess: () => InboxMessage.Decided({ notice: input.notice }),
             onFailure: error => InboxMessage.Refused({ message: describeError(error) }),

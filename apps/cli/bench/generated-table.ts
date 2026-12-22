@@ -10,6 +10,7 @@ import { Console, Effect, Stdio } from 'effect'
 import { cliTree } from '../src/cli.ts'
 import { generatedCommands } from '../src/exposed/commands.ts'
 import { generatedFor } from '../src/exposed/load.ts'
+import { stdioOutput } from '../src/output.ts'
 
 const bench = Effect.gen(function* () {
   const argv = yield* (yield* Stdio.Stdio).args
@@ -41,4 +42,4 @@ const bench = Effect.gen(function* () {
   )
 })
 
-NodeRuntime.runMain(bench.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(bench.pipe(Effect.scoped, Effect.provide(stdioOutput), Effect.provide(NodeServices.layer)))

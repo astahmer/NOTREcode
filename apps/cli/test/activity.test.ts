@@ -19,7 +19,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  */
 const adapterSources = [
   'plugins/runs/src/activity.ts',
-  'plugins/observability/src/activity.ts',
+  'plugins/decisions/src/activity.ts',
   'plugins/triggers/src/activity.ts',
   'plugins/server-clients/src/activity.ts',
   'plugins/activity/src/plugin-history.ts',

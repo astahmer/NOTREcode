@@ -1,14 +1,8 @@
 $ notre review list --all
-2 pending in this project
+1 pending in this project
   show    notre review show <id>-r1
   accept  notre review accept <id>-r1
   changes notre review changes <id>-r1 --text …
-
-<id>-r1
-  status  pending, round 1, agent default
-  opened  just now
-  changes 0 files, 0 comments
-  thread  <id>
 
 <id>-r1
   status  pending, round 1, agent default

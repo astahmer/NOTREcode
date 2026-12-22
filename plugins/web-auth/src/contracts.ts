@@ -57,6 +57,11 @@ export const WebSession = Schema.Struct({
    * after which its token is refused.
    */
   idleAt: Schema.optionalKey(Millis),
+  /**
+   * The passkey this paired device saved, if any. A synced one lives in the person's passkey account (iCloud Keychain,
+   * Google Password Manager), so whoever unlocks that account can recover the device.
+   */
+  passkey: Schema.optionalKey(Schema.Struct({ savedAt: Millis, lastRecoveredAt: Schema.NullOr(Millis), synced: Schema.Boolean })),
 })
 export type WebSession = typeof WebSession.Type
 
@@ -412,6 +417,88 @@ export const webTailnet = defineOperation({
   error: WebFailure,
 })
 
+const Base64Url = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max), Schema.isPattern(/^[A-Za-z0-9_-]+$/u))
+
+/** What `navigator.credentials.create` answered, as the page encodes it: base64url fields, nothing else read. */
+export const PasskeyAttestation = Schema.Struct({
+  id: Base64Url(1400),
+  type: Schema.Literal('public-key'),
+  response: Schema.Struct({ clientDataJSON: Base64Url(4096), attestationObject: Base64Url(16384) }),
+})
+export type PasskeyAttestation = typeof PasskeyAttestation.Type
+
+/** What `navigator.credentials.get` answered: a discoverable passkey always names the user it was made for. */
+export const PasskeyAssertion = Schema.Struct({
+  id: Base64Url(1400),
+  type: Schema.Literal('public-key'),
+  response: Schema.Struct({
+    clientDataJSON: Base64Url(4096),
+    authenticatorData: Base64Url(4096),
+    signature: Base64Url(1024),
+    userHandle: Base64Url(128),
+  }),
+})
+export type PasskeyAssertion = typeof PasskeyAssertion.Type
+
+/** A paired device's own session, read from its token: only a paired phone saves a passkey for itself. */
+const PasskeyDevice = {
+  token: Bounded(100),
+  host: Bounded(255),
+}
+
+export const webPasskeyChallenge = defineOperation({
+  id: 'web.passkeyChallenge',
+  kind: 'mutation',
+  description:
+    'Start saving a passkey for the paired device whose session token this is: a single-use challenge for this host that expires in five minutes. The /web/passkey/challenge route calls it.',
+  input: Schema.Struct(PasskeyDevice),
+  output: Schema.Struct({
+    challenge: Schema.String,
+    rpId: Schema.String,
+    userId: Schema.String,
+    userName: Schema.String,
+    /** The passkeys this device already saved here, so the phone does not save a second one. */
+    excludeCredentials: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
+export const webPasskeySave = defineOperation({
+  id: 'web.passkeySave',
+  kind: 'mutation',
+  description:
+    'Save the passkey a paired phone just created, after checking it answers this device’s challenge, on this origin, with the user verified. The /web/passkey/save route calls it.',
+  input: Schema.Struct({ ...PasskeyDevice, origin: Bounded(300), credential: PasskeyAttestation }),
+  output: Schema.Struct({ credentialId: Schema.String }),
+  error: WebFailure,
+})
+
+export const webPasskeyRecoverChallenge = defineOperation({
+  id: 'web.passkeyRecoverChallenge',
+  kind: 'mutation',
+  description:
+    'A single-use challenge, for this host and five minutes, that a signed-out phone answers with its passkey. Rate limited per address. The /web/passkey/recover/challenge route calls it.',
+  input: Schema.Struct({ host: Bounded(255), address: Schema.optionalKey(Bounded(100)) }),
+  output: Schema.Struct({ challenge: Schema.String, rpId: Schema.String }),
+  error: Schema.Union([WebFailure, WebRateLimited]),
+})
+
+export const webPasskeyRecover = defineOperation({
+  id: 'web.passkeyRecover',
+  kind: 'mutation',
+  description:
+    'Sign a paired phone back in with the passkey it saved: a fresh paired-device session for the same participant, on this host, ended with the device by one revoke. The /web/passkey/recover route calls it.',
+  input: Schema.Struct({
+    host: Bounded(255),
+    origin: Bounded(300),
+    credential: PasskeyAssertion,
+    userAgent: Schema.optionalKey(Bounded(200)),
+    address: Schema.optionalKey(Bounded(100)),
+  }),
+  output: webRedeem.output,
+  error: Schema.Union([WebFailure, WebRateLimited]),
+})
+
 /**
  * The invitation's browser link: one code, `maxUses` sessions, each the next `guest:<inviteId>:<n>` and each carrying the
  * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
@@ -539,6 +626,17 @@ export const webGuestCode = defineOperation({
   error: WebFailure,
 })
 
+/** Sign one person out everywhere. The members plugin calls it when that person no longer belongs anywhere. */
+export const webParticipantRevoke = defineOperation({
+  id: 'web.participantRevoke',
+  kind: 'mutation',
+  description:
+    'End every browser session and unused login link of one person, and revoke their passkeys: their next call is refused, and no passkey of theirs signs back in. members.remove calls it once the person belongs to no organization or project. Runs only when the user asked.',
+  input: Schema.Struct({ participant: Bounded(200) }),
+  output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int, passkeys: Schema.Int }),
+  error: WebFailure,
+})
+
 export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
@@ -560,6 +658,20 @@ export const webRevoke = defineOperation({
     confirm: Schema.Literal(true),
   }),
   output: WebSession,
+  error: WebFailure,
+})
+
+export const webPasskeyRemove = defineOperation({
+  id: 'web.passkeyRemove',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Remove the passkey a paired device saved, and nothing else: the device stays signed in, but cannot recover with that passkey once its session ends. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Bounded(100).annotate({ description: 'The paired device’s session id, as `notre web sessions` lists it.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ removed: Schema.Int }),
   error: WebFailure,
 })
 
@@ -591,6 +703,11 @@ export const operations = [
   webRedeem,
   webResume,
   webTailnet,
+  webPasskeyChallenge,
+  webPasskeySave,
+  webPasskeyRecoverChallenge,
+  webPasskeyRecover,
+  webPasskeyRemove,
   webSessions,
   webRevoke,
   webExtend,
@@ -601,6 +718,7 @@ export const operations = [
   webGuestRequests,
   webGuestDecide,
   webGuestCode,
+  webParticipantRevoke,
   webRequestAccess,
   webRequestStatus,
   webAccessRequests,

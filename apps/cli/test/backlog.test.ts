@@ -130,9 +130,20 @@ describe('notre backlog: generated commands with the exposure render specs', () 
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
-        // One scripted turn, so a start spends nothing and its run parks at the review gate the same way every time.
-        const env = yield* withScript(dirs, JSON.stringify([{ text: ['Done.'], usage: { inputTokens: 3, outputTokens: 1 } }]))
+        // `auto-edit` lets that write land without an approval: a parked approval is not a review, and `--wait` would
+        // answer the run's state instead of the gate's.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } }, approvals: { mode: 'auto-edit' } }),
+        )
+        // One scripted turn writes a file, so a start spends nothing and its run parks at the review gate the same way every time.
+        const env = yield* withScript(
+          dirs,
+          JSON.stringify([
+            { toolCalls: [{ name: 'fs_write', params: { path: 'done.txt', content: 'Done.\n' } }] },
+            { text: ['Done.'], usage: { inputTokens: 3, outputTokens: 1 } },
+          ]),
+        )
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
         const record = (name: string, args: ReadonlyArray<string>, output: string, ids: ReadonlyArray<string>) =>
           recording({

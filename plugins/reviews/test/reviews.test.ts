@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import type { ScriptedStep } from '@notrecode/models'
@@ -11,22 +14,48 @@ import { runsGet, runsSignal, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Stream, type Scope } from 'effect'
 import {
+  type Review,
   reviewCommentsPartKind,
   reviewPartKind,
   reviewsAccept,
+  reviewsChanges,
   reviewsComment,
   reviewsGet,
   reviewsList,
+  reviewsOpen,
   reviewsReject,
   reviewsRequestChanges,
   reviewsWaiting,
+  ReviewsFailure,
 } from '../src/index.ts'
+import { makeReviewStore } from '../src/store.ts'
 import { lastUserText, messagesOf, scratch, session, startThread, untilState } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
 
 const asAgent = (threadId: string) => withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'self-review' }))
+
+const zeroFileReview = (threadId: string): Review => ({
+  id: `legacy-empty-${threadId}`,
+  runId: 'legacy-run',
+  threadId,
+  agent: 'builder',
+  mode: 'human',
+  status: 'pending',
+  round: 1,
+  createdAt: 1,
+  decidedAt: null,
+  decidedBy: null,
+  note: null,
+  summary: 'Nothing changed.',
+  changes: { source: 'none', files: [], truncated: false },
+  commands: [],
+  comments: [],
+  reviewer: null,
+  agentVerdict: null,
+  integration: null,
+})
 
 const pendingReview = (threadId: string) =>
   Effect.gen(function* () {
@@ -97,6 +126,89 @@ const untilSecondPark = (runId: string) =>
   )
 
 describe('review gates', () => {
+  live('a review with no changed files is never opened: the run completes without a gate', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, reviews: { mode: 'human' }, turns: [{ text: ['nothing to change'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('say hi')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed', 'zero changed files never park the run in review')
+          assert.deepStrictEqual(yield* kernel.invoke(reviewsList, { threadId }), [])
+          assert.deepStrictEqual(yield* kernel.invoke(reviewsWaiting, { threadId }), { review: null })
+          const cards = (yield* messagesOf(threadId)).flatMap(message =>
+            message.parts.filter(part => part._tag === 'Extension' && part.kind === reviewPartKind),
+          )
+          assert.lengthOf(cards, 0, 'no review card was posted')
+        }),
+      )
+    }),
+  )
+
+  live('a failed changes read keeps the gate instead of answering Off', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const broken = definePlugin({
+        id: 'broken-reviews-changes',
+        version: '1.0.0',
+        operations: [reviewsChanges],
+        setup: Effect.succeed([
+          contribute(reviewsChanges).impl({
+            name: 'broken',
+            strength: 'force',
+            run: () =>
+              Effect.fail(
+                new ReviewsFailure({
+                  message: 'reading the changes failed: WorkspaceFailure',
+                  hint: 'Check the thread workspace (`notre workspaces status`).',
+                }),
+              ),
+          }),
+        ]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, reviews: { mode: 'human' }, plugins: [broken], turns: [{ text: ['done'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('say hi')
+          const failed = yield* Effect.flip(
+            kernel.invoke(reviewsOpen, {
+              runId: 'run-1',
+              threadId,
+              agent: 'default',
+              startedBy: { id: 'local', kind: 'human' },
+              project: null,
+              round: 1,
+            }),
+          )
+          assert.strictEqual(failed._tag, 'ReviewsFailure', 'a failed read is never an Off answer')
+          assert.include(failed.message, 'reading the changes failed')
+          assert.deepStrictEqual(yield* kernel.invoke(reviewsList, { threadId }), [], 'no review was stored on a failed read')
+        }),
+      )
+    }),
+  )
+
+  live('a stored zero-file review stays hidden from the context card query', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, reviews: { mode: 'human' }, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('legacy')
+          yield* Effect.gen(function* () {
+            const store = yield* makeReviewStore
+            yield* store.save(zeroFileReview(threadId))
+          }).pipe(Effect.provide(SqliteClient.layer({ filename: `${dirs.home}/data/notrecode.sqlite`, busyTimeout: '5 seconds' })))
+          assert.deepStrictEqual(yield* kernel.invoke(reviewsWaiting, { threadId }), { review: null })
+        }),
+      )
+    }),
+  )
+
   live('a gated turn is held in review, not completed; a forged wake or an agent cannot release it; accept completes it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

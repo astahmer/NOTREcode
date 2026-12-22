@@ -127,8 +127,9 @@ const planQueue = (input: {
   return Option.some({ chunks: named, target, total: Math.round(total), unique: unique.length, planLine })
 }
 
-interface StaticPlan {
-  readonly hosts: ReadonlyArray<{ readonly name: string; readonly files: ReadonlyArray<string> }>
+export interface StaticPlan {
+  /** `seconds`: when the host's busiest worker finishes, from the recorded durations at its workers and speed. */
+  readonly hosts: ReadonlyArray<{ readonly name: string; readonly files: ReadonlyArray<string>; readonly seconds: number }>
 }
 
 /** `plan_static`: one run per host, longest first, each file to the host whose least busy worker finishes earliest. */
@@ -143,8 +144,8 @@ const planStatic = (input: {
   const selected = selection(input)
   if (!selected.ok) return Option.none()
   const hosts = input.hostsText
-    .trim()
     .split('\n')
+    .filter(line => line.trim() !== '')
     .map(line => {
       const [name = '', workers = '0', speed = '1'] = line.split(' ')
       return { name, lanes: Array<number>(Number(workers)).fill(0), speed: Number(speed), files: new Array<string>(), ms: 0 }
@@ -170,7 +171,40 @@ const planStatic = (input: {
     }
   }
 
-  return Option.some({ hosts: hosts.map(host => ({ name: host.name, files: host.files })) })
+  return Option.some({
+    hosts: hosts.map(host => ({ name: host.name, files: host.files, seconds: Math.round(Math.max(0, ...host.lanes) / 1000) })),
+  })
+}
+
+/** The hosts whose share would still run when the run's timeout kills it: a plan with any cannot give a verdict. */
+const unfit = (input: { readonly plan: StaticPlan; readonly timeoutSeconds: number }) =>
+  input.plan.hosts.filter(host => host.seconds > input.timeoutSeconds).map(host => ({ name: host.name, seconds: host.seconds }))
+
+/**
+ * The reserve shares a record run tries, in order, when the hosts that answered cannot finish inside the timeout: none
+ * that lands while the record is fresh; each at 2 workers, then at its most.
+ */
+const reserveSteps = (input: {
+  readonly reserve: ReadonlyArray<{ readonly name: string; readonly maxWorkers: number; readonly landing: boolean }>
+  readonly fresh: boolean
+}) =>
+  input.reserve
+    .filter(entry => !(input.fresh && entry.landing))
+    .flatMap(entry =>
+      [...new Set([Math.min(2, entry.maxWorkers), entry.maxWorkers])]
+        .filter(workers => workers > 0)
+        .map(workers => ({ name: entry.name, workers, landing: entry.landing })),
+    )
+
+/**
+ * Where an incomplete static share runs again: the first host that completed its own, else the same host, except that
+ * a timeout (rc 124) on the same host with the same list only times out again.
+ */
+const retryHost = (input: { readonly host: string; readonly firstRc: string; readonly complete: ReadonlyArray<string> }): Option.Option<string> => {
+  const other = input.complete.find(name => name !== input.host)
+  if (other !== undefined) return Option.some(other)
+
+  return input.firstRc === '124' ? Option.none() : Option.some(input.host)
 }
 
 // The gate's log carries its terminal colors; a control character is exactly what this strips.
@@ -198,4 +232,4 @@ const complete = (input: { readonly log: string; readonly expected: number }): b
   return count !== undefined && count >= input.expected
 }
 
-export const ShardPlan = { planQueue, planStatic, complete, stripAnsi, countNonEmptyLines }
+export const ShardPlan = { planQueue, planStatic, unfit, reserveSteps, retryHost, complete, stripAnsi, countNonEmptyLines }

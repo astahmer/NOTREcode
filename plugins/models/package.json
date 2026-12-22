@@ -27,9 +27,10 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
+    "@notrecode/health": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/usage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

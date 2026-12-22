@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import healthScreen from '@notrecode/observability/tui/health'
+import healthScreen from '@notrecode/health/tui/health'
 import teamScreen from '@notrecode/team/tui/team'
 import type { Model, Msg } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'

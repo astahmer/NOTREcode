@@ -39,6 +39,16 @@ check "no vitest cache key: LAND_VITEST_CACHE_DIR stays unset; shard keys come f
 echo "LANDER_VITEST_CACHE_DIR=$T/vcache" >>"$T/conf/lander.conf"
 cache=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; echo "$LAND_VITEST_CACHE_DIR"' _ "$LG")
 check "LANDER_VITEST_CACHE_DIR is exported as LAND_VITEST_CACHE_DIR" '[ "$cache" = "$T/vcache" ]'
+# 2026-12-12..22: every lander stored unsigned passes (the cache env still had the old prefix), a gate reads signed ones
+# only, and 79 gates in a row said `cache hits 0` with nothing naming why. The verdict now says it.
+root=$(cd "$(dirname "$LG")/../.." && pwd)
+note=$(cd "$root" && env -u NOTRECODE_CACHE_SIGNER_FILE NOTRECODE_CACHE_DIR="$T/no-key" LAND_SOURCE_ONLY=1 bash -c '. "$1"; cache_note' _ "$LG")
+check "a lander with no key says its cache cannot hit" '[ "$note" = "; cache unsigned, no hit possible" ]'
+(cd "$root" && NOTRECODE_CACHE_DIR="$T/own-key" node tooling/cache/main.ts keygen --name stub-host >/dev/null)
+note=$(cd "$root" && env -u NOTRECODE_CACHE_SIGNER_FILE NOTRECODE_CACHE_DIR="$T/own-key" LAND_SOURCE_ONLY=1 bash -c '. "$1"; cache_note' _ "$LG")
+check "a key trusted-keys.json does not list is named" '[ "$note" = "; cache signer stub-host untrusted, no hit possible" ]'
+note=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; CACHE=false; cache_note' _ "$LG")
+check "a gated tree whose cache has no signer command adds nothing" '[ -z "$note" ]'
 # A local run's scratch space (2026-12-08): on build-box /tmp is a 7.8 GB tmpfs under fleet.minFreeDiskMb's 8 GB floor, so
 # every fleet placement test failed on main and a full /tmp broke the reruns and the leak check. LANDER_LOCAL_TMP moves the
 # whole gate's temp root onto the gate volume; unset keeps the host's own.
@@ -96,6 +106,14 @@ fs.writeFileSync(out + "/rc", "0\\n")
 EOF
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
 check "a sharded selection says sharding in select.note before its shards start, never FULL" 'grep -q "sharding" "$T/note-during-shards" && ! grep -q "FULL" "$T/note-during-shards"'
+# A slow lander prices its own run with LANDER_SHARD_SPEED (2026-12-22: cachyos at 12.7 priced 322 files at 57 s, ran
+# them unsharded, and its floor alone took 218 s): 300 recorded seconds stay local at 12.7 and shard at 2.
+printf '{"projects":{"unit":{"files":{"a.test.ts":{"duration":300000}}}}}' >"$T/x/map/results.json"
+rm -f "$T/note-during-shards"
+LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "shard speed: 300 recorded seconds stay local at the default speed" '[ ! -f "$T/note-during-shards" ]'
+LAND_SOURCE_ONLY=1 LANDER_SHARD_SPEED=2 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; TESTS=""; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
+check "shard speed: the config's LANDER_SHARD_SPEED shards them" 'grep -q "~150s here, sharding" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
 # LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.ts (owner target, 2026-12-13).
 mkdir -p "$T/nbin"; real_node=$(command -v node)

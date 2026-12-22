@@ -21,7 +21,7 @@ const root = new URL('../../../', import.meta.url).pathname
 /** The declaration the viewer and this test both open: discovered from the repository, never a second fixture copy. */
 const populated = (index: ReadonlyArray<SceneIndexEntry>) => {
   const found = index.find(entry => entry.scenes.plugin === 'health')?.scenes.scenes.find(scene => scene.id === 'health-populated')
-  assert.isDefined(found, 'plugins/observability/ui/scenes.ts declares health-populated')
+  assert.isDefined(found, 'plugins/health/ui/scenes.ts declares health-populated')
   return found
 }
 

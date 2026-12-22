@@ -83,4 +83,10 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'models.readiness',
     reason: 'status words: `notre status` reads them through ui.statusItems; models.recommend is the exposed read',
   },
+
+  {
+    _tag: 'Internal',
+    operation: 'models.unserved',
+    reason: 'seam: agent-loop and triggers ask it before a turn starts or a wake arms; models.list is the exposed read',
+  },
 ]

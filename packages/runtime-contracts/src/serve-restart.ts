@@ -14,6 +14,9 @@ import { Schema } from 'effect'
  */
 export const hotSinceVariable = 'NOTRECODE_HOT_SINCE'
 
+/** The handover drain gate's `runs.start` admit contribution id (`<pluginId>/<name>`), for callers that tell a refused old server from a real loss. */
+export const drainGateContribution = 'serve-drain-gate/handed-off'
+
 export class ServeRestartFailed extends Schema.TaggedError<ServeRestartFailed>()('ServeRestartFailed', {
   message: Schema.String,
   hint: Schema.String,
@@ -85,20 +88,53 @@ export const ServerUptime = Schema.Struct({
 })
 export type ServerUptime = typeof ServerUptime.Type
 
-/** Where a `notre serve --hot` server's last web build stands: rebuilding, served, or kept out with the reason. */
+/** One save `notre serve --hot` handled: what changed, when, and what the server did with it. */
+export const HotChange = Schema.Struct({
+  /** When the server served or refused the save, epoch milliseconds. */
+  at: Schema.Number,
+  /** A built-in plugin's source, a core source file, or the web UI's build. */
+  kind: Schema.Literals(['plugin', 'core', 'web']),
+  /** The plugin package name, `Core`, or `Web UI`. */
+  what: Schema.String,
+  /** The saved file (or files), relative to the checkout; null when the build named none. */
+  file: Schema.NullOr(Schema.String),
+  /** What the server did with the save. */
+  result: Schema.Literals(['reloaded', 'built', 'handed-over', 'restart-needed', 'failed']),
+  /** How long it took, or why it failed; null when nothing more is known. */
+  detail: Schema.NullOr(Schema.String),
+})
+export type HotChange = typeof HotChange.Type
+
+/** Where a `notre serve --hot` server's last web build stands and the last hot change it handled. */
 export const HotUpdate = Schema.Struct({
   phase: Schema.Literals(['idle', 'updating', 'failed']),
   /** The build's error while `failed`: the open pages keep the build they have. */
   problem: Schema.NullOr(Schema.String),
+  /** The last save hot-reload handled, for the web UI's hot indicator hover card; null before any. */
+  last: Schema.NullOr(HotChange),
 })
 export type HotUpdate = typeof HotUpdate.Type
+
+/** A step of `Runtime.hotUpdate`: a field left out keeps the value the state already had (the last change survives a phase). */
+export interface HotUpdatePatch {
+  readonly phase?: HotUpdate['phase'] | undefined
+  readonly problem?: string | null | undefined
+  readonly last?: HotChange | null | undefined
+}
+
+/** Applies a patch to the hot update state, keeping fields the patch leaves out (a rebuild keeps the last change). */
+export const applyHotUpdate = (current: HotUpdate, patch: HotUpdatePatch): HotUpdate => ({
+  phase: patch.phase ?? current.phase,
+  problem: patch.problem === undefined ? current.problem : patch.problem,
+  last: patch.last === undefined ? current.last : patch.last,
+})
 
 export const serveHot = defineOperation({
   id: 'serve.hot',
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    "Whether this installation's `notre serve` runs with `--hot`, then each step of its web rebuilds: updating while a save builds, idle once the build is served, failed with the reason when the open pages keep the build they have. Null when the server is not hot. Read-only.",
+    "Whether this installation's `notre serve` runs with `--hot`, then each step of its web rebuilds and the last hot change it handled: updating while a save builds, idle once the build is served, failed with the reason when the open pages keep the build they have, with the last plugin, core or web change, when it happened and its result. Null when the server is not hot. Read-only.",
   input: Schema.Struct({}),
   output: Schema.NullOr(HotUpdate),
 })

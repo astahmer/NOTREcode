@@ -47,7 +47,7 @@ case "\$*" in *"--project system"*) exit 0 ;; esac
 printf '%s\n' "\$*" >>"$T/vitest-runs"
 rc=0
 for f in \$(printf '%s\n' "\$@" | grep '\.test\.ts\$'); do
-  if grep -qx "\$f" "$T/reds"; then echo " FAIL  |unit| \$f > suite > holds"; rc=1; else echo " ✓ |unit| \$f (1 test) 3ms"; fi
+  if grep -qx "\$f" "$T/reds"; then [ \$rc = 1 ] || echo "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯"; echo " FAIL  |unit| \$f > suite > holds"; rc=1; else echo " ✓ |unit| \$f (1 test) 3ms"; fi
 done
 echo " Test Files  done"
 exit "\$rc"

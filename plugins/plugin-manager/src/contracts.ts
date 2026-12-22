@@ -702,6 +702,15 @@ export const UpdateCheckout = Schema.Struct({
 })
 export type UpdateCheckout = typeof UpdateCheckout.Type
 
+/** When the server restarts by itself onto commits the checkout holds that it does not run yet. */
+export const RestartPlan = Schema.Struct({
+  /** Epoch milliseconds of the latest restart; `null` when it waits for idle. */
+  by: Schema.NullOr(Schema.Number),
+  /** The server waits until no agent is working. */
+  whenIdle: Schema.Boolean,
+})
+export type RestartPlan = typeof RestartPlan.Type
+
 export const UpdateStatus = Schema.Struct({
   /** `null` when this notrecode does not run from a checkout (a release binary, npm, nix): `unavailable` says what updates it. */
   checkout: Schema.NullOr(UpdateCheckout),
@@ -711,6 +720,10 @@ export const UpdateStatus = Schema.Struct({
   ahead: Schema.Int,
   /** Revisions the checkout holds that this server does not run yet (an update applied, or work landed in it): a restart runs them. */
   restart: Schema.Int,
+  /** Those revisions, newest first, at most 50; `restart` counts them all and empty commits are skipped. */
+  notRunning: Schema.Array(IncomingRevision),
+  /** When this server restarts by itself onto them, or `null` when autoRestart is off or no restart is scheduled. */
+  restartPlan: Schema.NullOr(RestartPlan),
   /** The newest incoming revisions, at most 50; `behind` counts them all. */
   incoming: Schema.Array(IncomingRevision),
   /** Files the update changes, and whether it changes the dependencies (`pnpm-lock.yaml`), so `pnpm install` must run. */
@@ -983,7 +996,7 @@ export const PlanItem = Schema.Struct({
   kind: PackItemKind,
   id: Schema.String,
   action: PlanAction,
-  /** What it is: `agent reviewer (anthropic/claude-sonnet-4-5, 3 tools)`, `trigger on run agent.turn → shell.run`. */
+  /** What it is: `agent reviewer (anthropic/claude-sonnet-5-6, 3 tools)`, `trigger on run agent.turn → shell.run`. */
   detail: Schema.String,
   /** The operation that applies it (`triggers.create`, `mcp.servers.add`, `plugins.configure`…). */
   operation: Schema.NullOr(Schema.String),

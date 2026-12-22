@@ -16,6 +16,7 @@ import {
   type ThreadsEvent,
   threadsGet,
   threadsList,
+  threadsMany,
   threadsSearch,
   threadsTitles,
   threadsWatch,
@@ -1212,6 +1213,22 @@ export const makeAccess = (options: AccessOptions) => {
 
             return { threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
           }).pipe(Effect.orElseSucceed(() => ({ threads: [] }))),
+      }),
+    ),
+    whenLoaded(
+      contribute(threadsMany).finalize({
+        name: 'filter-threads-many',
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const snapshot = yield* current
+
+            return {
+              ...output,
+              threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })),
+            }
+          }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
       }),
     ),
     whenLoaded(

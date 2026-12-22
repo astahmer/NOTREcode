@@ -7,11 +7,11 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
-import { UsageDashboards } from '@notrecode/observability'
-import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/observability/ui/usage'
+import { UsageDashboards } from '@notrecode/usage/dashboard'
+import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/usage/ui/usage'
 import { LoadPluginDetail, LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/tracing/ui/traces'
 import { LoadTeam, PickTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
 
 /**
@@ -276,7 +276,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it('the Settings section a link names, restored when the page boots on that URL', () => {
     assert.strictEqual(bootModel('settings=usage').settingsTab, 'usage')
-    assert.strictEqual(bootModel('settings=island%3Ahealth').settingsTab, 'island:health')
+    assert.strictEqual(bootModel('settings=plugin%3Ausage').settingsTab, 'plugin:usage')
     assert.strictEqual(bootModel().settingsTab, 'general', 'no parameter, the default section')
   })
 })

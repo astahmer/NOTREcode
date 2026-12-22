@@ -70,6 +70,7 @@ describe('the generated list', () => {
       'apps/web/src/web/page-routes.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'apps/web/src/web/theme-decorations.gen.ts',
+      'apps/web/src/web/web-clients.gen.ts',
       'docs/reference/commands.md',
       'docs/reference/config.md',
       'docs/reference/operations.md',

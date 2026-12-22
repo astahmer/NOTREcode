@@ -1,0 +1,37 @@
+{
+  "name": "@notrecode/decisions",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/decisions.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/decisions-contracts.ts",
+    "./tui/decisions": "./src/tui/decisions.ts",
+    "./plugin": "./src/decisions-plugin.ts",
+    "./sql": "./src/decisions-sql.ts"
+  },
+  "dependencies": {
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "decisions",
+    "tui": [
+      {
+        "screen": "decisions",
+        "title": "Decisions",
+        "slash": "decisions",
+        "module": "./tui/decisions",
+        "operations": [
+          "decisions.recent"
+        ]
+      }
+    ]
+  }
+}

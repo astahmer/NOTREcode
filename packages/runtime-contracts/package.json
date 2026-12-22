@@ -25,6 +25,7 @@
     "./exposure-groups": "./src/exposure-groups.ts",
     "./generated-paths": "./src/generated-paths.ts",
     "./guests": "./src/guests.ts",
+    "./health": "./src/health.ts",
     "./http-streams": "./src/http-streams.ts",
     "./personal-fields": "./src/personal-fields.ts",
     "./installation-directories": "./src/installation-directories.ts",

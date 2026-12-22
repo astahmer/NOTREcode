@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { bannerFixture, runBannerAlignment, withBannerTurns } from './banner-alignment-cases.ts'
 
 /**
  * DSH's process and subagent rows in the stack above the composer (owner round 6, r6-img4/5), on the real dev app with
@@ -37,6 +38,7 @@ const fixture = `${import.meta.dirname}/fixtures/g2-held-tool.ts`
 const script = JSON.stringify([
   { match: 'Tab \\+ button', text: [latest], toolCalls: [{ name: 'g2_hold', params: {} }] },
   { match: 'Tab \\+ button', text: ['Done.'] },
+  { match: 'Composer row', toolCalls: [{ name: 'g2_hold', params: {} }] },
 ])
 
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
@@ -154,6 +156,121 @@ const seeChange = (page: Page, selector: string, before: string) =>
     ),
   )
 
+interface Box {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly right: number
+  readonly bottom: number
+}
+const intersects = (left: Box, right: Box) =>
+  left.x < right.right - 0.5 && right.x < left.right - 0.5 && left.y < right.bottom - 0.5 && right.y < left.bottom - 0.5
+
+interface Item {
+  readonly key: string
+  readonly own: Box
+  readonly bounds: Box
+}
+interface RowGeometry {
+  readonly contentWidth: number
+  readonly content: Box
+  readonly items: ReadonlyArray<Item>
+}
+
+/** The composer's control row: every visible control's painted box and the composer's own content box. */
+const rowGeometry = (page: Page, panel: string) =>
+  Effect.promise(() =>
+    page.evaluate(selector => {
+      const root = document.querySelector(selector)
+      const card = root?.querySelector('[data-part="composer-card"]')
+      const bar = root?.querySelector('[data-part="composer-bar"]')
+      if (root === null || card === null || bar === null || root === undefined || card === undefined || bar === undefined) return null
+      const box = (element: Element): Box => {
+        const rect = element.getBoundingClientRect()
+        return { x: rect.x, y: rect.y, w: rect.width, h: rect.height, right: rect.right, bottom: rect.bottom }
+      }
+      const visible = (element: Element) => {
+        if (element instanceof HTMLElement && !element.checkVisibility({ visibilityProperty: true })) return false
+        const rect = element.getBoundingClientRect()
+        const style = getComputedStyle(element)
+        return rect.width > 1 && rect.height > 1 && style.display !== 'none' && style.visibility !== 'hidden'
+      }
+      const union = (boxes: ReadonlyArray<Box>): Box => {
+        const left = Math.min(...boxes.map(each => each.x))
+        const top = Math.min(...boxes.map(each => each.y))
+        const right = Math.max(...boxes.map(each => each.right))
+        const bottom = Math.max(...boxes.map(each => each.bottom))
+        return { x: left, y: top, w: right - left, h: bottom - top, right, bottom }
+      }
+      const style = getComputedStyle(card)
+      const cardRect = box(card)
+      const contentX = cardRect.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+      const contentY = cardRect.y + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop)
+      const contentRight = cardRect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+      const contentBottom = cardRect.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom)
+      const content: Box = {
+        x: contentX,
+        y: contentY,
+        w: contentRight - contentX,
+        h: contentBottom - contentY,
+        right: contentRight,
+        bottom: contentBottom,
+      }
+      const items: Item[] = []
+      for (const element of bar.querySelectorAll('button, [data-running-tool], [data-meter-toggle]')) {
+        if (!visible(element)) continue
+        const own = box(element)
+        const boxes = [own, ...[...element.querySelectorAll('*')].filter(visible).map(box)]
+        items.push({
+          key: element.closest('[data-ui-item]')?.getAttribute('data-ui-item') ?? element.getAttribute('data-part') ?? element.id,
+          own,
+          bounds: union(boxes),
+        })
+      }
+      return { contentWidth: content.w, content, items } satisfies RowGeometry
+    }, panel),
+  )
+
+const assertComposerRow = (label: string, measured: RowGeometry | null, phone: boolean) => {
+  assert.isNotNull(measured, `${label}: the composer bar is drawn`)
+  if (measured === null) return
+  const { items, content } = measured
+  for (let index = 0; index < items.length; index += 1) {
+    for (let other = index + 1; other < items.length; other += 1) {
+      const left = items[index]
+      const right = items[other]
+      if (left === undefined || right === undefined) continue
+      assert.isFalse(
+        intersects(left.bounds, right.bounds),
+        `${label}: ${left.key} and ${right.key} do not intersect: ${JSON.stringify(left.bounds)} / ${JSON.stringify(right.bounds)}`,
+      )
+    }
+  }
+  for (const item of items) {
+    assert.isAtLeast(item.bounds.x, content.x - 0.5, `${label}: ${item.key} starts inside the composer's content box`)
+    assert.isAtMost(item.bounds.right, content.right + 0.5, `${label}: ${item.key} ends inside the composer's content box`)
+  }
+  const rightmost = items.reduce<Item | null>((found, item) => (found === null || item.bounds.right > found.bounds.right ? item : found), null)
+  assert.isNotNull(rightmost, `${label}: the row has controls`)
+  assert.isAtMost(rightmost?.bounds.right ?? 0, content.right + 0.5, `${label}: the last control stays inside the composer's content box`)
+  for (const key of ['core:send', 'core:more']) {
+    const item = items.find(each => each.key === key)
+    assert.isDefined(item, `${label}: ${key} is drawn`)
+    if (item === undefined) continue
+    assert.isAtLeast(item.own.w, phone ? 44 : 30, `${label}: ${key} keeps its whole size`)
+    assert.isAtMost(Math.abs(item.bounds.w - item.own.w), 1, `${label}: ${key} keeps its whole content inside its box`)
+    assert.isAtLeast(item.own.x, content.x - 0.5, `${label}: ${key} starts inside the composer`)
+    assert.isAtMost(item.own.right, content.right + 0.5, `${label}: ${key} ends inside the composer`)
+  }
+}
+
+const composerWidths = [
+  { width: 1280, target: 490 },
+  { width: 1400, target: 600 },
+  { width: 1600, target: 720 },
+] as const
+
 describe("web: DSH's process and subagent rows above the composer", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -164,25 +281,80 @@ describe("web: DSH's process and subagent rows above the composer", () => {
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-stack-banners-' })
           const gate = path.join(scratch, 'released')
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
-            env: { NOTRECODE_WEB_PLUGINS: fixture, NOTRECODE_G2_GATE: gate, NOTRECODE_G2_GATE_TIMEOUT_MS: '600000' },
+          const { open, paths, pageErrors, home } = yield* openSession(withBannerTurns(script), {
+            env: {
+              NOTRECODE_WEB_PLUGINS: `${fixture},${bannerFixture}`,
+              NOTRECODE_G2_GATE: gate,
+              NOTRECODE_G2_GATE_TIMEOUT_MS: '600000',
+              NOTRECODE_BANNER_READY: path.join(scratch, 'banner-ready'),
+              NOTRECODE_BANNER_GATE: path.join(scratch, 'banner-released'),
+              NOTRECODE_BANNER_GATE_TIMEOUT_MS: '600000',
+            },
             browserArgs: webmcpBrowser,
           })
-          // The default agent may call the held tool: the child runs it.
-          yield* notre({ home, args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold'] }])] })
+          // The default agent may call the held tools: the child and the banner threads run them.
+          yield* notre({
+            home,
+            args: ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['g2.hold', 'banner.pause', 'banner.hold'] }])],
+          })
           // The child is released last, so its turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'stack-banners'), { recursive: true })
+          yield* runBannerAlignment({ open, paths, scratch })
           const setup = yield* open(viewports[1]!)
           const { thread, call } = yield* makeFixture(setup, scratch)
           yield* Effect.promise(() => setup.close())
 
-          for (const viewport of viewports) {
+          const pages = new Map<string, Page>()
+          // The desktop pairs its WebMCP tab before the phone page opens: pairing is per page, and the phone's page
+          // arriving first left the desktop's pairing id bound to the other tab.
+          for (const viewport of [viewports[1]!, viewports[0]!]) {
             const page = yield* open(viewport)
             yield* openThread(page, viewport, thread)
             const panel = `[data-thread-panel="${thread}"]`
+            yield* seeVisible(page, `${panel} [data-process-row="${processName}"]`, 30_000)
+            yield* seeVisible(page, `${panel} [data-part="composer-bar"]`, 30_000)
+            pages.set(viewport.name, page)
+          }
+          const phone = pages.get('phone')
+          const desktop = pages.get('desktop')
+          assert.isDefined(phone, 'the phone page is open')
+          assert.isDefined(desktop, 'the desktop page is open')
+          if (phone === undefined || desktop === undefined) return
+          const panel = `[data-thread-panel="${thread}"]`
+          yield* seeVisible(desktop, `${panel} [data-context-slot="column"]`, 30_000)
+
+          // The composer's control row stays inside the card: idle at the phone and at the desktop widths.
+          assertComposerRow('phone idle', yield* rowGeometry(phone, panel), true)
+          for (const width of composerWidths) {
+            yield* Effect.promise(() => desktop.setViewportSize({ width: width.width, height: 800 }))
+            const measured: RowGeometry | null = yield* rowGeometry(desktop, panel)
+            assert.isNotNull(measured, `desktop idle ${width.width}: the composer bar is drawn`)
+            if (measured !== null)
+              assert.isAtMost(
+                Math.abs(measured.contentWidth - width.target),
+                25,
+                `desktop idle ${width.width}: the composer is about ${width.target} px wide (got ${measured.contentWidth})`,
+              )
+            assertComposerRow(`desktop idle ${width.width}`, measured, false)
+          }
+          yield* Effect.promise(() => desktop.setViewportSize({ width: 1280, height: 800 }))
+
+          // A parent turn held in the same tool: the row runs Stop and the running-tool chip while both pages watch.
+          yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Composer row' }] })
+          yield* call('agent.run', { threadId: thread })
+          for (const page of [phone, desktop]) yield* seeVisible(page, `${panel} [data-running-tool]`, 30_000)
+          assertComposerRow('phone running', yield* rowGeometry(phone, panel), true)
+          for (const width of composerWidths) {
+            yield* Effect.promise(() => desktop.setViewportSize({ width: width.width, height: 800 }))
+            assertComposerRow(`desktop running ${width.width}`, yield* rowGeometry(desktop, panel), false)
+          }
+          yield* Effect.promise(() => desktop.setViewportSize({ width: 1280, height: 800 }))
+
+          for (const viewport of viewports) {
+            const page = pages.get(viewport.name)
+            if (page === undefined) continue
             const processRow = `${panel} [data-process-row="${processName}"]`
-            yield* seeVisible(page, processRow, 30_000)
 
             // Folded: the command line and a duration that grows.
             assert.match(yield* innerText(page, `${processRow} [data-process-row-part="command"]`), /^i=0; while/u)
@@ -240,8 +412,8 @@ describe("web: DSH's process and subagent rows above the composer", () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium at two viewports, a supervised process and one held agent turn.
-      240_000,
+      // Justified: one dev process, Chromium at two viewports, a supervised process, a held child and a held parent turn.
+      300_000,
     )
   })
 })

@@ -124,15 +124,11 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           const token = (yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))) ?? ''
           yield* invokeOperation({ server, token, operation: 'config.set', input: { key: 'web.busyEnter', value: 'steer' } })
           yield* Effect.promise(() =>
-            page.waitForFunction(
-              () => document.querySelector('[data-part="composer-seat"] button')?.getAttribute('aria-label') === 'Steer at the next step (Enter)',
-              null,
-              {
-                timeout: 15_000,
-              },
-            ),
+            page.waitForFunction(() => document.querySelector('[data-part="composer-seat"] button')?.getAttribute('aria-label') === 'Steer now (Enter)', null, {
+              timeout: 15_000,
+            }),
           )
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')), 'Steer the turn at its next step')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')), 'Steer the turn now')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium, two scripted turns, a reload and a config write.

@@ -7,7 +7,6 @@
  */
 export type PluginModules = {
   '@notrecode/mcp': typeof import('@notrecode/mcp')
-  '@notrecode/observability': typeof import('@notrecode/observability')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -18,7 +17,6 @@ type PluginLoaders = { [Name in PluginPackageName]: () => Promise<PluginModules[
 
 export const pluginLoaders: PluginLoaders = {
   '@notrecode/mcp': () => import('@notrecode/mcp'),
-  '@notrecode/observability': () => import('@notrecode/observability'),
 }
 
 /** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */
