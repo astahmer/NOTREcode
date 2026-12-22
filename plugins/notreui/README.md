@@ -39,7 +39,9 @@ left out. A program with nothing to draw yet keeps the "Building view…" placeh
 
 Agents learn the language from the `notreui` skill (`skill/notreui/SKILL.md`, read on demand) and one short paragraph
 in every thread's instructions. `notreui.check` validates a program before it is sent: the components it draws, names
-outside the catalog, and every line left out. The skill's Catalog section is written by hand; `test/skill-catalog.effect.test.ts`
+outside the catalog, every line left out, and every value that would draw wrong (`problems`, `src/values.ts`: a chart figure
+that reads as no number, data in no shape the component reads). Each rule asks the renderer's own parser, so a shape a
+card accepts passes the check. The skill's Catalog section is written by hand; `test/skill-catalog.effect.test.ts`
 fails when it and the registry disagree, on a component, an alias, a tone or an icon.
 
 ## Catalog

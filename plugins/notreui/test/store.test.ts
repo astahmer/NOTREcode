@@ -16,6 +16,7 @@ import {
   notreuiStatePut,
 } from '../src/contracts.ts'
 import { ProgramCheck } from '../src/check.ts'
+import { upstreamPrograms } from './upstream-programs.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 import { makeStore } from '../src/store.ts'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
@@ -38,7 +39,7 @@ describe('notreui.check', () => {
       const good = yield* kernel.invoke(notreuiCheck, {
         source: 'root = Card("Trip", [Text("hi"), Button("Go", reply("go")), Text("again")])',
       })
-      assert.deepStrictEqual(good, { ok: true, cardId: null, components: ['Card', 'Text', 'Button'], unknown: [], diagnostics: [], warnings: [] })
+      assert.deepStrictEqual(good, { ok: true, cardId: null, components: ['Card', 'Text', 'Button'], unknown: [], diagnostics: [], problems: [], warnings: [] })
 
       const bad = yield* kernel.invoke(notreuiCheck, { source: 'root = Card("T", [Sparkle("x")])\nthis is not a statement' })
       assert.strictEqual(bad.ok, false)
@@ -77,6 +78,60 @@ describe('notreui.check', () => {
       assert.strictEqual(nothing.ok, false, 'a program without a drawing root is not ok')
     }).pipe(Effect.provide(database)),
   )
+})
+
+describe('the values notreui.check reads', () => {
+  const problemsOf = (expr: string) => ProgramCheck.check(`root = Card("T", [${expr}])`)
+
+  it.each([
+    ['Metric()', /Metric has no value/u],
+    ['Metric("Orders")', /Metric "Orders" has no value/u],
+    ['Metric("Orders", {a: 1})', /Metric "Orders" has no value/u],
+    ['Metric("Orders", 5, {a: 1})', /leaves its change out/u],
+    ['Metrics([["Orders"]])', /Metric "Orders" has no value/u],
+    ['Metric("Orders", 5, "+1%", [1, "lots"])', /Metric trend: "lots" is not a number and draws as 0/u],
+    ['AreaChart("Day", ["Mon"], [Series("A", "lots")])', /AreaChart: "lots" is not a number/u],
+    ['BarChart([["Mon", "48K"], ["Tue", compact(12400)]])', /BarChart: "48K", "12.4K" are not numbers and draw as 0/u],
+    ['StackedBarChart(["Mon"], [["A", ["1", "x"]]])', /StackedBarChart: "x" is not a number/u],
+    ['LineChart("Day", {labels: ["Mon"]})', /LineChart draws nothing/u],
+    ['DonutChart("Share", ["New", "Old"])', /DonutChart draws nothing/u],
+    ['BarList([["A", "many"]])', /BarList: "many"/u],
+    ['Sparkline([1, "up"])', /Sparkline: "up"/u],
+    ['ScatterChart([Series("A", [[1, "high"]])])', /ScatterChart: "high"/u],
+    ['Heatmap(["r"], ["c"], [["hot"]])', /Heatmap: "hot"/u],
+    ['Progress("Upload")', /Progress draws nothing/u],
+    ['Ring("Quota", "most")', /Ring draws nothing/u],
+    ['Table("Orders")', /Table draws nothing/u],
+  ])('fails %s and says how to write it', (expr, expected) => {
+    const result = problemsOf(expr)
+    assert.strictEqual(result.ok, false)
+    assert.match(result.problems.join('\n'), expected)
+  })
+
+  it.each([
+    'BarChart([["Mon", "$1,240.50"], ["Tue", "12 %"], ["Wed", money(48210, "€")]])',
+    'BarChart({Mon: 3, Tue: 5})',
+    'LineChart([["Mon", 3, 5], ["Tue", 4, 6]], ["A", "B"])',
+    'LineChart("Day", ["Mon"], [{name: "A", values: [1]}])',
+    'Heatmap([[1, null], ["", 2]])',
+    'Progress(64)',
+    'Gauge("72%", "ok", "success")',
+    'Table([["Name", "Age"], ["Ana", 3]])',
+    'DataTable("People", ["Name"], [["Ana"]], {search: false})',
+    'BarChart("Picked", [])',
+    'Metric("Picked", null)',
+  ])('accepts %s, a shape the card draws or an empty start', expr => {
+    assert.deepStrictEqual(problemsOf(expr).problems, [])
+  })
+
+  it('finds nothing wrong in the upstream sample programs', () => {
+    const wrong = Object.entries(upstreamPrograms).flatMap(([name, source]) => ProgramCheck.check(source).problems.map(problem => `${name}: ${problem}`))
+    assert.deepStrictEqual(wrong, [])
+  })
+
+  it('fails a misspelled component', () => {
+    assert.strictEqual(problemsOf('Text("hi"), Tabel(["A"], [["b"]])').ok, false)
+  })
 })
 
 describe('notreui card state', () => {

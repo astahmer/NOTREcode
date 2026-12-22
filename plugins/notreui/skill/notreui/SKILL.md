@@ -16,7 +16,7 @@ stats = Metrics([Metric("Revenue", money(48210, "$"), "+12.4%")])
 
 The comment holds a tiny program: one statement per line, `name = expression`, with `root` as the card. Never write `-->` inside the program, since it would end the comment early: inside a string write `--\>` (it still reads `-->`).
 
-**Check before you send.** Call the `notreui.check` tool with the program (the comment body, without the `<!--notreui` and `-->` lines). It answers `ok`, the catalog components the program draws, names outside the catalog (`unknown`), and every line left out with the reason (`diagnostics`). Fix every diagnostic and unknown name before answering: the page drops broken parts silently.
+**Check before you send.** Call the `notreui.check` tool with the program (the comment body, without the `<!--notreui` and `-->` lines). It answers `ok`, the catalog components the program draws, names outside the catalog (`unknown`), every line left out with the reason (`diagnostics`), and values that would draw wrong (`problems`: text where a chart needs a number draws as 0, data in the wrong shape draws nothing). `ok` is false while any of the three is left: fix them all before answering, because the page shows no error.
 
 <!--notreui
 root = Card("Weekly revenue", "Dec 1 – Dec 7", "chart", [stats, trend, next])

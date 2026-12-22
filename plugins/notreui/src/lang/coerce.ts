@@ -43,9 +43,9 @@ const text = (value: Value | undefined): string => {
 /**
  * A value as a number, reading local formats: with both separators the last one is the decimal (`1.240,50` and
  * `1,240.50` are 1240.5); with only a comma it is decimal (`12,5` → 12.5) unless it groups thousands (`1,240` → 1240).
- * Currency, percent signs and spaces are ignored. Anything unreadable is 0.
+ * Currency, percent signs and spaces are ignored. Anything unreadable (`"48K"`, `"lots"`, a map) is `null`.
  */
-const number = (value: Value | undefined): number => {
+const readNumber = (value: Value | undefined): number | null => {
   let v: unknown = unbind(value)
   if (typeof v === 'string') {
     let s = v.replace(/−/gu, '-').replace(/[$€%\s]/gu, '')
@@ -69,8 +69,11 @@ const number = (value: Value | undefined): number => {
   }
   if (typeof v === 'boolean') return v ? 1 : 0
   const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : Number.NaN
-  return Number.isFinite(n) ? n : 0
+  return Number.isFinite(n) ? n : null
 }
+
+/** `readNumber`, with anything unreadable as 0: what a renderer draws. `notreui.check` names the values this hides. */
+const number = (value: Value | undefined): number => readNumber(value) ?? 0
 
 /** A value as a list: a list as it is, `null` as `[]`, anything else as a list of one. */
 const list = (value: Value | undefined): ReadonlyArray<Value> => {
@@ -104,6 +107,7 @@ export class Coerce {
   static readonly formatNumber = formatNumber
   static readonly text = text
   static readonly number = number
+  static readonly readNumber = readNumber
   static readonly list = list
   static readonly truthy = truthy
   static readonly toJson = toJson

@@ -299,8 +299,12 @@ const rowsOf = (data: Value | undefined): ReadonlyArray<Pair> => {
 interface Series {
   readonly name: string
   readonly values: ReadonlyArray<number>
+  /** The values as written: `notreui.check` names the ones that read as no number. */
+  readonly raw: ReadonlyArray<Value>
   readonly color: Value
 }
+
+const seriesFrom = (name: string, raw: ReadonlyArray<Value>, color: Value): Series => ({ name, values: raw.map(number), raw, color })
 
 interface SeriesData {
   readonly labels: ReadonlyArray<string>
@@ -314,7 +318,7 @@ const foldSeries = (rest: ReadonlyArray<Series>): Series => {
   if (only !== undefined) return { ...only, color: 'neutral' }
   const count = Math.max(0, ...rest.map(s => s.values.length))
   const values = Array.from({ length: count }, (_, i) => rest.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))
-  return { name: `Other (${rest.length})`, values, color: 'neutral' }
+  return seriesFrom(`Other (${rest.length})`, values, 'neutral')
 }
 
 /** The slices past six as one: alone it keeps its name, several sum into "Other"; either way it draws neutral. */
@@ -341,14 +345,11 @@ const normSeries = (labels: ReadonlyArray<string>, items: Value | undefined, opt
     const v = unbind(item)
     if (isList(v)) {
       const values = unbind(v[1])
-      return typeof v[0] === 'string' && isList(values)
-        ? { name: v[0], values: values.map(number), color: null }
-        : { name: '', values: v.map(number), color: null }
+      return typeof v[0] === 'string' && isList(values) ? seriesFrom(v[0], values, null) : seriesFrom('', v, null)
     }
-    if (isComponent(v) && v.name === 'Series') return { name: text(unbind(v.args[0])), values: list(unbind(v.args[1])).map(number), color: unbind(v.args[2]) }
-    if (isOptions(v))
-      return { name: text(unbind(field(v, 'name', 'label'))), values: list(unbind(field(v, 'values', 'data'))).map(number), color: unbind(v['color']) }
-    return { name: '', values: [], color: null }
+    if (isComponent(v) && v.name === 'Series') return seriesFrom(text(unbind(v.args[0])), list(unbind(v.args[1])), unbind(v.args[2]))
+    if (isOptions(v)) return seriesFrom(text(unbind(field(v, 'name', 'label'))), list(unbind(field(v, 'values', 'data'))), unbind(v['color']))
+    return seriesFrom('', [], null)
   }),
   opts: optionsOf(opts),
 })
@@ -382,12 +383,28 @@ const seriesOf = (args: ReadonlyArray<Value>): SeriesData => {
     const width = head.length - 1
     const series: Array<Series> = []
     for (let j = 0; j < width; j++) {
-      series.push({ name: names[j] ?? '', values: rows.map(row => number(isList(row) ? row[j + 1] : null)), color: null })
+      series.push(
+        seriesFrom(
+          names[j] ?? '',
+          rows.map(row => (isList(row) ? (row[j + 1] ?? null) : null)),
+          null,
+        ),
+      )
     }
     return { labels: rows.map(row => text(unbind(isList(row) ? row[0] : row))), series, opts: optionsOf(args[2] ?? args[1]) }
   }
   const pairs = pairsOf(d0)
-  return { labels: pairs.map(p => p.label), series: [{ name: '', values: pairs.map(p => p.value), color: null }], opts: optionsOf(d1) }
+  return {
+    labels: pairs.map(p => p.label),
+    series: [
+      seriesFrom(
+        '',
+        pairs.map(p => p.raw),
+        null,
+      ),
+    ],
+    opts: optionsOf(d1),
+  }
 }
 
 /** A leading text argument followed by data is the chart's title. */
@@ -927,7 +944,8 @@ const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
 
 // ---------------------------------------------------------------- scatter
 
-const scatterChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
+/** The series a scatter chart's arguments carry, each point as written (`[x, y]`, `{x, y}` or a bare x). */
+const scatterOf = (args: ReadonlyArray<Value>) => {
   const { title, rest } = titled(args)
   const tail = unbind(rest[1])
   const opts = rest.length > 1 && isOptions(tail) ? tail : {}
@@ -953,6 +971,11 @@ const scatterChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
             return { name: text(unbind(field(v, 'name', 'label'))), points: list(unbind(field(v, 'points', 'data', 'values'))), color: unbind(v['color']) }
           return { name: '', points: [], color: null }
         })
+  return { title, opts, rawSeries }
+}
+
+const scatterChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
+  const { title, opts, rawSeries } = scatterOf(args)
   const series = rawSeries.map(s => ({
     ...s,
     points: s.points.map((p): Point => {
@@ -1097,7 +1120,8 @@ const isMatrix = (value: Value | undefined): boolean => {
   return isList(v) && v.length > 0 && v.every(row => isList(unbind(row)))
 }
 
-const heatmap = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
+/** A heatmap's labels, options and matrix as written: `(rows, columns, matrix)`, `(rows, matrix)` or `(matrix)`. */
+const heatOf = (args: ReadonlyArray<Value>) => {
   const { title, rest: all } = titled(args)
   const rest = [...all]
   const tail = unbind(rest[rest.length - 1])
@@ -1118,6 +1142,11 @@ const heatmap = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     colLabels = list(unbind(rest[1])).map(x => text(unbind(x)))
     rawMatrix = rest[2]
   }
+  return { title, opts, rowLabels, colLabels, rawMatrix }
+}
+
+const heatmap = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
+  const { title, opts, rowLabels, colLabels, rawMatrix } = heatOf(args)
   const matrix = list(unbind(rawMatrix)).map(row => {
     const v = unbind(row)
     return isList(v)
@@ -1386,6 +1415,23 @@ export class Chart {
   static readonly valueTable = valueTable
   static readonly sparklineSvg = sparklineSvg
   static readonly levelOf = levelOf
+  /** The figures a line, area or bar chart's arguments carry, as written, one list per series. */
+  static readonly seriesRaw = (args: ReadonlyArray<Value>): ReadonlyArray<ReadonlyArray<Value>> => seriesOf(titled(args).rest).series.map(s => s.raw)
+  /** The coordinates a scatter chart's arguments carry, as written, one list per series. */
+  static readonly scatterRaw = (args: ReadonlyArray<Value>): ReadonlyArray<ReadonlyArray<Value>> =>
+    scatterOf(args).rawSeries.map(s =>
+      s.points.flatMap((p): ReadonlyArray<Value> => {
+        const v = unbind(p)
+        if (isList(v)) return [v[0] ?? null, v[1] ?? null]
+        return isOptions(v) ? [field(v, 'x') ?? null, field(v, 'y', 'value') ?? null] : [v]
+      }),
+    )
+  /** The cells a heatmap's arguments carry, as written, one list per row. */
+  static readonly heatRaw = (args: ReadonlyArray<Value>): ReadonlyArray<ReadonlyArray<Value>> =>
+    list(unbind(heatOf(args).rawMatrix)).map(row => {
+      const v = unbind(row)
+      return isList(v) ? v : []
+    })
   /** How many series a line, area or bar chart's arguments carry. */
   static readonly seriesCount = (args: ReadonlyArray<Value>): number => seriesOf(titled(args).rest).series.length
 }

@@ -35,7 +35,7 @@ export class NotreUiNotFound extends Schema.TaggedError<NotreUiNotFound>()('Notr
 // ---------------------------------------------------------------- check
 
 export const CheckResult = Schema.Struct({
-  /** No diagnostic and a `root` that draws a catalog component. */
+  /** A `root` that draws a catalog component, with no unknown name, no diagnostic and no problem. */
   ok: Schema.Boolean,
   cardId: Schema.NullOr(Schema.String),
   /** The catalog components the program draws, canonical names, in first-use order. */
@@ -43,6 +43,8 @@ export const CheckResult = Schema.Struct({
   /** Names outside the catalog (they draw nothing). */
   unknown: Schema.Array(Schema.String),
   diagnostics: Schema.Array(Schema.Struct({ line: Schema.Int, message: Schema.String })),
+  /** Values a component would draw wrong: a figure that reads as no number (drawn as 0), data in no shape it reads (drawn as nothing). */
+  problems: Schema.Array(Schema.String),
   /** What draws but not as written: a `theme` or hex colour the card ignores, a chart that runs out of inks. They do not make `ok` false. */
   warnings: Schema.Array(Schema.String),
 })
@@ -52,7 +54,7 @@ export const notreuiCheck = defineOperation({
   id: 'notreui.check',
   kind: 'query',
   description:
-    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, and warnings: the closest real name for a misspelt component, helper or name, and colours the card ignores. Read-only; spends nothing.',
+    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, values it would draw wrong (text where a chart needs a number), and warnings: the closest real name for a misspelt component, helper or name, and colours the card ignores. Read-only; spends nothing.',
   input: Schema.Struct({ source: Source }),
   output: CheckResult,
 })

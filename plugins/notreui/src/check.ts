@@ -5,6 +5,7 @@ import { parseProgram } from './lang/parse.ts'
 import { emptyScope, type Value } from './lang/types.ts'
 import { Chart } from './ui/components/charts.ts'
 import { Catalog } from './ui/registry.ts'
+import { valueProblems } from './values.ts'
 
 const { canonicalName } = Catalog
 const { isAction, isBinding, isComponent, isList, isRecord, text } = Coerce
@@ -19,6 +20,7 @@ const untitled = 'Untitled card'
 interface Walk {
   readonly components: Array<string>
   readonly unknown: Array<string>
+  readonly problems: Array<string>
   readonly warnings: Array<string>
 }
 
@@ -101,7 +103,10 @@ const walk = (value: Value | undefined, into: Walk): void => {
     const canonical = canonicalName(value.name)
     if (canonical === null) {
       if (!into.unknown.includes(value.name)) into.unknown.push(value.name)
-    } else if (!into.components.includes(canonical)) into.components.push(canonical)
+    } else {
+      if (!into.components.includes(canonical)) into.components.push(canonical)
+      for (const problem of valueProblems(canonical, value.args)) if (!into.problems.includes(problem)) into.problems.push(problem)
+    }
     if ((canonical === 'LineChart' || canonical === 'AreaChart') && Chart.seriesCount(value.args) > 6)
       warn(into, `${canonical} has more than 6 series, so inks repeat. Keep the 6 that matter, or move the rest to a Table.`)
     for (const arg of value.args) walk(arg, into)
@@ -130,19 +135,20 @@ const titleOf = (root: Value): string => {
 export class ProgramCheck {
   static readonly untitled = untitled
 
-  /** Parses and evaluates `source` with no state; lists what it draws, what it names outside the catalog, every line left out, and what it ignores. */
+  /** Parses and evaluates `source` with no state; lists what it draws, what it names outside the catalog, every line left out, every value it would draw wrong, and what it ignores. */
   static readonly check = (source: string): CheckResult => {
     const program = parseProgram(source)
     const evaluation = evaluateProgram(program, { card: emptyScope, shared: emptyScope })
-    const found: Walk = { components: [], unknown: [], warnings: [] }
+    const found: Walk = { components: [], unknown: [], problems: [], warnings: [] }
     walk(evaluation.root, found)
     const diagnostics = evaluation.diagnostics.map(d => ({ line: d.line, message: d.message }))
     return {
-      ok: diagnostics.length === 0 && draws(evaluation.root),
+      ok: diagnostics.length === 0 && found.unknown.length === 0 && found.problems.length === 0 && draws(evaluation.root),
       cardId: program.cardId,
       components: found.components,
       unknown: found.unknown,
       diagnostics,
+      problems: found.problems,
       warnings: [
         ...typoHints(
           found.unknown,

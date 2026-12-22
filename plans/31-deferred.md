@@ -1093,3 +1093,12 @@ The queue and the niceness of the agent CLIs are in [06-resources.md](06-resourc
 | Freeze an idle dev server while its agent's model thinks                   | DEFERRED | A proxy would have to hold the port and wake it in under a second; nothing measured says an idle server costs enough to pay for that, and a frozen server a test depends on would look like a hang       | 2026-12-22 |
 | Share one run between two agents asking the same check                     | DEFERRED | The queue knows two runs of the same command are the same work, but joining them changes what a test's own output and exit code mean to each caller: its own change, after the queue has run for a while | 2026-12-22 |
 | Restart for updates only while the owner is idle                           | DEFERRED | Another change owns the updater and its restart policy; a second rule here would fight it                                                                                                                | 2026-12-22 |
+
+## Interactive cards beyond the web (2026-12-22)
+
+From the second comparison of NOTREui with json-render 0.24.0 and AG-UI 1.0.
+
+| Item                                                                             | Status   | Why                                                                                                                                                             |
+| -------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cards in the terminal, starting with tables, metrics and key/value lists as text | DEFERRED | The TUI hides a card, so a terminal reader misses its content. Agreed as later work; json-render draws one spec in terminals, chat apps and PDF.                |
+| An AG-UI adapter plugin (threads and cards as AG-UI events)                      | DEFERRED | AG-UI carries messages, state and cards between an agent and an app; it does not describe cards. It pays off once an outside app wants to connect to NOTREcode. |
