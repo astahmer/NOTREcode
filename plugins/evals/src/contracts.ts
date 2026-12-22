@@ -323,6 +323,9 @@ export const evalsRun = defineOperation({
   input: Schema.Struct({
     ...Plan,
     acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (evals.estimate); a plan estimated above it is refused.' }),
+    progressKey: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({ description: 'A key evals.progress follows this run by while it plays: a caller’s own live view.' }),
+    ),
   }),
   output: Schema.Struct({ evalId: Schema.String, results: Schema.Array(EvalResult), summary: Schema.Array(EvalSummary) }),
   error: Schema.Union([EvalRefused, EvalFailure]),
@@ -380,4 +383,31 @@ export const evalsRoutes = defineOperation({
   error: EvalFailure,
 })
 
-export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory, evalsAsk, evalsRoutes] as const
+/** One run of an eval as it plays: which task and configuration, and once graded, how it did. */
+export const EvalProgressRun = Schema.Struct({
+  task: Schema.String,
+  config: Schema.String,
+  attempt: Count,
+  pass: Schema.Boolean,
+  score: Schema.Number,
+})
+
+/** An eval in play: how many runs it holds, those graded so far, and the one running now. */
+export const EvalProgress = Schema.Struct({
+  total: Count,
+  done: Schema.Array(EvalProgressRun),
+  running: Schema.NullOr(Schema.Struct({ task: Schema.String, config: Schema.String, attempt: Count })),
+})
+export type EvalProgress = typeof EvalProgress.Type
+
+export const evalsProgress = defineOperation({
+  id: 'evals.progress',
+  kind: 'stream',
+  description:
+    'Follows one eval run started with a `progressKey`: its progress at once, then again each time a run starts or is graded; `null` while no run under that key is playing. What a live view of an eval draws from. Read-only.',
+  input: Schema.Struct({ key: Schema.NonEmptyString }),
+  output: Schema.NullOr(EvalProgress),
+  error: EvalFailure,
+})
+
+export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory, evalsAsk, evalsRoutes, evalsProgress] as const

@@ -2,10 +2,22 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, SubscriptionRef } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
-import { evalsAsk, evalsRoutes, evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
+import {
+  type EvalProgress,
+  evalsAsk,
+  evalsRoutes,
+  evalsEstimate,
+  evalsHistory,
+  evalsNew,
+  evalsProgress,
+  evalsResults,
+  evalsRun,
+  evalsTasks,
+  operations,
+} from './contracts.ts'
 import { exposures } from './exposures.ts'
 import type { EvalsOptions } from './options.ts'
 import { makeRunner } from './runner.ts'
@@ -32,6 +44,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         fs: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        playing: yield* SubscriptionRef.make<ReadonlyMap<string, EvalProgress>>(new Map()),
       })
 
       return [
@@ -43,6 +56,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),
         contribute(evalsAsk).impl({ name: 'judge', strength: 'default', run: runner.ask }),
         contribute(evalsRoutes).impl({ name: 'accounts', strength: 'default', run: () => runner.routes }),
+        contribute(evalsProgress).impl({ name: 'memory', strength: 'default', run: runner.progress }),
         exposures,
         contributeUi({ plugin: 'evals', entries: [evalsPanel] }),
       ]

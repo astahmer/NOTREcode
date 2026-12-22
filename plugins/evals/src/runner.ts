@@ -1,12 +1,13 @@
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { maintainedModelIds } from '@notrecode/ai-accounts/maintained-models'
 import { modelsList } from '@notrecode/models/contracts'
-import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
+import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   type EvalConfig,
   EvalFailure,
+  type EvalProgress,
   EvalRefused,
   type EvalResult,
   type evalsAsk,
@@ -215,6 +216,8 @@ interface RunnerServices {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  /** The runs in play under a `progressKey`, for evals.progress; a key leaves when its run ends, however it ends. */
+  readonly playing: SubscriptionRef.SubscriptionRef<ReadonlyMap<string, EvalProgress>>
 }
 
 export const makeRunner = (services: RunnerServices) => {
@@ -879,6 +882,24 @@ export const makeRunner = (services: RunnerServices) => {
       }
     })
 
+  const playing = services.playing
+  const setProgress = (key: string | undefined, next: (current: EvalProgress | undefined) => EvalProgress | undefined) =>
+    key === undefined
+      ? Effect.void
+      : SubscriptionRef.update(playing, all => {
+          const changed = new Map(all)
+          const value = next(all.get(key))
+          if (value === undefined) changed.delete(key)
+          else changed.set(key, value)
+
+          return changed
+        })
+  const progress = (input: { readonly key: string }) =>
+    SubscriptionRef.changes(playing).pipe(
+      Stream.map(all => all.get(input.key) ?? null),
+      Stream.changes,
+    )
+
   const run = Effect.fn('evals run')(function* (input: typeof evalsRun.input.Type) {
     const planned = yield* plan(input)
     if (planned.refusals.length > 0)
@@ -906,22 +927,39 @@ export const makeRunner = (services: RunnerServices) => {
               price: planned.judgePrice ?? { inputPerMillion: 0, outputPerMillion: 0 },
             })),
           }
+    const key = input.progressKey
+    yield* setProgress(key, () => ({ total: planned.cells.length, done: [], running: null }))
     // One run at a time, so wall times compare and two runs never compete for the machine.
     const results = yield* Effect.forEach(planned.cells, (cell, seq) =>
       Effect.tap(
-        runOne({
-          evalId,
-          cell,
-          accounts: planned.accounts,
-          dry: input.dry === true,
-          budgetMicros: input.budgetMicros,
-          judge,
-          timeoutSeconds: input.timeoutSeconds ?? 900,
-          keep: input.keep === true,
-        }),
-        result => services.store.record(result, seq),
+        Effect.andThen(
+          setProgress(key, current => current && { ...current, running: { task: cell.task.id, config: cell.config.label, attempt: cell.attempt } }),
+          runOne({
+            evalId,
+            cell,
+            accounts: planned.accounts,
+            dry: input.dry === true,
+            budgetMicros: input.budgetMicros,
+            judge,
+            timeoutSeconds: input.timeoutSeconds ?? 900,
+            keep: input.keep === true,
+          }),
+        ),
+        result =>
+          Effect.andThen(
+            services.store.record(result, seq),
+            setProgress(
+              key,
+              current =>
+                current && {
+                  ...current,
+                  running: null,
+                  done: [...current.done, { task: result.task, config: result.config, attempt: result.attempt, pass: result.pass, score: result.score }],
+                },
+            ),
+          ),
       ),
-    )
+    ).pipe(Effect.ensuring(setProgress(key, () => undefined)))
 
     return { evalId, results, summary: summarize(results) }
   })
@@ -958,5 +996,5 @@ export const makeRunner = (services: RunnerServices) => {
     return { accounts, models }
   }).pipe(Effect.mapError(error => new EvalFailure({ message: `could not list the models: ${String(error)}`, hint: 'Check the models plugin is on.' })))
 
-  return { tasks: loadTasks, create, estimate, run, read, history, ask, routes }
+  return { tasks: loadTasks, create, estimate, run, read, history, ask, routes, progress }
 }
