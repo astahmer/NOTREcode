@@ -183,8 +183,12 @@ export const notreuiSavedList = defineOperation({
   description:
     'List the NOTREui cards a person pinned or imported, newest first. `search` keeps those whose title or program holds it (case-insensitive). Read-only.',
   input: Schema.Struct({
-    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
-    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+    search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))).annotate({
+      description: 'Keep the cards whose title or program holds this text.',
+    }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
+      description: 'The most cards to list, newest first.',
+    }),
   }),
   output: Schema.Struct({ cards: Schema.Array(SavedCard) }),
   error: NotreUiStorageFailure,
@@ -197,9 +201,9 @@ export const notreuiSavedSave = defineOperation({
   description:
     'Pin a NOTREui card (or import a program) into the saved cards. Runs only when the user asked. Saving the same program from the same thread again returns the existing card instead of a duplicate. A program that does not draw a catalog component is refused.',
   input: Schema.Struct({
-    title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+    title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))).annotate({ description: 'The name shown in Saved cards.' }),
     source: Source,
-    vars: Schema.optionalKey(Vars),
+    vars: Schema.optionalKey(Vars).annotate({ description: 'The card’s `$` values to save with it.' }),
     threadId: Schema.optionalKey(ThreadId),
   }),
   output: SavedCard,
@@ -211,7 +215,10 @@ export const notreuiSavedRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description: 'Delete one saved NOTREui card. Runs only when the user asked. Irreversible: `confirm: true` is required.',
-  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
+  input: Schema.Struct({
+    id: Schema.String.annotate({ description: 'The saved card’s id, as `notreui.saved.list` gives it.' }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: a deleted card cannot be brought back.' }),
+  }),
   output: Schema.Struct({ removed: Schema.String }),
   error: Schema.Union([NotreUiStorageFailure, NotreUiNotFound]),
 })
