@@ -14,6 +14,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { BandFolds, type BandPlace } from '@notrecode/web-plugin/band-folds'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { delegationPageTurnChildren, TurnChild } from '../contracts.ts'
@@ -44,10 +45,29 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
-  /** `ended`: the turn that started them is over (its footer), so a child still running outlived it. */
-  Loaded: { threadId: Schema.String, runId: Schema.String, rows: Schema.Array(TurnChild), now: Schema.Number, ended: Schema.Boolean },
+  /**
+   * `ended`: the turn that started them is over (its footer), so a child still running outlived it. `panel` and `folded`:
+   * the tab, and the fold the person left this list in there (`band-folds.ts`), so a list mounted again draws their fold.
+   */
+  Loaded: {
+    threadId: Schema.String,
+    runId: Schema.String,
+    rows: Schema.Array(TurnChild),
+    now: Schema.Number,
+    ended: Schema.Boolean,
+    panel: Schema.String,
+    folded: Schema.NullOr(Schema.Boolean),
+  },
   /** What this turn's list or the thread's subagents source last drew, at mount: drawn until the read answers. */
-  Recalled: { threadId: Schema.String, runId: Schema.String, rows: Schema.Array(TurnChild), now: Schema.Number, ended: Schema.Boolean },
+  Recalled: {
+    threadId: Schema.String,
+    runId: Schema.String,
+    rows: Schema.Array(TurnChild),
+    now: Schema.Number,
+    ended: Schema.Boolean,
+    panel: Schema.String,
+    folded: Schema.NullOr(Schema.Boolean),
+  },
   /** Nothing kept for it yet. */
   Missed: {},
   Failed: { message: Schema.String },
@@ -109,9 +129,12 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       const params = yield* IslandParams
 
       const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
       const runId = params['runId'] ?? ''
       // The running turn's line (`timeline.turn.live`) says `turn: running`; its footer says nothing, the turn is over.
       const ended = params['turn'] !== 'running'
+      // The fold the person left this list in: the thread's while it lives, the turn's own once it is a footer.
+      const folded = BandFolds.kept(foldPlace({ panel, threadId, runId, ended }))
       // The one subagents banner above the composer (owner 2026-12-17): the running turn's line, else the thread's last
       // footer, also lists the thread's subagents still running from an earlier turn or from outside one.
       const banner = !ended || params['latest'] === 'true'
@@ -126,13 +149,13 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
         : Effect.succeed([])
       return () =>
         threadId === '' || (runId === '' && !banner)
-          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended }))
+          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, panel, folded, runId, rows: [], now: 0, ended }))
           : Effect.all([turnRows, threadRunning, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
                 onSuccess: ([turn, thread, now]) => {
                   const rows = TurnSubagentRows.withRunning({ turn, thread })
                   keep(keyOf({ threadId, runId, banner }), rows)
-                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended })
+                  return TurnSubagentsMessage.Loaded({ threadId, panel, folded, runId, rows, now, ended })
                 },
                 onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
               }),
@@ -162,6 +185,8 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
   /** What a list mounted with these params draws first. */
   static readonly recall = (input: {
     readonly threadId: string
+    readonly panel: string
+    readonly folded: boolean | null
     readonly runId: string
     readonly ended: boolean
     readonly banner: boolean
@@ -177,7 +202,16 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
           : Option.none()
     return Option.match(rows, {
       onNone: () => TurnSubagentsMessage.Missed(),
-      onSome: recalled => TurnSubagentsMessage.Recalled({ threadId: input.threadId, runId: input.runId, rows: recalled, now: input.now, ended: input.ended }),
+      onSome: recalled =>
+        TurnSubagentsMessage.Recalled({
+          threadId: input.threadId,
+          panel: input.panel,
+          folded: input.folded,
+          runId: input.runId,
+          rows: recalled,
+          now: input.now,
+          ended: input.ended,
+        }),
     })
   }
 
@@ -185,11 +219,13 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
       const runId = params['runId'] ?? ''
       const ended = params['turn'] !== 'running'
       const banner = !ended || params['latest'] === 'true'
+      const folded = BandFolds.kept(foldPlace({ panel, threadId, runId, ended }))
 
-      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, ended, banner, now }))
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, panel, folded, runId, ended, banner, now }))
     }),
   )
 }
@@ -367,7 +403,10 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     minWidth: 0,
-    marginBlock: 1,
+    // The gap above the list belongs to the stack that spaces every band (owner 2026-12-22: the gap under the subagents
+    // band was larger than between the others): a card's own margin doubled it. Only a finished turn's own list keeps a
+    // pause above it, after the turn's stats line; under a live turn's Working row the stack's gap alone spaces it.
+    '&[data-turn-subagents-where="footer"]': { $raw: { marginBlockStart: '8px' } },
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -703,13 +742,16 @@ const Model = Schema.Struct({
   now: Schema.Number,
   error: Schema.String,
   threadId: Schema.String,
+  /** The tab this list sits in: its fold is kept per panel and thread, so two panels of one thread fold apart. */
+  panel: Schema.String,
   /** The turn that started them: its card names it, so the composer's link can tell when the list is in view. */
   runId: Schema.String,
   /** The turn that started them is over. */
   ended: Schema.Boolean,
   /**
-   * The list folded to its header: this instance's own, so two turns fold apart. `null` until the person presses the
-   * header: then a list whose subagents all succeeded starts folded to its one line, any other open.
+   * The list folded to its header: the person's, kept per panel and thread — and per turn once the turn is a footer
+   * (`band-folds.ts`) — so a list mounted again draws it their way. `null` until they press the header: then a list whose subagents all succeeded starts folded to
+   * its one line, any other open.
    */
   folded: Schema.NullOr(Schema.Boolean),
   /** The rows opened in place, by id. */
@@ -737,6 +779,24 @@ const foldedOf = (model: Model) => model.folded ?? allSucceeded(model.rows)
  * succeeded" card stayed there for the rest of a long turn); the turn's footer keeps the record once it ends.
  */
 const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.rows)
+
+/**
+ * Where this list's fold is kept (`band-folds.ts`): the live list per thread, so a new run opens the way the person left
+ * it, and a finished turn's own list per run, since every finished turn draws its own copy and two of them fold apart
+ * (parent review 2026-12-22: one press used to fold them all).
+ */
+const foldPlace = (input: { readonly panel: string; readonly threadId: string; readonly runId: string; readonly ended: boolean }): BandPlace => ({
+  panel: input.panel,
+  thread: input.threadId,
+  band: 'subagents',
+  ...(input.ended && input.runId !== '' ? { turn: input.runId } : {}),
+})
+
+/** Writes the fold here, and — on the live line, which the turn's own footer replaces — the run's key too. */
+const keepFold = (model: Model, folded: boolean): void => {
+  BandFolds.keep(foldPlace(model), folded)
+  if (!model.ended && model.runId !== '') BandFolds.keep({ ...foldPlace(model), turn: model.runId }, folded)
+}
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
   if (row.waitingOn !== undefined)
@@ -1085,6 +1145,7 @@ export const TurnSubagentsNoDeps = Def.make({
       ended: false,
       error: '',
       threadId: '',
+      panel: '',
       runId: '',
       folded: null,
       open: [],
@@ -1094,20 +1155,33 @@ export const TurnSubagentsNoDeps = Def.make({
       stale: false,
     }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
-    Loaded: ($, { threadId, runId, rows, now, ended }) => settled($, { ...$.model, threadId, runId, rows, ended, now: Math.max($.model.now, now), error: '' }),
+    Loaded: ($, { threadId, runId, rows, now, ended, panel, folded }) => {
+      // The kept fold is read once, when the list mounts: a later read keeps the press the person made since.
+      const mounted = $.model.threadId === ''
+      return settled($, { ...$.model, threadId, panel, runId, rows, ended, ...(mounted ? { folded } : {}), now: Math.max($.model.now, now), error: '' })
+    },
     // A read that answered first is newer than anything recalled.
-    Recalled: ($, { threadId, runId, rows, now, ended }) => ($.model.threadId === '' ? $.evolve({ threadId, runId, rows, now, ended }) : $),
+    Recalled: ($, { threadId, runId, rows, now, ended, panel, folded }) =>
+      $.model.threadId === '' ? $.evolve({ threadId, panel, runId, rows, now, ended, folded }) : $,
     Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),
     Ticked: ($, { now }) => $.evolve({ now }),
-    Toggled: $ => $.evolve({ folded: !foldedOf($.model) }),
+    // The person's fold is kept, not just drawn: the list is mounted again at every turn's end and at each new run.
+    Toggled: $ => {
+      const folded = !foldedOf($.model)
+      keepFold($.model, folded)
+      return $.evolve({ folded })
+    },
     // A row the person opened keeps its list open: the list never folds away under a row being read.
-    RowToggled: ($, { id }) =>
-      $.evolve({
+    RowToggled: ($, { id }) => {
+      const folded = $.model.folded ?? false
+      keepFold($.model, folded)
+      return $.evolve({
         open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id],
-        folded: $.model.folded ?? false,
-      }),
+        folded,
+      })
+    },
     PressedStop: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined || $.model.stopping.includes(id)) return $
@@ -1169,6 +1243,7 @@ export const TurnSubagentsNoDeps = Def.make({
     return h.div
       .class(styles.card)
       .attr('data-turn-subagents', String(model.rows.length))
+      .attr('data-turn-subagents-where', model.ended ? 'footer' : 'live')
       .attr('data-turn-subagents-run', model.runId === '' ? undefined : model.runId)
       .children(
         model.rows.length !== 0 &&

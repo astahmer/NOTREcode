@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, FileSystem, Ref, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { programPaths } from '@notrecode/host/programs'
 import { HostOwners, type ProcessOwner, type RecordedHarness, type SupervisedProcess } from './attribute.ts'
 import type { HostMetrics, HostProcess, HostSample } from './contracts.ts'
 import { HostParse, type PsRow, type Traffic } from './parse.ts'
@@ -143,12 +144,15 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
     const linux = options.platform === 'linux'
     const [psText, dfText, machineText, memoryText, loadText, netText, nameText] = yield* Effect.all(
       [
-        attempt(failures, run(probes, 'processes', 'ps', psArgs)),
-        attempt(failures, run(probes, 'disk', 'df', ['-P', '-k', options.diskPath])),
-        attempt(failures, linux ? read('cpu', '/proc/stat') : run(probes, 'cpu', 'sysctl', ['-n', 'hw.ncpu', 'hw.memsize', 'kern.hostname', 'vm.loadavg'])),
-        attempt(failures, linux ? read('memory', '/proc/meminfo') : run(probes, 'memory', 'vm_stat', [])),
+        attempt(failures, run(probes, 'processes', programPaths.ps, psArgs)),
+        attempt(failures, run(probes, 'disk', programPaths.df, ['-P', '-k', options.diskPath])),
+        attempt(
+          failures,
+          linux ? read('cpu', '/proc/stat') : run(probes, 'cpu', programPaths.sysctl, ['-n', 'hw.ncpu', 'hw.memsize', 'kern.hostname', 'vm.loadavg']),
+        ),
+        attempt(failures, linux ? read('memory', '/proc/meminfo') : run(probes, 'memory', programPaths.vmStat, [])),
         linux ? attempt(failures, read('load', '/proc/loadavg')) : Effect.succeed(undefined),
-        attempt(failures, linux ? read('network', '/proc/net/dev') : run(probes, 'network', 'netstat', ['-ibn'])),
+        attempt(failures, linux ? read('network', '/proc/net/dev') : run(probes, 'network', programPaths.netstat.darwin, ['-ibn'])),
         linux ? attempt(failures, read('name', '/proc/sys/kernel/hostname')) : Effect.succeed(undefined),
       ],
       { concurrency: 'unbounded' },
@@ -251,7 +255,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
   const processes = lock.withPermits(1)(
     Effect.gen(function* () {
       const probes = new Set<number>()
-      const psText = yield* attempt([], run(probes, 'processes', 'ps', psArgs))
+      const psText = yield* attempt([], run(probes, 'processes', programPaths.ps, psArgs))
       const read = yield* processesOf({ psText, probes })
 
       return { at: read.at, rows: read.rows, owners: read.owners } satisfies ProcessReading

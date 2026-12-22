@@ -53,6 +53,12 @@ const HostReading = Schema.Struct({
   load: Schema.NullOr(Schema.Struct({ one: Schema.Number })),
   memory: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, usedBytes: Schema.Number })),
   disk: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, availableBytes: Schema.Number })),
+  /**
+   * The probes that did not answer for this reading, each with the reason and the one step that would fix it. Kept so a
+   * meter with no number says why instead of nothing: a worker whose PATH cannot find `sysctl` reads as no memory and no
+   * load, which is a fault on that machine and not a silence.
+   */
+  unavailable: Schema.optionalKey(Schema.Array(Schema.Struct({ probe: Schema.String, reason: Schema.String, hint: Schema.String }))),
 })
 type HostReading = typeof HostReading.Type
 const decodeReading = Schema.decodeUnknownOption(HostReading)
@@ -392,8 +398,26 @@ const meterColumns = [
   { kind: 'slots', label: 'Slots' },
 ] as const
 
+/**
+ * The probes behind each meter. A reading is a sum of them — macOS has no memory total without `sysctl` and no used
+ * bytes without `vm_stat`, Linux reads both from `/proc` — so a dash names the first of its own probes that failed.
+ */
+const meterProbes = {
+  cpu: ['cpu', 'processes'],
+  memory: ['memory', 'cpu'],
+  load: ['load', 'cpu'],
+  disk: ['disk'],
+  slots: [],
+} as const
+
+/** Why a meter has no number, in the machine's words and with its way out; null when every probe behind it answered. */
+const reasonFor = (reading: HostReading | null, kind: keyof typeof meterProbes): string | null => {
+  const failed = (reading?.unavailable ?? []).find(entry => meterProbes[kind].some(probe => probe === entry.probe))
+  return failed === undefined ? null : `${failed.reason} ${failed.hint}`
+}
+
 const metersOf = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null) => {
-  if (reading === null) return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: null }))
+  if (reading === null) return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: null, reason: null }))
   const measures = {
     cpu: reading.cpuPercent === null ? null : { value: reading.cpuPercent, max: 100, text: percent(reading.cpuPercent) },
     memory:
@@ -418,7 +442,12 @@ const metersOf = (reading: HostReading | null, slots: { readonly outstanding: nu
         ? null
         : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
   }
-  return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
+  return meterColumns.map(column => ({
+    kind: column.kind,
+    label: column.label,
+    measure: measures[column.kind],
+    reason: measures[column.kind] === null ? reasonFor(reading, column.kind) : null,
+  }))
 }
 
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
@@ -903,7 +932,17 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
         )
 
-    const meters = (owner: string, reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
+    /**
+     * `unread` is why the worker's own probe measured nothing, when it said: a host whose reading never arrived still
+     * gets dashes, and a dash that says what to fix on that machine beats one that ends the conversation.
+     */
+    const meters = (
+      owner: string,
+      reading: HostReading | null,
+      slots: { readonly outstanding: number; readonly slots: number } | null,
+      stale = false,
+      unread: { readonly reason: string; readonly hint: string } | null = null,
+    ) =>
       h.div
         .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
         .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
@@ -912,7 +951,16 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
             const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
             const measure = entry.measure
-            if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            const reason = entry.reason ?? (unread === null ? null : `${unread.reason} ${unread.hint}`)
+            if (measure === null)
+              return cell.children(
+                label,
+                h.span
+                  .attr('data-fleet-meter-value', '')
+                  .attr('title', reason ?? undefined)
+                  .class(styles.meterValue)
+                  .children('—'),
+              )
             return cell.children(
               label,
               h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(measure.text),
@@ -1030,6 +1078,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 kept === undefined ? null : kept.reading,
                 kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots },
                 stale,
+                kept === undefined ? (host.unavailable ?? null) : null,
               ),
             ),
           // A host that never joined has nothing to stop yet: holding it before its first join stays in the opened row.

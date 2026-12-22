@@ -2,6 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -50,7 +51,7 @@ const After = Schema.Literals(['30m', '2h', '1d'])
 
 export const ThreadRemindersMessage = UiSchema.TaggedEnum({
   /** The slot's thread, read from the island's params once it mounts. */
-  Started: { threadId: Schema.String },
+  Started: { threadId: Schema.String, panel: Schema.String, open: Schema.Boolean },
   Loaded: { reminders: Schema.Array(Reminder) },
   Failed: { message: Schema.String },
   Cancelled: { id: Schema.String },
@@ -63,6 +64,8 @@ type ThreadRemindersMessage = typeof ThreadRemindersMessage.Type
 
 const Model = Schema.Struct({
   threadId: Schema.String,
+  /** The tab this row sits in: its fold is kept per panel and thread, so two panels of one thread fold apart. */
+  panel: Schema.String,
   reminders: Schema.Array(Reminder),
   error: Schema.String,
   picking: Schema.Boolean,
@@ -100,9 +103,12 @@ export class StartThreadReminders extends Command.Service<StartThreadReminders>(
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
 
-      return () => Effect.succeed(ThreadRemindersMessage.Started({ threadId }))
+      return () =>
+        Effect.succeed(ThreadRemindersMessage.Started({ threadId, panel, open: BandFolds.kept({ panel, thread: threadId, band: 'automations' }) ?? false }))
     }),
   )
 }
@@ -173,15 +179,23 @@ const picks = [
 const Def = Html.component({ name: 'ThreadReminders', model: Model, message: ThreadRemindersMessage, events: IslandEvents })
 
 export const ThreadRemindersNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
+  init: $ => $.set({ threadId: '', panel: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
   update: {
-    Started: ($, { threadId }) => (threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId }).run(LoadReminders.make({ threadId }))),
+    Started: ($, { threadId, panel, open }) => {
+      const started = $.evolve({ threadId, panel, open })
+      return threadId === '' ? started : started.run(LoadReminders.make({ threadId }))
+    },
     Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id, now: true })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
-    ToggledOpen: $ => $.evolve({ open: !$.model.open }),
+    // The person's fold is kept, not just drawn: the row is mounted again after every turn (owner 2026-12-22).
+    ToggledOpen: $ => {
+      const open = !$.model.open
+      BandFolds.keep({ panel: $.model.panel, thread: $.model.threadId, band: 'automations' }, open)
+      return $.evolve({ open })
+    },
     PickedRemind: ($, { after }) =>
       $.model.threadId === '' ? $.evolve({ picking: false }) : $.evolve({ picking: false }).run(SetReminder.make({ threadId: $.model.threadId, after })),
   },

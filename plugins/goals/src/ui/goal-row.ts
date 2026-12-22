@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
@@ -55,8 +56,8 @@ const rowOf = (goal: Goal): GoalRowFields => ({
 })
 
 export const GoalRowMessage = UiSchema.TaggedEnum({
-  /** The slot's thread, read from the island's params once it mounts. */
-  Started: { threadId: Schema.String },
+  /** The slot's thread and tab, read from the island's params once it mounts, with the fold the person left it in. */
+  Started: { threadId: Schema.String, panel: Schema.String, open: Schema.Boolean },
   Watched: { goal: Schema.NullOr(GoalRowFields) },
   /** The fold: open reads the goal's history for its last progress. */
   Folded: {},
@@ -84,9 +85,11 @@ const answered = (goal: Goal) => GoalRowMessage.Answered({ goal: rowOf(goal) })
 export class StartGoalRow extends Command.Service<StartGoalRow>()('goal-row/Start', { args: {}, success: GoalRowMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
 
-      return () => Effect.succeed(GoalRowMessage.Started({ threadId }))
+      return () => Effect.succeed(GoalRowMessage.Started({ threadId, panel, open: BandFolds.kept({ panel, thread: threadId, band: 'goal' }) ?? false }))
     }),
   )
 }
@@ -267,6 +270,8 @@ const verdictDots = { met: statusDot.success, unmet: statusDot.warning, unknown:
 
 const Model = Schema.Struct({
   threadId: Schema.String,
+  /** The tab this row sits in: its fold is kept per panel and thread, so two panels of one thread fold apart. */
+  panel: Schema.String,
   goal: Schema.NullOr(GoalRowFields),
   busy: Schema.Boolean,
   error: Schema.String,
@@ -284,18 +289,23 @@ const Def = Html.component({ name: 'GoalRow', model: Model, message: GoalRowMess
 
 export const GoalRowNoDeps = Def.make({
   init: $ =>
-    $.set({ threadId: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(StartGoalRow.make()),
+    $.set({ threadId: '', panel: '', goal: null, busy: false, error: '', draft: null, open: false, whole: false, last: null, evidence: null }).run(
+      StartGoalRow.make(),
+    ),
   subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('goal', model.threadId, watchGoal)],
   update: {
-    Started: ($, { threadId }) => $.evolve({ threadId }),
+    Started: ($, { threadId, panel, open }) => $.evolve({ threadId, panel, open }),
     Watched: ($, { goal }) => {
       const next = $.evolve({ goal, busy: false })
       return goal === null || !$.model.open ? next : next.run(ReadGoalHistory.make({ id: goal.id }))
     },
     Folded: $ => {
       const goal = $.model.goal
-      if ($.model.open || goal === null) return $.evolve({ open: false })
-      return $.evolve({ open: true }).run(ReadGoalHistory.make({ id: goal.id }))
+      const open = !$.model.open && goal !== null
+      // The person's fold is kept, not just drawn: the row is mounted again after every turn (owner 2026-12-22).
+      BandFolds.keep({ panel: $.model.panel, thread: $.model.threadId, band: 'goal' }, open)
+      if (goal === null) return $.evolve({ open: false })
+      return open ? $.evolve({ open: true }).run(ReadGoalHistory.make({ id: goal.id })) : $.evolve({ open: false })
     },
     ToggledWhole: $ => $.evolve({ whole: !$.model.whole }),
     ReadHistory: ($, { last, evidence }) => $.evolve({ last, evidence }),

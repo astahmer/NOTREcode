@@ -21,7 +21,7 @@ const started = (threadId: string) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadWorkBannerNoDeps, {})
 
-    s.expectHas(StartThreadWork.make()).resolve(StartThreadWork, ThreadWorkBannerMessage.Started({ threadId }))
+    s.expectHas(StartThreadWork.make()).resolve(StartThreadWork, ThreadWorkBannerMessage.Started({ threadId, panel: 'p1', open: false }))
     s.expectHas(LoadThreadWork.make({ threadId }))
     return s
   })

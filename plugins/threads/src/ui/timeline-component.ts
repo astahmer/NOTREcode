@@ -2528,7 +2528,7 @@ export const Timeline = TimelineDef.make({
           const live = slotItems(h, {
             slot: 'timeline.turn.live',
             // `turn: running` tells an item it draws under a turn still at work, not under one that ended.
-            params: { threadId: facts.threadId, runId: item.runId, turn: 'running', since: String(item.since) },
+            params: { threadId: facts.threadId, panel: h.props.panel, runId: item.runId, turn: 'running', since: String(item.since) },
             key: liveKey,
             onEmit: openedPanel,
           })
@@ -2631,7 +2631,7 @@ export const Timeline = TimelineDef.make({
         TurnEnd: item => {
           const footer = slotItems(h, {
             slot: 'timeline.turn.footer',
-            params: { threadId: facts.threadId, runId: item.runId, latest: String(item.latest) },
+            params: { threadId: facts.threadId, panel: h.props.panel, runId: item.runId, latest: String(item.latest) },
             key: `footer:${item.runId}`,
             onEmit: openedPanel,
           })

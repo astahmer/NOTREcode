@@ -30,7 +30,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/ui-scenes": "workspace:*"
+    "@notrecode/ui-scenes": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "goals",

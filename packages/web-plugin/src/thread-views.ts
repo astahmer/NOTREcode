@@ -49,6 +49,8 @@ interface QueueAdd<M> {
   readonly key: string
   readonly props: {
     readonly threadId: string
+    /** The tab the card sits in: its fold is kept per panel and thread (`band-folds.ts`). */
+    readonly panel: string
     /** Changes whenever the queue or the turn did, so the row reads again. */
     readonly version: string
     readonly busy: boolean

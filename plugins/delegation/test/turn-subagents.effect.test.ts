@@ -1,8 +1,10 @@
+// @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
@@ -77,14 +79,14 @@ const cli: TurnChild = {
 const row = (id: string) => Locator.attr('data-turn-subagent', id)
 const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr('data-part', value))
 
-const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
+const loaded = (rows: ReadonlyArray<TurnChild>, ended = false, folded: boolean | null = null, runId = 'turn-1') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
 
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,
-      TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows, now: 66_000, ended }),
+      TurnSubagentsMessage.Loaded({ threadId: 'parent', panel: 'p1', folded, runId, rows, now: 66_000, ended }),
     )
     return s
   })
@@ -255,6 +257,32 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Parent review 2026-12-22: every finished turn draws its own list, so one press folded them all at once and the
+  // heights jumped when they mounted again.
+  it.effect("two finished turns fold apart, and a live list's fold carries into its footer and into the next run", () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      const place = (turn?: string) => ({ panel: 'p1', thread: 'parent', band: 'subagents', ...(turn === undefined ? {} : { turn }) })
+      const head = Locator.attr('data-part', 'summary')
+      // A failed row keeps a list open by default: a fold here is only ever the person's press.
+      const live = yield* loaded([crashed], false, BandFolds.kept(place()))
+      live.expect(head).toHaveAttribute('aria-expanded', 'true')
+      live.click(head)
+      live.expect(head).toHaveAttribute('aria-expanded', 'false')
+      assert.isTrue(BandFolds.kept(place()), 'the live list keeps the thread fold')
+      assert.isTrue(BandFolds.kept(place('turn-1')), "and the fold its own turn's footer mounts with")
+      // The turn ends: its footer draws the fold the live list was left in.
+      const footer = yield* loaded([crashed], true, BandFolds.kept(place('turn-1')))
+      footer.expect(head).toHaveAttribute('aria-expanded', 'false')
+      // Another finished turn draws its own list, still open.
+      const other = yield* loaded([crashed], true, BandFolds.kept(place('turn-2')), 'turn-2')
+      other.expect(head).toHaveAttribute('aria-expanded', 'true')
+      // A new run opens the way the person left the last one.
+      const next = yield* loaded([crashed], false, BandFolds.kept(place()), 'turn-3')
+      next.expect(head).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
   it.effect('a row opens in place to its whole task and closing message; a failed one keeps its verdict, its raw error below', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, crashed, cli])
@@ -320,6 +348,8 @@ describe('the subagents under a turn', () => {
         'poll',
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
+          panel: 'p1',
+          folded: null,
           runId: 'turn-1',
           rows: [
             {
@@ -394,6 +424,8 @@ describe('the subagents under a turn', () => {
         LoadTurnSubagents,
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
+          panel: 'p1',
+          folded: null,
           runId: 'turn-1',
           rows: [{ ...working, state: 'failed', finishedAt: 67_000 }, delegated, cli],
           now: 67_000,
@@ -415,10 +447,13 @@ describe('the subagents under a turn', () => {
       s.subscription('poll', TurnSubagentsMessage.Refresh())
       assert.strictEqual(s.pending.length, 1, 'one read out, the asks meanwhile wait for it')
       assert.deepStrictEqual([...s.interrupted], [])
-      s.resolve(LoadTurnSubagents, TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false }))
+      s.resolve(
+        LoadTurnSubagents,
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', panel: 'p1', folded: null, runId: 'turn-1', rows: [delegated, cli], now: 67_000, ended: false }),
+      )
       s.expectHas(LoadTurnSubagents.make()).resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'parent', runId: 'turn-1', rows: [delegated], now: 68_000, ended: true }),
+        TurnSubagentsMessage.Loaded({ threadId: 'parent', panel: 'p1', folded: null, runId: 'turn-1', rows: [delegated], now: 68_000, ended: true }),
       )
       assert.strictEqual(s.pending.length, 0)
       assert.deepStrictEqual([...s.subscriptions], [])
@@ -459,6 +494,8 @@ describe('the subagents under a turn', () => {
         LoadTurnSubagents,
         TurnSubagentsMessage.Loaded({
           threadId: 'parent',
+          panel: 'p1',
+          folded: null,
           runId: 'turn-1',
           rows: [delegated, { ...crashed, state: 'running', result: null, detail: null, finishedAt: null }, cancelled],
           now: 67_000,

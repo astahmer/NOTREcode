@@ -129,6 +129,14 @@ export const workerDrainedCloseCode = 4001
 export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
 export type CachedRun = typeof CachedRun.Type
 
+/**
+ * Why a worker's own probe measured nothing, in its user's words: the reason, and the one step that would make it answer.
+ * Carried beside the reading so `fleet.workers` and the hosts panel can say it where they would otherwise show a dash.
+ * Absent when there is a reading, and on a worker from before this frame.
+ */
+export const UnreadMachine = Schema.Struct({ reason: Schema.String, hint: Schema.String })
+export type UnreadMachine = typeof UnreadMachine.Type
+
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Hello', {
@@ -146,9 +154,11 @@ export const WorkerMessage = Schema.Union([
      * platform it cannot measure: such a worker is admitted, and `fleet.workers` shows a dash for what nobody measured.
      */
     reading: Schema.optionalKey(HostReading),
+    /** Why it measured nothing, when its own probe said: what the dash stands for. */
+    unavailable: Schema.optionalKey(UnreadMachine),
   }),
   /** A heartbeat carries the latest reading, so the floor follows the disk without a probe per beat. */
-  Schema.TaggedStruct('Heartbeat', { reading: Schema.optionalKey(HostReading) }),
+  Schema.TaggedStruct('Heartbeat', { reading: Schema.optionalKey(HostReading), unavailable: Schema.optionalKey(UnreadMachine) }),
   /**
    * What one periodic cache pass removed and what is left: the blob hashes it deleted, so the coordinator forgets them,
    * and the snapshot directories still on disk, capped at the newest 200. Unsolicited: nothing answers it. This

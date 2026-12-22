@@ -24,7 +24,7 @@ import {
   WorkerMessageJson,
   workerDrainedCloseCode,
 } from './protocol.ts'
-import { HostReadings, type HostReading } from './host-reading.ts'
+import { type HostReadingAttempt, HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
@@ -151,8 +151,8 @@ export interface WorkerOptions {
   /** The sleep inhibitor this daemon holds through. Default: this machine's own tool. */
   readonly inhibitor?: SleepInhibitorShape | undefined
   /**
-   * What this worker reports about its machine (free disk and memory). Default: `HostReadings.live(homeDirectory)`, read
-   * at the join and every `probeEveryMs`. A test hands in a fixed reading, so placement is decided, never measured.
+   * What this worker reports about its machine (free disk and memory). Default: `HostReadings.liveAttempt(homeDirectory)`,
+   * read at the join and every `probeEveryMs`. A test hands in a fixed reading, so placement is decided, never measured.
    */
   readonly probe?: Effect.Effect<Option.Option<HostReading>> | undefined
   /** How often the reading is sampled again. Default 30 s: a `df` per second would cost more than the floor is worth. */
@@ -272,15 +272,24 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   /**
    * The latest reading of this machine: sampled before the join, so the coordinator can refuse work from the first
    * frame, then every `probeEveryMs` and carried on each heartbeat. A probe that answers nothing leaves `None`, which
-   * the coordinator admits: refusing a machine it cannot measure would take the fleet down with the measurement.
+   * the coordinator admits: refusing a machine it cannot measure would take the fleet down with the measurement. Its
+   * reason travels beside it, so the table that shows a dash can say what to fix on this machine.
    */
-  const reading = yield* Ref.make(Option.none<HostReading>())
-  const sample = (options.probe ?? HostReadings.live(options.homeDirectory)).pipe(
+  const reading = yield* Ref.make<HostReadingAttempt>({ reading: Option.none<HostReading>(), unavailable: null })
+  // A probe a test hands in decides the reading alone and says nothing about why one is missing; the live one says both.
+  const attempt =
+    options.probe === undefined
+      ? HostReadings.liveAttempt(options.homeDirectory)
+      : Effect.map(options.probe, next => ({ reading: next, unavailable: null }) satisfies HostReadingAttempt)
+  const sample = attempt.pipe(
     Effect.flatMap(next => Ref.set(reading, next)),
     Effect.withSpan('fleet worker host reading'),
   )
   yield* sample
-  const reported = Effect.map(Ref.get(reading), Option.getOrUndefined)
+  const reported = Effect.map(Ref.get(reading), state => ({
+    reading: Option.getOrUndefined(state.reading),
+    unavailable: state.unavailable,
+  }))
   const joined = yield* reported
   /**
    * This session's sealing key: made here, kept only in this process's memory, and gone with the session. A run's
@@ -311,7 +320,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     },
     cachedBlobs: [...cached],
     wireVersions: [...fleetWireVersions],
-    ...(joined === undefined ? undefined : { reading: joined }),
+    ...(joined.reading === undefined ? undefined : { reading: joined.reading }),
+    ...(joined.unavailable === null ? undefined : { unavailable: joined.unavailable }),
   })
   const welcome = yield* Effect.raceFirst(
     Queue.take(inbox),
@@ -367,10 +377,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   }
   if (options.onJoined !== undefined) yield* options.onJoined
   yield* Effect.forkScoped(
-    Effect.flatMap(reported, current => send({ _tag: 'Heartbeat', ...(current === undefined ? undefined : { reading: current }) })).pipe(
-      Effect.ignore,
-      Effect.repeat(Schedule.spaced(welcome.heartbeatMs)),
-    ),
+    Effect.flatMap(reported, current =>
+      send({
+        _tag: 'Heartbeat',
+        ...(current.reading === undefined ? undefined : { reading: current.reading }),
+        ...(current.unavailable === null ? undefined : { unavailable: current.unavailable }),
+      }),
+    ).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(welcome.heartbeatMs))),
   )
   // The reading is re-sampled on its own slower clock: a `df` on every heartbeat is a probe per second for one number.
   yield* Effect.forkScoped(sample.pipe(Effect.ignore, Effect.repeat(Schedule.spaced(options.probeEveryMs ?? 30_000))))

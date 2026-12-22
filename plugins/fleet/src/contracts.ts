@@ -189,6 +189,12 @@ export const WorkerSummary = Schema.Struct({
   freeDiskBytes: Schema.NullOr(Schema.Number),
   /** Free memory the worker could hand out, as it last reported; null for the same reasons as `freeDiskBytes`. */
   freeMemoryBytes: Schema.NullOr(Schema.Number),
+  /**
+   * Why the worker measured nothing, when its own probe said: the reason and the one step that would fix it, so a table
+   * showing a dash can say what it stands for instead of leaving a dead end. Absent when there is a reading, or when the
+   * worker is older than this field.
+   */
+  unavailable: Schema.optionalKey(Schema.Struct({ reason: Schema.String, hint: Schema.String })),
 })
 export type WorkerSummary = typeof WorkerSummary.Type
 
@@ -244,6 +250,8 @@ export const FleetHost = Schema.Struct({
   threads: Schema.Array(Schema.String),
   freeDiskBytes: Schema.NullOr(Schema.Number),
   freeMemoryBytes: Schema.NullOr(Schema.Number),
+  /** Why this host measured nothing, when its own probe said: the words its dash in the hosts panel carries. */
+  unavailable: Schema.optionalKey(Schema.Struct({ reason: Schema.String, hint: Schema.String })),
   weight: HostWeight,
   paused: Schema.Boolean,
   /** When a pause ends on its own; null while it holds until resumed, or when not paused. */

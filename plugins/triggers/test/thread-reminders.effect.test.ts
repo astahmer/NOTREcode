@@ -28,7 +28,7 @@ const started = (threadId: string) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadRemindersNoDeps, {})
 
-    s.expectHas(StartThreadReminders.make()).resolve(StartThreadReminders, ThreadRemindersMessage.Started({ threadId }))
+    s.expectHas(StartThreadReminders.make()).resolve(StartThreadReminders, ThreadRemindersMessage.Started({ threadId, panel: 'p1', open: false }))
     s.expectHas(LoadReminders.make({ threadId }))
     return s
   })

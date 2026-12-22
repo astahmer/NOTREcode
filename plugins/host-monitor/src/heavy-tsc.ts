@@ -1,5 +1,6 @@
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Duration, Effect, Stream } from 'effect'
+import { programPaths } from '@notrecode/host/programs'
 
 /**
  * Names whoever starts a `tsc` that grows past a few gigabytes: a whole-repository check on this machine reaches 18 GB
@@ -60,7 +61,9 @@ export const HeavyTsc = { parseCommRows, heavyTscChains }
 const readComms = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('ps', psArgs, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }))
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(programPaths.ps, psArgs, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', forceKillAfter: '1 second' }),
+      )
       return yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString)
     }),
   )

@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { programPaths } from '@notrecode/host/programs'
 import { runProbe } from './host-reading.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -147,8 +148,8 @@ export interface DarwinProbeSource {
   readonly readVolume: (path: string) => Effect.Effect<DarwinVolumeReading, DarwinProbeFailure>
 }
 
-const unmeasurableHint =
-  'Check that `sysctl`, `vm_stat` and `df` answer in a terminal on this machine: while they do not, this machine reports no reading and takes no new work.'
+/** The paths, not the bare names: a machine whose PATH misses `/usr/sbin` is exactly the one that needs them spelled out. */
+const unmeasurableHint = `Check that \`${programPaths.sysctl}\`, \`${programPaths.vmStat}\` and \`${programPaths.df}\` answer in a terminal on this machine: while they do not, this machine reports no reading and takes no new work.`
 
 const unknownSample = (sampledAtMs: number, scratchPath: string, failure: DarwinProbeFailure): HostPressureSample => ({
   state: 'unknown',
@@ -356,9 +357,9 @@ export class DarwinProbes {
         Effect.gen(function* () {
           const [levelText, installedText, vmStatText] = yield* Effect.all(
             [
-              runProbe(spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], unmeasurableHint),
-              runProbe(spawner, 'sysctl', ['-n', 'hw.memsize'], unmeasurableHint),
-              runProbe(spawner, 'vm_stat', [], unmeasurableHint),
+              runProbe(spawner, programPaths.sysctl, ['-n', 'kern.memorystatus_vm_pressure_level'], unmeasurableHint),
+              runProbe(spawner, programPaths.sysctl, ['-n', 'hw.memsize'], unmeasurableHint),
+              runProbe(spawner, programPaths.vmStat, [], unmeasurableHint),
             ],
             { concurrency: 'unbounded' },
           )
@@ -382,7 +383,10 @@ export class DarwinProbes {
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>
         Effect.flatMap(
-          Effect.all([runProbe(spawner, 'df', ['-k', '-P', path], unmeasurableHint), runProbe(spawner, 'df', ['-i', path], unmeasurableHint)]),
+          Effect.all([
+            runProbe(spawner, programPaths.df, ['-k', '-P', path], unmeasurableHint),
+            runProbe(spawner, programPaths.df, ['-i', path], unmeasurableHint),
+          ]),
           ([blocks, inodes]) => {
             const reading = volumeOf(`${blocks}\n${inodes}`)
             return reading === undefined

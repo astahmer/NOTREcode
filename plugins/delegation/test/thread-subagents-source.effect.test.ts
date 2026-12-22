@@ -89,14 +89,14 @@ describe('the page’s one source of a thread’s subagents', () => {
   it.effect('the composer banner mounted for a new turn draws the thread’s running subagents at once', () =>
     Effect.gen(function* () {
       yield* ThreadSubagentsSource.publish('banner', answerOf([...fiveRunning, settled]))
-      const recalled = RecallTurnSubagents.recall({ threadId: 'banner', runId: 'turn-new', ended: false, banner: true, now: 2_000 })
+      const recalled = RecallTurnSubagents.recall({ threadId: 'banner', panel: 'p1', folded: null, runId: 'turn-new', ended: false, banner: true, now: 2_000 })
 
       const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
       s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, recalled)
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()
       s.expectHas(LoadTurnSubagents.make()).resolve(
         LoadTurnSubagents,
-        TurnSubagentsMessage.Loaded({ threadId: 'banner', runId: 'turn-new', rows: fiveRunning, now: 2_000, ended: false }),
+        TurnSubagentsMessage.Loaded({ threadId: 'banner', panel: 'p1', folded: null, runId: 'turn-new', rows: fiveRunning, now: 2_000, ended: false }),
       )
       s.expect(Locator.attr('data-turn-subagents', '5')).toExist()
     }),

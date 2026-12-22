@@ -194,6 +194,8 @@ const summaryOf = (worker: WorkerInfo) => {
     // What the worker last reported, or null when it reported nothing: a dash in the table, never a zero it did not say.
     freeDiskBytes: worker.reading?.freeDiskBytes ?? null,
     freeMemoryBytes: worker.reading?.freeMemoryBytes ?? null,
+    // And why, when the machine said: a dash that explains itself beats one that says nothing.
+    ...(worker.unavailable === undefined ? undefined : { unavailable: worker.unavailable }),
   }
   // Only the keys, each once: a worker that never sent them says nothing, which is not the same as holding none.
   const repositories = worker.capabilities.repositories
@@ -230,6 +232,7 @@ const hostOf = (
     threads: worker?.threads ?? [],
     freeDiskBytes: worker?.reading?.freeDiskBytes ?? null,
     freeMemoryBytes: worker?.reading?.freeMemoryBytes ?? null,
+    ...(worker?.unavailable === undefined ? undefined : { unavailable: worker.unavailable }),
     weight: record.weight,
     paused,
     pausedUntil: paused ? pausedUntil : null,

@@ -6,6 +6,7 @@ import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
@@ -29,6 +30,8 @@ import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-
  */
 const QueueProps = Schema.Struct({
   threadId: Schema.String,
+  /** The tab this card sits in: its fold is kept per panel and thread, so two panels of one thread fold apart. */
+  panel: Schema.String,
   version: Schema.String,
   busy: Schema.Boolean,
   paused: Schema.NullOr(Schema.Literals(['stopped', 'failed'])),
@@ -424,7 +427,16 @@ const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: Queue
 
 /** The queue part on Effect UI: its read goes through the page's connection, provided by the panel at mount. */
 export const Queue = QueueDef.make({
-  init: $ => $.set({ messages: [], paused: false, error: '', folded: false, drag: null }),
+  // The fold is the person's, kept per panel and thread (`band-folds.ts`): the card is mounted again after every turn,
+  // and it used to open back up seconds after they folded it (owner 2026-12-22).
+  init: $ =>
+    $.set({
+      messages: [],
+      paused: false,
+      error: '',
+      folded: BandFolds.kept({ panel: $.props.panel, thread: $.props.threadId, band: 'queue' }) ?? false,
+      drag: null,
+    }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
@@ -433,7 +445,11 @@ export const Queue = QueueDef.make({
       return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
-    Toggled: $ => $.evolve({ folded: !$.model.folded }),
+    Toggled: $ => {
+      const folded = !$.model.folded
+      BandFolds.keep({ panel: $.props.panel, thread: $.props.threadId, band: 'queue' }, folded)
+      return $.evolve({ folded })
+    },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
     StartedPick: ($, { id }) => $.emit(QueueEvents.PickThread({ id })),
     Pressed: ($, { id, change }) => {

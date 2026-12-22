@@ -1,5 +1,6 @@
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { Host } from '@notrecode/host'
+import { programPaths } from '@notrecode/host/programs'
 import { processesLimits } from '@notrecode/processes/contracts'
 import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
@@ -234,10 +235,16 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         Effect.scoped(
           Effect.gen(function* () {
             const handle = yield* spawner
-              .spawn(ChildProcess.make('kill', ['-s', 'TERM', String(row.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
-              .pipe(Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })))
+              .spawn(
+                ChildProcess.make(programPaths.kill, ['-s', 'TERM', String(row.pid)], {
+                  stdin: 'ignore',
+                  stdout: 'ignore',
+                  stderr: 'ignore',
+                }),
+              )
+              .pipe(Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `/bin/kill` answers here.' })))
             const code = yield* handle.exitCode.pipe(
-              Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `kill` answers in a shell here.' })),
+              Effect.mapError(error => ({ message: `kill could not run: ${error.message}`, hint: 'Check that `/bin/kill` answers here.' })),
             )
             if (Number(code) !== 0)
               yield* Effect.fail({ message: `${row.name} (${row.pid}) could not be signalled`, hint: 'It may have ended already, or it runs as another user.' })

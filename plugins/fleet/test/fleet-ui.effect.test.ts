@@ -197,6 +197,64 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('says why a meter has no number instead of a bare dash, in the machine’s words and with a way out', () =>
+    Effect.gen(function* () {
+      // A worker whose PATH cannot find `sysctl` reports no memory total and no load average, and its probe says why.
+      const wayOut = 'Check that `/usr/sbin/sysctl` answers in a shell on this machine (it ships with macOS); until then this reading stays empty.'
+      const noSysctl = Schema.decodeUnknownSync(HostsMessage)({
+        _tag: 'Read',
+        readings: {
+          'mac-mini': {
+            host: { name: 'mac-mini', cores: 10 },
+            cpuPercent: 12,
+            load: null,
+            memory: null,
+            disk: null,
+            unavailable: [{ probe: 'cpu', reason: '/usr/sbin/sysctl could not be started', hint: wayOut }],
+          },
+        },
+        missed: [],
+        at,
+        local: null,
+      })
+      const said = `/usr/sbin/sysctl could not be started ${wayOut}`
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, noSysctl)
+        .expect(meter('mac-mini', 'memory'))
+        .toHaveText('—')
+        .expect(inHost('mac-mini', Locator.inside(Locator.attr('data-fleet-meter', 'memory'), Locator.attr('title', said))))
+        .toHaveCount(1)
+        .expect(inHost('mac-mini', Locator.inside(Locator.attr('data-fleet-meter', 'load'), Locator.attr('title', said))))
+        .toHaveCount(1)
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('says why a host that never answered has no numbers at all, in its worker’s words', () =>
+    Effect.gen(function* () {
+      // Nothing read the machine, so every cell is a dash: the reason its worker sent with no reading is all there is.
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(
+        LoadHosts,
+        HostsMessage.Seen({
+          hosts: roster.map(entry => (entry.id === 'mac-mini' ? { ...entry, unavailable: { reason: 'no reading', hint: 'Restart the worker.' } } : entry)),
+          now: at,
+        }),
+      )
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, readAt({ answered: [], missed: ['linux-tower', 'mac-mini'], at }))
+        .expect(meter('mac-mini', 'slots'))
+        .toHaveText('—')
+        .expect(inHost('mac-mini', Locator.inside(Locator.attr('data-fleet-meter', 'cpu'), Locator.attr('title', 'no reading Restart the worker.'))))
+        .toHaveCount(1)
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
   it.effect('keeps a host that stops answering on its last reading, dimmed with a stale chip, until it answers again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})

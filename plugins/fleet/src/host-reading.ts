@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { programPaths } from '@notrecode/host/programs'
 import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { ChildProcess } from 'effect/process'
@@ -28,6 +29,17 @@ export type HostReading = typeof HostReading.Type
 export interface ProbeFailure {
   readonly reason: string
   readonly hint: string
+}
+
+/**
+ * One attempt at this machine's reading: what it measured, and when it measured nothing, why. The reason is carried, not
+ * dropped, because the one place it is worth anything is the reader's table: a worker that reports no free disk or memory
+ * shows a dash, and a dash with a reason says what to fix on that machine.
+ */
+export interface HostReadingAttempt {
+  readonly reading: Option.Option<HostReading>
+  /** Why there is no reading, and the one step that would get one; null when `reading` says something. */
+  readonly unavailable: ProbeFailure | null
 }
 
 /** A probe's output is a page or two of counters: anything longer is not an answer this build understands. */
@@ -120,40 +132,50 @@ export const HostReadings = {
   parse: { memAvailable: memAvailableOf, dfAvailable: dfAvailableOf },
   /** Decodes a reading that arrived over a socket; a malformed one is no reading, never half trusted. */
   decode: (raw: Schema.Json): Option.Option<HostReading> => Schema.decodeUnknownOption(HostReading)(raw),
+  /** The reading alone, for a caller with nowhere to say why a machine measured nothing. */
+  live: (homeDirectory: string) => Effect.map(HostReadings.liveAttempt(homeDirectory), attempt => attempt.reading),
   /**
-   * One reading of this machine, from the source its platform has: Linux reads `/proc/meminfo` and `df -P -k <home>`,
-   * macOS asks `DarwinProbes`. Never fails: a machine this build cannot measure reports `None`.
+   * One attempt at this machine, from the source its platform has: Linux reads `/proc/meminfo` and `df -P -k <home>`,
+   * macOS asks `DarwinProbes`. Never fails: a machine this build cannot measure is an attempt whose `unavailable` names
+   * what to fix, so the caller that has somewhere to say it keeps it instead of turning it into a bare dash.
    */
-  live: (homeDirectory: string): Effect.Effect<Option.Option<HostReading>, never, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner> =>
+  liveAttempt: (homeDirectory: string): Effect.Effect<HostReadingAttempt, never, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner> =>
     Effect.gen(function* () {
       const host = yield* Host
       const sampledAtMs = WallClock.currentTimeMillis()
+      const unread = (unavailable: ProbeFailure): HostReadingAttempt => ({ reading: Option.none<HostReading>(), unavailable })
+      const read = (reading: HostReading): HostReadingAttempt => ({ reading: Option.some(reading), unavailable: null })
       if (host.platform === 'linux') {
         const fs = yield* FileSystem.FileSystem
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const [meminfo, df] = yield* Effect.all(
-          [Effect.option(fs.readFileString('/proc/meminfo')), Effect.option(runProbe(spawner, 'df', ['-P', '-k', homeDirectory], linuxHint))],
+          [Effect.result(fs.readFileString('/proc/meminfo')), Effect.result(runProbe(spawner, programPaths.df, ['-P', '-k', homeDirectory], linuxHint))],
           { concurrency: 'unbounded' },
         )
-        if (Option.isNone(meminfo) || Option.isNone(df)) return Option.none<HostReading>()
-        const freeMemoryBytes = memAvailableOf(meminfo.value)
-        const freeDiskBytes = dfAvailableOf(df.value)
-        if (freeMemoryBytes === undefined || freeDiskBytes === undefined) return Option.none<HostReading>()
-        return Option.some({ freeDiskBytes, freeMemoryBytes, sampledAtMs })
+        if (meminfo._tag === 'Failure') return unread({ reason: '/proc/meminfo could not be read', hint: linuxHint })
+        if (df._tag === 'Failure') return unread(df.failure)
+        const freeMemoryBytes = memAvailableOf(meminfo.success)
+        if (freeMemoryBytes === undefined) return unread({ reason: '/proc/meminfo has no `MemAvailable` line', hint: linuxHint })
+        const freeDiskBytes = dfAvailableOf(df.success)
+        if (freeDiskBytes === undefined)
+          return unread({ reason: `\`${programPaths.df} -P -k ${homeDirectory}\` reported no available blocks`, hint: linuxHint })
+
+        return read({ freeDiskBytes, freeMemoryBytes, sampledAtMs })
       }
       if (host.platform === 'darwin') {
         const probes = yield* DarwinProbes.live
-        const [memory, volume] = yield* Effect.all([Effect.option(probes.readMemory()), Effect.option(probes.readVolume(homeDirectory))], {
+        const [memory, volume] = yield* Effect.all([Effect.result(probes.readMemory()), Effect.result(probes.readVolume(homeDirectory))], {
           concurrency: 'unbounded',
         })
-        if (Option.isNone(memory) || Option.isNone(volume)) return Option.none<HostReading>()
-        return Option.some({
-          freeDiskBytes: volume.value.freeBytes,
-          freeMemoryBytes: memory.value.availableBytes,
-          sampledAtMs,
-        })
+        if (memory._tag === 'Failure') return unread(memory.failure)
+        if (volume._tag === 'Failure') return unread(volume.failure)
+
+        return read({ freeDiskBytes: volume.success.freeBytes, freeMemoryBytes: memory.success.availableBytes, sampledAtMs })
       }
 
-      return Option.none<HostReading>()
+      return unread({
+        reason: `this build has no probe for ${host.platform}, so it cannot measure this machine`,
+        hint: 'Run this worker on macOS or Linux: elsewhere it is admitted unmeasured, which is why its table shows a dash instead of numbers.',
+      })
     }).pipe(Effect.withSpan('fleet host reading')),
 } as const

@@ -10,6 +10,7 @@
     "./compile-cache": "./src/compile-cache.ts",
     "./host": "./src/host.ts",
     "./process-name": "./src/process-name.ts",
+    "./programs": "./src/programs.ts",
     "./web-build-commit": "./src/web-build-commit.ts"
   },
   "dependencies": {

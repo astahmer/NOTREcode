@@ -3,6 +3,7 @@ import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -30,14 +31,15 @@ const Row = Schema.Struct({
 })
 
 export const ThreadWorkBannerMessage = UiSchema.TaggedEnum({
-  Started: { threadId: Schema.String },
+  Started: { threadId: Schema.String, panel: Schema.String, open: Schema.Boolean },
   Loaded: { rows: Schema.Array(Row) },
   Failed: { message: Schema.String },
   ToggledOpen: {},
   Opened: { key: Schema.String },
   Declined: { project: Schema.String, id: Schema.String },
 })
-const Model = Schema.Struct({ threadId: Schema.String, rows: Schema.Array(Row), error: Schema.String, open: Schema.Boolean })
+/** `panel`: the tab this banner sits in, so the fold the person leaves is kept per panel and thread (`band-folds.ts`). */
+const Model = Schema.Struct({ threadId: Schema.String, panel: Schema.String, rows: Schema.Array(Row), error: Schema.String, open: Schema.Boolean })
 
 const finished = new Set(['landed', 'closed'])
 
@@ -47,9 +49,12 @@ export class StartThreadWork extends Command.Service<StartThreadWork>()('thread-
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
 
-      return () => Effect.succeed(ThreadWorkBannerMessage.Started({ threadId }))
+      return () =>
+        Effect.succeed(ThreadWorkBannerMessage.Started({ threadId, panel, open: BandFolds.kept({ panel, thread: threadId, band: 'workstream' }) ?? false }))
     }),
   )
 }
@@ -132,12 +137,20 @@ const styles = {
 const Def = Html.component({ name: 'ThreadWorkBanner', model: Model, message: ThreadWorkBannerMessage, events: IslandEvents })
 
 export const ThreadWorkBannerNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', rows: [], error: '', open: false }).run(StartThreadWork.make()),
+  init: $ => $.set({ threadId: '', panel: '', rows: [], error: '', open: false }).run(StartThreadWork.make()),
   update: {
-    Started: ($, { threadId }) => (threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId }).run(LoadThreadWork.make({ threadId }))),
+    Started: ($, { threadId, panel, open }) => {
+      const started = $.evolve({ threadId, panel, open })
+      return threadId === '' ? started : started.run(LoadThreadWork.make({ threadId }))
+    },
     Loaded: ($, { rows }) => $.evolve({ rows, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
-    ToggledOpen: $ => $.evolve({ open: !$.model.open }),
+    // The person's fold is kept, not just drawn: the banner is mounted again after every turn (owner 2026-12-22).
+    ToggledOpen: $ => {
+      const open = !$.model.open
+      BandFolds.keep({ panel: $.model.panel, thread: $.model.threadId, band: 'workstream' }, open)
+      return $.evolve({ open })
+    },
     Opened: ($, { key }) => $.emit(IslandEvents.OpenPanel({ kind: 'workstream.work', params: { thread: $.model.threadId, item: key } })),
     Declined: ($, { project, id }) => $.run(DeclineAsk.make({ threadId: $.model.threadId, project, id })),
   },

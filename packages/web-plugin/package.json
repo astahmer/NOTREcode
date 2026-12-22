@@ -40,6 +40,7 @@
     "./plugin-needs": "./src/plugin-needs.ts",
     "./chunk-load": "./src/chunk-load.ts",
     "./reload-save": "./src/reload-save.ts",
+    "./band-folds": "./src/band-folds.ts",
     "./dialog": "./src/dialog.ts",
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",

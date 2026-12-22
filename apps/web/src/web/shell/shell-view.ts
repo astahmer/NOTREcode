@@ -453,12 +453,14 @@ export const makeShellView = (options: ShellViewOptions) => {
           // `agent`: the agent profile (role) the thread runs, apart from its model route (`roleOf`; `''` lets an item read
           // the thread's own), so an item names who answers next. `reader`: who sits in the composer's place, so a
           // plugin's item can stand in for the reader's line (`readerOf`). The Working line's items also read the turn they
-          // count from `runId`, which `threadRegionExtra` hands only that region.
+          // count from `runId`, which `threadRegionExtra` hands only that region. `panel` is this tab: a band above the
+          // composer keeps its fold per panel, so two panels of one thread fold apart (`band-folds.ts`).
           input:
             threadId === ''
-              ? { threadId, agent: ThreadViewPart.roleOf(threadView), ...seat }
+              ? { threadId, panel, agent: ThreadViewPart.roleOf(threadView), ...seat }
               : {
                   threadId,
+                  panel,
                   agent: ThreadViewPart.roleOf(threadView),
                   reader: ThreadAccess.readerOf(threadView.rights),
                   ...seat,

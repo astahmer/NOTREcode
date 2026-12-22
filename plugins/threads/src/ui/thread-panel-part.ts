@@ -1253,6 +1253,10 @@ const styles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     // A narrow pane pads its column 16 px, and the button grows to a 44 px target there.
     paneNarrow: { right: '16px', top: '-56px' },
+    // The catch-up row at the pane's foot carries its own "Jump to latest" and fills the 48 px this arrow floats in, so
+    // while it shows the arrow steps aside instead of sitting on it (owner 2026-12-22: "the round down button must not
+    // cover it").
+    '[data-part="conversation"]:has([data-catch-up="bar"]) &': { display: 'none' },
     // A phone names what waits below while the run is live, as t3code's floating status pill does (owner, 2026-12-16):
     // the arrow grows into a pill, warm while the run waits on the person.
     phoneLayout: {
@@ -1676,6 +1680,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                       key: `queue:${inputs.panel}:${view.threadId}`,
                                       props: {
                                         threadId: view.threadId,
+                                        // This tab: the card keeps the person's fold per panel and thread (`band-folds.ts`).
+                                        panel: inputs.panel,
                                         version,
                                         busy: view.busy,
                                         paused: queuePausedBy(model.runControl.state),

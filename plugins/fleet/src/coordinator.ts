@@ -11,6 +11,7 @@ import {
   CoordinatorMessageJson,
   negotiateFleetWireVersion,
   type WorkerCapabilities,
+  type UnreadMachine,
   type WorkerMessage,
   WorkerMessageJson,
   workerDrainedCloseCode,
@@ -127,6 +128,8 @@ export interface WorkerInfo {
   readonly threads: ReadonlyArray<string>
   /** The latest free disk and memory this worker reported; `undefined` when it reported none (an older build, a platform it cannot measure). */
   readonly reading: HostReading | undefined
+  /** Why that probe measured nothing, when the worker said: what its dash in the table stands for. */
+  readonly unavailable: UnreadMachine | undefined
   /** Snapshot directories the worker last reported it holds, newest first; empty until its first cache report. */
   readonly runs: ReadonlyArray<CachedRun>
   /** Stream frames this worker sent that no consumer has taken yet, over all its streams: what its output costs this host. */
@@ -190,6 +193,8 @@ interface WorkerSession {
   lastHeardAt: number
   /** What the worker last reported about its machine; `undefined` until it says, or forever on a platform it cannot read. */
   reading: HostReading | undefined
+  /** Why its last probe measured nothing, in the worker's words; `undefined` when it had a reading or said nothing. */
+  unavailable: UnreadMachine | undefined
   status: 'live' | 'lost'
   /** A draining worker finishes what it holds but is never picked for new work. */
   draining: boolean
@@ -351,6 +356,7 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
   draining: session.draining,
   threads: [...new Set([...session.tickets.values()].flatMap(thread => (thread === undefined ? [] : [thread])))],
   reading: session.reading,
+  unavailable: session.unavailable,
   runs: session.runs,
   buffered: session.buffered,
 })
@@ -692,6 +698,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         runs: [],
         lastHeardAt: WallClock.currentTimeMillis(),
         reading: message.reading,
+        unavailable: message.unavailable,
         status: 'live',
         draining: false,
         rejoinToken: undefined,
@@ -761,7 +768,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       session.lastHeardAt = WallClock.currentTimeMillis()
       if (message._tag === 'Heartbeat' || message._tag === 'Hello') {
         // A heartbeat repeats the last reading its own slower probe took; an absent one says nothing new, never zero.
-        if (message.reading !== undefined) session.reading = message.reading
+        // A fresh reading clears the reason with it, so a dash never keeps an excuse the machine has outgrown.
+        if (message.reading !== undefined) {
+          session.reading = message.reading
+          session.unavailable = undefined
+        } else if (message.unavailable !== undefined) session.unavailable = message.unavailable
         return Effect.succeed(session)
       }
       if (message._tag === 'CacheReport') {

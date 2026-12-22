@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { programPaths } from '@notrecode/host/programs'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, type FileSystem, Option, type Path, Schema, Semaphore, Stream } from 'effect'
 
@@ -143,7 +144,9 @@ const insideHome = (path: Path.Path, home: string, resolved: string): boolean =>
 const liveCommand = Effect.fn('live command')(function* (spawner: Effect.Success<typeof ChildProcessSpawner.ChildProcessSpawner>, pid: number) {
   const output = yield* Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }))
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(programPaths.ps, ['-p', String(pid), '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
+      )
       const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
 
       return { code: Number(code), text: (text ?? '').trim() }

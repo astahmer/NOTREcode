@@ -16,7 +16,9 @@ import { Jump, Landing, LandingReport } from './landing.ts'
  * present" bar, Zulip's landing on the first unread message, Slack Catch Up's one-line "what happened". The thread opens
  * on the "Since you left" line the timeline draws; while the reader is above the newest message a quiet row sticks to
  * the pane's foot with the recap (turns, tool calls, files, how it ended, the last answer's first line), New (J) back to
- * the line and Latest down to the end. Each panel keeps its own place: the row reads only its own pane.
+ * the line and Latest down to the end. It reads as one band of the stack above the composer: one line with an ellipsis on
+ * a pane, the same 6 px gap on either side, and a height that does not change as its buttons come and go. Each panel keeps
+ * its own place: the row reads only its own pane.
  */
 
 export const BarMessage = UiSchema.TaggedEnum({
@@ -111,15 +113,20 @@ export const recapFacts = (recap: Recap) =>
     recap.changedFiles.length === 0 ? '' : plural(recap.changedFiles.length, 'file'),
   ].filter(fact => fact !== '')
 
-// Two lines at most: a phone keeps the status and the answer's start instead of cutting after the counts.
-const clampTwo = {
+/**
+ * One line with an ellipsis on a pane, two on a phone (owner 2026-12-22): the row used to grow to two lines when "Jump to
+ * latest" appeared beside a long answer and squeezed the text, so its height moved as its buttons came and went. A phone
+ * keeps the status and the answer's start instead of cutting after the counts.
+ */
+const clampOne = {
   flex: '1',
   minWidth: 0,
   display: '-webkit-box',
   WebkitBoxOrient: 'vertical',
-  WebkitLineClamp: '2',
+  WebkitLineClamp: '1',
   overflow: 'hidden',
   overflowWrap: 'anywhere',
+  phone: { WebkitLineClamp: '2' },
 } as const
 
 const styles = {
@@ -127,14 +134,19 @@ const styles = {
   // Sticky to the pane's foot: at the end of the column it rests under the newest message, above it it rides along.
   bar: css.class({
     position: 'sticky',
-    bottom: '0px',
+    // One band gap under the row, whether it rests at the column's end or rides over the text (owner 2026-12-22: it
+    // touched the band below it): the stack spaces every band by 6 px, and this row is one of them.
+    bottom: '6px',
     zIndex: '5',
     width: '100%',
-    marginBlockStart: '8px',
+    // And the same gap above it, where the text it rides over would otherwise be cut off on its border: the row paints
+    // 6 px of the pane's own background around itself, which is what the gap between two bands looks like.
+    marginBlockStart: '6px',
+    $raw: { boxShadow: '0 0 0 6px var(--notre-color-bg)' },
     backgroundColor: 'bg-raised',
     animation: 'enter 160ms cubic-bezier(0.23, 1, 0.32, 1)',
   }),
-  text: css.class(clampTwo),
+  text: css.class(clampOne),
   label: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),

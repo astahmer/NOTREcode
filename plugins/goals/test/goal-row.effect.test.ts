@@ -1,8 +1,10 @@
+// @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { Effect } from 'effect'
@@ -37,7 +39,7 @@ const watched = Subscription.keyOf('goal', 't1')
 const started = Effect.gen(function* () {
   const s = yield* HtmlScene.make(GoalRowNoDeps, {})
 
-  s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
+  s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1', panel: 'p1', open: false }))
   return s
 })
 
@@ -70,7 +72,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(GoalRowNoDeps, {})
       assert.deepStrictEqual([...s.subscriptions], [])
-      s.resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
+      s.resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1', panel: 'p1', open: false }))
       assert.deepStrictEqual([...s.subscriptions], [watched])
       s.expect(row).toHaveAttribute('hidden')
       s.subscription(watched, GoalRowMessage.Watched({ goal: null }))
@@ -165,6 +167,26 @@ describe('the Ongoing Goal row of the composer stack', () => {
         .expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
         .resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal() }))
       s.expect(row).toHaveAttribute('data-phase', 'active')
+    }),
+  )
+
+  // Owner 2026-12-22: the row is mounted again after every turn, and it used to open back up seconds after they folded it.
+  it.effect('a goal the person folded is still folded when the row mounts again', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      const place = { panel: 'p1', thread: 't1', band: 'goal' }
+      const s = yield* withGoal()
+      s.expect(action('fold')).toHaveAttribute('aria-expanded', 'false')
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+      s.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
+      assert.isTrue(BandFolds.kept(place), 'the fold is kept for this panel and thread')
+      // Mounted again, the row starts from the kept fold rather than the slot's default.
+      const again = yield* HtmlScene.make(GoalRowNoDeps, {})
+      again.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1', panel: 'p1', open: BandFolds.kept(place) ?? false }))
+      again.subscription(watched, GoalRowMessage.Watched({ goal: goal() }))
+      again.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+      again.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 

@@ -5,6 +5,7 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { BandFolds } from '@notrecode/web-plugin/band-folds'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -57,6 +58,9 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
     runId: Schema.String,
     mode: Schema.optionalKey(Schema.Literals(['composer', 'live'])),
     workingSince: Schema.optionalKey(Schema.Number),
+    panel: Schema.optionalKey(Schema.String),
+    /** The fold the person left this row in, kept per panel and thread (`band-folds.ts`). */
+    working: Schema.optionalKey(Schema.Boolean),
   },
   /** The running turn's start (`runs.get`), the clock its duration is measured from. */
   TurnStarted: { runId: Schema.String, startedAt: Schema.Number },
@@ -103,6 +107,8 @@ const LiveWorkModel = Schema.Struct({
   work: Schema.Array(RunningWork.Item),
   /** The Working row is unfolded into its steps. */
   working: Schema.Boolean,
+  /** The tab this row sits in: its fold is kept per panel and thread, so two panels of one thread fold apart. */
+  panel: Schema.String,
 })
 type LiveWorkModel = typeof LiveWorkModel.Type
 
@@ -112,14 +118,18 @@ export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-wor
     Effect.gen(function* () {
       const params = yield* IslandParams
       const workingSince = Number(params.since ?? '')
+      const threadId = params.threadId ?? ''
+      const panel = params['panel'] ?? ''
 
       return () =>
         Effect.succeed(
           LiveWorkMessage.Placed({
-            threadId: params.threadId ?? '',
+            threadId,
             runId: params.runId ?? '',
             mode: params['turn'] === 'running' ? 'live' : 'composer',
             workingSince: Number.isFinite(workingSince) ? workingSince : 0,
+            panel,
+            working: BandFolds.kept({ panel, thread: threadId, band: 'working' }) ?? false,
           }),
         )
     }),
@@ -373,9 +383,17 @@ const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.e
 /** The Working row without its params read: a test places it with `Placed`. */
 export const LiveWorkNoDeps = LiveWorkDef.make({
   init: $ =>
-    $.set({ threadId: '', runId: '', mode: 'composer', workingSince: 0, now: 0, turn: { runId: '', startedAt: 0, steps: [] }, work: [], working: false }).run(
-      ReadPlace.make(),
-    ),
+    $.set({
+      threadId: '',
+      runId: '',
+      mode: 'composer',
+      workingSince: 0,
+      now: 0,
+      turn: { runId: '', startedAt: 0, steps: [] },
+      work: [],
+      working: false,
+      panel: '',
+    }).run(ReadPlace.make()),
   subscriptions: $ => {
     const composer = $.model.mode === 'composer'
     const running = $.model.runId !== ''
@@ -390,12 +408,14 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     ]
   },
   update: {
-    Placed: ($, { threadId, runId, mode, workingSince }) =>
+    Placed: ($, { threadId, runId, mode, workingSince, panel, working }) =>
       $.evolve({
         threadId,
         runId,
         ...(mode === undefined ? {} : { mode }),
         ...(workingSince === undefined ? {} : { workingSince }),
+        ...(panel === undefined ? {} : { panel }),
+        ...(working === undefined ? {} : { working }),
       }),
     TurnStarted: ($, { runId, startedAt }) =>
       $.evolve({
@@ -445,7 +465,12 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         : $,
     Ticked: ($, { now }) => $.evolve({ now }),
     WorkLoaded: ($, { items, now }) => $.evolve({ work: items, now: Math.max($.model.now, now) }),
-    ToggledWorking: $ => $.evolve({ working: !$.model.working }),
+    // The person's fold is kept, not just drawn: the row is mounted again at every turn (owner 2026-12-22).
+    ToggledWorking: $ => {
+      const working = !$.model.working
+      BandFolds.keep({ panel: $.model.panel, thread: $.model.threadId, band: 'working' }, working)
+      return $.evolve({ working })
+    },
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
     PressedPanel: ($, { kind, params }) => $.emit(IslandEvents.OpenPanel({ kind, params })),
     PressedCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
