@@ -28,6 +28,14 @@ const referencesOf = (body: string, folders: ReadonlySet<string>) => {
   return [...new Set([...links, ...ticked])].filter(target => !/^([a-z][a-z0-9+.-]*:|#|\/|~)/i.test(target))
 }
 
+/** Paths SKILL.md names that leave its folder (`../sibling/SKILL.md`): only the disk can say whether they exist. */
+export const outsideReferences = (files: Readonly<Record<string, string>>) => {
+  const parsed = Frontmatter.parse(files['SKILL.md'] ?? '')
+  const folders = new Set(Object.keys(files).flatMap(name => (name.includes('/') ? [name.split('/')[0] ?? ''] : [])))
+
+  return referencesOf(parsed.body, folders).filter(target => target.replace(/\\/g, '/').startsWith('../'))
+}
+
 const weights = { error: 25, warning: 8, info: 2 } as const
 
 /**
@@ -35,7 +43,13 @@ const weights = { error: 25, warning: 8, info: 2 } as const
  * is found by its description and then read whole, so most checks are about the description (is it there, long enough
  * to route, saying when) and the size of what loading it costs; the rest catch files it names that do not exist.
  */
-export const lintSkill = (input: { readonly name: string; readonly path: string; readonly files: Readonly<Record<string, string>> }): LintReport => {
+export const lintSkill = (input: {
+  readonly name: string
+  readonly path: string
+  readonly files: Readonly<Record<string, string>>
+  /** The `outsideReferences` that exist on disk; the rest are missing. */
+  readonly outside?: ReadonlySet<string>
+}): LintReport => {
   const findings: Array<LintFinding> = []
   const add = (severity: LintFinding['severity'], check: string, message: string, hint: string) => findings.push({ severity, check, message, hint })
   const text = input.files['SKILL.md'] ?? ''
@@ -120,6 +134,12 @@ export const lintSkill = (input: { readonly name: string; readonly path: string;
   for (const target of referencesOf(parsed.body, folders)) {
     if (target.includes('\\')) add('warning', 'backslash-path', `${target} uses backslashes`, 'Use forward slashes: the agent may run on any system.')
     const clean = target.replace(/\\/g, '/').replace(/^\.\//, '').split('#')[0] ?? ''
+    if (clean.startsWith('../')) {
+      if (input.outside?.has(target) === true)
+        add('info', 'outside-file', `SKILL.md names ${target}, outside its folder`, 'It resolves here; a copy of this folder alone would lose it.')
+      else add('error', 'missing-file', `SKILL.md names ${target}, which does not exist`, 'Add the file, or fix the path.')
+      continue
+    }
     if (clean !== '' && !names.includes(clean) && !names.some(name => name.startsWith(`${clean.replace(/\/$/, '')}/`)))
       add('error', 'missing-file', `SKILL.md names ${target}, which the folder does not hold`, 'Add the file, or fix the path.')
   }

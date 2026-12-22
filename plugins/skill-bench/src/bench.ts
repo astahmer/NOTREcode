@@ -17,7 +17,7 @@ import {
   type skillbenchMatches,
   type skillbenchRun,
 } from './contracts.ts'
-import { lintSkill } from './lint.ts'
+import { lintSkill, outsideReferences } from './lint.ts'
 import { makePairwise, type PairwisePick, pairwiseGuessMicros, JudgeReason } from './pairwise.ts'
 import { Stats } from './stats.ts'
 import type { makeStore } from './store.ts'
@@ -191,7 +191,11 @@ export const makeBench = (services: BenchServices) => {
       })
     const read = yield* resolveSource(input.dir === undefined ? { skill: input.skill ?? '' } : { dir: input.dir })
 
-    return lintSkill(read)
+    const found = yield* Effect.filter(outsideReferences(read.files), target =>
+      fs.exists(path.resolve(read.path, target.replace(/\\/g, '/').split('#')[0] ?? '')).pipe(Effect.orElseSucceed(() => false)),
+    )
+
+    return lintSkill({ ...read, outside: new Set(found) })
   })
 
   /** The installation's model prices: what an estimate prices a model or judge `notre models list` knows. */

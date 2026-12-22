@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { lintSkill } from '../src/lint.ts'
+import { lintSkill, outsideReferences } from '../src/lint.ts'
 
 const checks = (report: ReturnType<typeof lintSkill>) => report.findings.map(finding => [finding.severity, finding.check])
 
@@ -59,6 +59,26 @@ describe('skill lint', () => {
       ['warning', 'description-person'],
       ['warning', 'body-size'],
     ])
+  })
+
+  it('checks a link out of the folder against the disk: a sibling skill that exists is a note, a gone one an error', () => {
+    const files = {
+      'SKILL.md': [
+        '---',
+        'name: replicate',
+        'description: Replicates the best answer. Use when the user asks to copy what worked.',
+        '---',
+        '',
+        'Verify with [verify](../verify/SKILL.md); plan with [plan](../plan/SKILL.md).',
+      ].join('\n'),
+    }
+    assert.deepStrictEqual(outsideReferences(files), ['../verify/SKILL.md', '../plan/SKILL.md'])
+    const report = lintSkill({ name: 'replicate', path: '/skills/replicate', files, outside: new Set(['../verify/SKILL.md']) })
+    assert.deepStrictEqual(checks(report), [
+      ['info', 'outside-file'],
+      ['error', 'missing-file'],
+    ])
+    assert.strictEqual(report.score, 100 - 2 - 25)
   })
 
   it('refuses no folder: a SKILL.md without front matter or body scores what it lacks', () => {
