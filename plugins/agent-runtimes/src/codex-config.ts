@@ -1,5 +1,5 @@
 import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
-import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
 const tomlKey = (key: string) => (/^[A-Za-z0-9_-]+$/u.test(key) ? key : JSON.stringify(key))
@@ -41,6 +41,6 @@ export const codexConfigArgs = (input: {
 }) => [
   ...codexGatewayArgs(input.gateway),
   ...codexShellHookArgs(input.gateway),
-  ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(input.effort)}`]),
+  ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(Efforts.providerName(input.effort))}`]),
   ...(input.instructions == null || input.instructions === '' ? [] : ['-c', `developer_instructions=${JSON.stringify(input.instructions)}`]),
 ]

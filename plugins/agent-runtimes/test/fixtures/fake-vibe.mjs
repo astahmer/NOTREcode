@@ -71,7 +71,7 @@ const run = async () => {
     process.exitCode = 2
     return
   }
-  text(`prompt:${prompt} resume:${flag('--resume') ?? 'none'} model:${flag('--model') ?? 'none'}`)
+  text(`prompt:${prompt} resume:${flag('--resume') ?? 'none'} model:${flag('--model') ?? 'none'} thinking:${flag('--thinking') ?? 'none'}`)
   text(
     `oidc:${process.env.VIBE_CLI_OIDC_ENABLED === '1'} inheritedMistralKey:${Object.hasOwn(process.env, 'MISTRAL_API_KEY')} output:${flag('--output')} export:${outputDir !== null}`,
   )

@@ -10,7 +10,10 @@ import { accountsKernel } from './harness.ts'
 describe('agent.external.cli', () => {
   it.effect('answers the configured CLI of the agent’s kind, and null where nothing was configured', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* accountsKernel({ accounts: { cli: { copilot: { binary: '/opt/copilot/bin/copilot', args: ['--no-color'] } } } })
+      const { kernel } = yield* accountsKernel({
+        onlyNamedCli: true,
+        accounts: { cli: { copilot: { binary: '/opt/copilot/bin/copilot', args: ['--no-color'] } } },
+      })
       assert.deepStrictEqual(yield* kernel.invoke(agentExternalCli, { agent: 'copilot' }), { binary: '/opt/copilot/bin/copilot', args: ['--no-color'] })
       assert.isNull(yield* kernel.invoke(agentExternalCli, { agent: 'claude-code' }))
       assert.isNull(yield* kernel.invoke(agentExternalCli, { agent: 'my-reviewer' }))

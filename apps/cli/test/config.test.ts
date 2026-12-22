@@ -247,7 +247,10 @@ describe('notre config', () => {
         const route = yield* notre(['config', 'schema', '--key', 'agent-loop.modelRoute'])
         assert.include(route.stdout, 'model: string')
         assert.include(route.stdout, 'account: string | null')
-        assert.include(route.stdout.replace(/\s+/gu, ' '), 'effort: "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent" | null')
+        assert.include(
+          route.stdout.replace(/\s+/gu, ' '),
+          'effort: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent" | null',
+        )
         within(route.stdout, 'config schema --key agent-loop.modelRoute')
 
         const key = yield* notre(['config', 'get', 'server.port'])

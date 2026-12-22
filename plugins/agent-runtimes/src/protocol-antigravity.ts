@@ -146,6 +146,8 @@ export const antigravityProtocol: ExternalProtocol = {
   binary: 'agy',
   testedVersions: ['1.5.32'],
   defaultModel: 'antigravity',
+  // An agy id names its own level, so no list gives one: `--effort` takes these.
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: antigravityArgs,
   stdin: () => null,
   parseLine: antigravityEvents,

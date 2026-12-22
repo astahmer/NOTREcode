@@ -83,6 +83,12 @@ Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (ext
 CLI session). `resume` is the per-runtime switch; to start one new session without changing the runtime, pass
 `freshSession: true` to `agent.run`.
 
+A turn's reasoning effort reaches each CLI as it names one: Claude Code and Antigravity `--effort`, Codex
+`model_reasoning_effort`, OpenCode the model's variant (`--model opencode-go/kimi-k3#max`), Vibe `--thinking` (Vibe 3.2),
+which it takes on a new session only, so a changed level opens one. A level the model does not take runs at the nearest it
+does, by the levels `agent.external.models` lists for it, else by the protocol's own `efforts`: none for a Vibe or OpenCode
+model nobody lists levels for.
+
 Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
 login and environment. An API-key login needs `cli`: `notre config set agent-runtimes.auth cli` (or

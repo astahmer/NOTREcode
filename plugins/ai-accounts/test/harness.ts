@@ -108,6 +108,8 @@ export const withEnv =
     Effect.provide(effect, ConfigProvider.layer(ConfigProvider.fromUnknown(env)))
 
 export interface KernelOptions {
+  /** Leave the CLIs `accounts.cli` does not name unconfigured, for a test about that which starts none; else they point at a missing binary. */
+  readonly onlyNamedCli?: boolean
   readonly accounts?: AiAccountsOptions
   readonly httpClient?: HttpClient.HttpClient
   readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets | HttpClient.HttpClient | EventBus>>
@@ -136,7 +138,13 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: where.database }), envSecrets))
     const build = makeKernelWithBus([
-      aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, vibeAppServer: missingVibeAppServer, ...options.accounts }),
+      aiAccountsPlugin({
+        profilesRoot: where.profilesRoot,
+        vibeAppServer: missingVibeAppServer,
+        ...options.accounts,
+        // A kind the test does not name stays missing: its default is the real CLI on PATH.
+        cli: { ...(options.onlyNamedCli === true ? {} : missingCli), ...options.accounts?.cli },
+      }),
       ...(options.plugins ?? []),
     ])
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))

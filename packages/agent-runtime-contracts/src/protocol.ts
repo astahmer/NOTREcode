@@ -247,6 +247,12 @@ export interface ExternalProtocol {
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
   /**
+   * The reasoning efforts this CLI takes for a model no list names levels for: a turn asking for another runs at the
+   * nearest. Empty sends none (a level is the model's own, so an unlisted one could be refused); absent sends the effort
+   * as asked.
+   */
+  readonly efforts?: ReadonlyArray<ReasoningEffort>
+  /**
    * Whether this protocol's invocation has a place for `ExternalProtocolArgs.model`. Absent means it does (every built-in
    * does); `false` names a CLI with no switch for one, so a turn that selects a model fails instead of silently running
    * another.

@@ -677,8 +677,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
      * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
      */
-    const markerData = (session: string, account: string | null) =>
-      runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
+    const markerData = (session: string, account: string | null) => ({
+      agent: input.agent,
+      sessionId: session,
+      account,
+      ...(runModel === null ? {} : { model: runModel }),
+      ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
+    })
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
@@ -772,7 +777,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const freshSessionCause = (at: { readonly lost: boolean; readonly to: string | null }) => {
       if (at.lost) return `${deps.binary} could not find the earlier session`
       if (input.freshCause === 'asked') return 'a fresh session was asked for'
-      if (input.freshCause === 'model-changed') return 'another model was asked for, which this CLI cannot switch inside a session'
+      if (input.freshCause === 'model-changed') return 'another model or reasoning effort was asked for, which this CLI cannot switch inside a session'
       if (input.sessionId === null) return 'no earlier session could be resumed'
       return `the earlier session ran as ${input.sessionAccount ?? 'the default login'} and could not be carried to ${at.to ?? 'the default login'}`
     }

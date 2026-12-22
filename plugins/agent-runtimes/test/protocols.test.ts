@@ -442,6 +442,8 @@ describe('codex exec --json', () => {
     assert.strictEqual(args[at - 1], '-c')
     assert.isBelow(at, args.indexOf('resume'))
     assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }).join(' '), 'model_reasoning_effort')
+    // Codex calls no thinking `none`.
+    assert.include(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, effort: 'off' }), 'model_reasoning_effort="none"')
   })
 
   it('does not post agent messages from item.started twice', () => {

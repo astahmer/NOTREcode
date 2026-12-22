@@ -764,7 +764,9 @@ const styles = {
 /** What each effort costs and buys, as its tooltip says it; `''` is Auto, which sends none. */
 const effortTitles = {
   '': 'The provider decides how long the model thinks',
-  low: 'Cheapest and fastest',
+  off: 'Answers without thinking first: the fastest and cheapest',
+  minimal: 'Barely thinks before it answers',
+  low: 'Thinks a little: fast and cheap',
   medium: 'Balanced',
   high: 'More reasoning for complex problems',
   xhigh: 'Extra reasoning for complex problems',
@@ -782,8 +784,8 @@ const effortChoices = (row: PickerRow, current: string): ReadonlyArray<Reasoning
   return offered.length === 0 ? [] : ['', ...offered]
 }
 
-/** One line up to five; more are drawn on two even lines, so each keeps its name and a thumb's width. */
-const effortColumns = (count: number) => (count <= 5 ? count : Math.ceil(count / 2))
+/** One line up to five; more are drawn on even lines of at most four, so each keeps its name and a thumb's width. */
+const effortColumns = (count: number) => (count <= 5 ? count : Math.min(4, Math.ceil(count / 2)))
 
 const rowId = (rowKey: string) => `model-option-${encodeURIComponent(rowKey)}`
 

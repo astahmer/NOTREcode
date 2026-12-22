@@ -135,6 +135,14 @@ describe('vibe --output streaming', () => {
     assert.isNull(vibeProtocol.stdin('hi'))
   })
 
+  it('asks for the reasoning level on a new session only, `off` by that name', () => {
+    const argsWith = (sessionId: string | null, effort: 'off' | 'max') =>
+      vibeProtocol.args({ prompt: 'hi', sessionId, fullAccess: false, model: 'zai-glm-5-3', effort, exportDir: null })
+    assert.deepStrictEqual(argsWith(null, 'max').slice(-4), ['--model', 'zai-glm-5-3', '--thinking', 'max'])
+    assert.deepStrictEqual(argsWith(null, 'off').slice(-2), ['--thinking', 'off'])
+    assert.notInclude(argsWith('vibe-sess-1', 'max'), '--thinking', 'a resumed session keeps its level')
+  })
+
   it('asks for the configured model, and never for one on a resumed session', () => {
     assert.include(vibeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'zai-glm-5-3', exportDir: null }), 'zai-glm-5-3')
     // Vibe refuses `--model` on a resumed session ("only applies to a new session"): it keeps the model it already ran.
