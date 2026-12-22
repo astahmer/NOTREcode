@@ -23,3 +23,31 @@ export const loadChunk = <A>(load: () => Promise<A>): Effect.Effect<A, ChunkLoad
     try: load,
     catch: cause => new ChunkLoadFailed({ message: `this part of the page did not load (${said(cause)})`, hint: 'reload the page' }),
   })
+
+/**
+ * A chunk kept once it loads, for the page's life: two reads that arrive before the first load finishes wait on that one,
+ * and a load that failed is dropped, so the read after it asks for the chunk again. `Effect.cached` alone keeps the
+ * failure with the answer, which would fail every read of the chunk for the rest of the page's life.
+ */
+export const loadChunkOnce = <A, E>(load: Effect.Effect<A, E>): Effect.Effect<A, E> => {
+  let kept: Effect.Effect<A, E> | undefined = undefined
+  return Effect.suspend(() => {
+    if (kept !== undefined) return kept
+    // The cell fills as the load starts, not when it ends, so a second read still waits on the first load.
+    return Effect.flatMap(
+      Effect.cached(
+        load.pipe(
+          Effect.onError(() =>
+            Effect.sync(() => {
+              kept = undefined
+            }),
+          ),
+        ),
+      ),
+      cached => {
+        kept = cached
+        return cached
+      },
+    )
+  })
+}

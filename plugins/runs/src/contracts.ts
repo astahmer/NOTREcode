@@ -169,6 +169,8 @@ export const RunSummary = Schema.Struct({
   agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, model: Schema.NullOr(Schema.String), account: Schema.optionalKey(Schema.String) })),
   /** The fleet worker its input was bound to (`execution.workerId`); absent when it ran here. */
   host: Schema.optionalKey(Schema.String),
+  /** For a background-work run (`*.background`): how many background tasks it waits on (`input.tasks`); absent otherwise. */
+  backgroundTasks: Schema.optionalKey(Schema.Number),
 })
 export type RunSummary = typeof RunSummary.Type
 

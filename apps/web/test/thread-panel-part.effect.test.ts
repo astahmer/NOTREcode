@@ -90,6 +90,12 @@ const failed = (model: ThreadPanelModel): ThreadPanelModel => ({
   threadView: { ...model.threadView, runId: 'run-1' },
 })
 const FailedHost = hostWith('ThreadPanelFailedHost', failed)
+/** A turn that settled while its background jobs still run: the header shows the background wait instead of an idle bar. */
+const BackgroundHost = hostWith('ThreadPanelBackgroundHost', model => ({
+  ...model,
+  runControl: { ...model.runControl, runId: 'run-1', state: 'completed' },
+  threadView: { ...model.threadView, runId: 'run-1', backgroundJobs: 2 },
+}))
 /** The same failed thread, replayed: the scrubber sits on an earlier point of its history. */
 const ReplayHost = hostWith('ThreadPanelReplayHost', model => {
   const live = failed(model)
@@ -135,6 +141,17 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       const replayed = yield* mountWith(ReplayHost, 'thread-panel-replay')
       yield* appeared(replayed, '[data-ui-item="core:timeline"]')
       assert.isNull(replayed.querySelector('[data-ui-item="core:run-control"] [data-run-control-island]'), 'no live run card in a replay')
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-21: a thread waiting on its background jobs read idle in the header.
+  it.effect('draws a thread waiting on its background jobs as a distinct waiting state with the count', () =>
+    Effect.gen(function* () {
+      const element = yield* mountWith(BackgroundHost, 'thread-panel-part')
+      const state = yield* appeared(element, '#run-state[data-state="background"]')
+      assert.strictEqual(state.getAttribute('data-waiting-on'), 'background')
+      assert.strictEqual(state.textContent, 'Waiting · 2 background jobs')
+      element.remove()
     }).pipe(Effect.scoped),
   )
 

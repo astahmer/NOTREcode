@@ -79,16 +79,16 @@ NOTRECODE_EFFECT_UI_DEVTOOLS=1 NOTRECODE_SCRIPTED_MODEL=apps/web/.runtime/turns.
 
 The shell root draws each view as a part or a child (`plans/30-effect-ui.md` §6):
 
-| View                           | Where                                                                                                                                                                                              |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Thread panel (one per tab)     | `shell/thread/thread-panel-part.ts`: the thread view, run control, review card and wake menu parts of that tab's thread, keyed by the layout's panel id; their components are lazy children        |
-| Timeline, composer             | `views/timeline-component.ts`, `views/composer-component.ts`: children of the thread view part (`shell/thread/thread-view-part.ts`), which holds the thread's messages, draft and live step        |
-| Header controls                | goal chip, branches, context meter and plan mode, run control, review card, wake menu: lazy children reading the tab's facts (`views/*-facts.ts`)                                                  |
-| Thread list                    | `plugins/threads/src/ui/thread-list.ts`, the sidebar's lazy child                                                                                                                                  |
-| Settings sections              | `shell/settings-sections-part.ts` and `shell/settings-dialog.ts`; the list island is `plugins/config/src/ui/settings-sections-component.ts`; each section is a lazy child (`views/*-component.ts`) |
-| Theme, profiles' look, budgets | `shell/theme-part.ts`, `shell/chrome-parts.ts`: the small Models the chrome and the subscriptions read                                                                                             |
-| Palette                        | `views/palette-component.ts`, framed by the shell; the shell keeps open/closed and the seed (the model picker is the models plugin's composer popover)                                             |
-| Registered views               | `shell/shell-layout.ts`: the shell's own panel kinds; `shell/children.ts` draws them lazily, the dev-only sync inspector behind `import.meta.env.DEV`; plugins declare theirs as `PanelKind`       |
+| View                           | Where                                                                                                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Thread panel (one per tab)     | `shell/thread/thread-panel-part.ts`: the thread view, run control, review card and wake menu parts of that tab's thread, keyed by the layout's panel id; their components are lazy children                        |
+| Timeline, composer             | `views/timeline-component.ts`, `views/composer-component.ts`: children of the thread view part (`shell/thread/thread-view-part.ts`), which holds the thread's messages, draft and live step                        |
+| Header controls                | goal chip, branches, context meter and plan mode, run control, review card, wake menu: lazy children reading the tab's facts (`views/*-facts.ts`)                                                                  |
+| Thread list                    | `plugins/threads/src/ui/thread-list.ts`, the sidebar's lazy child                                                                                                                                                  |
+| Settings sections              | `plugins/config/src/ui/settings-sections-part.ts` and `shell/settings-dialog.ts`; the list island is `plugins/config/src/ui/settings-sections-component.ts`; each section is a lazy child (`views/*-component.ts`) |
+| Theme, profiles' look, budgets | `shell/theme-part.ts`, `shell/chrome-parts.ts`: the small Models the chrome and the subscriptions read                                                                                                             |
+| Palette                        | `views/palette-component.ts`, framed by the shell; the shell keeps open/closed and the seed (the model picker is the models plugin's composer popover)                                                             |
+| Registered views               | `shell/shell-layout.ts`: the shell's own panel kinds; `shell/children.ts` draws them lazily, the dev-only sync inspector behind `import.meta.env.DEV`; plugins declare theirs as `PanelKind`                       |
 
 Plugin UI reaches the same root through `@notrecode/docklayout/sources`: a `Module` or an `Island` is a child component and a `Frame` a sandboxed iframe; a `Module` whose default export does not answer `{ component, events }` is refused when it loads, naming the plugin and the module. Foldkit is not a dependency any more.
 

@@ -25,6 +25,7 @@ const fact = (overrides: Partial<ThreadFacts> = {}): ThreadFacts => ({
   activity: '',
   notified: 0,
   jobs: 0,
+  backgroundJobs: 0,
   subagents: 0,
   pinned: false,
   done: false,
@@ -86,6 +87,20 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(lines[0]?.tone, 'running')
     assert.strictEqual(lines.find(line => line.part === 'model')?.tip, 'opencode-go/deepseek-v4.1-flash')
     assert.strictEqual(lines.find(line => line.part === 'where')?.tip, '/home/me/notrecode')
+  })
+
+  it('reads a thread whose latest run waits on its background jobs as Waiting with the count', () => {
+    const lines = rowCardLines({
+      thread: thread(),
+      facts: fact({ state: 'waiting', backgroundJobs: 2, startedAt: now - 4_000 }),
+      machine: '',
+      offline: false,
+      usage: undefined,
+      remote: false,
+      now,
+    })
+    assert.strictEqual(parts(lines).state, 'Waiting · 2 background jobs · 4s')
+    assert.strictEqual(lines[0]?.tone, 'waiting')
   })
 
   it('puts a paired row’s machine beside its project and says its usage is read on that machine', () => {

@@ -1,9 +1,9 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, IslandParams, type IslandModule } from './island.ts'
 import { SettingRequirement } from '@notrecode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
-import type { KernelClient } from '../kernel-client.ts'
+import type { KernelClient } from './client.ts'
 import { IdKinds, type IdKind, IdPicker, LoadPickedIds } from './id-picker-component.ts'
 
 /**

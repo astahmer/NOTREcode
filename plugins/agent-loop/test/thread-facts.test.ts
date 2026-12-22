@@ -413,4 +413,73 @@ describe('threads.facts', () => {
       )
     }),
   )
+
+  live('a thread whose turn ended with a named background wait reads as waiting on its background jobs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fixtures = definePlugin({
+        id: 'fixture-background-wait',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...runKind({
+            kind: 'agent.external.fixture',
+            description: 'A fixture external turn that ends at once.',
+            input: Schema.Struct({ agent: Schema.String, model: Schema.String }),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () => Effect.succeed({ ok: true }),
+          }),
+          ...runKind({
+            kind: 'agent.external.fixture.background',
+            description: 'A fixture background wait on two tasks.',
+            input: Schema.Struct({ tasks: Schema.Number }),
+            output: WaitOutcome,
+            run: () =>
+              awaitEvent('agent.background:fixture:1', {
+                key: 'background',
+                reason: {
+                  label: '2 background tasks are still running',
+                  detail: 'fixture reports their end on this thread',
+                  hint: null,
+                  attempt: null,
+                  attempts: null,
+                  retryNow: null,
+                },
+              }),
+          }),
+        ]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [fixtures] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'background work' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+          yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture',
+            input: { agent: 'fixture', model: 'fixture/model' },
+            threadId: thread.id,
+            runId: 'fixture-bg-turn',
+          })
+          yield* settled('fixture-bg-turn')
+          yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture.background',
+            input: { tasks: 2 },
+            threadId: thread.id,
+            runId: 'fixture-bg-wait',
+          })
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+          assert.deepInclude(facts[0], { state: 'waiting', backgroundJobs: 2, waitingOn: '', activity: 'Waiting' })
+          const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts.find(each => each.thread === thread.id)
+          assert.strictEqual(placed?.state, 'waiting')
+          const counts = yield* kernel.invoke(threadsCounts, {})
+          assert.deepInclude(counts.sections, { active: 1 })
+          assert.strictEqual(counts.working, 1)
+          yield* kernel.invoke(runsSignal, { event: 'agent.background:fixture:1', runId: 'fixture-bg-wait' })
+          yield* settled('fixture-bg-wait')
+          const after = (yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]
+          assert.deepInclude(after, { state: 'idle', backgroundJobs: 0 })
+        }),
+      )
+    }),
+  )
 })

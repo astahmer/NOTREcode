@@ -7,6 +7,7 @@ import { presenceReads } from '@notrecode/web-plugin/presence-reads'
 import type { ThreadViews } from '@notrecode/web-plugin/thread-views'
 import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { Effect, Stream } from 'effect'
+import { loadSettingsPart } from './children.ts'
 
 /**
  * The page's views of the plugins that depend on `threads` itself, for the panel that now lives in `plugins/threads`: the
@@ -71,4 +72,20 @@ export const providePageViews = (): void => {
   pageAddFlow.provide(addFlow)
   pageThreadViews.provide(threadViews)
   presenceReads.provide(presence)
+}
+
+/** Loads the Settings part from the config plugin's own chunk; a failed load logs once and leaves the seam's unavailable Settings. */
+export class SettingsPartLoad {
+  /** A loader that can fail, kept to a void effect: a rejected chunk logs once and never stops the shell from mounting. */
+  static readonly safely = <A>(load: () => Promise<A>): Effect.Effect<void> =>
+    Effect.promise(load).pipe(
+      Effect.asVoid,
+      Effect.catchCause(cause =>
+        Effect.sync(() => {
+          console.warn('notrecode: the Settings part could not load; Settings shows its unavailable text.', cause)
+        }),
+      ),
+    )
+  /** Loads the part (and its default pickers) beside the connection; the shell mounts either way. */
+  static readonly effect = (): Effect.Effect<void> => SettingsPartLoad.safely(loadSettingsPart)
 }

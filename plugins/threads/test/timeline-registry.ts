@@ -25,6 +25,9 @@ pluginPageRegistry.provide({
   hasItems: () => false,
   groups: () => false,
   toolView: tool => toolViews.find(view => view.tool === tool),
+  settingsSections: () => [],
+  kinds: () => [],
+  registerSlotItem: () => () => undefined,
   version: () => version,
   subscribe: listener => {
     listeners.add(listener)

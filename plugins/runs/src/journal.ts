@@ -283,6 +283,7 @@ const inputFacts = {
   agent_account: `CASE WHEN json_type(input, '$.account') = 'text' THEN json_extract(input, '$.account')
     WHEN json_type(input, '$.sessionAccount') = 'text' THEN json_extract(input, '$.sessionAccount') END`,
   host: `CASE WHEN json_type(input, '$.execution.workerId') = 'text' THEN json_extract(input, '$.execution.workerId') END`,
+  background_tasks: `CASE WHEN json_type(input, '$.tasks') = 'integer' THEN json_extract(input, '$.tasks') END`,
 }
 
 const RunSummaryRow = Schema.Struct({
@@ -291,6 +292,7 @@ const RunSummaryRow = Schema.Struct({
   agent_model: Schema.NullOr(Schema.String),
   agent_account: Schema.NullOr(Schema.String),
   host: Schema.NullOr(Schema.String),
+  background_tasks: Schema.NullOr(Schema.Number),
 })
 export type RunSummaryRow = typeof RunSummaryRow.Type
 

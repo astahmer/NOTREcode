@@ -1,6 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
-import { Gesture, PanelSource } from '../gesture-schema.ts'
+import { Gesture } from '../gesture-schema.ts'
+import { PanelSource } from '@notrecode/runtime-contracts/layout'
 import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */

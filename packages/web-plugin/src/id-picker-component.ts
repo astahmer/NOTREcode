@@ -3,10 +3,10 @@ import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { SettingRequirement } from '@notrecode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
-import { classes } from '@notrecode/web-plugin/design'
+import { classes } from './design.ts'
 import { css } from '@notrecode/design/css'
-import { KernelClient } from '../kernel-client.ts'
-import type { SourceItem } from '@notrecode/web-plugin/settings-form/shape'
+import { KernelClient } from './client.ts'
+import type { SourceItem } from './settings-form/shape.ts'
 
 /**
  * The picker a setting annotated `x-kind` draws, as a child of the settings form (`setting-controls.ts`): a model or an

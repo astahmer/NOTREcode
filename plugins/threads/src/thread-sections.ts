@@ -127,11 +127,18 @@ const isTurnKind = (kind: string) => kind === 'agent.turn' || (kind.startsWith('
 
 /**
  * What a run makes its thread's row, as the list reads it live (`turn-steps.ts`): a turn works or waits until it ended,
- * and any run parked on work that still goes on (`waiting`) works. `threads.facts` reads the stored runs with it, so a
- * row the list moved to Active is counted there too. `null`: the run does not move the row.
+ * and any run parked on work that still goes on (`waiting`) works. A CLI session's background work (`*.background`) waits
+ * only while its run is `waiting`: its turn already ended (owner 2026-12-21: the row read Working · Thinking, or Idle in
+ * the header, while it only waited on its background jobs), and a queued, running or paused background run says nothing
+ * about a wait. `threads.facts` reads the stored runs with it, so a row the list moved to Active is counted there too.
+ * `null`: the run does not move the row.
  */
-const runRowState = (run: { readonly kind: string; readonly state: string }): 'working' | 'waiting' | null =>
-  isTurnKind(run.kind) || run.state === 'waiting' ? rowStateOfRun(run.state) : null
+const runRowState = (run: { readonly kind: string; readonly state: string }): 'working' | 'waiting' | null => {
+  if (run.kind.endsWith('.background')) return run.state === 'waiting' ? 'waiting' : null
+  if (isTurnKind(run.kind) || run.state === 'waiting') return rowStateOfRun(run.state)
+
+  return null
+}
 
 /**
  * Whether a row is settled now: its facts said so when read, or its last write is older than the settle delay

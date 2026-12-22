@@ -1,18 +1,27 @@
-import { Command, Component, UiSchema, type View } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Command, Component } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
 import { Effect, Match, Schema } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
-import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
-import type { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
-import { PageUrl, SettingsOrigin } from '../url-state.ts'
-import { loadSettingsSections, settingsSectionsFacts } from '@notrecode/config/settings-sections'
-import { settingsPanelLink } from './settings-panels.ts'
-import type { ShellRegistry } from './shell-layout.ts'
+import { SettingsGroups, type SettingsSection } from '@notrecode/web-plugin/settings-groups'
+import type { LayoutAction } from '@notrecode/runtime-contracts/layout'
+import { pageSettingsUrl } from '@notrecode/web-plugin/page-settings-url'
+import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
+import {
+  SettingsSectionsMessage,
+  SettingsSectionsModel,
+  settingsSectionsList,
+  type SettingsSectionsInputs,
+  type SettingsSectionsStep,
+} from '@notrecode/web-plugin/settings-sections-part'
+import { loadSettingsSections, settingsSectionsFacts } from './settings-sections.ts'
+import { settingsPanelLink } from '@notrecode/web-plugin/settings-panel-link'
+import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
+import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { registerSettingPickers } from './setting-pickers.ts'
 
 /**
  * Settings as DSH's settings shell draws it, a part of the Effect UI shell: a left list with the search, the Modified
@@ -25,51 +34,8 @@ import type { ShellRegistry } from './shell-layout.ts'
  * The boundary between the list and the shown section is a splitter, as VS Code's settings editor has one: dragged, or
  * moved with the arrows (Home or a double-click for the default), and each panel instance keeps the width it chose.
  */
-export const SettingsSectionsModel = Schema.Struct({
-  /** Searches section words and every setting's key and description (`configQ`). */
-  query: Schema.String,
-  /** Only what differs from the defaults (`configOnly`). */
-  modified: Schema.Boolean,
-  origin: SettingsOrigin,
-  /** The section the arrows moved to (`''` follows the shown one): the roving tabindex and the Enter target. */
-  focused: Schema.String,
-  /** A phone pushed past the list into the shown section's panel; a wide screen always draws both. */
-  pushed: Schema.Boolean,
-  /**
-   * The section the list last showed, and the plugin whose views its `Open …` row offers, as the list's own draws keep
-   * them (`SettingsSectionsFacts.asked`, run by the island at each draw): kept across a search, so a search shows the last
-   * section's row. `''` before any section showed.
-   */
-  shown: Schema.Struct({ section: Schema.String, plugin: Schema.String }),
-})
-export type SettingsSectionsModel = typeof SettingsSectionsModel.Type
-
-export const SettingsSectionsMessage = UiSchema.TaggedEnum({
-  Filtered: { value: Schema.String },
-  ToggledModified: {},
-  ChoseOrigin: { origin: SettingsOrigin },
-  /** The address bar moved (Back or Forward): these filters are the ones it names now. */
-  UrlState: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin },
-  Focused: { value: Schema.String },
-  /**
-   * `url`: a request the link carries for the section's own URL state (`p.<plugin>.<field>`), written before the section
-   * reads it, as `page.plugins.disable` asks Settings › Plugins to turn one plugin off through its impact dialog.
-   */
-  Opened: { value: Schema.String, push: Schema.Boolean, url: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
-  Back: {},
-  FocusSet: {},
-  /** The section's `Open …` row: the view it names opens in the layout (`r85 forms`, item 5). */
-  OpenedView: {
-    kind: Schema.String,
-    params: Schema.Record(Schema.String, Schema.Json),
-    section: Schema.String,
-    background: Schema.optionalKey(Schema.Boolean),
-  },
-})
-export type SettingsSectionsMessage = typeof SettingsSectionsMessage.Type
-
-/** A layout message as the part sends it to the shell's layout, typed by the layout's own message union. */
-const layoutMessage = (message: LayoutMessage): LayoutMessage => message
+/** A layout action as the part sends it to the shell's layout, typed by the layout contract. */
+const layoutAction = (message: LayoutAction): LayoutAction => message
 
 const SettingsSectionsChild = Component.lazy('SettingsSections', loadSettingsSections)
 
@@ -93,7 +59,7 @@ const OpenPanel = Command.make(
   ({ kind, params, background }) =>
     // Beside the settings, as an island's own Open beside does: the settings a person was shaping stay in view next to
     // the view they shape (VS Code's settings editor opens an extension's page in a tab of the same group).
-    Effect.succeed(background ? layoutMessage({ _tag: 'OpenedPanel', kind, params, background: true }) : layoutMessage({ _tag: 'OpenedPanel', kind, params })),
+    Effect.succeed(background ? layoutAction({ _tag: 'OpenedPanel', kind, params, background: true }) : layoutAction({ _tag: 'OpenedPanel', kind, params })),
 )
 
 /**
@@ -154,26 +120,19 @@ const WriteFilters = Command.make(
   'WriteSettingsFilters',
   { args: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin } },
   ({ query, modified, origin }) =>
-    Effect.sync(() =>
-      PageUrl.write({ configQ: query.trim() === '' ? null : query, configOnly: modified ? '1' : null, settingsIn: origin === 'all' ? null : origin }),
-    ).pipe(Effect.as(Component.noop)),
+    Effect.sync(() => pageSettingsUrl.of().write({ configQ: query.trim() === '' ? '' : query, configOnly: modified, settingsIn: origin })).pipe(
+      Effect.as(Component.noop),
+    ),
 )
 
 const WriteSectionUrl = Command.make(
   'WriteSettingsSectionUrl',
   { args: { changes: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) } },
-  ({ changes }) => Effect.sync(() => PageUrl.write(changes)).pipe(Effect.as(Component.noop)),
+  ({ changes }) => Effect.sync(() => pageSettingsUrl.of().patch(changes)).pipe(Effect.as(Component.noop)),
 )
 
-interface SettingsSectionsStep {
-  readonly model: SettingsSectionsModel
-  readonly commands: ReadonlyArray<Command.Command<SettingsSectionsMessage | LayoutMessage | Component.Noop>>
-  /** The section whose panel the user opened: the shell shows it. */
-  readonly selected?: string
-}
-
 const init = (): SettingsSectionsModel => {
-  const url = PageUrl.read()
+  const url = pageSettingsUrl.of().read()
   return {
     query: url.configQ,
     modified: url.configOnly,
@@ -223,51 +182,6 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
  * grows.
  */
 const settingsPageWidth = '880px'
-const maskOf = (name: string | undefined, fallback: string) => (name !== undefined && isMask(name) ? iconMasks[name] : fallback)
-
-/** The shell's own sections, with the plugin whose settings each covers; always listed, and found by the palette. */
-export const shellSections: ReadonlyArray<SettingsSection> = [
-  {
-    value: 'general',
-    label: 'General',
-    group: 'harness',
-    category: 'general',
-    plugin: 'web',
-    icon: iconMasks.settings,
-    keywords: 'all settings preferences options theme export import share',
-    description: 'Preferences for NOTREcode, your models and your plugins.',
-  },
-]
-
-/**
- * Every section Settings can list now: the shell's own and each plugin's settings section, registered
- * `SettingsSection`, then a settings form for each plugin with settings and no section of its own. A registered section
- * is not checked against `plugins.list`: the registry drops it with its plugin's generation, and a nested plugin such
- * as `web-push` (inside `inbox`) contributes one without being listed there.
- */
-const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: ReadonlyArray<string> | undefined): ReadonlyArray<SettingsSection> => {
-  const contributed = [...registry.settingsSections()]
-    .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0))
-    .map(section => {
-      const listed: SettingsSection = {
-        value: `plugin:${section.id}`,
-        label: section.title,
-        group: section.group,
-        category: section.category ?? (section.group === 'plugins' ? 'plugins' : 'advanced'),
-        plugin: section.plugin ?? '',
-        icon: maskOf(section.icon, iconMasks.settings),
-        keywords: `${section.keywords ?? ''} ${section.plugin ?? ''}`,
-        description: section.description ?? '',
-        opens: section.opens ?? '',
-        draws: section.draws ?? [],
-      }
-      // A generic plugin page (`config:<plugin>`, the shell's own) draws a plugin's settings, so that plugin is its subject;
-      // a plugin's own page names none, and takes the view the plugin declares.
-      return listed.plugin === '' || !listed.value.startsWith('config:') ? listed : { ...listed, subject: { plugin: listed.plugin } }
-    })
-  const listed = [...shellSections, ...contributed]
-  return [...listed, ...SettingsGroups.generic(listed, index, enabled).map(section => ({ ...section, icon: iconMasks.wrench }))]
-}
 
 const styles = {
   // DSH's settings page: the list in its own column beside the shown section, each scrolling on its own; a phone shows
@@ -445,44 +359,6 @@ const styles = {
   }),
 }
 
-interface SettingsSectionsInputs<M, R> {
-  readonly selected: string
-  readonly phone: boolean
-  readonly registry: ShellRegistry
-  readonly index: SettingsIndex
-  /** The panel instance drawing this (the Settings tab's id, `''` for the dialog): it keys one list per instance. */
-  readonly panel: string
-  /** The enabled plugins, once `plugins.list` answered. */
-  readonly enabled: ReadonlyArray<string> | undefined
-  /** False while the plugins' sections are on their way: the list draws once, with them, instead of moving as they arrive. */
-  readonly listReady: boolean
-  /** The shown section's panel. */
-  readonly draw: (value: string) => View.Content<M, R>
-  /** One plugin's settings as a form (`''`: every plugin's), under the search and the Modified filter. */
-  readonly form: (input: {
-    readonly plugin: string
-    readonly query: string
-    readonly modified: boolean
-    /** Setting keys the shown section draws itself (`SettingsSection.draws`). */
-    readonly omit?: ReadonlyArray<string>
-  }) => View.Content<M, R>
-  /** The left rail: its folders and every view on it (a kept section among them). */
-  readonly rail: SettingsRail
-  readonly wrap: (message: SettingsSectionsMessage) => M
-  /** Runs one of the page's typed commands (`page.rail.*`): a ⋯ menu's choice. */
-  readonly run: (command: PaletteCommand) => M
-  /** The layout's own messages, as `page.layout.open` and `page.layout.close` send them. */
-  readonly layout: (message: LayoutMessage) => M
-  /** Each plugin's name, by id: the sections' `Open …` rows name their plugin's views with it. */
-  readonly pluginTitle?: ((plugin: string) => string | undefined) | undefined
-}
-
-interface SettingsRail {
-  readonly folders: ReadonlyArray<{ readonly id: string; readonly name: string }>
-  /** Each view on the left rail: its kind, the section a `settings-section` panel shows, and the folder holding it. */
-  readonly kept: ReadonlyArray<{ readonly kind: string; readonly section: string; readonly panel: string; readonly folder: string }>
-}
-
 /** The search and Modified (DSH: under the section's title; on a phone's list, above the sections). */
 const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: SettingsSectionsMessage) => M) =>
   // Keyed: the description above it comes and goes with the search, and an unkeyed row would be redrawn, dropping the
@@ -514,7 +390,7 @@ const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: Se
 
 /** The list's host and the shown section's panel; the host keeps one key so a push or a Back never remounts the list. */
 const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: SettingsSectionsInputs<M, R>) => {
-  const all = allSections(inputs.registry, inputs.index, inputs.enabled)
+  const all = settingsSectionsList(inputs.registry, inputs.index, inputs.enabled)
   const searching = SettingsGroups.searching(model)
   const filter = { origin: model.origin, query: model.query, modified: model.modified }
   const matching = all.filter(section => SettingsGroups.matches(section, filter, inputs.index))
@@ -585,7 +461,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
                 const own = event.kind === ''
                 const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
                 return inputs.layout(
-                  layoutMessage({
+                  layoutAction({
                     _tag: 'OpenedPanel',
                     ...(own
                       ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to }
@@ -593,11 +469,11 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
                   }),
                 )
               },
-              ClosedPanel: event => inputs.layout(layoutMessage({ _tag: 'ClosedTab', panel: event.panel })),
+              ClosedPanel: event => inputs.layout(layoutAction({ _tag: 'ClosedTab', panel: event.panel })),
               // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
               PressedSource: event =>
                 inputs.layout(
-                  layoutMessage({
+                  layoutAction({
                     _tag: 'PressedSource',
                     source:
                       event.kind === 'settings-section'
@@ -710,6 +586,20 @@ export class SettingsSectionsPart {
   static readonly init = init
   static readonly update = update
   static readonly view = view
-  static readonly sections = allSections
+  static readonly sections = settingsSectionsList
   static readonly focusSearch = FocusSearch.make
 }
+
+// The shell holds the part through the web-plugin seam (`@notrecode/web-plugin/settings-sections-part`) and registers its
+// default setting pickers through the page-registry view; this module names both at boot (page-views awaits the config UI
+// chunk before the shell mounts).
+pageSettingsPart.provide({
+  init,
+  update,
+  view,
+  focusSearch: FocusSearch.make,
+})
+registerSettingPickers(pageRegistry.of())
+
+/** The settings form island, loaded with its own chunk on its first draw (`shell/children.ts`). */
+export const loadConfig = () => import('./settings-form.ts').then(module => module.Config)

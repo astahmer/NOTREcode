@@ -13,7 +13,7 @@ rule 19). Nothing here is decided; the owner picks, a chosen design becomes the 
 | WebMCP › Surface      | "Core" and "Flat clients" are bare Add-token inputs, defaults hidden behind defaults                                       | `plugins/mcp/src/surface.ts`, mcp settings              |
 | Layout › Page regions | A record keyed by region id (`statusbar.items`) with Hidden / Order / Shown raw-id lists                                   | `web.regions`, `apps/web/src/web/shell/status-items.ts` |
 | Improve               | Proposals as TEST / PLUGIN-FIX cards, hits, raw repeated error text, BEFORE/AFTER, Apply opens a "carries no patch" dialog | `plugins/self-improve/src/ui/improve.ts`                |
-| All sections          | The question: should each section list its "panel contributions" with a button to open them                                | `apps/web/src/web/shell/settings-sections-part.ts`      |
+| All sections          | The question: should each section list its "panel contributions" with a button to open them                                | `plugins/config/src/ui/settings-sections-part.ts`      |
 
 The owner's words: HORRIBLE / bad UX; "no idea what to do with these results"; "no weird dialog".
 

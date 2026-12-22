@@ -10,10 +10,10 @@ import { pageSettingsFixes } from '@notrecode/web-plugin/settings-fix'
 import { pageOperations, pageSlots, pageThemeDecorations, pageToolViews, pageTurns, type SlotSource } from '@notrecode/web-plugin/page-sources'
 import { pageRegistry as pluginPageRegistry } from '@notrecode/web-plugin/page-registry'
 import { agentReads, type AgentReads } from '@notrecode/web-plugin/agent-reads'
+import { loadChunkOnce } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Stream, Struct } from 'effect'
 import { provideAttachmentReads } from './attachment-reads.ts'
 import { provideFleetLink } from './fleet-link.ts'
-import { registerSettingPickers } from './setting-pickers.ts'
 import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 
 /**
@@ -24,9 +24,6 @@ import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
  */
 export const pageRegistry: ShellRegistry = createRegistry({ servesAny: pageOperations.servesAny })
 ShellLayout.registerKinds(pageRegistry)
-// The shell's IdPicker, the default setting control for the kinds it names, registered as a plugin's would be: a plugin
-// replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.
-registerSettingPickers(pageRegistry)
 
 // What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists), after the
 // thread tab as New thread. The shell's descriptions and the offers policy load with the list, never with the first paint.
@@ -70,6 +67,9 @@ pluginPageRegistry.provide({
   hasItems: slot => pageRegistry.slotItems(slot).length > 0,
   groups: slot => pageRegistry.slotItems(slot).some(item => item.group === true),
   toolView: pageRegistry.toolView,
+  settingsSections: pageRegistry.settingsSections,
+  kinds: pageRegistry.kinds,
+  registerSlotItem: item => pageRegistry.registerSlotItem(item),
   version: pageRegistry.version,
   subscribe: pageRegistry.subscribe,
 })
@@ -105,12 +105,9 @@ provideFleetLink()
 provideAttachmentReads()
 
 // The agent loop's and AI accounts' contracts load with the panel's first call, not with the entry (index.html preloads
-// the chunk, so a new thread's agent and model read it without a round trip of their own).
-const agentReadViews = Effect.promise(() => import('./agent-reads.ts')).pipe(
-  Effect.map(module => module.agentReadViews),
-  Effect.cached,
-  Effect.runSync,
-)
+// the chunk, so a new thread's agent and model read it without a round trip of their own). `loadChunkOnce` keeps the views
+// the chunk loaded and drops a load that failed, so a read after a short drop asks for the chunk again.
+const agentReadViews = loadChunkOnce(Effect.promise(() => import('./agent-reads.ts')).pipe(Effect.map(module => module.agentReadViews)))
 const views = <A, E>(read: (loaded: AgentReads) => Effect.Effect<A, E>) => Effect.flatMap(agentReadViews, read)
 agentReads.provide({
   run: (client, input, options) => views(loaded => loaded.run(client, input, options)),

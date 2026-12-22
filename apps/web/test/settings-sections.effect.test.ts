@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { SettingsSectionsMessage as SettingsSectionsPartMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { SettingsSectionsMessage as SettingsSectionsPartMessage } from '@notrecode/web-plugin/settings-sections-part'
+import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 
 /**
  * The shell's own Settings state (`settings-sections-part.ts`): the search narrows the list, and a section picked from

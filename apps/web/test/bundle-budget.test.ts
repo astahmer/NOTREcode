@@ -206,6 +206,28 @@ describe('web bundle budget', () => {
     buildTimeout,
   )
   it.effect(
+    'the first-paint path loads the Settings part chunk, never the whole settings form',
+    () =>
+      Effect.gen(function* () {
+        const files = yield* productionBuild
+        const chunks = files.filter(file => file.kind === 'chunk')
+        const form = chunks.find(chunk => chunk.modules.some(module => module.id.endsWith('/plugins/config/src/ui/settings-form.ts')))
+        assert.isDefined(form, 'the settings form must stay a lazy chunk of its own')
+        const name = form.fileName.split('/').at(-1) ?? form.fileName
+        const importers = chunks.filter(chunk => chunk.text.includes(name))
+        const firstPaint = chunks.filter(
+          chunk => chunk.isEntry || chunk.modules.some(module => /\/apps\/web\/src\/web\/(?:entry|shell\/page-views|shell\/children)\.ts$/u.test(module.id)),
+        )
+        assert.deepStrictEqual(
+          importers.filter(chunk => firstPaint.includes(chunk)).map(chunk => chunk.fileName),
+          [],
+          'the first-paint path imports settings-form: load only @notrecode/config/web/settings-sections-part, and keep the form lazy',
+        )
+      }),
+    buildTimeout,
+  )
+
+  it.effect(
     'the production build carries no swap-time model carry: only the notre serve --hot build has it',
     () =>
       Effect.gen(function* () {

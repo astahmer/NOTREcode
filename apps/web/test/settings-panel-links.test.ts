@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { PanelKindForLink } from '../src/web/shell/settings-panels.ts'
-import { settingsPanelLink } from '../src/web/shell/settings-panels.ts'
-import type { SettingsSection } from '../src/web/settings-groups.ts'
-import { SettingsGroups } from '../src/web/settings-groups.ts'
+import type { PanelKindForLink } from '@notrecode/web-plugin/settings-panel-link'
+import { settingsPanelLink } from '@notrecode/web-plugin/settings-panel-link'
+import type { SettingsSection } from '@notrecode/web-plugin/settings-groups'
+import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
 
 /**
  * r85 forms, item 5: a settings section ends with an `Open …` row for a view its plugin declares, read from the panel

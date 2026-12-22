@@ -15,8 +15,8 @@ import { presenceSettings } from '@notrecode/presence/ui-metadata'
 import { devicesSettingsSection } from '@notrecode/relay/ui-metadata'
 import { secretsSettingsLink } from '@notrecode/secret-stores/ui-metadata'
 import { browsersSettingsSection, signOutTimerSettingsSection } from '@notrecode/web-auth/ui-metadata'
-import { SettingsGroups } from '../src/web/settings-groups.ts'
-import { SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
+import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
 /**

@@ -21,9 +21,7 @@
     "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,
     "apps/web/src/web/kernel-client.ts": 1,
-    "apps/web/src/web/shell/setting-pickers.ts": 2,
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
-    "apps/web/src/web/views/id-picker-component.ts": 3,
     "apps/web/src/web/views/palette-component.ts": 1
   }
 }

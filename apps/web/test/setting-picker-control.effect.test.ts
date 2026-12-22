@@ -5,7 +5,7 @@ import { Effect, Layer } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { idPickerControl } from '../src/web/views/id-picker-control.ts'
+import { idPickerControl } from '@notrecode/web-plugin/id-picker-control'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

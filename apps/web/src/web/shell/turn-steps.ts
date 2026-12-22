@@ -14,17 +14,25 @@ const stateOf = (event: AgentEvent): TurnStep['state'] => (ended(event) ? null :
 /** One `agent.events` step as the thread list reads it. */
 const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event) })
 
+/** Whether a waiting event is a CLI session's background work waiting for its jobs (not a turn's own park). */
+const isBackgroundWait = (event: Extract<RunEvent['event'], { readonly _tag: 'Lifecycle' }>): boolean => {
+  const wait = event.pendingWait
+  return wait !== undefined && wait !== null && wait.kind === 'event' && wait.event?.startsWith('agent.background:') === true
+}
+
 /**
  * The step a run's lifecycle is for a run whose thread this page knows. A run that ended leaves its row idle and reads the facts
  * again: a stopped or failed turn publishes no `TurnFinished`, and a row kept reading "Thinking" until a reload. An
  * answered approval (multiplayer M6) moves the row the moment anyone decides, while the turn's own next step may be a
- * long tool call away. `undefined` for any other lifecycle change, or for a run whose thread is unknown.
+ * long tool call away. `undefined` for any other lifecycle change, or for a run whose thread is unknown. A CLI session's
+ * background wait is read from `threads.facts` (`backgroundJobs`), not shown as a working turn.
  */
 const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | undefined): TurnStep | undefined => {
   const threadId = threadOf(entry.runId)
   const event = entry.event
   if (threadId === undefined || event._tag !== 'Lifecycle') return undefined
   if (RunStates.isTerminal(event.state)) return { threadId, state: null }
+  if (event.state === 'waiting' && isBackgroundWait(event)) return undefined
   // A run parked on work that still goes on (a CLI session's background tasks, a timer) works; an answer moves any run.
   // The same reading as `ThreadSections.rowStateOfRun` (what `threads.facts` makes of these states), so the counts agree;
   // spelled here because an app reaches a plugin only through the kernel (composition guard G1).
@@ -59,9 +67,10 @@ const heldSteps = <E, R>(steps: Stream.Stream<RunStep, E, R>): Stream.Stream<Tur
     )
   })
 
-/** Whether a lifecycle change moves a row: the run ended, or someone answered its approval. */
+/** Whether a lifecycle change moves a row: the run ended, a run parked (not a background wait), or someone answered its approval. */
 const movesRow = (entry: RunEvent): boolean =>
-  entry.event._tag === 'Lifecycle' && (RunStates.isTerminal(entry.event.state) || entry.event.state === 'waiting' || entry.event.answered !== undefined)
+  entry.event._tag === 'Lifecycle' &&
+  (RunStates.isTerminal(entry.event.state) || (entry.event.state === 'waiting' && !isBackgroundWait(entry.event)) || entry.event.answered !== undefined)
 
 /**
  * The rows the runs' lifecycle moves. A run this page saw no turn step of (it parked before the page opened, or it is

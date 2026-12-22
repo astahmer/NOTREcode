@@ -6,10 +6,12 @@ import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-
  * (`test/bundle-budget.test.ts`).
  */
 
-const loadConfig = () => import('@notrecode/config/settings-form').then(module => module.Config)
-export const ConfigChild = Component.lazy('Config', loadConfig)
+const loadSettingsPart = () => import('@notrecode/config/web/settings-sections-part')
+// The part module registers the Settings part into the seam and its default pickers; the form loads lazily through it.
+export const ConfigChild = Component.lazy('Config', () => loadSettingsPart().then(module => module.loadConfig()))
 // Settings' one renderer, for a plugin's view that shows a plugin's settings (the plugin panel's Settings tab).
-pageSettingsForm.provide(loadConfig)
+pageSettingsForm.provide(() => loadSettingsPart().then(module => module.loadConfig()))
+export { loadSettingsPart }
 // The palette's operation form, for a plugin's view that asks a person for a call's input (the Policies tester).
 pageOperationForm.provide(() => import('../views/operation-form-component.ts').then(module => module.OperationFormLive))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))

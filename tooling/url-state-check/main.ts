@@ -48,8 +48,14 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['plugins/models/src/ui/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   ['plugins/threads/src/ui/queue-thread-picker.ts', "the Move to thread picker's query is a dialog over one queued message; it is gone when the dialog closes"],
   [
-    'apps/web/src/web/views/id-picker-component.ts',
+    'packages/web-plugin/src/id-picker-component.ts',
     "the id picker's query is a popover over a pending setting value; it is cleared when the picker opens or a pick closes it",
+  ],
+  ['packages/web-plugin/src/combo-field.ts', "a combobox's query is its own popover over a pending pick; it goes when the list closes"],
+  ['packages/web-plugin/src/effect-ui-kit.kit.ts', "the kit page's sample combobox: demo state, not a view a person shares"],
+  [
+    'packages/web-plugin/src/settings-sections-part.ts',
+    "the shape of the Settings part's Model only: `plugins/config/src/ui/settings-sections-part.ts` fills it and keeps its query in the URL (`configQ`)",
   ],
   [
     'plugins/threads/src/ui/start-bar-component.ts',
@@ -161,15 +167,15 @@ export class UrlStateCheck {
   }
 
   /**
-   * Every view module of a checkout, sorted by path: the page's views and every plugin's UI (`plugins/<plugin>/src/ui`), what
-   * the command judges and the test proves is clean.
+   * Every view module of a checkout, sorted by path: the page's views, the views plugins share (`packages/web-plugin/src`) and
+   * every plugin's UI (`plugins/<plugin>/src/ui`), what the command judges and the test proves is clean.
    */
   static read(options: { readonly root: string }) {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const plugins = yield* fs.readDirectory(path.join(options.root, 'plugins'))
-      const directories = ['apps/web/src/web/views', ...plugins.toSorted().map(plugin => `plugins/${plugin}/src/ui`)]
+      const directories = ['apps/web/src/web/views', 'packages/web-plugin/src', ...plugins.toSorted().map(plugin => `plugins/${plugin}/src/ui`)]
       const files: Array<ViewFile> = []
       for (const directory of directories) {
         const absolute = path.join(options.root, directory)

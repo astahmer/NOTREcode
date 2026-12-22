@@ -170,6 +170,39 @@ export class MirroredWorks {
     model.runId !== '' || model.busy || model.mirrored?.state !== 'working' ? undefined : model.mirrored.since
 }
 
+/** Keeps the defined values of a stream that skips failed reads. */
+const defined = <A>(value: A): value is NonNullable<A> => value !== undefined && value !== null
+
+/**
+ * The background CLI jobs a thread's latest run still waits on (`threads.facts.backgroundJobs`), followed while the thread
+ * is open: read on open and again after each run lifecycle change of the thread, so the header's waiting state leaves the
+ * moment the last job ends.
+ */
+class ThreadBackground {
+  static readonly of = (facts: ThreadFacts | undefined): number => facts?.backgroundJobs ?? 0
+
+  static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+    Stream.unwrap(
+      KernelClient.use(client =>
+        Effect.sync(() => {
+          const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(
+            Effect.map(answer => ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, jobs: ThreadBackground.of(answer.facts[0]) })),
+            // A failed read skips only this update: the next lifecycle change reads again.
+            Effect.match({ onFailure: () => undefined, onSuccess: message => message }),
+          )
+          const changes = client.stream(runsWatch, { threadId, fromNow: true }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+            Stream.debounce(Duration.millis(150)),
+            Stream.mapEffect(() => read),
+          )
+
+          // Subscribe to runs.watch beside the first read, never after it: a job that ends while the read is out still fires.
+          return Stream.merge(Stream.fromEffect(read), changes).pipe(Stream.filter(defined))
+        }),
+      ),
+    ).pipe(Stream.catch(() => Stream.empty))
+}
+
 const SteerMode = Schema.Literals(['next-step', 'now'])
 const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
 
@@ -449,6 +482,8 @@ export const ThreadViewModel = Schema.Struct({
    * failed. Null when it mirrors none, or the subagent settled.
    */
   mirrored: Schema.NullOr(MirroredWork),
+  /** Background CLI jobs the thread's latest run still waits on (`threads.facts.backgroundJobs`); `0` when none. */
+  backgroundJobs: Schema.Number,
   /**
    * The run waits on a question it asked (`ApprovalView.question`): nothing runs, so the composer offers no Stop and says
    * the question is answered above.
@@ -676,6 +711,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedThreadAgent: { thread: Schema.String, id: Schema.String, name: Schema.String },
   /** `threads.facts` answered for the open thread: the work of the CLI subagent it mirrors, if any. */
   ReceivedMirroredWork: { thread: Schema.String, work: Schema.NullOr(MirroredWork) },
+  /** `threads.facts` answered for the open thread: how many background CLI jobs its latest run still waits on. */
+  ReceivedBackgroundJobs: { thread: Schema.String, jobs: Schema.Number },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -3022,6 +3059,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           })
         : only(model),
     ReceivedMirroredWork: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, mirrored: message.work }) : only(model)),
+    ReceivedBackgroundJobs: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, backgroundJobs: message.jobs }) : only(model)),
     ToggledTool: (message): ThreadViewStep => {
       const next = {
         ...model,
@@ -3469,6 +3507,7 @@ const subscriptions = <M>(
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}background`, model.threadId, threadId => ThreadBackground.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
                 // The authors' faces were read once; a picture changed since (theirs, saved here, or seen on coming back)
                 // reads them again, so the timeline redraws it with no reload (M44).
@@ -3572,6 +3611,7 @@ const emptyModel: ThreadViewModel = {
   seek: null,
   waitingOut: false,
   mirrored: null,
+  backgroundJobs: 0,
   answerWait: false,
   answering: '',
   earlier: null,

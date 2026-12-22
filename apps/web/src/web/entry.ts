@@ -5,7 +5,7 @@ import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@notrecode/docklayout'
 import type { PageRoute, ServedShellOptions } from '@notrecode/web-plugin/page-route'
 import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
-import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { type Context, Effect, Fiber, Layer, Option, type Scope, Stream } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { ReloadMoment } from './reload-moment.ts'
 import { islandDevtools } from './effect-ui/island.ts'
@@ -130,9 +130,17 @@ const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<
   // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
   Effect.runFork(
     Effect.promise(() => import('./shell/page-views.ts')).pipe(
-      Effect.map(module => module.providePageViews()),
-      Effect.flatMap(() => openConnected(resources)),
-      Effect.flatMap(taken => (taken ? Effect.void : Effect.sync(() => mountShellRoot(resources, connected)))),
+      Effect.tap(module => Effect.sync(() => module.providePageViews())),
+      Effect.flatMap(module =>
+        Effect.gen(function* () {
+          // The Settings part loads beside the connection, so it adds no round trip before connecting; only the mount waits.
+          const settingsPart = yield* Effect.forkChild(module.SettingsPartLoad.effect(), { startImmediately: true })
+          const taken = yield* openConnected(resources)
+          if (taken) return
+          yield* Fiber.join(settingsPart)
+          yield* Effect.sync(() => mountShellRoot(resources, connected))
+        }),
+      ),
     ),
   )
 }

@@ -17,7 +17,9 @@
     "./ui/profiles": "./src/ui/profiles.ts",
     "./save-target": "./src/ui/save-target.ts",
     "./settings-form": "./src/ui/settings-form.ts",
-    "./settings-sections": "./src/ui/settings-sections.ts"
+    "./settings-sections": "./src/ui/settings-sections.ts",
+    "./web/settings-sections-part": "./src/ui/settings-sections-part.ts",
+    "./web/setting-pickers": "./src/ui/setting-pickers.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

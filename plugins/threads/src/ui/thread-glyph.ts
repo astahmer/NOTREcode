@@ -34,6 +34,17 @@ const style = css.class({
     backgroundColor: 'warning',
     $raw: { boxShadow: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 16%, transparent)' },
   },
+  // Waiting on background CLI jobs: a hollow amber ring, neither the accent of work in progress nor the halo of a wait on the person.
+  '&[data-state="background"]::before': {
+    content: '""',
+    width: '8px',
+    height: '8px',
+    boxSizing: 'border-box',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'warning',
+    borderRadius: 'full',
+  },
   '&[data-state="failed"]': { color: 'danger-ink' },
   // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour
   // of the unread count too: one colour says "look here" (visual council rounds 2 and 3).

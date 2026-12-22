@@ -17,6 +17,29 @@ const waiting: ReadonlyArray<string> = ['waitingApproval', 'waiting', 'paused']
 /** What a row waits on while its turn is parked on a spent plan's reset (an external turn's `quota-reset:<n>` wait). */
 const quotaWait = 'quota'
 
+/** The event a CLI session's background work waits on (`agent.background:<keeper>:<line>`). */
+const backgroundEventPrefix = 'agent.background:'
+
+type BackgroundRun = {
+  readonly kind: string
+  readonly state: string
+  readonly pendingWait?: { readonly kind: string; readonly event: string | null } | null
+  readonly backgroundTasks?: number | undefined
+}
+
+/** How many background jobs the thread's latest background-work run waits on, `0` when none waits on its named event. */
+const backgroundJobsOf = (runs: ReadonlyArray<BackgroundRun>): number => {
+  for (const run of runs) {
+    if (!run.kind.endsWith('.background') || run.state !== 'waiting') continue
+    const wait = run.pendingWait
+    if (wait === null || wait === undefined || wait.kind !== 'event' || wait.event?.startsWith(backgroundEventPrefix) !== true) continue
+
+    return run.backgroundTasks ?? 1
+  }
+
+  return 0
+}
+
 /**
  * The reset a turn every account refused for quota waits for: its run is parked on a `quota-reset:<n>` timer (a strict
  * turn, or the follow-up `agent-runtimes.quotaResume` starts). `null` for any other run.
@@ -55,8 +78,8 @@ const personWaits = Effect.gen(function* () {
 const goingOn: ReadonlyArray<'queued' | 'running' | 'waitingApproval' | 'waiting' | 'paused'> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
 /**
- * The row state a thread's runs still going give it, by the list's own live reading: an external CLI's turn, or a
- * CLI session's background work, works as an agent loop turn does. `null` when none moves the row.
+ * The row state a thread's runs still going give it, by the list's own live reading: an external CLI's turn works as an
+ * agent loop turn does, and a CLI session's background work waits for its jobs. `null` when none moves the row.
  */
 const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: string }>) => {
   const states = runs.map(ThreadSections.runRowState)
@@ -138,11 +161,14 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
       : turn
   const asksPerson = waitingOn !== undefined && (last === undefined || !working.includes(last.state))
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
-  const live = asksPerson || turnGoes ? null : liveOf(runs.goingOf.get(base.thread) ?? [])
+  const going = runs.goingOf.get(base.thread) ?? []
+  const live = asksPerson || turnGoes ? null : liveOf(going)
   const anyRun = base.empty && runs.used.has(base.thread)
   const quotaReset = asksPerson ? null : quotaResetOf(last)
   const placed = stateFromRuns({ waitingOn, last, quotaReset, live, empty: base.empty, anyRun, base })
-  return { last, asksPerson, turnGoes, live, placed, quotaReset }
+  // A background wait only decides the row when no turn works or waits on the person and no other run works.
+  const backgroundJobs = asksPerson || turnGoes || live === 'working' ? 0 : backgroundJobsOf(going)
+  return { last, asksPerson, turnGoes, live, placed, quotaReset, backgroundJobs }
 }
 
 /** A row's facts from the bulk runs: `activity` is read only for a thread that works right now. */
@@ -150,17 +176,17 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
   Effect.forEach(
     input.base,
     base => {
-      const { last, asksPerson, turnGoes, live, placed, quotaReset } = placedOf(base, input.runs)
+      const { last, asksPerson, turnGoes, live, placed, quotaReset, backgroundJobs } = placedOf(base, input.runs)
       // The model of the thread's newest run of any kind: an external CLI's turn (`agent.external.*`) names one too.
       const model = input.runs.latestOf.get(base.thread)?.agent?.model ?? last?.agent?.model ?? base.model
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
-      if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty, model })
+      if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty, model, backgroundJobs })
       const withActivity = (activity: string): ThreadFacts =>
         last === undefined
-          ? { ...base, ...placed, activity, model }
+          ? { ...base, ...placed, activity, model, backgroundJobs }
           : asksPerson
             ? // A row waiting on the person still names the model that asked, as the sidebar's logo shows it.
-              { ...base, ...placed, activity, model }
+              { ...base, ...placed, activity, model, backgroundJobs }
             : {
                 ...base,
                 ...placed,
@@ -169,6 +195,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
                 startedAt: last.createdAt,
                 endedAt: turnGoes ? null : last.updatedAt,
                 model,
+                backgroundJobs,
               }
       if (quotaReset !== null) return Effect.succeed({ ...withActivity('Quota spent'), resumesAt: quotaReset })
       if (placed.waitingOn !== '') return Effect.succeed(withActivity('Waiting for you'))

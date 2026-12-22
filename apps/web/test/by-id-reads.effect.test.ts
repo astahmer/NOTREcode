@@ -9,7 +9,7 @@ import { UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { IdPicker, LoadPickedIds } from '../src/web/views/id-picker-component.ts'
+import { IdPicker, LoadPickedIds } from '@notrecode/web-plugin/id-picker-component'
 import { OperationFormLive } from '../src/web/views/operation-form-component.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteBody } from '../src/web/views/palette-component.ts'

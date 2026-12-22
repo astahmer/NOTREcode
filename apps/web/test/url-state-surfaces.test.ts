@@ -9,7 +9,8 @@ import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDep
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@notrecode/backlog/ui/board'
 import { UsageDashboards } from '@notrecode/usage/dashboard'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/usage/ui/usage'
-import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { SettingsSectionsMessage, type SettingsSectionsModel } from '@notrecode/web-plugin/settings-sections-part'
+import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import { LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } from '@notrecode/plugin-manager/ui/discover'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/tracing/ui/traces'
@@ -198,7 +199,7 @@ const settingsSections = (): Surface => {
     placement: { _tag: 'section', value: 'plugin:usage' },
     open: () =>
       Effect.sync(() => {
-        // A reload: Settings reads `configQ` when it mounts (`init` in `shell/settings-sections-part.ts`).
+        // A reload: Settings reads `configQ` when it mounts (`init` in `plugins/config/src/ui/settings-sections-part.ts`).
         live = SettingsSectionsPart.init()
       }),
     choose: () =>

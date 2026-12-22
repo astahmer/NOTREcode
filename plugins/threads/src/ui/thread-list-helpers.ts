@@ -286,12 +286,16 @@ const toneOf = (label: string): 0 | 1 | 2 => {
   return tone === 0 ? 0 : tone === 1 ? 1 : 2
 }
 
-/** A row whose turn waits for a spent plan's reset (`waitingOn: 'quota'`): what blocks it and when it runs again. */
+/** A row whose latest run waits for a spent plan's reset (`waitingOn: 'quota'`) or on background jobs: what it waits on. */
 const quotaWords = (resumesAt: number | null, now: number): string =>
   resumesAt === null ? 'Quota spent' : `Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })}`
 
+/** A row whose latest run waits on background jobs: the wait, in words. */
+const backgroundWords = (count: number): string => `Waiting · ${TextKit.plural({ count, one: 'background job' })}`
+
 export class ThreadRow {
   static readonly quotaWords = quotaWords
+  static readonly backgroundWords = backgroundWords
   static readonly toneOf = toneOf
   static readonly creator = creator
   static readonly orderThreads = orderThreads

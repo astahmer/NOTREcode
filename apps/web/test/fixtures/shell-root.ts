@@ -8,10 +8,15 @@ import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
 import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
+import { pageSettingsPart } from '@notrecode/web-plugin/settings-sections-part'
+import { SettingsSectionsPart as ConfigSettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
 import '@notrecode/web-plugin/testing-popover-api'
+
+// The page names the config plugin's Settings part in the web-plugin seam before the shell mounts.
+pageSettingsPart.provide(ConfigSettingsSectionsPart)
 
 /**
  * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers

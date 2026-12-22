@@ -170,7 +170,7 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
       if (schema === undefined) return
       const model = fieldsOf(jsonSchemaOf(schema)).find(field => field.name === 'model')
       // An unset `vision.model` runs the cheapest model with vision, so the picker offers those first and reads that
-      // default, never a blind model (`id-picker-component.ts`).
+      // default, never a blind model (`id-picker-component.ts` in web-plugin).
       assert.deepStrictEqual(model?.schema['x-requires'], ['vision'])
       assert.strictEqual(model?.schema['x-kind'], 'model')
     }),

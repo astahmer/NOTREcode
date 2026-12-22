@@ -18,7 +18,7 @@ import { pageOperations, pageSlots } from '@notrecode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import type { PluginDetail } from '@notrecode/plugin-manager/contracts'
 import { pageSlotSource } from '../src/web/shell/page-registry.ts'
-import { registerSettingPickers } from '../src/web/shell/setting-pickers.ts'
+import { registerSettingPickers } from '@notrecode/config/web/setting-pickers'
 import type { ShellBodyRequirements, ShellRegistry } from '../src/web/shell/shell-layout.ts'
 import {
   ConfigEvents,

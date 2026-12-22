@@ -15,7 +15,7 @@ export const ThreadFacts = Schema.Struct({
   thread: Schema.String,
   /** Someone else posted after the caller last read it. */
   unread: Schema.Boolean,
-  /** `working` while a turn runs, `waiting` while one waits on a person or a timer, `failed` when the last turn failed. */
+  /** `working` while a turn runs, `waiting` while one waits on a person, a timer or its background jobs, `failed` when the last turn failed. */
   state: ThreadState,
   /** What the running turn is doing now, in a few words (`Thinking`, `Using fs.read`); `''` when nothing runs. */
   activity: Schema.String,
@@ -23,6 +23,8 @@ export const ThreadFacts = Schema.Struct({
   notified: Schema.Number,
   /** Background jobs the thread started that still run. */
   jobs: Schema.Number,
+  /** Background CLI jobs the thread's latest run still waits on (`*.background` run in its named background wait); `0` when none. */
+  backgroundJobs: Schema.Number,
   /** Subagents the thread delegated to. */
   subagents: Schema.Number,
   /** The caller pinned it (`threads.mark`). */
@@ -205,6 +207,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   activity: '',
   notified: 0,
   jobs: 0,
+  backgroundJobs: 0,
   subagents: 0,
   pinned: false,
   done: false,

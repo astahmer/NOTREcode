@@ -36,7 +36,6 @@
     "apps/web/src/web/shell/plugin-island.ts": 1,
     "apps/web/src/web/shell/regions.ts": 2,
     "apps/web/src/web/shell/root.ts": 1,
-    "apps/web/src/web/shell/settings-sections-part.ts": 1,
     "apps/web/src/web/shell/shell-model.ts": 2,
     "apps/web/src/web/shell/shell-subscriptions.ts": 7,
     "apps/web/src/web/shell/shell-update.ts": 7,

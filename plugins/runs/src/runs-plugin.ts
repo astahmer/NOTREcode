@@ -156,6 +156,9 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
 const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
 
+/** How many background tasks a background-work run waits on (`input.tasks`); any other run decodes to none. */
+const decodeBackgroundTasks = Schema.decodeUnknownOption(Schema.Struct({ tasks: Schema.Number }))
+
 /** A run's list summary from its row and lifecycle; a list row brings its input's agent and worker already read. */
 const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): RunSummary => {
   const base: SummaryFields = {
@@ -178,6 +181,7 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
     base.agent =
       row.agent_account === null ? { id: row.agent_id, model: row.agent_model } : { id: row.agent_id, model: row.agent_model, account: row.agent_account }
   if (row.host !== null) base.host = row.host
+  if (row.background_tasks !== null) base.backgroundTasks = row.background_tasks
   return base
 }
 
@@ -185,6 +189,7 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
 const summary = (row: RunRow): RunSummary => {
   const turn = decodeTurnAgent(row.input)
   const bound = decodeRunHost(row.input)
+  const tasks = decodeBackgroundTasks(row.input)
   return summaryOf(
     {
       run_id: row.run_id,
@@ -201,6 +206,7 @@ const summary = (row: RunRow): RunSummary => {
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
       agent_account: Option.isSome(turn) ? (turn.value.account ?? turn.value.sessionAccount ?? null) : null,
       host: Option.isSome(bound) ? (bound.value.execution?.workerId ?? null) : null,
+      background_tasks: Option.isSome(tasks) ? tasks.value.tasks : null,
     },
     RunLifecycle.read(row.snapshot),
   )

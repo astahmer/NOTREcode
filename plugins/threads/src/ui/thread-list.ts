@@ -36,6 +36,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { Ui } from '@notrecode/web-plugin/parts'
 import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
@@ -95,6 +96,7 @@ const Facts = Schema.Struct({
   activity: Schema.String,
   notified: Schema.Number,
   jobs: Schema.Number,
+  backgroundJobs: Schema.Number,
   subagents: Schema.Number,
   pinned: Schema.Boolean,
   done: Schema.Boolean,
@@ -4076,10 +4078,11 @@ const makeThreadList = (compact: boolean) =>
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
-        // own facts are read again (the other rows did not move).
+        // own facts are read again (the other rows did not move). A run that settled reads them too, so a background job
+        // that just ended drops the row's waiting state even when the job's run never had a chip of its own.
         return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
-          factsAt: changed ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
+          factsAt: changed || step.state === null ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
       },
@@ -4190,20 +4193,44 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /**
+       * The background CLI jobs the row's latest run waits on, when no live turn chip overrides it: `threads.facts` derives
+       * the wait and its count from the run, so the sidebar and the thread header show the same state.
+       */
+      const backgroundJobsOf = (threadId: string): number => {
+        if (runState(threadId) !== undefined) return 0
+        const facts = model.facts[threadId]
+        return facts?.state === 'waiting' ? facts.backgroundJobs : 0
+      }
+
+      /**
        * The title's weight: bold while the row asks for the person (a run waits on them, the last turn failed), plain while a
        * turn works or someone posted unread, quiet once the work finished.
        */
       const titleTone = (threadId: string) => {
         const state = stateOf(threadId)
         const facts = model.facts[threadId]
-        if (state === 'waiting' || (state === 'failed' && facts?.done !== true)) return styles.titleAttention
-        if (state === 'working') return false
+        if (state === 'waiting' && backgroundJobsOf(threadId) === 0) return styles.titleAttention
+        if (state === 'failed' && facts?.done !== true) return styles.titleAttention
+        if (state === 'working' || state === 'waiting') return false
         return facts?.unread === true ? false : styles.titleDone
       }
 
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
       const glyphOf = (thread: Thread) => {
         if (runState(thread.id) !== undefined) return stateChip(thread.id)
+        const backgroundJobs = backgroundJobsOf(thread.id)
+        if (backgroundJobs > 0) {
+          const words = ThreadRow.backgroundWords(backgroundJobs)
+          return [
+            h.span
+              .attr('data-part', 'row-glyph')
+              .attr('data-state', 'background')
+              .attr('data-tip', words)
+              .class(styles.glyph)
+              .attr('data-mark', '')
+              .children(words),
+          ]
+        }
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
         // Marked done or settled (no write for the settle delay, `threads.settleAfterHours`): both read as Done.
@@ -4276,6 +4303,8 @@ const makeThreadList = (compact: boolean) =>
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
         if (state === 'waiting') {
+          const jobs = backgroundJobsOf(thread.id)
+          if (jobs > 0) return ThreadRow.backgroundWords(jobs)
           const tool = facts?.waitingOn ?? ''
           if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
@@ -4283,6 +4312,21 @@ const makeThreadList = (compact: boolean) =>
         }
         if (state === 'failed' && facts?.done !== true) return 'The last turn failed'
         return state === 'working' ? (facts?.activity ?? '') : ''
+      }
+
+      /** The background-jobs chip beside the title: the background-jobs icon and how many still run, in the warning badge. */
+      const backgroundJobBadge = (thread: Thread) => {
+        const count = backgroundJobsOf(thread.id)
+        if (count === 0) return []
+        const words = ThreadRow.backgroundWords(count)
+        return [
+          h.span
+            .class(Ui.badgeTones.warning)
+            .attr('data-part', 'row-background-jobs')
+            .attr('aria-label', words)
+            .attr('data-tip', words)
+            .children(h.span.class(iconMasks.terminal).attr('aria-hidden', 'true'), String(count)),
+        ]
       }
 
       /** Regular density's second line (`dense` off): what `detailOf` says, in the attention colour when it asks. */
@@ -5604,6 +5648,7 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-tip', thread.title)
                     .attr('data-tip-when', 'cut')
                     .children(thread.title),
+                  ...backgroundJobBadge(thread),
                   ...Option.toArray(
                     Option.map(face === undefined ? creator : Option.none<string>(), (id: string) =>
                       h.span.attr('data-creator', id).attr('data-tip', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),

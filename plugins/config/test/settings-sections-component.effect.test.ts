@@ -10,7 +10,7 @@ import { type SettingsSectionsFacts, settingsSectionsFacts } from '../src/ui/set
 
 /**
  * Settings' section list as an Effect UI island (`plugins/config`): the shell keeps the search, the filters, the
- * focused row and the phone's push (`apps/web/src/web/shell/settings-sections-part.ts`), because its commands and the
+ * focused row and the phone's push (`plugins/config/src/ui/settings-sections-part.ts`), because its commands and the
  * address bar act on them, and draws the search and the shown section's panel itself. The island draws the All /
  * NOTREcode / Plugins switch, the grouped tablist with an icon per row and the phone's Back, and reports every choice up.
  */

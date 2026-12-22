@@ -1,5 +1,12 @@
 import { addressChanges, urlRestoredEvent } from '@notrecode/web-plugin/address-changes'
 import { pageUrl, type UrlPatch } from '@notrecode/web-plugin/page-url'
+import {
+  decodePageSettingsUrl,
+  encodePageSettingsUrl,
+  pageSettingsUrl,
+  pageSettingsUrlDefaults,
+  pageSettingsUrlKeys,
+} from '@notrecode/web-plugin/page-settings-url'
 import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
 import { Option, Schema, Stream } from 'effect'
 
@@ -38,16 +45,6 @@ export class BootFlags {
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
 export type { UrlPatch } from '@notrecode/web-plugin/page-url'
 
-/**
- * A Settings section: a shell tab (`general`, `plugins`), a plugin's page (`plugin:webmcp.settings`) or a plugin's
- * settings form (`config:budgets`).
- */
-const SettingsSection = Schema.String.check(
-  Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|(?:plugin|config):[a-z0-9][a-z0-9.-]{0,63})$/u, {
-    message: 'a Settings section is a tab name such as `general`, `plugin:plugins` or `plugin:webmcp.settings`',
-  }),
-)
-
 /** Which sections Settings lists (DSH's All / DSH / Plugins): every one, notrecode's own, or the plugins'. */
 export { SettingsOrigin }
 
@@ -74,28 +71,16 @@ const initial: PageUrlState = {
   at: '',
   panel: '',
   view: '',
-  settings: '',
-  settingsIn: 'all',
-  configQ: '',
-  configOnly: false,
+  ...pageSettingsUrlDefaults,
 }
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
 const raw = (search: URLSearchParams, name: string): string => search.get(name) ?? ''
 
-/** Decodes one parameter, falling back to its default: a link with a typo opens the view it is on, never an error. */
-const decoded = <A>(schema: Schema.Codec<A, string>, value: string, fallback: A): A =>
-  value === '' ? fallback : Option.getOrElse(Schema.decodeUnknownOption(schema)(value), () => fallback)
-
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
 
 /** The page parameters a view owns, by the view's kind: they mean nothing once that view is off screen. */
-const pageOwned = new Map([
-  ['settings', 'settings'],
-  ['settingsIn', 'settings'],
-  ['configQ', 'settings'],
-  ['configOnly', 'settings'],
-])
+const pageOwned = new Map<string, string>(pageSettingsUrlKeys.map(name => [name, 'settings']))
 
 /** The view a parameter belongs to: a page one from the table above, a plugin's `p.<kind>.<name>` to `<kind>`. */
 const ownerOf = (name: string): string | undefined => {
@@ -125,10 +110,7 @@ export class PageUrl {
       at: raw(params, 'at'),
       panel: raw(params, 'panel'),
       view: raw(params, 'view'),
-      settings: decoded(SettingsSection, raw(params, 'settings'), ''),
-      settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
-      configQ: raw(params, 'configQ'),
-      configOnly: params.get('configOnly') === '1',
+      ...decodePageSettingsUrl(search),
     }
   }
 
@@ -237,4 +219,16 @@ pageUrl.provide({
   },
   write: (changes, mode) => PageUrl.write(changes, mode),
   changes: PageUrl.changes,
+})
+
+// What a plugin's Settings view reads and writes of the same address bar (`@notrecode/web-plugin/page-settings-url`):
+// the Settings section, origin, search and Modified filter, and a section's own parameter patch. The part moves into
+// `plugins/config` (`A24`), and the page keeps the URL itself.
+pageSettingsUrl.provide({
+  read: () => {
+    const state = PageUrl.read()
+    return { settings: state.settings, settingsIn: state.settingsIn, configQ: state.configQ, configOnly: state.configOnly }
+  },
+  write: changes => PageUrl.write(encodePageSettingsUrl(changes)),
+  patch: changes => PageUrl.write(changes),
 })

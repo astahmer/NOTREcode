@@ -10,6 +10,8 @@ import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/d
 import { css } from '@notrecode/design/css'
 import { ContextColumnBounds, type ContextColumnPlace } from '@notrecode/web-plugin/context-column'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
+import { ThreadRow } from '@notrecode/threads/thread-row'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
@@ -707,6 +709,13 @@ const activeRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'pau
 /** Whether the panel's run is live: the palette offers what only a live run can do. */
 const runActive = (model: ThreadPanelModel): boolean => activeRunStates.includes(model.runControl.state)
 
+/** Background CLI jobs the header shows the thread waiting on, while no turn works or waits on the person. */
+const backgroundWaitOf = (model: ThreadPanelModel): number => {
+  const jobs = model.threadView.backgroundJobs
+  if (jobs === 0 || runActive(model) || model.threadView.busy || model.threadView.mirrored?.state === 'working') return 0
+  return model.runControl.state === 'failed' ? 0 : jobs
+}
+
 /** A stopped or failed turn sends nothing from the queue on its own (owner, council decision 9): the queue says so. */
 const queuePausedBy = (state: ThreadPanelModel['runControl']['state']): 'stopped' | 'failed' | null =>
   state === 'cancelled' ? 'stopped' : state === 'failed' ? 'failed' : null
@@ -1017,7 +1026,17 @@ const styles = {
     phone: { minWidth: '44px', minHeight: '44px' },
   }),
   replayNote: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
-  runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  runState: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    '&[data-state="background"]': { color: 'warning-ink' },
+  }),
+  runIcon: css.class({ flex: 'none', width: '12px', height: '12px' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
   runWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
   scroll: css.class({
@@ -1457,11 +1476,18 @@ const FocusTitleField = Mount.make('FocusThreadTitle', { args: {} }, (node: Elem
 const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { threadView, runControl } = model
   const answerWait = RunControlPart.waitsOnAnswer(runControl)
+  const backgroundJobs = backgroundWaitOf(model)
+  const backgroundWait = backgroundJobs > 0
   // A question wait is said once, by the run card that holds the question: the header keeps it for screen readers only.
   // A thread that mirrors a CLI subagent runs no turn of its own: the header says the subagent's state instead.
-  const shownState =
-    runControl.runId === '' && threadView.mirrored !== null ? (threadView.mirrored.state === 'working' ? 'running' : 'failed') : runControl.state
-  const words = answerWait ? undefined : runStateWords.get(shownState)
+  const shownState = backgroundWait
+    ? 'background'
+    : runControl.runId === '' && threadView.mirrored !== null
+      ? threadView.mirrored.state === 'working'
+        ? 'running'
+        : 'failed'
+      : runControl.state
+  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(backgroundJobs) : runStateWords.get(shownState)
   threadHeaderChannels.of(inputs.panel).publish({
     scope: scopedId('').replace(/^--/u, ''),
     threadId: threadView.threadId,
@@ -1510,12 +1536,18 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
             .attr('id', scopedId('run-state'))
             .class(styles.runState)
             .attr('data-state', shownState)
-            .attr('data-waiting-on', answerWait ? 'answer' : undefined)
+            .attr('data-waiting-on', answerWait ? 'answer' : backgroundWait ? 'background' : undefined)
             .attr('aria-live', 'polite')
             .children(
-              ...(words === undefined
-                ? [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
-                : [h.span.class(runDot(shownState)), h.span.class(styles.runWords).children(words)]),
+              ...(backgroundWait
+                ? [
+                    h.span.class(statusDot.warning).attr('aria-hidden', 'true'),
+                    h.span.class(classes(iconMasks.terminal, styles.runIcon)).attr('aria-hidden', 'true'),
+                    h.span.class(styles.runWords).children(ThreadRow.backgroundWords(backgroundJobs)),
+                  ]
+                : words === undefined
+                  ? [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
+                  : [h.span.class(runDot(shownState)), h.span.class(styles.runWords).children(words)]),
             ),
         // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
         // to live, the way out of a replay.
@@ -2085,8 +2117,12 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
  * What the phone's back-to-newest pill says while the run is live: what waits under the scroll. Empty when the run
  * rests, and the pill is the bare arrow.
  */
-const bottomStatus = (model: ThreadPanelModel): string =>
-  model.runControl.state === 'waitingApproval' ? 'Needs your approval' : working(model.threadView) ? 'Working' : ''
+const bottomStatus = (model: ThreadPanelModel): string => {
+  const backgroundJobs = backgroundWaitOf(model)
+  if (model.runControl.state === 'waitingApproval') return 'Needs your approval'
+  if (backgroundJobs > 0) return ThreadRow.backgroundWords(backgroundJobs)
+  return working(model.threadView) ? 'Working' : ''
+}
 
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)

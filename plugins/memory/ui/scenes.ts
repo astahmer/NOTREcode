@@ -6,12 +6,17 @@ import { defineScenes } from '@notrecode/ui-scenes/contracts'
  * project, one team, one of them with a credential pattern redacted. A scene answers `memory.list` with the output it
  * sends, so the terminal scene browser and the frame test both draw the same values through the real screen.
  *
- * A moment in a capture never moves: every note names a fixed `createdAt`, and the screen's own order (scope, then newest
- * first, then the text) is what the frame shows.
+ * A moment in a capture never moves: every note names its own fixed `createdAt`, a minute after the one below it, so the
+ * newest-first order the screen draws comes from when each note was written and never from the order the fixture happens
+ * to list them in. A tie on the millisecond is the screen's own rule (`plugins/memory/src/tui/memory.ts`: the text,
+ * descending, as `memory.list` answers it), not something a capture should lean on.
  */
 
-/** A fixed instant, not today: `createdAt` is provenance the Memory rows never print, so one date is enough. */
-const created = 1_764_000_000_000
+/** The newest instant this capture names: a fixed date, not today (`createdAt` is provenance the rows never print). */
+const newest = 1_764_000_000_000
+
+/** One minute, the gap between two notes of the capture: provenance a reader could rediscover, not a tie-break. */
+const minute = 60_000
 
 /** One note as `memory.list` sends it: what the screen reads to name the note, its scope and its redactions. */
 const note = (input: {
@@ -21,6 +26,7 @@ const note = (input: {
   readonly text: string
   readonly tags: ReadonlyArray<string>
   readonly project: string | null
+  readonly at: number
   readonly redactions?: number
 }) => ({
   id: input.id,
@@ -31,7 +37,7 @@ const note = (input: {
   project: input.project,
   thread: null,
   redactions: input.redactions ?? 0,
-  createdAt: created,
+  createdAt: input.at,
 })
 
 /** Every scope at once: the three sections the screen's Tab walks, and a note that was redacted before storage. */
@@ -43,6 +49,7 @@ const notes = [
     text: 'Explain the fix before applying it, then apply it.',
     tags: ['style'],
     project: null,
+    at: newest,
   }),
   note({
     id: 'note-project-antislop',
@@ -51,6 +58,7 @@ const notes = [
     text: 'Never reach for `as unknown as`.\nNarrow at the boundary and take the decoded type inside.',
     tags: ['antislop'],
     project: 'notrecode',
+    at: newest - minute,
     redactions: 1,
   }),
   note({
@@ -60,6 +68,7 @@ const notes = [
     text: 'The Effect 4.1 reference checkout is ~/.references/effect-4.1.0.',
     tags: ['effect'],
     project: 'notrecode',
+    at: newest - 2 * minute,
   }),
   note({
     id: 'note-team-review',
@@ -68,6 +77,7 @@ const notes = [
     text: 'A review names the file and the line, never just the file.',
     tags: ['review', 'team'],
     project: null,
+    at: newest - 3 * minute,
   }),
 ]
 
@@ -80,7 +90,7 @@ const lease = {
   output: {
     _tag: 'Opened' as const,
     pairing: '33333333-4444-5555-6666-777777777777',
-    expiresAt: created + 300_000,
+    expiresAt: newest + 300_000,
     participant: 'owner',
   },
 }

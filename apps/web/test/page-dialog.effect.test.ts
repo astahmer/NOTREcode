@@ -76,8 +76,9 @@ describe('the page dialog', () => {
       assert.isFalse(yield* Fiber.join(first), 'Cancel is a no')
 
       const second = yield* Effect.forkChild(pageDialogs.confirm(purgeQuestion))
-      // The forked ask opens on its next turn: yield until the host holds it, never sleep.
-      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => pageDialogs.pending() !== undefined }))
+      // The forked ask opens on its next turn: wait for the frame the shell draws for it, on the DOM, never a yield loop
+      // (`phone-more-sheet.effect.test.ts` lost the render it waited for to one).
+      yield* until(page.element, () => pageDialogs.pending() !== undefined && page.model().dialog !== null)
       // The surface going away settles it as a no too, and the frame closes (Escape is the browser test's).
       yield* pageDialogs.close()
       assert.isFalse(yield* Fiber.join(second), 'a closed dialog is a no')

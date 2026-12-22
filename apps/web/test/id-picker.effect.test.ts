@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { IdPicker, IdPickerMessage, LoadPickedIds, type PickableIds, pickerOptions } from '../src/web/views/id-picker-component.ts'
+import { IdPicker, IdPickerMessage, LoadPickedIds, type PickableIds, pickerOptions } from '@notrecode/web-plugin/id-picker-component'
 
 /**
  * The settings picker behind a Schema that names an id (`x-kind`), with the capabilities that id must have (`x-requires`):

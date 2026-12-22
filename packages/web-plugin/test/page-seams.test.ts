@@ -86,6 +86,9 @@ describe('the page seams a plugin view reads', () => {
           asked.push(tool)
           return undefined
         },
+        settingsSections: () => [],
+        kinds: () => [],
+        registerSlotItem: () => () => undefined,
         version: () => version,
         subscribe: listener => {
           listeners.add(listener)

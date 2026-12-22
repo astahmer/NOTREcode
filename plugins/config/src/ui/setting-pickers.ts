@@ -1,6 +1,6 @@
 import { settingControls } from '@notrecode/runtime-contracts/setting-controls'
 import { type SettingKind } from '@notrecode/runtime-contracts/settings'
-import type { ShellRegistry } from './shell-layout.ts'
+import type { PageRegistry } from '@notrecode/web-plugin/page-registry'
 
 /**
  * The shell's IdPicker, the default `SettingControl` for the id kinds a setting declares (`x-kind: 'model'`, `'account'`,
@@ -21,7 +21,7 @@ const picks: ReadonlyArray<{ readonly kind: SettingKind; readonly operation: str
  * Registers the shell's pickers on `registry`, one per kind, each loading the picker's island with the field's params;
  * answers what unregisters them (the page registers them once, a test over its own registry).
  */
-export const registerSettingPickers = (registry: ShellRegistry): (() => void) => {
+export const registerSettingPickers = (registry: Pick<PageRegistry, 'registerSlotItem'>): (() => void) => {
   const disposers = picks.map(({ kind, operation, fallback }) =>
     registry.registerSlotItem({
       plugin: 'shell',
@@ -30,7 +30,7 @@ export const registerSettingPickers = (registry: ShellRegistry): (() => void) =>
       title: kind,
       requires: [operation],
       fallback,
-      body: () => import('../views/id-picker-control.ts').then(module => module.idPickerControl),
+      body: () => import('@notrecode/web-plugin/id-picker-control').then(module => module.idPickerControl),
     }),
   )
   return () => {

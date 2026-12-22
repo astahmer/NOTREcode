@@ -32,4 +32,14 @@ describe('a turn that stopped moving leaves Active', () => {
     assert.deepStrictEqual([counted.active, counted.failed], [1, 1])
     assert.deepStrictEqual(ThreadSections.activeSubagents([stalled, root, child]), [])
   })
+
+  it('a CLI background wait reads as waiting only while its run waits, and stays under Active', () => {
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'waiting' }), 'waiting')
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'running' }), null)
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'queued' }), null)
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'paused' }), null)
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'fixture.parked', state: 'waiting' }), 'working')
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.external.claude-code.background', state: 'completed' }), null)
+    assert.strictEqual(sectionOf(facts({ state: 'waiting', backgroundJobs: 2 })), 'active')
+  })
 })

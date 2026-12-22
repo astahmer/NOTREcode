@@ -67,6 +67,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   activity: '',
   notified: 0,
   jobs: 0,
+  backgroundJobs: 0,
   subagents: 0,
   pinned: false,
   done: false,
@@ -2049,6 +2050,21 @@ describe('the thread list rows', () => {
       s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, shift: true }).emitted(
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'a' }, beside: true }),
       )
+    }),
+  )
+
+  it.effect('a thread waiting on its background jobs reads as waiting with the background-jobs icon and count', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('bg', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['bg', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('bg', false), state: 'waiting', activity: 'Waiting', backgroundJobs: 2 }] }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'bg'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'background')
+      const badge = Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-background-jobs'))
+      s.expect(badge).toHaveText('2')
+      s.expect(badge).toHaveAttribute('data-tip', 'Waiting · 2 background jobs')
     }),
   )
 

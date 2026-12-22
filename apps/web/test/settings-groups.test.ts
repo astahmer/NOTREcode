@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../src/web/settings-groups.ts'
+import { SettingsGroups, type SettingsIndex, type SettingsSection } from '@notrecode/web-plugin/settings-groups'
 
 const section = (value: string, label: string, over: Partial<SettingsSection> = {}): SettingsSection => ({
   value,
