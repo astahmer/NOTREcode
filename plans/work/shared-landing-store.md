@@ -82,7 +82,7 @@ Adapters:
 | S1 | `docs(plans): plan a shared landing store any fleet host can land through` | this file |
 | S2 | `feat(integration-queue): a landing store port with leases, a push turn and a local ledger adapter` | `plugins/integration-queue/test/landing-store.test.ts`: lease expiry requeues, push turn exclusive, stale fence and lost lease refused, legacy running rows untouched, ledger rows byte-compatible |
 | S3 | `feat(landing-store-worker): the landing store as a Cloudflare Durable Object` | `plugins/integration-queue/test/landing-store-http.test.ts`: the HTTP client against the object's own `fetch`, same scenarios; deploy is a separate owner-approved step |
-| S4 | `feat(integration-queue): landing.claim/renew/pushTurn/settle operations over the configured store` | op contracts test; `landq.conf` `store=local\|http <url>` |
+| S4 | `feat(integration-queue): landing.claim/renew/pushTurn/settle operations over the configured store` | `plugins/integration-queue/test/landing-leases.test.ts`; the store is the fleet setting `integration-queue.fleet.leases` (`"local"` or `{url, token: "secret:LANDING_STORE_TOKEN"}`, absent by default) |
 | S5 | `feat(integration-queue): a per-host landing worker that claims, gates and pushes through the store` | system test with two workers on one scratch origin: both gate, one push at a time, a killed worker's lines land on the other. **Needs a quiet window from 6e762a32.** |
 | S6 | retire the central consumer once every lander runs S5 | `complete-plan` |
 

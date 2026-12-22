@@ -51,7 +51,8 @@ printf '%s\n' "\$*" >>"$T/system-runs"
 rc=0
 case " \$* " in
   *bundle-smoke*) sleep "\$(cat "$T/floor-sleep")"; rc=\$(cat "$T/floor-rc"); echo done >>"$T/floor-done" ;;
-  *) sleep "\$(cat "$T/extra-sleep")" ;;
+  *) [ -f "$T/extra-red" ] && printf ' ❯ |system| reached.system.test.ts (1 test | 1 failed) 3ms\n   ❯ reached (1)\n     × breaks 1ms\n'
+     sleep "\$(cat "$T/extra-sleep")" ;;
 esac
 for f in \$(printf '%s\n' "\$@" | grep '\.test\.ts\$'); do echo " ✓ \$f (1 test) 3ms"; done
 exit "\$rc"
@@ -89,6 +90,13 @@ check "a floor past the deadline runs to completion and the gate lands" '[ -s "$
 set_case 0 0 1
 LAND_SYSTEM_DEADLINE=3 run_gate
 check "a red system floor refuses the gate at system" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = system ]'
+
+# 4. A rest file that finished red before the cut is a red like any (orchestrator, 2026-12-22): never excused as untested.
+set_case 0 30; : >"$T/extra-red"
+LAND_SYSTEM_DEADLINE=3 run_gate
+check "a system rest file that finished red before the cut refuses the gate at system" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = system ]'
+check "the cut names no file untested once every rest file finished" 'echo "$GATETIME" | grep -q "untested 0 system file(s)"'
+rm -f "$T/extra-red"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

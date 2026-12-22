@@ -214,7 +214,7 @@ const inboxTopic = EventTopic.make({ name: 'inbox.center.changes', schema: Publi
 interface Live {
   readonly bus: EventBusShape
   readonly writes: Semaphore.Semaphore
-  /** Wakes the auto-archive pass when a row lands: it sleeps until the next row is due, not every hour. One signal. */
+  /** Wakes the auto-archive pass early when a row lands here; the pass also looks once an hour on its own. One signal. */
   readonly poke: Queue.Queue<void>
 }
 
@@ -448,7 +448,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         unreadMs: (options.autoArchive?.unreadDays ?? 7) * 24 * hour,
         failedReadMs: (options.autoArchive?.failedReadDays ?? 7) * 24 * hour,
       }
-      /** The next row's wait from now, or an hour when no row waits: a row landing later wakes the pass itself. */
+      /**
+       * The next row's wait from now, never more than an hour: a row landing in this process wakes the pass itself, but a
+       * row another process changed - or a machine suspended across the due time - must not leave it asleep for days.
+       */
       const waitForWork = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const due = yield* store.nextArchiveAt(archiveAges)
@@ -456,10 +459,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const changes = yield* withWrites(store.autoArchive({ now, ...archiveAges }))
           yield* Effect.forEach(changes, publish, { discard: true })
           const next = yield* store.nextArchiveAt(archiveAges)
-          return next === null ? hour : Math.max(1, next - (yield* Clock.currentTimeMillis))
+          return next === null ? hour : Math.min(hour, Math.max(1, next - (yield* Clock.currentTimeMillis)))
         }
 
-        return due - now
+        return Math.min(hour, due - now)
       })
       if (archiveAges.readMs > 0 || archiveAges.unreadMs > 0 || archiveAges.failedReadMs > 0)
         yield* Effect.forkScoped(
@@ -467,7 +470,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             Effect.catchCause(cause =>
               Effect.as(Effect.logWarning('inbox: an auto-archive pass failed; the next one retries', { cause: String(cause) }), hour),
             ),
-            // Sleeping until the next row is due instead of taking a write pass every hour: nothing due writes nothing.
+            // At least one look an hour, sooner when a row is due sooner, and no poke needed for either: nothing due reads
+            // once and writes nothing.
             Effect.flatMap(wait => Effect.raceFirst(Effect.sleep(`${wait} millis`), Queue.take(live.poke))),
             Effect.forever,
           ),

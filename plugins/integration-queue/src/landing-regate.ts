@@ -164,12 +164,21 @@ export const makeRegateStore = Effect.fnUntraced(function* (input: { readonly di
   const file = (branch: string) => path.join(input.directory, `${branch.replaceAll('/', '_')}.json`)
   const decode = Schema.decodeUnknownOption(Schema.fromJsonString(RegateRecord))
 
-  const read = Effect.fn('regate store read')(function* (branch: string) {
+  /** The branch's record, or why there is none: a missing, expired or unreadable record adds nothing to a gate. */
+  const lookup = Effect.fn('regate store lookup')(function* (branch: string) {
+    if (!(yield* fs.exists(file(branch)).pipe(Effect.orElseSucceed(() => false)))) return { _tag: 'Missing' } as const
     const text = yield* fs.readFileString(file(branch)).pipe(Effect.option)
-    const record = Option.flatMap(text, decode)
-    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+    const record = Option.filter(Option.flatMap(text, decode), found => found.branch === branch)
+    if (Option.isNone(record)) return { _tag: 'Unreadable' } as const
+    if (Math.floor((yield* Clock.currentTimeMillis) / 1000) - record.value.at > input.ttlSeconds) return { _tag: 'Expired' } as const
 
-    return Option.filter(record, found => found.branch === branch && now - found.at <= input.ttlSeconds)
+    return { _tag: 'Found', record: record.value } as const
+  })
+
+  const read = Effect.fn('regate store read')(function* (branch: string) {
+    const found = yield* lookup(branch)
+
+    return found._tag === 'Found' ? Option.some(found.record) : Option.none<RegateRecord>()
   })
 
   const write = Effect.fn('regate store write')(function* (record: Omit<RegateRecord, 'at'>) {
@@ -183,5 +192,5 @@ export const makeRegateStore = Effect.fnUntraced(function* (input: { readonly di
     yield* fs.remove(file(branch), { force: true })
   })
 
-  return { read, write, clear }
+  return { lookup, read, write, clear }
 })

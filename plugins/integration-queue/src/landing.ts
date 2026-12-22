@@ -72,7 +72,7 @@ const unsetHint = `Set both paths in the Fleet landing queue panel, or run \`${s
 const unset = () => new LandingQueueUnavailable({ message: 'the fleet landing queue is not configured', hint: unsetHint })
 
 /** The decoded fleet paths, or the one refusal that says how to point the plugin at them. */
-const fleetOf = (deps: LandingDeps) => (deps.fleet === undefined ? Effect.fail(unset()) : Effect.succeed(deps.fleet))
+export const fleetOf = (deps: LandingDeps) => (deps.fleet === undefined ? Effect.fail(unset()) : Effect.succeed(deps.fleet))
 
 /** One of the queue's files as text; a missing or unreadable one is a refusal that names the setting, never an empty read. */
 const readFile = (deps: LandingDeps, file: string, what: 'queue' | 'ledger') =>
@@ -176,7 +176,7 @@ const moveLine =
   }
 
 /** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
-const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
+export const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
   return yield* makeLandingLedger({ directory: deps.path.dirname(fleet.ledger) }).pipe(
     Effect.provideService(FileSystem.FileSystem, deps.fs),
@@ -634,7 +634,7 @@ const statsNow = Effect.fn('fleet stats read')(function* (deps: LandingDeps, inp
   return answer
 })
 
-const waitNow = Effect.fn('fleet wait read')(function* (
+export const waitNow = Effect.fn('fleet wait read')(function* (
   deps: LandingDeps,
   input: { readonly seq?: number | undefined; readonly bookmark?: string | undefined },
 ) {

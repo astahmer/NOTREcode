@@ -132,6 +132,11 @@ describe('fleet regate', () => {
 
       const unknown = yield* Effect.map(run('node', [cli, 'plan', '--dir', 'regate', '--branch', 'l-other', '--main', 'main']), text => text.split('\n')[0])
       assert.strictEqual(unknown, "REGATE_MODE='full'")
+
+      // The files a refusal saw fail, for any later batch of the line: one per line, nothing for a branch never refused.
+      yield* run('node', [cli, 'record', '--dir', 'regate', '--branch', 'l-y', '--tip', refused, '--rerun', 'tests', '--failing', 'a.test.ts,b.system.test.ts'])
+      assert.strictEqual(yield* run('node', [cli, 'failing', '--dir', 'regate', '--branch', 'l-y']), 'a.test.ts\nb.system.test.ts')
+      assert.strictEqual(yield* run('node', [cli, 'failing', '--dir', 'regate', '--branch', 'l-other']), '')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

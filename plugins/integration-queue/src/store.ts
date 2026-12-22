@@ -112,7 +112,29 @@ export const migrations: ReadonlyArray<Migration> = [
     /** When a person dismissed a settled entry from its thread's Landing card (`integrations.dismiss`), null until then. */
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE integration_entries ADD COLUMN dismissed_at INTEGER`.pipe(Effect.asVoid)),
   },
+  {
+    id: '010-integration-fleet-lines',
+    /**
+     * R5a: an entry the fleet lands, never the local pump: the bookmark its tip is pushed to, that tip, and the ledger seq
+     * once it is queued there (null until the hand-over went through).
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE integration_fleet_lines (entry_id TEXT PRIMARY KEY, bookmark TEXT NOT NULL, source_commit TEXT NOT NULL, seq INTEGER)`.pipe(
+        Effect.asVoid,
+      ),
+    ),
+  },
 ]
+
+/** A fleet entry's line in the ledger: the entry, plus where its tip went and which seq gates it. */
+export interface FleetLine {
+  readonly entry: IntegrationEntry
+  readonly bookmark: string
+  readonly sourceCommit: string
+  readonly seq: number | null
+}
+
+const FleetLineRow = Schema.Struct({ entry_id: Schema.String, bookmark: Schema.String, source_commit: Schema.String, seq: Schema.NullOr(Schema.Number) })
 
 const storageFailure = (cause: { readonly message: string }) =>
   new IntegrationStorageFailure({
@@ -208,6 +230,9 @@ const ClaimRow = Schema.Struct({
 })
 
 export const makeEntryStore = (sql: SqlClient.SqlClient) => {
+  // The fleet lands its own entries: the pump never claims, recovers or drains one.
+  const localOnly = sql`id NOT IN (SELECT entry_id FROM integration_fleet_lines)`
+
   const read = (rows: Effect.Effect<ReadonlyArray<Row>, unknown>) =>
     rows.pipe(
       Effect.flatMap(rows => Effect.forEach(rows, toEntry)),
@@ -221,6 +246,89 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
         ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${JSON.stringify(entry.failedChecks)}, ${entry.note},
         ${JSON.stringify(entry.phases ?? {})}, ${entry.expectedSourceCommit ?? null})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /** Records an entry the fleet lands with its line, in one transaction, so no pump ever claims it in between. */
+  const insertFleet = (entry: IntegrationEntry, line: { readonly bookmark: string; readonly sourceCommit: string }) =>
+    sql
+      .withTransaction(
+        Effect.andThen(
+          insert(entry),
+          sql`INSERT INTO integration_fleet_lines (entry_id, bookmark, source_commit, seq) VALUES (${entry.id}, ${line.bookmark}, ${line.sourceCommit}, NULL)`,
+        ),
+      )
+      .pipe(
+        Effect.asVoid,
+        Effect.mapError(error => (error instanceof IntegrationStorageFailure ? error : storageFailure(error))),
+      )
+
+  /** Marks a fleet entry handed over: its ledger seq, and `running` while the fleet gates it. */
+  const handedOver = (id: string, seq: number, now: number) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE integration_fleet_lines SET seq = ${seq} WHERE entry_id = ${id}`
+          return yield* read(
+            sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1, note = NULL
+              WHERE id = ${id} AND status = 'queued' RETURNING *`,
+          )
+        }),
+      )
+      .pipe(
+        Effect.map(rows => rows[0]),
+        Effect.mapError(error => (error instanceof IntegrationStorageFailure ? error : storageFailure(error))),
+      )
+
+  /** Rewrites the note of an entry still in flight: why a fleet hand-over waits. */
+  const noteInFlight = (id: string, note: string) =>
+    read(sql`UPDATE integration_entries SET note = ${note} WHERE id = ${id} AND status IN ('queued', 'running') RETURNING *`).pipe(Effect.map(rows => rows[0]))
+
+  /** The fleet line of one entry, settled or not. */
+  const fleetLine = (id: string) =>
+    sql`SELECT * FROM integration_fleet_lines WHERE entry_id = ${id}`.pipe(
+      Effect.flatMap(rows => Effect.forEach(rows, row => Schema.decodeUnknownEffect(FleetLineRow)(row))),
+      Effect.map(rows => rows[0]),
+      Effect.mapError(storageFailure),
+    )
+
+  const linesOf = (entries: ReadonlyArray<IntegrationEntry>) =>
+    Effect.forEach(entries, entry =>
+      Effect.map(fleetLine(entry.id), (row): ReadonlyArray<FleetLine> =>
+        row === undefined ? [] : [{ entry, bookmark: row.bookmark, sourceCommit: row.source_commit, seq: row.seq }],
+      ),
+    ).pipe(Effect.map(lines => lines.flat()))
+
+  /** Every fleet entry still in flight, oldest first: what a settle reads the ledger for. */
+  const fleetLinesInFlight = () =>
+    Effect.flatMap(
+      read(
+        sql`SELECT * FROM integration_entries WHERE status IN ('queued', 'running')
+          AND id IN (SELECT entry_id FROM integration_fleet_lines) ORDER BY enqueued_at, rowid`,
+      ),
+      linesOf,
+    )
+
+  const isLatestOfThread = sql`NOT EXISTS (SELECT 1 FROM integration_entries newer
+    WHERE newer.thread = integration_entries.thread AND newer.rowid > integration_entries.rowid)`
+
+  /**
+   * Fleet entries refused since `since` that are still their thread's latest: the consumer can excuse a refusal and gate
+   * that seq again, so a settle reads their ledger lines too.
+   */
+  const fleetLinesRefused = (since: number) =>
+    Effect.flatMap(
+      read(
+        sql`SELECT * FROM integration_entries WHERE status = 'refused' AND settled_at >= ${since} AND ${isLatestOfThread}
+          AND id IN (SELECT entry_id FROM integration_fleet_lines WHERE seq IS NOT NULL) ORDER BY enqueued_at, rowid`,
+      ),
+      linesOf,
+    )
+
+  /** Puts a refused fleet entry back in flight, while no newer entry of its thread exists: its seq gates again. */
+  const reopen = (id: string, note: string) =>
+    read(
+      sql`UPDATE integration_entries SET status = 'running', settled_at = NULL, dismissed_at = NULL, note = ${note}, failed_checks = '[]'
+        WHERE id = ${id} AND status = 'refused' AND ${isLatestOfThread} RETURNING *`,
+    ).pipe(Effect.map(rows => rows[0]))
 
   const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
 
@@ -263,12 +371,12 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     )
 
   const targetsWithQueued = () =>
-    sql<{ readonly target: string }>`SELECT DISTINCT target FROM integration_entries WHERE status = 'queued'`.pipe(
+    sql<{ readonly target: string }>`SELECT DISTINCT target FROM integration_entries WHERE status = 'queued' AND ${localOnly}`.pipe(
       Effect.map(rows => rows.map(row => row.target)),
       Effect.mapError(storageFailure),
     )
 
-  const running = () => read(sql`SELECT * FROM integration_entries WHERE status = 'running' ORDER BY enqueued_at, rowid`)
+  const running = () => read(sql`SELECT * FROM integration_entries WHERE status = 'running' AND ${localOnly} ORDER BY enqueued_at, rowid`)
 
   /**
    * Claims up to `limit` queued entries of `target`, oldest first, unless a batch already runs there. The batch row is
@@ -289,7 +397,9 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
             ON CONFLICT (target) DO NOTHING RETURNING target`
           if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
           const selected = (yield* sql<{ readonly id: string }>`SELECT id FROM integration_entries
-              WHERE target = ${target} AND status = 'queued' ORDER BY coalesce(queue_order, enqueued_at), rowid LIMIT ${limit}`).map(row => row.id)
+              WHERE target = ${target} AND status = 'queued' AND ${localOnly} ORDER BY coalesce(queue_order, enqueued_at), rowid LIMIT ${limit}`).map(
+            row => row.id,
+          )
           if (selected.length === 0) {
             yield* sql`DELETE FROM integration_batches WHERE target = ${target}`
             return [] satisfies ReadonlyArray<IntegrationEntry>
@@ -353,7 +463,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     sql`DELETE FROM integration_batches WHERE target = ${target}
       ${token === undefined ? sql`` : sql`AND token = ${token}`}
       AND NOT EXISTS (
-      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
+      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running' AND ${localOnly}
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** The claim one target holds right now, if any: the fence and the run a restart has to reconcile it against. */
@@ -379,7 +489,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
   /** Also frees claims nothing renews (a target whose entries all settled), before its entries are reconciled. */
   const releaseStale = () =>
     sql`DELETE FROM integration_batches WHERE NOT EXISTS (
-      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
+      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running' AND ${localOnly}
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /**
@@ -440,6 +550,13 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   return {
     insert,
+    insertFleet,
+    handedOver,
+    noteInFlight,
+    fleetLine,
+    fleetLinesInFlight,
+    fleetLinesRefused,
+    reopen,
     get,
     matching,
     list,

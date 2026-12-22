@@ -21,7 +21,7 @@ import {
   workspacesStackDrop,
   workspacesStackLand,
 } from '@notrecode/workspace/contracts'
-import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -54,11 +54,12 @@ import { type TrustedPassKey, consultChecks, readTrustedPassKeys } from './cache
 import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
-import { type LandingDeps, enqueueLandingRevision, landingContributions } from './landing.ts'
+import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, waitNow } from './landing.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
-import { makeEntryStore, migrations } from './store.ts'
+import { type FleetLine, makeEntryStore, migrations } from './store.ts'
+import { ThreadLanding } from './landing-thread.ts'
 import { queueUi } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -324,6 +325,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       yield* migrate({ plugin: 'integration-queue', migrations })
       const store = makeEntryStore(sql)
       const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner }
+      // R5a: one hand-over or verdict read of the fleet's entries at a time, whichever trigger asked.
+      const fleetSettle = yield* Semaphore.make(1)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.
       const changes = yield* PubSub.sliding<IntegrationEntry>(64)
       const handle = yield* KernelHandle
@@ -852,6 +855,163 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           )
         })
 
+      /** One line to the thread a fleet entry belongs to; best effort, like `notifyEntry`. */
+      const tellThread = (kernel: KernelShape, entry: IntegrationEntry, text: string) =>
+        Effect.gen(function* () {
+          if (!notify || Option.isNone(yield* Effect.option(kernel.operation(messagesSend.id)))) return
+          yield* kernel
+            .invoke(messagesSend, { thread: entry.thread, parts: [{ _tag: 'Text', text }] })
+            .pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+        })
+
+      /** Rewrites why an entry in flight waits, telling watchers only when the reason changed. */
+      const noteWait = (entry: IntegrationEntry, note: string) =>
+        Effect.gen(function* () {
+          if (entry.note === note) return entry
+          const noted = yield* store.noteInFlight(entry.id, note)
+          if (noted !== undefined) yield* PubSub.publish(changes, noted)
+
+          return noted ?? entry
+        })
+
+      /** Pushes a fleet entry's tip and queues it in the ledger; what stops it stays on the row as its note. */
+      const handOverEntry = (kernel: KernelShape, line: FleetLine) =>
+        Effect.gen(function* () {
+          if (yield* store.cancelRequested(line.entry.id)) return yield* cancelLine(kernel, line)
+          const workspace = yield* workspaceOf(kernel, line.entry.thread)
+          const handed = yield* ThreadLanding.handOver(landingDeps, {
+            entryId: line.entry.id,
+            thread: line.entry.thread,
+            path: workspace.path,
+            bookmark: line.bookmark,
+            commit: line.sourceCommit,
+          })
+          if (handed._tag === 'Busy') return yield* noteWait(line.entry, `waits for fleet seq ${String(handed.seq)}, the line already open on ${line.bookmark}`)
+          const running = yield* store.handedOver(line.entry.id, handed.seq, yield* Clock.currentTimeMillis)
+          if (running === undefined) return line.entry
+          yield* PubSub.publish(changes, running)
+          yield* tellThread(kernel, running, `Queued in the fleet as seq ${String(handed.seq)}: ${line.bookmark} at ${line.sourceCommit.slice(0, 12)}.`)
+
+          return running
+        }).pipe(
+          Effect.catch(error =>
+            noteWait(
+              line.entry,
+              `not handed to the fleet yet: ${error.message}; the next settle tries again, or cancel it with \`notre integrations cancel ${line.entry.id.slice(0, 8)}\``,
+            ),
+          ),
+        )
+
+      /** Settles a fleet entry from its seq's verdict, once; a parked one is announced like any parked entry. */
+      const settleFromVerdict = (kernel: KernelShape, line: FleetLine & { readonly seq: number }) =>
+        Effect.gen(function* () {
+          const settlement = yield* ThreadLanding.verdictOf(landingDeps, line.seq)
+          if (settlement === undefined) return line.entry
+          const settled = yield* store.settle({
+            id: line.entry.id,
+            status: settlement.status,
+            note: settlement.note,
+            conflicts: [],
+            checkRunId: null,
+            failedChecks: settlement.failedChecks,
+            now: yield* Clock.currentTimeMillis,
+          })
+          if (settled === undefined) return line.entry
+          yield* PubSub.publish(changes, settled)
+          if (isParked(settled.status)) yield* notifyEntry(settled)
+          else yield* tellThread(kernel, settled, settlement.note)
+
+          return settled
+        })
+
+      const settleFleetLine = (kernel: KernelShape, line: FleetLine) =>
+        line.seq === null ? handOverEntry(kernel, line) : settleFromVerdict(kernel, { ...line, seq: line.seq })
+
+      /**
+       * A refused fleet entry whose seq the consumer excused and gates again: reopened while it is its thread's latest
+       * entry, then settled like any line in flight. One message, whichever comes first: the reopen, or the landing.
+       */
+      const reopenRefused = (kernel: KernelShape, line: FleetLine) =>
+        Effect.gen(function* () {
+          if (line.seq === null) return
+          const wait = yield* waitNow(landingDeps, { seq: line.seq })
+          // A seq the ledger no longer has (truncated or rotated) was not taken back: no verdict would ever follow.
+          if (!wait.known) return
+          if (wait.verdict?.verdict === 'refused' || wait.verdict?.verdict === 'cancelled') return
+          const seq = String(line.seq)
+          const reopened = yield* store.reopen(line.entry.id, `the fleet gates seq ${seq} again after refusing it`)
+          if (reopened === undefined) return
+          yield* PubSub.publish(changes, reopened)
+          const settled = yield* settleFromVerdict(kernel, { ...line, entry: reopened, seq: line.seq })
+          if (!isSettled(settled.status))
+            yield* tellThread(kernel, settled, `The fleet took seq ${seq} back after refusing it; the entry waits for its verdict again.`)
+        })
+
+      /** Hands over or settles every fleet entry in flight, then reopens the refusals the consumer excused since. */
+      const settleFleetUnlocked = (kernel: KernelShape) =>
+        Effect.gen(function* () {
+          yield* Effect.forEach(
+            yield* store.fleetLinesInFlight(),
+            line =>
+              settleFleetLine(kernel, line).pipe(
+                Effect.catchCause(cause => Effect.logWarning(`integration ${line.entry.id}: its fleet line could not be read`, cause)),
+              ),
+            { discard: true },
+          )
+          const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.hours(24))
+          yield* Effect.forEach(
+            yield* store.fleetLinesRefused(since),
+            line =>
+              reopenRefused(kernel, line).pipe(
+                Effect.catchCause(cause => Effect.logWarning(`integration ${line.entry.id}: its refused fleet line could not be read`, cause)),
+              ),
+            { discard: true },
+          )
+        }).pipe(
+          Effect.catchCause(cause => Effect.logWarning('integration queue: its fleet entries could not be read', cause)),
+          Effect.provideService(Kernel, kernel),
+        )
+
+      /** One settle at a time: a hand-over and a cancel never both act on a line. */
+      const settleFleet = (kernel: KernelShape) => fleetSettle.withPermits(1)(settleFleetUnlocked(kernel))
+
+      /**
+       * Cancels one fleet line where it is, under the settle permit. A line with no stored seq may still be in the ledger
+       * (a crash after the queue write): its `entry=<id>` row is looked up first. A queued line is cancelled; one already
+       * gating or pushed is followed and settles with its verdict, never as cancelled.
+       */
+      const cancelLine = (kernel: KernelShape, line: FleetLine) =>
+        Effect.gen(function* () {
+          const seq = line.seq ?? (yield* ThreadLanding.seqOf(landingDeps, line.entry.id))
+          if (seq === undefined) return yield* settle(line.entry, { status: 'cancelled', note: 'cancelled before the fleet queued it' })
+          const entry = line.seq === null ? ((yield* store.handedOver(line.entry.id, seq, yield* Clock.currentTimeMillis)) ?? line.entry) : line.entry
+          const ledger = yield* ledgerOf(landingDeps)
+          const cancelled = yield* ledger.cancel(String(seq), `thread-${entry.thread}`)
+          if (cancelled._tag === 'Cancelled') return yield* settle(entry, { status: 'cancelled', note: `cancelled in the fleet queue (seq ${String(seq)})` })
+          if (cancelled._tag === 'Running')
+            return yield* noteWait(
+              entry,
+              `the fleet is gating seq ${String(seq)}: a running gate cannot be stopped from the ledger, so the entry settles with its verdict`,
+            )
+          const settled = yield* settleFromVerdict(kernel, { ...line, entry, seq })
+          if (isSettled(settled.status)) return settled
+
+          return yield* noteWait(entry, `seq ${String(seq)} is no longer queued in the fleet, so it was not cancelled; the entry settles with its verdict`)
+        })
+
+      /** Cancels a fleet entry under the settle permit, from its line as it is now, not as the caller read it. */
+      const cancelFleet = (kernel: KernelShape, id: string) =>
+        fleetSettle.withPermits(1)(
+          Effect.gen(function* () {
+            const entry = yield* store.get(id)
+            const line = yield* store.fleetLine(id)
+            if (entry === undefined || line === undefined || isSettled(entry.status)) return entry
+            return yield* cancelLine(kernel, { entry, bookmark: line.bookmark, sourceCommit: line.source_commit, seq: line.seq }).pipe(
+              Effect.catch(error => noteWait(entry, `the cancel did not reach the fleet ledger: ${error.message}; cancel again`)),
+            )
+          }).pipe(Effect.provideService(Kernel, kernel)),
+        )
+
       const enqueue = (input: ThreadEnqueueRequest) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -902,7 +1062,29 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             note: submitOnly ? waitForServe : null,
             expectedSourceCommit: input.expectedSourceCommit ?? null,
           }
-          // A new landing of the thread supersedes what its last one left on the Landing card.
+          const unavailable = (error: { readonly message: string; readonly hint: string }) =>
+            new IntegrationWorkspaceUnavailable({ message: error.message, hint: error.hint })
+          if (yield* ThreadLanding.routesToFleet({ deps: landingDeps, vcs: workspace.vcs, path: workspace.path }).pipe(Effect.mapError(unavailable))) {
+            const tip = yield* ThreadLanding.tipOf({ deps: landingDeps, path: workspace.path, pin: entry.expectedSourceCommit ?? null, description }).pipe(
+              Effect.mapError(unavailable),
+            )
+            // A new landing of the thread supersedes what its last one left on the Landing card; a refusal above keeps it.
+            yield* store.dismiss(input.thread, entry.enqueuedAt)
+            if (tip._tag === 'Moved') {
+              yield* store.insert(entry)
+              const parked = yield* settle(entry, { status: 'refused', note: sourceChangedText(entry, tip.actual) })
+              yield* notifyEntry(parked)
+
+              return parked
+            }
+            yield* store.insertFleet(entry, { bookmark: ThreadLanding.bookmarkOf(input.thread), sourceCommit: tip.commit })
+            yield* PubSub.publish(changes, entry)
+            // A held queue keeps the entry queued; the serve that pumps hands it over on its next settle.
+            if (submitOnly || paused) return entry
+            yield* settleFleet(kernel)
+
+            return (yield* store.get(entry.id)) ?? entry
+          }
           yield* store.dismiss(input.thread, entry.enqueuedAt)
           yield* store.insert(entry)
           yield* PubSub.publish(changes, entry)
@@ -1014,6 +1196,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             })
           // Recorded first: whatever happens to the process next, a recovery applies this before landing anything.
           yield* store.requestCancel(entry.id, cancelRequestedNote)
+          const fleetLine = yield* store.fleetLine(entry.id)
+          if (fleetLine !== undefined) return (yield* cancelFleet(kernel, entry.id)) ?? entry
           if (entry.status === 'queued') return yield* settle(entry, { status: 'cancelled', note: 'cancelled before it started' })
           const detail = entry.runId === null ? undefined : yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
           const live = detail !== undefined && detail._tag === 'Success' && inFlight(detail.success.state)
@@ -1138,6 +1322,16 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               // a target whose dead landing had not been settled yet, so the entry queued behind it never started.
               yield* store.releaseStale()
               yield* Effect.forEach(yield* store.targetsWithQueued(), target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true })
+              const fleet = landingDeps.fleet
+              if (fleet !== undefined)
+                yield* Effect.forkIn(
+                  ThreadLanding.settleTriggers({
+                    watch: fileSystem.watch(fleet.ledger),
+                    every: Duration.seconds(fleet.settleSeconds ?? 60),
+                    settle: settleFleet(kernel),
+                  }),
+                  forkScope,
+                )
             }),
           ).pipe(Effect.catchCause(cause => Effect.logWarning('integration queue: it could not resume at boot', cause))),
           forkScope,

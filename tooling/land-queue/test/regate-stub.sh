@@ -21,12 +21,15 @@ node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
-export CALLS=$T/calls PLAN=$T/plan REAL_NODE=$(command -v node)
+export CALLS=$T/calls PLAN=$T/plan PRIOR=$T/prior REAL_NODE=$(command -v node)
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
   *lander-main.ts\ *) exec "$REAL_NODE" "$@" ;;
   *landing-regate-main.ts\ plan*) cat "$PLAN"; exit 0 ;;
+  *landing-regate-main.ts\ failing*--branch\ one*) echo "one: from the refusal" >&2; cat "$PRIOR" 2>/dev/null; exit 0 ;;
+  *landing-regate-main.ts\ failing*--branch\ two*) echo "two: no record, none added" >&2; exit 0 ;;
+  *landing-regate-main.ts\ failing*--branch\ broken*) echo "plugins/a/test/red.test.ts"; exit 3 ;;
   *landing-regate-main.ts\ *) echo "regate $*" >>"$CALLS"; exit 0 ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
 esac
@@ -41,8 +44,8 @@ gate() { # gate [env...]: one gates() run of a batch of one; prints RC and GATET
   : >"$CALLS"; rm -rf "$G"; mkdir -p "$G"
   env "$@" PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
-    MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
-    unit_tests() { echo 1 >"$G/tests.ran"; echo "unit_tests" >>"$CALLS"; }
+    MEMBERS=(${GATE_MEMBERS:-one}); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+    unit_tests() { echo 1 >"$G/tests.ran"; echo "unit_tests" >>"$CALLS"; echo "tests floor:$TESTS" >>"$CALLS"; }
     gates; rc=$?
     printf "RC=%s\nGATETIME=%s\nFAILLINE=%s\n" "$rc" "${GATETIME:-}" "${FAILLINE:-}"' _ "$LG" >"$T/out" 2>&1
 }
@@ -87,6 +90,25 @@ gate LAND_REGATE=1
 check "scoped: a green lint the fix touched runs on its files, knip and the plans index" 'called "pnpm exec oxlint plugins/a/src/a.ts" && called "node --run lint:unused" && called "node --run plans:check" && ! grep -qx "node --run lint" "$CALLS"'
 check "scoped: a green fmt the fix touched checks its files only" 'called "pnpm exec oxfmt --check --config .oxfmtrc.json plugins/a/src/a.ts plans/p.md" && ! called "fmt:check"'
 check "scoped: the tests step runs, the out-of-reach steps do not" 'called unit_tests && ! called "node --run typecheck" && ! called "vitest run --project system"'
+
+# bd84b1eb: the files a line's previous refusal saw fail join the floor of its next gate in any batch, not only a regate
+# of a batch of one; a system file joins the system floor (--own), a file gone from the tree is dropped.
+mkdir -p "$W/plugins/a/test" && : >"$W/plugins/a/test/red.test.ts" && : >"$W/plugins/a/test/red.system.test.ts"
+printf 'plugins/a/test/red.test.ts\nplugins/a/test/red.system.test.ts\nplugins/a/test/gone.test.ts\n' >"$PRIOR"
+printf "REGATE_MODE='full'\n" >"$PLAN"
+gate LAND_REGATE=1 GATE_MEMBERS="two one"
+check "a batch: the previous refusal's unit red joins the tests floor" 'grep -q "^tests floor:.* plugins/a/test/red.test.ts" "$CALLS"'
+check "a batch: its system red joins the system floor" 'grep "system-plan-main.ts plan" "$CALLS" | grep -q -- "--own [^-]*plugins/a/test/red.system.test.ts"'
+check "a batch: a red file gone from the tree is dropped" '! grep -q gone.test.ts "$CALLS"'
+check "LAND_REGATE unset: no record is read" 'gate GATE_MEMBERS="two one"; ! grep -q "^tests floor:.*red.test.ts" "$CALLS"'
+# 85536f49: a missing or unreadable record never fails or shortens a gate: it adds nothing and says so in one log line.
+gate LAND_REGATE=1 GATE_MEMBERS="two broken one"
+check "a missing or unreadable record: the gate still passes" '[ "$(val RC)" = 0 ] && called unit_tests && called "node --run typecheck"'
+check "a missing or unreadable record adds nothing" '[ "$(grep -o "red.test.ts" "$CALLS" | wc -l)" -eq 1 ]'
+check "one log line names each member's record" '[ "$(grep -c "^regate floor:" "$T/out")" = 1 ] && grep "^regate floor:" "$T/out" | grep -q "two: no record, none added; broken: the record reader failed, none added; one: from the refusal"'
+gate LAND_REGATE=1 LAND_REGATE_DROP="one"
+check "a pushed or cancelled line's record is cleared before it is read" 'called "regate" && grep -q "landing-regate-main.ts clear.*--branch one" "$CALLS"'
+rm -rf "$W/plugins/a/test" "$PRIOR"
 
 # The record a refusal leaves: every step not green, ended early or untested.
 rm -rf "$G"; mkdir -p "$G"

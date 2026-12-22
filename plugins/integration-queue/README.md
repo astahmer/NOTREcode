@@ -47,6 +47,34 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `remote`        | off     | `{ name: "origin", fetch: true, push: true }`: fetch the base first, push the checked commit once, never forced. Off (the default) is a local-only landing: nothing is fetched and nothing is published.              |
 | `hostLockPath`  | off     | An absolute path on this host's local disk that every landing holds under an exclusive `flock`, across targets and installations. Operator-provisioned: one same path per host, never inside a workspace or `TMPDIR`. |
 
+## Landing leases (the shared landing store)
+
+A fleet host can take its own lines from the queue on a time-limited lease and push in one fenced turn, instead of
+waiting for the central consumer ([plan](../../plans/work/shared-landing-store.md); the per-host worker that uses this
+is not built yet). The store is a port with two adapters on one state machine (`src/landing-store-model.ts`): a local
+one that keeps leases in `leases.json` beside the ledger, and an HTTP one (`makeHttpLandingStore`) for the Cloudflare
+Durable Object in [`apps/landing-store-worker`](../../apps/landing-store-worker/README.md).
+
+The fleet setting `integration-queue.fleet.leases` chooses it. Where fleet hosts take landing leases (`landing.claim`):
+
+| Value                                                                              | Store                                                                                 |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| absent (the default)                                                               | Claims are refused and the central consumer alone lands.                              |
+| `"local"`                                                                          | Leases in `leases.json` beside the ledger.                                            |
+| `{"url": "https://<worker>/queues/<name>", "token": "secret:LANDING_STORE_TOKEN"}` | The shared Cloudflare store; each host resolves the token from its own secrets store. |
+
+| Id                 | What                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `landing.claim`    | Claims up to `max` queued lines for one host on a lease of `leaseMillis` from the store's clock; an expired lease's lines come first. |
+| `landing.renew`    | Extends a live lease; `Lost` once it expired and its lines went back to the queue.                                                    |
+| `landing.pushTurn` | Takes the one push turn for a live lease and answers the fence its settle must carry; `Busy` names the lease holding it.              |
+| `landing.settle`   | Ends a lease with `pushed` (needs the current fence), `refused` or `host-failed` (queued again). `Fenced` or `Lost`: not this push.   |
+
+All four are mutations, refused unless `leases` is set, and run only when the user or a landing worker asked.
+
+The worker is deployed with Alchemy from `apps/landing-store-worker` (`node --run deploy`, its README has the commands).
+Deploying spends the owner's Cloudflare account: it runs only with the owner's approval.
+
 ## What the recorded landing phase measures
 
 Every settled entry carries `phases`: what it spent in each phase of its landing, in ms. `phases.push` is the **landing

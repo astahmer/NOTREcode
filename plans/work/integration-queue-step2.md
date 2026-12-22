@@ -167,7 +167,7 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 | S6b | One batch on one lane (`lane_land`: gate, FULL upgrade, deadline, host failure, push, re-gate) | Built (`src/landing-lane.ts`, `test/fleet-lane.test.ts`) |
 | S9b | The consumer (`run`: lease, heartbeat, take-over requeue, reaping, first lane, second-lane admission, stop rule) | Built (`src/landing-consumer.ts`, `test/fleet-consumer.test.ts`) |
 | Launcher | Every slice above runs clean live | Landed `77f1c46f` (`tooling/land-queue/landq.sh`, `src/landing-config.ts`, `src/landing-host-steps.ts`, `test/fleet-launcher.test.ts`; `test/landq-stub.sh` and `test/landq-guard-stub.sh` retired into the fleet tests) |
-| S2 | Independent adapter | Partial: `src/landing-config.ts` reads landq.conf (`8f3d3e43` lanes); the plugin-settings schema is one-landing-path R2, not landed |
+| S2 | Independent adapter | Partial: `src/landing-config.ts` reads landq.conf (`8f3d3e43` lanes); the plugin-settings schema (one-landing-path R2) landed as 2858 (`f2e2f886`, batch tip `cb6faade`) |
 | S5–S8 | Contracts below; no registration | Built under other names: gates in `src/lander-main.ts` (one-landing-path P16, `test/fleet-gates.system.test.ts`), intake in `src/landing-staging.ts` (P15, `test/fleet-intake.system.test.ts`), dispatch is S8a/S8b |
 | S9 | S1–S8, deploy/drift parity from lead-tools S5 | Partial: `landing.{enqueue,queue,history,log,entry,requeue,drop,reorder,fleetSetup}` registered; `landing.run`, `cancel`, `wait`, `landers`, `stats` not |
 | S10 | S9 and operator approval | Not started: `landq.sh`, `land-git.sh` and `tooling/land/` remain (one-landing-path R8) |

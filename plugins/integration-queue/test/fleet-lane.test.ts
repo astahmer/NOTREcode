@@ -88,7 +88,7 @@ const fixture = Effect.gen(function* () {
       '  split-late) sleep 2; echo "BATCH_FAILED gate=tests {}"',
       '    for b in "$@"; do sleep 2; echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; done ;;',
       `  slow) : >'${gates}/typecheck.cmd'; : >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; exec sleep 30 ;;`,
-      `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf ' FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
+      `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf 'stdout | p/stub.system.test.ts > prints a fake run\\n FAIL  p/stub.system.test.ts > what the stub printed\\n\\n⎯⎯⎯ Failed Tests 2 ⎯⎯⎯\\n\\n FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n\\n Test Files  2 failed (2)\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
       'esac',
       '',
     ].join('\n'),
@@ -180,6 +180,25 @@ describe('fleet lane', () => {
       LaneGate.over({ budget: 600, running: '', verdictSeconds: 180 }),
       'gate over its 600 s budget, with no step state read from the lander, after landing what it had',
     )
+  })
+
+  it("drops a line's previous-refusal reds once the line was pushed or cancelled after that refusal, and only then", () => {
+    const row = (seq: number, branch: string, state: 'queued' | 'refused' | 'pushed' | 'cancelled') => ({ seq, at: '', branch, state, detail: '' })
+    const rows = [
+      row(1, 'l-pushed', 'refused'),
+      row(2, 'l-pushed', 'pushed'),
+      row(3, 'l-cancelled', 'refused'),
+      row(4, 'l-cancelled', 'cancelled'),
+      row(5, 'l-requeued', 'cancelled'),
+      row(6, 'l-requeued', 'refused'),
+      row(7, 'l-requeued', 'queued'),
+      row(8, 'l-new', 'queued'),
+    ]
+    const branches = ['l-pushed', 'l-cancelled', 'l-requeued', 'l-new']
+    assert.deepStrictEqual(LaneGate.staleRefusals({ rows, branches }), ['l-pushed', 'l-cancelled'])
+    const host = { name: 'h', config: '/c', command: 'bash /b/land-git.sh', ssh: 'h', local: false }
+    const command = LaneGate.command({ token: 't1', host, mode: 'selected', branches, regateDrop: ['l-pushed', 'l-cancelled'] })
+    assert.isTrue(command.startsWith("LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_REGATE_DROP='l-pushed l-cancelled' $(command -v systemd-inhibit"))
   })
 
   it.live('pushes a verified commit fast-forward, records it pushed, appends its gate record and leaves the trailer', () =>

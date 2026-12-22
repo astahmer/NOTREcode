@@ -394,6 +394,11 @@ export const LandingFleet = Schema.Struct({
     }),
   ),
   ...FleetSettings.fields,
+  settleSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 3_600 })).annotate({
+      description: 'How often a thread landed through the fleet re-reads its verdict, besides each ledger change. Default 60.',
+    }),
+  ),
   leases: Schema.optionalKey(
     Schema.Union([
       Schema.Literal('local'),
@@ -553,7 +558,7 @@ export const integrationsEnqueue = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
+    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. A thread of the fleet repository (same origin as `integration-queue.fleet.repo`) skips this pump: its tip is pushed to `t-<thread8>` and queued in the fleet ledger, which gates and lands it, and the entry settles from the verdict of that seq. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
   input: Schema.Struct({
     thread: EnqueueThread,
     description: EnqueueDescription,

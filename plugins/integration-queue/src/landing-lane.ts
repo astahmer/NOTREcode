@@ -1,7 +1,9 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { LanderKnownReds } from './lander-known-reds.ts'
+import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
-import type { makeLandingLedger } from './landing-ledger.ts'
+import type { LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import type { makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -27,6 +29,9 @@ interface BatchLine {
 
 /** `alone`: a heavy line gated by itself, its selection sharded from the first file; same budget as any gate. */
 type GateMode = 'selected' | 'alone'
+
+/** Opens each section of `LaneGate.redSteps`' answer: no log line or known-reds row starts with it. */
+const redSection = '@@landq-reds '
 
 interface LaneLimits {
   /** `LANDQ_MAX_SELECTED`: every gate's budget in seconds. */
@@ -116,16 +121,47 @@ export class LaneGate {
   static readonly stepsEnded = 'ended'
 
   /**
-   * The lander script naming the tests a gate killed at its budget had already seen fail: per `system` and `tests` step
-   * that ended red (an `.rc` other than 0, not one the deadline killed), `<step>\t<count>\t<first failing id>\t<checked>`
-   * from its log's FAIL lines (the parse `failing_ids` in land-git.sh makes), less the ids the lander's known reds hold
-   * red on main. `checked` is `yes` only when every id left ran on the gate's own main (`main.sha`) and passed: the known
-   * reds are of that main and check its file (`checked *` never covers a system file). Else `running` while the gate's
-   * rerun on main (`main-rerun.pid`) is alive, else `no`. A step left with no id prints nothing.
-   * 2026-12-22 (seq 2903): the mere known-reds file read as checked, and a test main had never run was "not red on main".
+   * The lander script that reads what a gate killed at its budget had already seen fail: the gate's main (`main.sha`),
+   * whether its rerun on main (`main-rerun.pid`) is alive, the lander's known reds, and per `system` and `tests` step
+   * that ended red (an `.rc` other than 0, not one the deadline killed) the lines of its log vitest's summary is made of.
+   * `redsOf` parses the answer.
    */
   static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
-    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; kr='${input.knownReds}'; m=$(cat main.sha 2>/dev/null); km=''; [ -n "$kr" ] && [ -f "$kr" ] && km=$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$kr"); same=0; [ -n "$m" ] && [ "$m" = "$km" ] && same=1; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; ids=$(sed 's/\x1b\[[0-9;]*m//g' "$n.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u); c=$run; if [ -n "$km" ]; then ids=$(printf '%s\n' "$ids" | awk -v same="$same" 'NR == FNR { if (sub(/^red /, "")) r[$0] = 1; else if (sub(/^checked /, "")) k[$0] = 1; next } $0 == "" || ($0 in r) { next } { f = $0; sub(/ > .*/, "", f); if (!(same && ((f in k) || (("*" in k) && f !~ /\.system\.test\./)))) u = 1; print } END { print (u ? "-" : "+") }' "$kr" -); [ "$(printf '%s\n' "$ids" | tail -1)" = + ] && c=yes; ids=$(printf '%s\n' "$ids" | sed '$d'); fi; [ -n "$ids" ] || continue; printf '%s\t%s\t%s\t%s\n' "$n" "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" "$(printf '%s\n' "$ids" | head -1 | cut -c1-200)" "$c"; done`
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; printf '${redSection}main %s\n${redSection}run %s\n' "$(cat main.sha 2>/dev/null)" "$run"; kr='${input.knownReds}'; [ -n "$kr" ] && [ -f "$kr" ] && printf '${redSection}known\n' && cat "$kr"; e=$(printf '\033'); for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; printf '\n${redSection}step %s\n' "$n"; LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$n.log" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files '; done; true`
+  }
+
+  /**
+   * Per red step of `redSteps`' answer, `<step>\t<count>\t<first failing id>\t<checked>`: the ids vitest's summary named
+   * (`LanderTestLog.failingIds`, the parse every refusal makes; 7e971fba: a raw FAIL grep counted a FAIL line a test
+   * printed), less the ids the known reds hold red on main. `checked` is `yes` only when every id left ran on the gate's
+   * own main and passed: the known reds are of that main and check its file (`checked *` never covers a system file).
+   * Else `running` while the gate's rerun on main is alive, else `no`. A step left with no id prints nothing.
+   * 2026-12-22 (seq 2903): the mere known-reds file read as checked, and a test main had never run was "not red on main".
+   */
+  static redsOf(answer: string) {
+    const sections = `\n${answer}`.split(`\n${redSection}`)
+    const value = (key: string) =>
+      sections
+        .find(section => section.startsWith(`${key} `))
+        ?.slice(key.length + 1)
+        .trim() ?? ''
+    const main = value('main')
+    const known = sections.find(section => section.startsWith('known\n'))?.slice('known\n'.length) ?? ''
+    const knownMain = LanderKnownReds.mainOf(known) ?? ''
+    const redOnMain = new Set(LanderKnownReds.redIds(known))
+    const sameMain = main !== '' && main === knownMain
+
+    return sections
+      .flatMap(section => {
+        if (!section.startsWith('step ')) return []
+        const step = section.slice('step '.length).split('\n', 1)[0] ?? ''
+        const ids = LanderTestLog.failingIds(section).filter(id => knownMain === '' || !redOnMain.has(id))
+        if (Array.isReadonlyArrayEmpty(ids)) return []
+        const checked = knownMain !== '' && sameMain && Array.isReadonlyArrayEmpty(LanderKnownReds.unchecked({ knownReds: known, ids })) ? 'yes' : value('run')
+
+        return [`${step}\t${String(ids.length)}\t${(ids[0] ?? '').slice(0, 200)}\t${checked}`]
+      })
+      .join('\n')
   }
 
   /** A lone line's refusal for the red tests its gate had named when the budget ran out; none when it named none. */
@@ -174,13 +210,30 @@ export class LaneGate {
     readonly branches: ReadonlyArray<string>
     /** WH25: each branch's `Work-Item` ids, from the file `landing.enqueue` left beside the ledger. */
     readonly workItems?: ReadonlyArray<{ readonly branch: string; readonly items: ReadonlyArray<string> }>
+    /** The members whose previous refusal's record went stale (`LaneGate.staleRefusals`): the lander clears it first. */
+    readonly regateDrop?: ReadonlyArray<string>
   }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
     const awake = `$(command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=sleep:idle --mode=block true >/dev/null 2>&1 && echo systemd-inhibit --what=sleep:idle --who=notrecode-lander --why=${why} --mode=block)`
     const shard = input.mode === 'alone' ? 'LAND_SHARD_ABOVE=0 ' : ''
+    const drop = input.regateDrop === undefined || input.regateDrop.length === 0 ? '' : `LAND_REGATE_DROP='${input.regateDrop.join(' ')}' `
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${awake} ${input.host.command} ${list}`
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${drop}${awake} ${input.host.command} ${list}`
+  }
+
+  /**
+   * The branches whose last refusal was followed by a push or a cancel: the reds that refusal recorded on its lander
+   * (they join the floor of the line's next gates there) belong to a line that is gone, so they must not come back
+   * with a later line of the same name (orchestrator, 2026-12-22).
+   */
+  static staleRefusals(input: { readonly rows: ReadonlyArray<LedgerRow>; readonly branches: ReadonlyArray<string> }) {
+    return input.branches.filter(branch => {
+      const own = input.rows.filter(row => row.branch === branch)
+      const refused = own.findLastIndex(row => row.state === 'refused')
+
+      return refused !== -1 && own.slice(refused + 1).some(row => row.state === 'pushed' || row.state === 'cancelled')
+    })
   }
 
   /** `append_gate_records`: the GATE_RECORD lines, READY turned PUSHED when the batch was pushed. */
@@ -230,7 +283,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         Effect.orElseSucceed(() => ({ branch: line.branch, items: [] })),
       ),
     )
-    const command = LaneGate.command({ token, host, mode, branches: lines.map(line => line.branch), workItems })
+    const branches = lines.map(line => line.branch)
+    const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
+    const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop })
     const argv = host.local
       ? ['-c', 'exec bash -c "$1" >"$2" 2>&1', 'landq-gate', command, out]
       : ['-c', 'exec ssh -o ServerAliveInterval=30 "$1" "$2" >"$3" 2>&1', 'landq-gate', host.ssh, command, out]
@@ -275,7 +330,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const running = yield* input.read(LaneGate.runningSteps(gates))
           if (running === LaneGate.stepsEnded && now < deadlineAt + limits.verdictSeconds && Option.isNone(yield* Ref.get(done))) continue
           const over = LaneGate.over({ budget, running, verdictSeconds: limits.verdictSeconds })
-          const reds = yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') }))
+          const reds = LaneGate.redsOf(yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') })))
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
           yield* handle.kill().pipe(Effect.ignore)
           return { code: 143, over, reds }

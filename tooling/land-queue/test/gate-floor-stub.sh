@@ -50,7 +50,8 @@ printf '%s\n' "\$*" >>"$T/vitest-runs"
 files=\$(printf '%s\n' "\$@" | grep '\.test\.ts\$')
 case " \$* " in
   *" guard.test.ts "*) sleep "\$(cat "$T/floor-sleep" 2>/dev/null || echo 0)" ;;
-  *) sleep "\$(cat "$T/extra-sleep" 2>/dev/null || echo 0)" ;;
+  *) [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'
+     sleep "\$(cat "$T/extra-sleep" 2>/dev/null || echo 0)" ;;
 esac
 rc=\$(cat "$T/floor-rc" 2>/dev/null || echo 0)
 case " \$* " in *" guard.test.ts "*) ;; *) rc=0 ;; esac
@@ -104,6 +105,15 @@ set_case 0 0 4 30
 LAND_GATE_DEADLINE=0 run_gate
 wait
 check "landq.deadline ends the rest of the selection, never the floor" '[ -s "$T/floor-seen" ] && [ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 2 "'
+
+# 4b. bd84b1eb (2026-12-22: 2871 refused with 6 reds in its cut rest, landed as 2870): a rest file that finished red
+# before the deadline is a red, and only the files the rest never finished are untested, named first in the detail.
+set_case 0 0 0 30; : >"$T/extra-red"
+LAND_GATE_DEADLINE=2 run_gate
+rm -f "$T/extra-red"
+check "a rest file that finished red before the deadline refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
+check "only the file the rest never finished is untested" 'echo "$GATETIME" | grep -q "untested 1 unit file"'
+check "the untested note leads the gate detail" 'echo "$GATETIME" | grep -qE "^gate [0-9]+m[0-9]+s \(untested"'
 
 # 5. A red floor refuses at tests: it is never excused as untested.
 set_case 0 0 0 0 1

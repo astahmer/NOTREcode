@@ -81,6 +81,24 @@ describe('the lander reads a vitest log', () => {
     assert.deepStrictEqual(LanderTestLog.failingIds(nested), ['apps/a.test.ts > red on main', 'apps/b.test.ts > new red'])
   })
 
+  it('names every red when an error text inside the summary prints a FAIL line and ` Test Files `: the count still matches', () => {
+    const early = [
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯',
+      failLine('apps/a.test.ts > first'),
+      'AssertionError: the stub printed',
+      ' FAIL  apps/stub.test.ts > what the old stub printed',
+      ' Test Files  1 failed (1)',
+      failLine('apps/b.test.ts > second'),
+      ' Test Files  2 failed (2)',
+      '',
+    ].join('\n')
+    assert.deepStrictEqual(LanderTestLog.failingIds(early), [
+      'apps/a.test.ts > first',
+      'apps/b.test.ts > second',
+      'apps/stub.test.ts > what the old stub printed',
+    ])
+  })
+
   it('keeps the ids a summary cut off mid-block names: a killed run never reaches its Test Files line', () => {
     const cut = ['⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯', failLine('apps/a.test.ts > first'), failLine('apps/b.test.ts > second'), ''].join('\n')
     assert.deepStrictEqual(LanderTestLog.failingIds(cut), ['apps/a.test.ts > first', 'apps/b.test.ts > second'])
@@ -93,6 +111,34 @@ describe('the lander reads a vitest log', () => {
       'tooling/agents-md/test/agents-md.test.ts',
       'tooling/x/test/a.test.ts',
     ])
+  })
+
+  it('names the reds of the files a deadline-cut run finished, from their per-file report, with no summary printed', () => {
+    const cut = [
+      fileLine({ mark: '✓', project: 'unit', file: 'tooling/x/test/a.test.ts' }),
+      '   ✓ green suite (1)',
+      '     ✓ passes 1ms',
+      fileLine({ mark: '❯', project: 'unit', file: 'apps/screen-filter-command.test.ts' }),
+      '   ❯ screen filter (3)',
+      '     ✓ opens 4ms',
+      '     ❯ the command (2)',
+      '       × filters by name 2.33s',
+      '       ✓ clears 1ms',
+      '     × closes on escape 12ms',
+      'stdout | apps/screen-scenes.test.ts > scenes > logs',
+      ' ❯ apps/screen-filter-command.test.ts:70:56',
+      ` ${esc}[31m×${esc}[39m |unit| apps/screen-scenes.test.ts 3ms`,
+    ].join('\n')
+    assert.deepStrictEqual(LanderTestLog.failingIds(cut), [])
+    assert.deepStrictEqual(LanderTestLog.finishedRedIds(cut), [
+      'apps/screen-filter-command.test.ts > screen filter > closes on escape',
+      'apps/screen-filter-command.test.ts > screen filter > the command > filters by name',
+      'apps/screen-scenes.test.ts',
+    ])
+  })
+
+  it('names the reds a finished summary printed too: a shard chunk that ended before the cut', () => {
+    assert.deepStrictEqual(LanderTestLog.finishedRedIds(gateLog), LanderTestLog.failingIds(gateLog))
   })
 
   it('is complete only once vitest printed its Test Files summary', () => {

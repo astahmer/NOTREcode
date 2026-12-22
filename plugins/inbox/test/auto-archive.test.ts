@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { inboxGet, inboxMarkRead } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
@@ -57,6 +58,31 @@ describe('inbox auto-archive', () => {
       }).pipe(Effect.provide(database)),
     // Sixteen simulated days step every hourly timer the kernel holds: about 6 s here.
     30_000,
+  )
+
+  it.effect(
+    'archives a row made due straight in the store within the hour of it coming due, with no poke to wake the pass',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* boot()
+        const sql = yield* SqlClient.SqlClient
+        yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'due early' })
+        const id = (yield* listInbox(kernel)).items[0]?.id ?? ''
+        yield* kernel.invoke(inboxMarkRead, { ids: [id] }).pipe(withInvocation(alice))
+        // An hour in, the pass has taken its first look and holds a wait of most of a day: the row is due in 24 h.
+        yield* TestClock.adjust('1 hour')
+        const now = yield* Clock.currentTimeMillis
+        // Another process moves the row's due time (a second installation, a restored backup): the store is written
+        // straight, so the pass never sees a poke and only its own capped wait brings it back.
+        yield* sql`UPDATE inbox_items SET updated_at = ${now - 3 * 24 * 60 * 60 * 1000} WHERE id = ${id}`
+        yield* TestClock.adjust('1 hour')
+        assert.isNotNull(
+          (yield* kernel.invoke(inboxGet, { id }).pipe(withInvocation(alice))).archivedAt,
+          'a row due 24 h ago is archived within the hour, not when its own wait ends',
+        )
+      }).pipe(Effect.provide(database)),
+    // Two simulated hours, one pass each: the read the pass makes is a single query.
+    10_000,
   )
 
   it.effect('archives nothing when every age is 0', () =>

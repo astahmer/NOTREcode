@@ -155,15 +155,15 @@ describe('shard-unit', () => {
    * host runs chunks, so the cases assert a fleet this machine cannot simulate. The `--record` case is local and runs
    * everywhere.
    */
-  const linuxOnly = globalThis.process.platform !== 'linux'
+  const notLinux = globalThis.process.platform !== 'linux'
 
-  it.effect.skipIf(linuxOnly)(
+  it.effect.skipIf(notLinux)(
     'the shared queue, its reds, a dead host and a selection against the fake fleet',
     () => runStub(queueStub).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )
 
-  it.effect.skipIf(linuxOnly)(
+  it.effect.skipIf(notLinux)(
     'a reserve host joins only when the capacity others offer is under the minimum',
     () => runStub(reserveStub).pipe(Effect.provide(NodeServices.layer)),
     timeout,

@@ -36,6 +36,7 @@ case "\$1" in
   --run) exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
+  *slow-rerun.ts) sleep 30; exit 1 ;;
 esac
 exec "$REAL_NODE" "\$@"
 EOF
@@ -79,6 +80,14 @@ check "that gate still ran the rest" 'grep -q "extra2.test.ts" "$T/vitest-runs"'
 # 3. A new red inside the floor still refuses.
 run_gate changed.test.ts
 check "a new red in the floor refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
+
+# 4. The queue's deadline comes while a red reruns alone (a lander cut left it to triage): the rerun stops at once, never
+# outliving the queue's budget kill, and its red stays red, untriaged (orchestrator, 2026-12-22).
+: >"$T/slow-rerun.ts"; rm -f "$G/tests.rerunwhere"  # the watcher below waits for this gate's rerun, not case 3's
+( for _ in $(seq 60); do [ -f "$G/tests.rerunwhere" ] && break; sleep 0.5; done; sleep 2; : >"$G/landq.deadline" ) &
+t0=$(date +%s); LAND_RERUN_ALONE=$T/slow-rerun.ts run_gate extra1.test.ts; elapsed=$(( $(date +%s) - t0 ))
+check "a rerun alone the queue's deadline overtakes stops, well before its own 30 s" '[ "$elapsed" -lt 20 ]'
+check "its red stays red and untriaged: refused at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ] && [ -f "$G/tests.untriaged" ] && [ -f "$G/tests.rerunwhere" ]'
 
 [ "$fail" -gt 0 ] && { echo "--- out"; tail -40 "$T/out"; echo "--- runs"; cat "$T/vitest-runs" 2>/dev/null; }
 echo "floor-red-rest-stub: $pass passed, $fail failed"

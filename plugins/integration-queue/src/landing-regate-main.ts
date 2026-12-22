@@ -11,6 +11,9 @@ import { makeRegateStore, RegateScope } from './landing-regate.ts'
  *   record --branch B --tip SHA --rerun a,b [--failing f1,f2]   after a refusal of a batch of one
  *   plan --branch B [--main origin/main] [--ttl 172800]          before the gate: `REGATE_*='…'` lines to evaluate;
  *                                                                anything it cannot read answers a full gate, exit 0
+ *   failing --branch B                                           the files the branch's last refusal saw fail, one
+ *                                                                per line (they join the floor of its next gate), and
+ *                                                                on stderr one line saying what was found
  *   clear --branch B...                                          after the line landed
  */
 
@@ -48,7 +51,7 @@ const program = Effect.gen(function* () {
   const directory = flag(args, 'dir')
   const branch = flag(args, 'branch')
   if (directory === undefined || branch === undefined || command === undefined) {
-    return yield* new RegateUsage({ message: 'usage: landing-regate-main.ts record|plan|clear --dir <folder> --branch <branch> …', hint: usageHint })
+    return yield* new RegateUsage({ message: 'usage: landing-regate-main.ts record|plan|failing|clear --dir <folder> --branch <branch> …', hint: usageHint })
   }
   const ttl = Number(flag(args, 'ttl') ?? 172_800)
   const store = yield* makeRegateStore({ directory, ttlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : 172_800 })
@@ -63,7 +66,17 @@ const program = Effect.gen(function* () {
     yield* store.clear(branch)
     return
   }
-  if (command !== 'plan') return yield* new RegateUsage({ message: `unknown command ${command} (record, plan, clear)`, hint: usageHint })
+  if (command === 'failing') {
+    const found = yield* store.lookup(branch)
+    if (found._tag !== 'Found')
+      return yield* Console.error(
+        `${branch}: ${found._tag === 'Missing' ? 'no record' : found._tag === 'Expired' ? 'record expired' : 'record unreadable'}, none added`,
+      )
+    yield* Console.error(`${branch}: ${String(found.record.failing.length)} file(s) from the refusal of ${found.record.tip.slice(0, 12)}`)
+    if (!Array.isReadonlyArrayEmpty(found.record.failing)) yield* Console.log(found.record.failing.join('\n'))
+    return
+  }
+  if (command !== 'plan') return yield* new RegateUsage({ message: `unknown command ${command} (record, plan, failing, clear)`, hint: usageHint })
 
   const main = flag(args, 'main') ?? 'origin/main'
   const answer = Effect.gen(function* () {
