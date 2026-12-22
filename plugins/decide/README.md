@@ -97,7 +97,7 @@ DecisionCallers.declare({ plugin: 'backlog', callers: [{ id: 'readiness', operat
 
 Today's callers: a plan step's `Judge` condition (`plans`), backlog readiness, goal stalls, memory supersede and
 rerank, watchtower's weak detections, delegation hand-backs, the integration queue's flakes, self-improve signals, the
-approval risk advice and notification urgency.
+approval risk advice, notification urgency and the components NOTREui suggests for an answer.
 
 `decide.gates` adds a judge in front of any operation without code: each entry
 (`{ operation, question, criteria, model? }`) is one `admit` guard on that operation. Before the call runs, the judge

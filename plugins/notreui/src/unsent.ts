@@ -5,6 +5,7 @@ import { Effect, type Schema } from 'effect'
 import { ProgramCheck } from './check.ts'
 import { openCards } from './closed.ts'
 import { replyPartKind, type ScopeState } from './contracts.ts'
+import { extendParts } from './extend-parts.ts'
 import type { makeStore } from './store.ts'
 
 /**
@@ -58,17 +59,8 @@ export const attachUnsent =
       })
       if (lines.length === 0) return input
 
-      const parts: Array<MessagePart> = [
-        ...input.parts,
+      return extendParts(input, [
         { _tag: 'Text', audience: 'agent', text: lines.map(entry => entry.line).join('\n') },
         { _tag: 'Extension', kind: unsentPartKind, data: { cards: lines.map(entry => entry.key) } },
-      ]
-      // Every field of the send, named: the other prepare steps (annotations, attachments) still see theirs.
-      return {
-        thread: input.thread,
-        parts,
-        ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
-        ...(input.watch === undefined ? {} : { watch: input.watch }),
-        ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
-      }
+      ])
     }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the unsent NOTREui card state was not attached', cause), input)))

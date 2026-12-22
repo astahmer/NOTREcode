@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { messagesSend } from '@notrecode/threads/contracts'
@@ -8,6 +9,7 @@ import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ProgramCheck } from './check.ts'
+import { attachSuggestion, cardQuestion } from './component-advice.ts'
 import { watchClosed } from './closed.ts'
 import {
   notreuiCheck,
@@ -44,7 +46,21 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
       yield* migrate({ plugin: 'notreui', migrations })
       const store = makeStore(sql, { maxSaved: settings.maxSaved })
 
+      const advises = settings.componentAdvice === 'decide'
+
       return [
+        DecisionCallers.declare({
+          plugin: 'notreui',
+          callers: [
+            {
+              id: 'components',
+              operation: messagesSend.id,
+              question: cardQuestion,
+              setting: 'plugins.builtin.notreui.config.componentAdvice',
+              active: advises,
+            },
+          ],
+        }),
         contributeUi({ plugin: 'notreui', entries: [...uiEntries] }),
         whenLoaded(exposeTools({ name: 'notreui', entries: exposures })),
         contribute(notreuiCheck).impl({ name: 'lang', strength: 'default', run: input => Effect.sync(() => ProgramCheck.check(input.source)) }),
@@ -53,6 +69,7 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
         contribute(notreuiClosedWatch).impl({ name: 'messages', strength: 'default', run: watchClosed }),
         // What the person set on a card and never sent rides along with their next own message (`unsent.ts`).
         whenLoaded(contribute(messagesSend).prepare({ name: 'notreui-unsent', map: attachUnsent(store) })),
+        ...(advises ? [whenLoaded(contribute(messagesSend).prepare({ name: 'notreui-components', map: attachSuggestion }))] : []),
         contribute(notreuiSavedList).impl({ name: 'sqlite', strength: 'default', run: input => store.listSaved(input) }),
         contribute(notreuiSavedSave).impl({ name: 'sqlite', strength: 'default', run: input => store.save(input) }),
         contribute(notreuiSavedRemove).impl({ name: 'sqlite', strength: 'default', run: input => store.remove(input) }),

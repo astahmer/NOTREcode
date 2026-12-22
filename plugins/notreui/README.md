@@ -101,6 +101,19 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 `plugins.builtin.notreui.config`:
 
 - `instructions` (default `true`): the paragraph in every thread's instructions. Off, the cards still draw.
+- `componentAdvice` (default `off`): `decide` asks the installation's judge (`decide.ask`: a rule, Jev when `decide.jev`
+  is on, else a cheap model) which components suit the answer to each message a person sends (`src/component-advice.ts`).
+  First whether a card suits it at all, so an ordinary message costs one call; on a yes, five more, one per kind of
+  data (headline figures, a trend, a split by category, records, stages). The picks reach the agent as one line of its
+  own beside the message (`audience: 'agent'`) and are only a suggestion. The send waits for the judge, at most
+  8 seconds; no judge, a fault or a late answer sends the message as it was. The judge reads the first 2,000 characters
+  of the message, so with Jev on that text goes to its endpoint. It needs Jev or a model account `decide.ask` can call:
+  with CLI subscriptions alone no judge answers, and nothing is suggested.
+
+  Trial, 2026-12-22, Haiku through the Claude CLI on 20 made-up messages labelled beforehand: the card question was
+  right on 19 (one missed card, no needless one on the 9 ordinary messages); the expected kind was among the picks for
+  9 of the 10 it passed, often with one or two extra kinds. Jev itself has not been tried.
+
 - `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
 
 ## Operations
