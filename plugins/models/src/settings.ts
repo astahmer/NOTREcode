@@ -1,5 +1,6 @@
 import { Config, Effect, Schema } from 'effect'
-import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
+import { ModelId, Account, ModelRoute, Price, type ModelRequest } from './contracts.ts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /**
  * `x-kind`, as `@notrecode/runtime-contracts/settings` spells it: a literal here because every unit test that boots the

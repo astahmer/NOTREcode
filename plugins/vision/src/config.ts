@@ -1,4 +1,4 @@
-import { ReasoningEffort } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { settingKindKey, settingRequiresKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 

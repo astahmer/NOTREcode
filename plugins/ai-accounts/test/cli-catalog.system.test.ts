@@ -24,9 +24,10 @@ if (mode !== 'app-server') {
   process.exitCode = 2
 } else {
   const name = (process.env.CODEX_HOME ?? '').split('/').filter(Boolean).at(-1) ?? ''
+  const levels = (...names) => names.map(reasoningEffort => ({ reasoningEffort, description: '' }))
   const pages = {
-    'codex-1': { data: [{ id: 'gpt-5-codex' }, { id: 'gpt-5' }, { id: 'gpt-5-internal', hidden: true }], nextCursor: null },
-    'codex-2': { data: [{ id: 'gpt-5-codex' }, { id: 'o4-mini' }], nextCursor: 'page-2' },
+    'codex-1': { data: [{ id: 'gpt-5-codex', supportedReasoningEfforts: levels('low', 'xhigh', 'max', 'galactic') }, { id: 'gpt-5' }, { id: 'gpt-5-internal', hidden: true }], nextCursor: null },
+    'codex-2': { data: [{ id: 'gpt-5-codex', supportedReasoningEfforts: levels('low', 'medium') }, { id: 'o4-mini' }], nextCursor: 'page-2' },
   }
   const answer = message => {
     if (message.method === 'initialize') return { id: message.id, result: { userAgent: 'fake-codex' } }
@@ -70,8 +71,8 @@ else {
     const request = JSON.parse(buffer.slice(0, buffer.indexOf('\\n')))
     const models = [
       { value: 'default', resolvedModel: 'claude-opus-9' },
-      { value: 'opus', resolvedModel: 'claude-opus-9' },
-      { value: 'haiku', resolvedModel: 'claude-haiku-9' },
+      { value: 'opus', resolvedModel: 'claude-opus-9', supportsEffort: true, supportedEffortLevels: ['low', 'high', 'xhigh', 'max'] },
+      { value: 'haiku', resolvedModel: 'claude-haiku-9', supportsEffort: false },
       { value: 'claude-opus-8', resolvedModel: 'claude-opus-8', overflow: true },
     ]
     const response = { subtype: 'success', request_id: request.request_id, response: { models } }
@@ -134,6 +135,9 @@ if (process.argv.at(-2) !== 'models' || process.argv.at(-1) !== '--standalone') 
 const idsOf = (catalog: { readonly choices: ReadonlyArray<{ readonly id: string; readonly source: string }> }) =>
   [...catalog.choices].map(choice => [choice.id, choice.source])
 
+const effortsById = (catalog: { readonly choices: ReadonlyArray<{ readonly id: string; readonly efforts: ReadonlyArray<string> }> }) =>
+  Object.fromEntries(catalog.choices.map(choice => [choice.id, choice.efforts]))
+
 describe('an account-backed CLI model catalog', () => {
   it.live(
     'two profiles answer their own catalogs; a hidden id is not offered and a second page is named, not invented',
@@ -153,6 +157,11 @@ describe('an account-backed CLI model catalog', () => {
         const served = catalog.choices.find(choice => choice.id === 'gpt-5-codex')
         assert.deepStrictEqual(served?.accounts.toSorted(), ['codex-1', 'codex-2'], 'the ids name the accounts that offer them')
         assert.isTrue(served?.available)
+        assert.deepStrictEqual(
+          effortsById(catalog),
+          { 'gpt-5-codex': ['low', 'medium', 'xhigh', 'max'], 'gpt-5': ['low', 'medium', 'high'], 'o4-mini': ['low', 'medium', 'high'] },
+          'each model takes what either login lists for it; one listed without levels takes the common ones',
+        )
         // Nothing the read learned may leave as a path or a credential.
         const shown = JSON.stringify(catalog)
         assert.notInclude(shown, profilesRoot)
@@ -237,6 +246,7 @@ describe('an account-backed CLI model catalog', () => {
           ['gpt-5', 'discovered'],
           ['gpt-5-codex', 'discovered'],
         ])
+        assert.deepStrictEqual(effortsById(recorded)['gpt-5-codex'], ['low', 'xhigh', 'max'], 'the efforts the CLI listed are recorded with its ids')
         assert.strictEqual(runs(), 1, 'the recorded reading answers, with no second process')
       }),
     20_000,
@@ -256,7 +266,7 @@ describe('an account-backed CLI model catalog', () => {
           fetched_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
           client_version: '0.177.4',
           models: [
-            { slug: 'gpt-next-astra', visibility: 'list' },
+            { slug: 'gpt-next-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }, { effort: 'persistent' }] },
             { slug: 'gpt-next-sol', visibility: 'list' },
             { slug: 'gpt-reserve', visibility: 'hide' },
           ],
@@ -267,6 +277,7 @@ describe('an account-backed CLI model catalog', () => {
           ['gpt-next-astra', 'discovered'],
           ['gpt-next-sol', 'discovered'],
         ])
+        assert.deepStrictEqual(effortsById(catalog), { 'gpt-next-astra': ['low', 'ultra', 'persistent'], 'gpt-next-sol': ['low', 'medium', 'high'] })
         assert.strictEqual(catalog.state, 'discovered')
         assert.strictEqual(spans.filter(span => span.name === 'account catalog run').length, 0, 'no CLI started')
         assert.notInclude(JSON.stringify(catalog), profilesRoot)
@@ -331,6 +342,15 @@ describe('an account-backed CLI model catalog', () => {
           ],
           'each alias names the id it resolves to, so a picker lists the model once',
         )
+        const efforts = effortsById(catalog)
+        assert.deepStrictEqual(
+          [efforts['opus'], efforts['claude-opus-9']],
+          [
+            ['low', 'high', 'xhigh', 'max'],
+            ['low', 'high', 'xhigh', 'max'],
+          ],
+        )
+        assert.deepStrictEqual(efforts['haiku'], [], 'a model Claude Code says takes no effort offers none')
         assert.strictEqual(catalog.state, 'discovered')
       }),
     20_000,

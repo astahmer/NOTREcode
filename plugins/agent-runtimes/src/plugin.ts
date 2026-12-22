@@ -27,12 +27,13 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
-import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
+import { agentExternalCli, agentExternalModels, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
-import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
+import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
+import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
@@ -300,6 +301,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const configured = yield* kernel.invoke(agentExternalCli, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
 
         return configured === null ? ownCli : { binary: configured.binary, args: [...configured.args, ...ownCli.args] }
+      })
+      /**
+       * The effort the CLI is started with: a setting, a palette action or a chat command names a level without knowing the
+       * model, and a CLI handed one its model does not take fails the turn. The recorded catalog says which it takes; a model
+       * it does not list, or lists no level for, is passed the level as asked.
+       */
+      const effortFor = Effect.fn('effort fit')(function* (asked: ReasoningEffort | undefined, model: string | undefined) {
+        const kernel = yield* Kernel
+        if (asked === undefined || model === undefined || Option.isNone(yield* Effect.option(kernel.operation(agentExternalModels.id)))) return asked
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
+        const choice = catalog?.choices.find(choice => choice.id === model || choice.resolves === model)
+
+        return choice === undefined ? asked : (Efforts.within(asked, choice.efforts) ?? asked)
       })
       /**
        * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
@@ -995,10 +1009,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const selectedModel = route?.model ?? ambientModel
               // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
               // project's and installation's under it), frozen with the turn like its model.
-              const effort =
+              const askedEffort =
                 route === undefined
                   ? (input.reasoningEffort ??
-                    Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
+                    Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ReasoningEffort })))
                   : (route.effort ?? undefined)
 
               const stored =
@@ -1009,6 +1023,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
               const asked = route?.model ?? input.model ?? selectedModel
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
+              const effort = yield* effortFor(askedEffort, requested)
               const session = stored !== null && definition.protocol === vibeProtocolId && requested !== undefined && stored.model !== requested ? null : stored
               const freshCause = freshCauseOf({
                 neverResumes: definition.resume === false,

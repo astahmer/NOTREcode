@@ -1,14 +1,14 @@
 import { Effect } from 'effect'
 import type { Prompt } from 'effect/ai'
-import type { ModelRequest, ReasoningEffort } from './contracts.ts'
-import { type CatalogEntry, defineProvider, dollarsPerMillion, type ProviderCall } from './provider.ts'
+import type { ModelRequest } from './contracts.ts'
+import { apiEfforts, type CatalogEntry, defineProvider, dollarsPerMillion, type ProviderCall } from './provider.ts'
 
 /** Thinking budget per effort; Anthropic needs `max_tokens` above the budget. */
-const thinkingBudget = { low: 2_048, medium: 8_192, high: 24_576 } satisfies Record<ReasoningEffort, number>
+const thinkingBudget = { low: 2_048, medium: 8_192, high: 24_576 } satisfies Record<NonNullable<ProviderCall['effort']>, number>
 const defaultMaxTokens = 8_192
 
 const requestConfig = (call: ProviderCall) => {
-  const effort = call.request.reasoningEffort
+  const effort = call.effort
   if (effort === undefined) return { max_tokens: call.request.maxOutputTokens ?? defaultMaxTokens }
   const budget = thinkingBudget[effort]
   return { max_tokens: Math.max(call.request.maxOutputTokens ?? 0, budget + defaultMaxTokens), thinking: { type: 'enabled' as const, budget_tokens: budget } }
@@ -68,6 +68,7 @@ export const anthropicProvider = (options: { readonly catalog?: ReadonlyArray<Ca
     catalog: options.catalog ?? catalog,
     // Every Claude model reads images and PDFs.
     vision: true,
+    efforts: apiEfforts,
     preparePrompt: markCacheBreakpoints,
     languageModel: call =>
       Effect.gen(function* () {

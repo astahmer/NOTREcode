@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf` mappers and `ScriptedScript` from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
@@ -67,9 +68,6 @@ export const ToolSpec = Schema.Struct({
   parameters: Schema.Record(Schema.String, Schema.Json),
 })
 export type ToolSpec = typeof ToolSpec.Type
-
-export const ReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
-export type ReasoningEffort = typeof ReasoningEffort.Type
 
 export const Account = Schema.Struct({
   id: Schema.String,
@@ -313,6 +311,8 @@ export const ModelInfo = Schema.Struct({
   price: Schema.NullOr(Price),
   /** True when the model reads image attachments; others get a text description of each image instead. */
   vision: Schema.optionalKey(Schema.Boolean),
+  /** The reasoning efforts its provider sends for it, least first; absent when it sends none (the model decides). */
+  efforts: Schema.optionalKey(Schema.Array(ReasoningEffort)),
   /** The model's context window, when the model catalog knows it (`models.limits`). */
   contextWindow: Schema.optionalKey(PositiveCount),
   /** The model's maximum output, when the model catalog lists one. */

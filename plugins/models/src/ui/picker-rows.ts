@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Schema } from 'effect'
 import { ModelInfo } from '../contracts.ts'
 
@@ -14,7 +15,13 @@ export const PickerAgent = Schema.Struct({
   available: Schema.optionalKey(Schema.Boolean),
   modelChoices: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ id: Schema.String, accounts: Schema.Array(Schema.String), available: Schema.Boolean, resolves: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        id: Schema.String,
+        accounts: Schema.Array(Schema.String),
+        available: Schema.Boolean,
+        efforts: Schema.Array(ReasoningEffort),
+        resolves: Schema.optionalKey(Schema.String),
+      }),
     ),
   ),
   modelCatalog: Schema.optionalKey(Schema.Struct({ state: Schema.String })),
@@ -89,6 +96,8 @@ export interface PickerRow {
   /** Who can pay for it, in the order the accounts list gave; empty when it needs no account. */
   readonly accounts: ReadonlyArray<PickerAccount>
   readonly listModels: boolean
+  /** The reasoning efforts the model takes, least first; empty when it takes none. */
+  readonly efforts: ReadonlyArray<ReasoningEffort>
 }
 
 interface PickerGroup {
@@ -147,6 +156,7 @@ export class Picker {
             // An accounts list that could not be read leaves the catalog's own word.
             available: payers.length === 0 ? choice.available : payers.some(pickable),
             listModels: false,
+            efforts: choice.efforts,
           }
         })
     })
@@ -165,6 +175,7 @@ export class Picker {
               accounts: [],
               available: true,
               listModels: true,
+              efforts: [],
             },
           ],
     )
@@ -183,6 +194,7 @@ export class Picker {
           accounts: payers,
           available: payers.length === 0 ? model.available : payers.some(pickable),
           listModels: false,
+          efforts: model.efforts ?? [],
         },
       ]
     })

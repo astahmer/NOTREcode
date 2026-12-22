@@ -1,3 +1,4 @@
+import { ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { defineOperation } from '@notrecode/kernel/operation'
 import type { RoutedIdentity } from '@notrecode/chat-relay/relay'
 import type { RelayPeer } from '@notrecode/chat-relay/relay-peer'
@@ -369,13 +370,10 @@ export const unconfiguredAdapter = (input: { readonly problem: string; readonly 
   }
 }
 
-/** Reasoning effort as `agent.run` takes it. */
-export const ChatEffort = Schema.Literals(['low', 'medium', 'high'])
-
 /** What the next turns started from chat run on; `null` leaves the thread's own default. */
 export const ChatRoute = Schema.Struct({
   model: Schema.NullOr(Schema.String),
-  effort: Schema.NullOr(ChatEffort),
+  effort: Schema.NullOr(ReasoningEffort),
   /** The agent profile (an `agents.list` id). */
   agent: Schema.NullOr(Schema.String),
 })
@@ -557,12 +555,11 @@ export const chatBridgeRoute = defineOperation({
   id: 'chatBridge.route',
   kind: 'mutation',
   exposure: ['admin'],
-  description:
-    'Set what the turns the owner starts from a mirrored chat thread run on: `model` (a `models.list` id), `effort` (low, medium, high) and `agent` (an `agents.list` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.',
+  description: `Set what the turns the owner starts from a mirrored chat thread run on: \`model\` (a \`models.list\` id), \`effort\` (${reasoningEfforts.join(', ')}; a model that takes fewer runs at its nearest level) and \`agent\` (an \`agents.list\` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.`,
   input: Schema.Struct({
     thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `notre models list`; empty clears it.' })),
-    effort: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', '']).annotate({ description: 'Reasoning effort; empty clears it.' })),
+    effort: Schema.optionalKey(Schema.Literals([...reasoningEfforts, '']).annotate({ description: 'Reasoning effort; empty clears it.' })),
     agent: Schema.optionalKey(Schema.String.annotate({ description: 'An agent profile id from `notre agents list`; empty clears it.' })),
   }),
   output: Schema.Struct({ binding: ChatBinding }),

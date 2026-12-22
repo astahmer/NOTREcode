@@ -1,3 +1,4 @@
+import { reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Models: the model catalog and what a turn would run on; reads only. Listed while models is on. */
@@ -30,7 +31,7 @@ export const modelPicker = {
   source: { _tag: 'Island', module: '@notrecode/models/ui/picker' },
 } satisfies UiContribution
 
-const efforts = ['low', 'medium', 'high', 'default'] as const
+const efforts = [...reasoningEfforts, 'default'] as const
 
 /**
  * How long the focused thread's model thinks, from the palette, MCP or an agent: the model and account in effect stay
@@ -41,8 +42,7 @@ export const modelsEffortCommand = {
   plugin: 'models',
   id: 'page.models.effort',
   title: 'Set the reasoning effort',
-  description:
-    "Sets how long the focused thread's model may think on its next turns: low, medium, high, or default (the provider decides). Run only when the user asked.",
+  description: `Sets how long the focused thread's model may think on its next turns: ${reasoningEfforts.join(', ')}, or default (the provider decides). A model that takes fewer runs at its nearest level. Run only when the user asked.`,
   input: {
     type: 'object',
     properties: { effort: { type: 'string', enum: [...efforts] } },

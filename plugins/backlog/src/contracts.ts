@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
@@ -12,7 +13,7 @@ const ModelId = Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' })
 const StartRoute = Schema.Struct({
   model: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*\/.+$/)),
   account: Schema.NullOr(Schema.NonEmptyString),
-  effort: Schema.NullOr(Schema.Literals(['low', 'medium', 'high'])),
+  effort: Schema.NullOr(ReasoningEffort),
 })
 
 const userAsked = 'Runs only when the user asked.'

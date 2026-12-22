@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { CodexGuardHookStatus } from '@notrecode/agent-runtime-contracts/accounts'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
@@ -75,11 +76,11 @@ export const AccountModelRow = Schema.Struct({
   /** As the account's CLI or provider names it (`gpt-6-luna`, `deepseek/deepseek-chat`). */
   id: Schema.String,
   /** The reasoning efforts this account's runtime takes for the model; empty: the model takes none. */
-  efforts: Schema.Array(Schema.String),
+  efforts: Schema.Array(ReasoningEffort),
   /** This account's own effort for the model; null: Auto (the account default, else the provider's). */
-  effort: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(ReasoningEffort),
   /** What Auto means here: the account's default effort when the model takes it, else null (the provider decides). */
-  autoEffort: Schema.NullOr(Schema.String),
+  autoEffort: Schema.NullOr(ReasoningEffort),
   /** The catalog's context window, when the model catalog knows it. */
   contextWindow: Schema.NullOr(Tokens),
   /** Smaller windows this account may cap the model to. */
@@ -103,8 +104,8 @@ export const AccountModelSettings = Schema.Struct({
   inherit: Schema.Boolean,
   /** The effort every model that takes one uses when it has none of its own; null: Auto. */
   defaultEffort: Schema.NullOr(Schema.String),
-  /** The efforts `defaultEffort` may take. */
-  effortChoices: Schema.Array(Schema.String),
+  /** The efforts `defaultEffort` may take: every one some model of the account takes, each used by the models that take it. */
+  effortChoices: Schema.Array(ReasoningEffort),
   /** Every model in this account's order: favourites first, then the order the account chose, then the catalog's. */
   models: Schema.Array(AccountModelRow),
   shown: Count,

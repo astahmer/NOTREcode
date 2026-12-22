@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
@@ -44,7 +45,7 @@ export const AgentTemplate = Schema.Struct({
   instructions: Schema.String,
   /** An agent preset id (`notre presets list`): the tools the role keeps and the calls it refuses; null runs the host default. */
   preset: Schema.NullOr(Schema.NonEmptyString),
-  reasoningEffort: Schema.Literals(['low', 'medium', 'high']),
+  reasoningEffort: ReasoningEffort,
   routes: Schema.Array(TemplateRoute).check(Schema.isMinLength(1)),
 })
 export type AgentTemplate = typeof AgentTemplate.Type

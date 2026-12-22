@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ModelId, ReasoningEffort } from './contracts.ts'
+import { ModelId } from './contracts.ts'
+import { ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /**
  * What the model picker writes: the route a thread runs on (`agent-loop.modelRoute` at thread scope), what threads with
@@ -42,7 +43,7 @@ export const modelsRouteGet = defineOperation({
 })
 
 /** An effort as a person picks it: `default` lets the provider decide. */
-export const EffortChoice = Schema.Literals(['default', 'low', 'medium', 'high'])
+export const EffortChoice = Schema.Literals(['default', ...reasoningEfforts])
 export type EffortChoice = typeof EffortChoice.Type
 
 export const modelsRouteSet = defineOperation({

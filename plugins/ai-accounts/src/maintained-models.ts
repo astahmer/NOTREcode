@@ -9,9 +9,15 @@
  * exact spelling the CLI's `--model` takes, and leave out what the CLI's own picker does not offer (embeddings, hidden
  * models, decision models). An id a CLI refuses only fails the turn that asked for it, with the CLI's own message.
  */
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { AccountKind } from './contracts.ts'
 
 type CliKind = Exclude<AccountKind, 'api'>
+
+/** What a model id nobody listed efforts for is offered: the levels every model that takes an effort has. */
+const commonEfforts = ['low', 'medium', 'high'] as const satisfies ReadonlyArray<ReasoningEffort>
+const toMax = [...commonEfforts, 'xhigh', 'max'] as const satisfies ReadonlyArray<ReasoningEffort>
+const toUltra = [...toMax, 'ultra'] as const satisfies ReadonlyArray<ReasoningEffort>
 
 export const maintainedModelIds = {
   /**
@@ -122,3 +128,35 @@ export const maintainedModelIds = {
 export const maintainedAliases = {
   claude: { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' },
 } satisfies Partial<Readonly<Record<CliKind, Readonly<Record<string, string>>>>>
+
+/**
+ * The reasoning efforts each kept id takes, for as long as no read of its CLI says (a read brings its own, per model).
+ * Codex: the `supported_reasoning_levels` of its model cache (codex-cli 0.179.0, read 2026-12-22).
+ */
+const codexEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
+  ['gpt-6.3-astra', [...toUltra, 'persistent']],
+  ['gpt-6.2-sol', toUltra],
+  ['gpt-6.2-astra', toUltra],
+  ['gpt-6.1-terra', toUltra],
+  ['gpt-6.1-sol', toUltra],
+  ['gpt-6-astra', toUltra],
+  ['gpt-6-sol', toUltra],
+  ['gpt-6-luna', toMax],
+  ['gpt-5.6-luna', toMax],
+])
+
+/**
+ * The efforts AI accounts keeps for a CLI's model. Claude Code's `initialize` lists `low` to `max` for every model it
+ * offers (2.1.354, read 2026-12-22). OpenCode, Copilot and Vibe take no effort flag, and an Antigravity id names its own
+ * (`gemini-4-neon-high`), so their models offer none.
+ */
+export const maintainedEffortsOf = (kind: CliKind, id: string): ReadonlyArray<ReasoningEffort> => {
+  switch (kind) {
+    case 'claude':
+      return maintainedModelIds.claude.includes(id) ? toMax : commonEfforts
+    case 'codex':
+      return codexEfforts.get(id) ?? commonEfforts
+    default:
+      return []
+  }
+}

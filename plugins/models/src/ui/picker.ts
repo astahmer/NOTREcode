@@ -14,7 +14,8 @@ import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { css } from '@notrecode/design/css'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { ModelInfo, modelsList, ReasoningEffort } from '../contracts.ts'
+import { ModelInfo, modelsList } from '../contracts.ts'
+import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { FallbackChains, modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet, PickedRoute } from '../picker-contracts.ts'
 import { loadCatalog, readCatalogCache } from './catalog-cache.ts'
 import { modelShortName } from './model-short-name.ts'
@@ -712,7 +713,7 @@ const styles = {
   }),
   sectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
   // DSH's segmented control: one track, the chosen segment raised on it.
-  segments: css.class({ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: '1fr', padding: 0.5, borderRadius: 'md', backgroundColor: 'bg-hover' }),
+  segments: css.class({ display: 'grid', padding: 0.5, borderRadius: 'md', backgroundColor: 'bg-hover' }),
   segment: css.class({
     minHeight: '32px',
     paddingInline: 1,
@@ -760,13 +761,29 @@ const styles = {
   empty: css.class({ marginBlock: 1.25, marginInline: 1, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
-/** The efforts `agent.run` accepts, and the provider's own default (`''` sends none), with DSH's short names. */
-const efforts = [
-  { value: '', label: 'Auto', title: 'The provider decides how long the model thinks' },
-  { value: 'low', label: 'Low', title: 'Cheapest and fastest' },
-  { value: 'medium', label: 'Medium', title: 'Balanced' },
-  { value: 'high', label: 'High', title: 'Spends the most output tokens and time on reasoning' },
-] as const
+/** What each effort costs and buys, as its tooltip says it; `''` is Auto, which sends none. */
+const effortTitles = {
+  '': 'The provider decides how long the model thinks',
+  low: 'Cheapest and fastest',
+  medium: 'Balanced',
+  high: 'More reasoning for complex problems',
+  xhigh: 'Extra reasoning for complex problems',
+  max: 'The most reasoning for the hardest problems: slow, and spends the most quota',
+  ultra: 'The most reasoning, and it hands parts to other agents on its own: spends quota fast',
+  persistent: 'Keeps working on a long task',
+} satisfies Record<ReasoningEffort | '', string>
+
+/**
+ * The efforts the details offer for a row: Auto and the ones the model takes, plus the one in effect when the model does
+ * not list it (Settings named it), so it shows and can be cleared. None when the model takes none: nothing to choose.
+ */
+const effortChoices = (row: PickerRow, current: string): ReadonlyArray<ReasoningEffort | ''> => {
+  const offered = Efforts.among([...row.efforts, current])
+  return offered.length === 0 ? [] : ['', ...offered]
+}
+
+/** One line up to five; more are drawn on two even lines, so each keeps its name and a thumb's width. */
+const effortColumns = (count: number) => (count <= 5 ? count : Math.ceil(count / 2))
 
 const rowId = (rowKey: string) => `model-option-${encodeURIComponent(rowKey)}`
 
@@ -862,8 +879,8 @@ const chipModelLabel = (facts: PickerFacts): string => {
   return facts.accountName === '' || rest.length === 0 || provider === '' ? facts.model : rest.join('/')
 }
 
-/** An effort as the chip says it: `medium` → `Medium`. */
-const effortLabel = (effort: string) => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
+/** The effort as the chip says it (`Medium`); `''` when the thread names none. */
+const effortName = (effort: string) => Option.match(decodeEffort(effort), { onNone: () => '', onSome: Efforts.label })
 
 const SeatChip = Html.ref('SeatChip', 'button')
 
@@ -903,15 +920,17 @@ const ran = (input: { readonly model: PickerModel; readonly key: string; readonl
     query: model.query,
     agents: model.catalog.agents,
   })
-  const effort = Option.getOrNull(decodeEffort(input.effort ?? model.facts.effort))
-  const route = Option.getOrUndefined(decodeRoute({ model: picked.model, account: picked.account || null, effort }))
+  // A model that does not take the thread's effort runs at its nearest one, and the picker shows which.
+  const effort = Option.getOrUndefined(decodeEffort(input.effort ?? model.facts.effort))
+  const fitted = effort === undefined ? null : (Efforts.within(effort, row.efforts) ?? null)
+  const route = Option.getOrUndefined(decodeRoute({ model: picked.model, account: picked.account || null, effort: fitted }))
   if (route === undefined) return { _tag: 'Nothing' as const }
   const applied = {
     agent: picked.agentId,
     model: picked.model,
     account: picked.account,
     accountName: picked.accountName,
-    effort: effort ?? '',
+    effort: fitted ?? '',
   }
   // An effort keeps the picker open: the model is the next thing a person often changes.
   return { _tag: 'Route' as const, route, applied, close: input.effort === null }
@@ -1145,7 +1164,7 @@ export const PickerNoDeps = PickerDef.make({
       .attr('id', `model-chip${scope}`)
       .attr('type', 'button')
       .class(styles.seatChip)
-      .attr('data-tip', [model.facts.accountName, label, effort === '' ? '' : effortLabel(effort)].filter(Boolean).join(' · '))
+      .attr('data-tip', [model.facts.accountName, label, effortName(effort)].filter(Boolean).join(' · '))
       .attr('aria-expanded', String(model.open))
       .attr('aria-haspopup', 'dialog')
       .attr('aria-controls', 'model-picker')
@@ -1158,7 +1177,7 @@ export const PickerNoDeps = PickerDef.make({
         h.span.class(styles.chipLabel).attr('data-part', 'chip-label').children(drawn),
         // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
         h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label)),
-        ...(effort === '' ? [] : [h.span.class(styles.chipEffort).children(`· ${effortLabel(effort)}`)]),
+        ...(effort === '' ? [] : [h.span.class(styles.chipEffort).children(`· ${effortName(effort)}`)]),
         h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
       )
     if (!model.open) return h.span.class(styles.seat).children(chip)
@@ -1199,6 +1218,7 @@ export const PickerNoDeps = PickerDef.make({
     }
     const shown = rows.find(row => row.key === active)
     const selectedEffort = shown !== undefined && selectedRow(shown, model.facts) ? model.facts.effort : ''
+    const efforts = shown === undefined ? [] : effortChoices(shown, selectedEffort)
     // Nothing the keys can land on (every account signed out, council r3): the pane names the provider and why, and its one
     // step opens the section that signs an account in, or names the host command when no plugin does.
     const blocked = rows.find(row => !row.available)
@@ -1303,28 +1323,33 @@ export const PickerNoDeps = PickerDef.make({
                   ),
               ),
             ]),
-        h.div.class(styles.section).children(
-          h.p.class(styles.sectionHead).children('Reasoning effort'),
-          h.div
-            .attr('id', 'picker-efforts')
-            .class(styles.segments)
-            .attr('role', 'radiogroup')
-            .attr('aria-label', 'Reasoning effort')
-            .children(
-              ...efforts.map(effort =>
-                h.button
-                  .key(effort.value === '' ? 'default' : effort.value)
-                  .attr('type', 'button')
-                  .attr('role', 'radio')
-                  .attr('data-effort', effort.value === '' ? 'default' : effort.value)
-                  .attr('aria-checked', selectedEffort === effort.value ? 'true' : 'false')
-                  .attr('data-tip', effort.title)
-                  .class(styles.segment)
-                  .on('click', PickerMessage.PickedEffort({ effort: effort.value }))
-                  .children(effort.label),
+        ...(efforts.length === 0
+          ? []
+          : [
+              h.div.class(styles.section).children(
+                h.p.class(styles.sectionHead).children('Reasoning effort'),
+                h.div
+                  .attr('id', 'picker-efforts')
+                  .class(styles.segments)
+                  .style({ gridTemplateColumns: `repeat(${effortColumns(efforts.length)}, minmax(max-content, 1fr))` })
+                  .attr('role', 'radiogroup')
+                  .attr('aria-label', 'Reasoning effort')
+                  .children(
+                    ...efforts.map(effort =>
+                      h.button
+                        .key(effort === '' ? 'default' : effort)
+                        .attr('type', 'button')
+                        .attr('role', 'radio')
+                        .attr('data-effort', effort === '' ? 'default' : effort)
+                        .attr('aria-checked', selectedEffort === effort ? 'true' : 'false')
+                        .attr('data-tip', effortTitles[effort])
+                        .class(styles.segment)
+                        .on('click', PickerMessage.PickedEffort({ effort }))
+                        .children(effort === '' ? 'Auto' : Efforts.label(effort)),
+                    ),
+                  ),
               ),
-            ),
-        ),
+            ]),
         ...(native
           ? [
               h.div

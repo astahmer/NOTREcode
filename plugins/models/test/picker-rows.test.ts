@@ -17,7 +17,15 @@ const cli = {
   id: 'codex',
   model: null,
   external: true,
-  modelChoices: [{ id: 'gpt-6', source: 'discovered' as const, accounts: ['spent', 'work', 'personal'], available: true }],
+  modelChoices: [
+    {
+      id: 'gpt-6',
+      source: 'discovered' as const,
+      accounts: ['spent', 'work', 'personal'],
+      available: true,
+      efforts: ['low', 'medium', 'high', 'max'] as const,
+    },
+  ],
 }
 const work: PickerAccount = { id: 'work', name: 'Work Codex', kind: 'codex', provider: null, left: 88, reset: null, unavailable: '' }
 const spent = { ...work, id: 'spent', name: 'Reserve Codex', left: 0, reset: 1_850_000_000_000, unavailable: 'Spent' }
@@ -106,10 +114,24 @@ describe('model picker rows', () => {
       ...cli,
       id: 'claude-code',
       modelChoices: [
-        { id: 'opus', source: 'discovered' as const, accounts: ['work'], available: true, resolves: 'claude-opus-5-5' },
-        { id: 'claude-opus-5-5', source: 'discovered' as const, accounts: ['work'], available: true },
-        { id: 'haiku', source: 'discovered' as const, accounts: ['work'], available: true, resolves: 'claude-haiku-5-5' },
-        { id: 'claude-opus-4-8', source: 'discovered' as const, accounts: ['work'], available: true },
+        {
+          id: 'opus',
+          source: 'discovered' as const,
+          accounts: ['work'],
+          available: true,
+          efforts: ['low', 'medium', 'high', 'max'] as const,
+          resolves: 'claude-opus-5-5',
+        },
+        { id: 'claude-opus-5-5', source: 'discovered' as const, accounts: ['work'], available: true, efforts: ['low', 'medium', 'high', 'max'] as const },
+        {
+          id: 'haiku',
+          source: 'discovered' as const,
+          accounts: ['work'],
+          available: true,
+          efforts: ['low', 'medium', 'high', 'max'] as const,
+          resolves: 'claude-haiku-5-5',
+        },
+        { id: 'claude-opus-4-8', source: 'discovered' as const, accounts: ['work'], available: true, efforts: ['low', 'medium', 'high', 'max'] as const },
       ],
     }
     const rows = Picker.rows({ ...catalog, agents: [agent, claude] }).filter(row => row.agentId === 'claude-code')

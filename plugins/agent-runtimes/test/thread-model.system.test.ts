@@ -8,6 +8,7 @@ import type { RuntimeServices } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, ModelRef, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
 import { detailOf, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
@@ -125,6 +126,30 @@ const withClaude = (
     ),
   )
 
+/** `@notrecode/ai-accounts` behind the seam: the efforts the CLI's own list says a model takes. */
+const listedEfforts = definePlugin({
+  id: 'test-model-catalog',
+  version: '1',
+  operations: [agentExternalModels],
+  setup: Effect.succeed([
+    contribute(agentExternalModels).impl({
+      name: 'catalog',
+      run: () =>
+        Effect.succeed({
+          state: 'discovered',
+          detail: 'fixture',
+          choices: ['opus', 'claude-opus-5-5'].map(id => ({
+            id,
+            source: 'discovered' as const,
+            accounts: ['claude-1'],
+            available: true,
+            efforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
+          })),
+        }),
+    }),
+  ]),
+})
+
 /** What the fake CLI echoed as the argv the protocol built, cut out of its answer. */
 const argvOf = (text: string) => {
   const start = text.indexOf('argv:[')
@@ -179,6 +204,29 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
         }),
       ),
     spawns(2),
+  )
+
+  live(
+    'lowers an effort the model does not take to the highest it does, and passes one through for a model no catalog lists',
+    () =>
+      withClaude(
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const argvOn = (model: string) =>
+              Effect.gen(function* () {
+                const threadId = yield* threadWith('ping')
+                yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model, reasoningEffort: 'ultra', wait: true })
+
+                return argvOf(textOf(yield* messagesOf(threadId)))
+              })
+            assert.include(yield* argvOn('claude-code/claude-opus-5-5'), '--effort max')
+            assert.include(yield* argvOn('claude-code/opus'), '--effort max', 'an alias takes what its model takes')
+            assert.include(yield* argvOn('claude-code/claude-unlisted'), '--effort ultra')
+          }),
+        [listedEfforts],
+      ),
+    spawns(3),
   )
 
   live(

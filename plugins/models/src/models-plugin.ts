@@ -523,11 +523,15 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
           return [...rows]
             .filter(([id, row]) => id.startsWith(`${provider}/`) && !listed.has(id) && (row.price?.inputPerMillion ?? 0) > 0)
             .map(([id]) => id)
-            .map((id): ModelInfo =>
-              sibling.keyVariable === undefined
-                ? { id, provider, available: sibling.available, price: null, plan: 'catalog' }
-                : { id, provider, available: sibling.available, price: null, keyVariable: sibling.keyVariable, plan: 'catalog' },
-            )
+            .map((id): ModelInfo => ({
+              id,
+              provider,
+              available: sibling.available,
+              price: null,
+              plan: 'catalog',
+              ...(sibling.keyVariable === undefined ? {} : { keyVariable: sibling.keyVariable }),
+              ...(sibling.efforts === undefined ? {} : { efforts: sibling.efforts }),
+            }))
         })
 
       /** A database that cannot be read is a defect, not an unknown model: `models.list` and `models.limits` say so loudly. */

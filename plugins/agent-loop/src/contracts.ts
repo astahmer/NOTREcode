@@ -2,7 +2,8 @@ import { BusLagged } from '@notrecode/events-bus/contracts'
 import { StreamStopped } from '@notrecode/kernel/errors'
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
+import { AccountChoice, ModelId } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
@@ -52,6 +53,8 @@ export const AgentModelChoice = Schema.Struct({
   accounts: Schema.Array(Schema.String),
   /** False when no enabled account can serve it right now (every one disabled, signed out, or out of quota). */
   available: Schema.Boolean,
+  /** The reasoning efforts it takes, least first; empty when it takes none, or nobody knows of one. */
+  efforts: Schema.Array(ReasoningEffort),
   /**
    * Set on an alias (`opus`): the exact id it resolves to today (`claude-opus-5-5`). A picker shows the alias once with
    * this id beside it instead of listing the same model twice; the exact id stays a choice of its own, so a turn that

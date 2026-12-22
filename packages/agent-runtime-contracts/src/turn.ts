@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { Schema } from 'effect'
 import { Count } from './count.ts'
@@ -49,10 +50,6 @@ const ExternalExecutionBinding = Schema.Struct({
   account: Schema.NonEmptyString,
   model: Schema.optionalKey(Schema.NonEmptyString),
 })
-
-/** The reasoning efforts notrecode names (`agent-loop.reasoningEffort`), which every effort-taking CLI accepts as they are. */
-export const ExternalReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
-export type ExternalReasoningEffort = typeof ExternalReasoningEffort.Type
 
 /** A running spend: what a CLI reported so far, in the units a usage row records. */
 export const ExternalSpent = Schema.Struct({
@@ -122,7 +119,7 @@ export const ExternalTurnInput = Schema.Struct({
    * The reasoning effort this turn asks the CLI for, frozen when it was claimed: `agent.run { reasoningEffort }`, else
    * the thread's `agent-loop.reasoningEffort`, as for a native turn. Absent leaves the CLI's own default.
    */
-  reasoningEffort: Schema.optionalKey(ExternalReasoningEffort),
+  reasoningEffort: Schema.optionalKey(ReasoningEffort),
   /** The exact subscription chosen for this turn, even if its hosting worker changes. */
   account: Schema.optionalKey(Schema.NonEmptyString),
   /**

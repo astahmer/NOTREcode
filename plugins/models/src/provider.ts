@@ -1,3 +1,4 @@
+import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { contribute } from '@notrecode/kernel/contribution'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -91,6 +92,13 @@ const streamError = (input: {
   return new ModelError(status === undefined ? fields : { ...fields, status })
 }
 
+/**
+ * The efforts a provider plugin sends over an API. A provider's newer levels (`xhigh`, `max`) are not listed: which
+ * models take them is not in the model catalog yet, and a request naming one a model refuses fails.
+ */
+export const apiEfforts = ['low', 'medium', 'high'] as const satisfies ReadonlyArray<ReasoningEffort>
+type ApiEffort = (typeof apiEfforts)[number]
+
 export interface CatalogEntry {
   /** The provider's own model name, without the provider prefix. */
   readonly name: string
@@ -105,6 +113,8 @@ export interface ProviderCall {
   /** The provider's own model name (`claude-opus-4`), not the prefixed id. */
   readonly model: string
   readonly request: ModelRequest
+  /** The request's reasoning effort within the provider's `efforts`; undefined sends none. */
+  readonly effort: ApiEffort | undefined
   readonly account: Account | undefined
   readonly apiKey: Redacted.Redacted<string> | undefined
 }
@@ -126,13 +136,15 @@ export interface ProviderSpec<R> {
   readonly completeList?: boolean
   /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
   readonly vision?: boolean
+  /** The reasoning efforts it sends for its models; a request naming another runs at the nearest. Default: none is sent. */
+  readonly efforts?: ReadonlyArray<ApiEffort> | undefined
   readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
   /**
    * The provider's own list of the models the paying account can call (`GET /models`), read for `models.list { read:
    * true }`. It replaces `catalog` in the listing while it is fresh; `catalog` stays the list kept by hand, which answers
    * before any read, without an account, and whenever a read fails. Absent: `catalog` is the only list.
    */
-  readonly listModels?: ((call: Omit<ProviderCall, 'model' | 'request'>) => Effect.Effect<ReadonlyArray<CatalogEntry>, unknown, R>) | undefined
+  readonly listModels?: ((call: Omit<ProviderCall, 'model' | 'request' | 'effort'>) => Effect.Effect<ReadonlyArray<CatalogEntry>, unknown, R>) | undefined
   /** Rewrites the converted prompt before the call: provider options such as cache breakpoints. Default: unchanged. */
   readonly preparePrompt?: (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest) => Array<Prompt.MessageEncoded>
 }
@@ -414,7 +426,10 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             // key it echoed) into the span cause.
             const now = yield* Clock.currentTimeMillis
             const target = { ...where, secrets: apiKey ? [apiKey] : [], now }
-            const model = yield* spec.languageModel({ model: modelNameOf(request.model), request, account, apiKey }).pipe(Effect.provideContext(services))
+            const effort = request.reasoningEffort === undefined ? undefined : Efforts.within(request.reasoningEffort, spec.efforts ?? [])
+            const model = yield* spec
+              .languageModel({ model: modelNameOf(request.model), request, effort, account, apiKey })
+              .pipe(Effect.provideContext(services))
             const estimate = { input: estimateTokens(promptCharacters(request)), outputCharacters: 0 }
             const toolkit = toToolkit(request)
             const converted = toPrompt(request.system, request.messages, {
@@ -465,8 +480,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                     costMicros: costMicros(counted.usage, priceOf(request.model)),
                     measured: counted.measured,
                   }
-                  const finish: Finish =
-                    request.reasoningEffort === undefined ? measuredFinish : { ...measuredFinish, reasoningEffort: request.reasoningEffort }
+                  const finish: Finish = effort === undefined ? measuredFinish : { ...measuredFinish, reasoningEffort: effort }
                   return Effect.as(
                     Effect.annotateCurrentSpan({
                       'usage.input_tokens': counted.usage.inputTokens,
@@ -546,6 +560,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
         const model = {
           id,
           provider: spec.id,
+          ...(spec.efforts === undefined ? {} : { efforts: spec.efforts }),
           available: !spec.needsAccount || configured,
           price: priceOf(id) ?? null,
           vision: settings.vision?.[id] ?? entry.vision ?? spec.vision === true,

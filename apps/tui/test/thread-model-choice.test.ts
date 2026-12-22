@@ -50,7 +50,7 @@ const modelRow = (id: string): TuiPickerRow => ({ id, label: `model ${id}`, deta
 const cliAgent = (id: string, choices: ReadonlyArray<[string, 'discovered' | 'configured', boolean]>): AgentInfo => ({
   ...agent(id, false),
   external: true,
-  modelChoices: choices.map(([model, source, available]) => ({ id: model, source, accounts: ['claude-1'], available })),
+  modelChoices: choices.map(([model, source, available]) => ({ id: model, source, accounts: ['claude-1'], available, efforts: [] })),
   modelCatalog: { state: 'discovered', detail: `${choices.length} model(s) from the CLI's own catalog` },
 })
 

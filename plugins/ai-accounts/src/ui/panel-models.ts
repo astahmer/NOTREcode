@@ -1,3 +1,4 @@
+import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -105,8 +106,8 @@ const effortCell = PanelDef.fragment((h, _model: PanelModel, row: AccountModelRo
       label: `Reasoning effort for ${row.id}`,
       value: row.effort ?? 'auto',
       options: [
-        { value: 'auto', label: row.autoEffort === null ? 'Auto' : `Auto (${AccountParts.effortLabel(row.autoEffort)})` },
-        ...row.efforts.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
+        { value: 'auto', label: row.autoEffort === null ? 'Auto' : `Auto (${Efforts.label(row.autoEffort)})` },
+        ...row.efforts.map(effort => ({ value: effort, label: Efforts.label(effort) })),
       ],
     },
     onEmit: ({ value }) => PanelMessage.PickedEffort({ model: row.id, value }),

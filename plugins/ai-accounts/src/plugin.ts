@@ -1,3 +1,4 @@
+import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip, setupAccounts } from './ui-metadata.ts'
 import {
@@ -82,7 +83,7 @@ import {
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
-import { maintainedAliases, maintainedModelIds } from './maintained-models.ts'
+import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { workingChanges, workingNow } from './working.ts'
 import { Logins } from './detect.ts'
@@ -773,6 +774,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
           return Option.isSome(yield* Effect.option(kernel.operation(id)))
         })
+      /** The reasoning efforts `id` takes on a kind's CLI: what its last reading says, else what this plugin keeps for it. */
+      const effortsOf = (kind: CliKind, reading: CatalogReading, id: string): ReadonlyArray<ReasoningEffort> =>
+        reading.efforts?.[id] ?? maintainedEffortsOf(kind, id)
       const windowOf = (account: Account, id: string): Effect.Effect<number | null, never, Kernel> => {
         const prefix = catalogPrefix[account.kind]
         if (prefix === null) return Effect.succeed(null)
@@ -794,15 +798,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               return { models: [], state: 'unavailable', detail: 'No models plugin lists this provider.' }
             const listed = yield* kernel.invoke(modelsList, { provider: account.provider }).pipe(Effect.orElseSucceed(() => []))
             return {
-              models: listed.map(model => ({ id: model.id, contextWindow: model.contextWindow ?? null })),
+              models: listed.map(model => ({ id: model.id, contextWindow: model.contextWindow ?? null, efforts: model.efforts ?? [] })),
               state: 'discovered',
               detail: `${listed.length} models from ${account.provider}.`,
             }
           }
+          const { kind } = account
           const reading = yield* catalogOf(account)
           const models = yield* Effect.forEach(
             reading.ids,
-            id => Effect.map(limitsKnown ? windowOf(account, id) : Effect.succeed(null), contextWindow => ({ id, contextWindow })),
+            id =>
+              Effect.map(limitsKnown ? windowOf(account, id) : Effect.succeed(null), contextWindow => ({
+                id,
+                contextWindow,
+                efforts: effortsOf(kind, reading, id),
+              })),
             { concurrency: 8 },
           )
 
@@ -843,7 +853,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
           const merged = new Map<
             string,
-            { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean; favorite: boolean; position: number }
+            {
+              source: 'discovered' | 'configured'
+              accounts: Array<string>
+              available: boolean
+              efforts: ReadonlyArray<ReasoningEffort>
+              favorite: boolean
+              position: number
+            }
           >()
           // Each account offers its ids as its Models tab lists them: hidden ones left out, favourites first, then its own
           // order. Merged, a favourite on any account leads, then the best place any account gives the model.
@@ -854,6 +871,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 source: listed ? ('discovered' as const) : ('configured' as const),
                 accounts: [],
                 available: false,
+                efforts: [],
                 favorite: false,
                 position,
               }
@@ -861,6 +879,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 source: known.source === 'discovered' || listed ? 'discovered' : 'configured',
                 accounts: [...known.accounts, view.account.id],
                 available: known.available || usable(view, now),
+                efforts: Efforts.among([...known.efforts, ...effortsOf(kind, reading, id)]),
                 favorite: known.favorite || favorite,
                 position: Math.min(known.position, position),
               })
@@ -875,9 +894,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           return {
             choices: [...merged]
               .toSorted(([, left], [, right]) => Number(right.favorite) - Number(left.favorite) || left.position - right.position)
-              .map(([id, { source, accounts, available }]) => {
+              .map(([id, { source, accounts, available, efforts }]) => {
                 const resolves = resolved.get(id)
-                return resolves === undefined ? { id, source, accounts, available } : { id, source, accounts, available, resolves }
+                return { id, source, accounts, available, efforts, ...(resolves === undefined ? {} : { resolves }) }
               }),
             state,
             detail: details.slice(0, 2).join(' '),

@@ -4,7 +4,8 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import type { ExternalEvent } from './events.ts'
 import type { ExternalProtocolId } from './ids.ts'
-import type { ExternalAgentFailure, ExternalReasoningEffort } from './turn.ts'
+import type { ExternalAgentFailure } from './turn.ts'
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /**
  * The MCP server a wrapped CLI is handed for one turn: notrecode itself, as `notre mcp serve` on stdio, so a turn on a
@@ -78,7 +79,7 @@ export interface ExternalProtocolArgs {
   /** The pictures the pending messages carry, for a protocol that sets `images`; absent or empty otherwise. */
   readonly images?: ReadonlyArray<ExternalImage>
   /** The reasoning effort the turn asks for; absent or null leaves the CLI's own default. */
-  readonly effort?: ExternalReasoningEffort | null
+  readonly effort?: ReasoningEffort | null
   /**
    * The brief of the agent profile the turn carries (`ExternalTurnInput.instructions`), appended to the CLI's own system
    * prompt; absent or null adds nothing. A protocol whose CLI has no such option ignores it.

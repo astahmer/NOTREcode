@@ -52,6 +52,7 @@ const agent = (id: string, isDefault: boolean, choices: ReadonlyArray<string> = 
     source: 'discovered',
     accounts: ['claude-1'],
     available: true,
+    efforts: [],
   }))
   const modelCatalog: AgentModelCatalog = { state: 'discovered', detail: `${choices.length} model(s) from the CLI's own catalog` }
   return { ...native, external: true, modelChoices, modelCatalog }

@@ -1,6 +1,8 @@
+import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Record } from 'effect'
-import { type Account, type AccountKind, AccountNotFound, InvalidAccount } from './contracts.ts'
+import { type Account, AccountNotFound, InvalidAccount } from './contracts.ts'
+import { maintainedEffortsOf } from './maintained-models.ts'
 import { type AccountModelRow, type AccountModelSettings, type AccountModelSettingsChange } from './panel-contracts.ts'
 import { defaultModelSettings, type Store, type StoredModelSettings } from './store.ts'
 
@@ -12,28 +14,12 @@ import { defaultModelSettings, type Store, type StoredModelSettings } from './st
  * context window is not curation, so it applies while inheriting.
  */
 
-/** What one catalog read gave for an account: the model ids and the windows the catalog knows. */
+/** What one catalog read gave for an account: the model ids, and the efforts and windows known for each. */
 export interface AccountCatalog {
-  readonly models: ReadonlyArray<{ readonly id: string; readonly contextWindow: number | null }>
+  readonly models: ReadonlyArray<{ readonly id: string; readonly contextWindow: number | null; readonly efforts: ReadonlyArray<ReasoningEffort> }>
   readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
   readonly detail: string
 }
-
-/**
- * The efforts each kind's runtime takes, from `models`' ReasoningEffort (`low`, `medium`, `high`): Codex, Claude Code and
- * API-key models take it; OpenCode, Copilot and Vibe take no effort flag, so their rows say Not supported.
- */
-const effortsByKind = {
-  claude: ['low', 'medium', 'high'],
-  codex: ['low', 'medium', 'high'],
-  api: ['low', 'medium', 'high'],
-  opencode: [],
-  copilot: [],
-  vibe: [],
-  antigravity: [],
-} satisfies Record.ReadonlyRecord<AccountKind, ReadonlyArray<string>>
-
-const effortsOf = (kind: AccountKind): ReadonlyArray<string> => effortsByKind[kind]
 
 /** The caps offered below a model's own window, the steps DSH's context column lists. */
 const windowSteps = [32_000, 64_000, 128_000, 200_000, 272_000, 400_000, 500_000, 1_000_000]
@@ -66,13 +52,13 @@ const orderedIds = (catalog: AccountCatalog, stored: StoredModelSettings): Reado
 /** The account's settings over its catalog, as `accounts.modelSettings` answers them. */
 const settingsView = (account: Account, catalog: AccountCatalog, stored: StoredModelSettings): AccountModelSettings => {
   const settings = effective(stored)
-  const efforts = effortsOf(account.kind)
-  const windows = new Map(catalog.models.map(model => [model.id, model.contextWindow]))
+  const listed = new Map(catalog.models.map(model => [model.id, model]))
   const models = orderedIds(catalog, stored).map((id): AccountModelRow => {
-    const own = settings.efforts[id]
-    const effort = own !== undefined && efforts.includes(own) ? own : null
-    const autoEffort = settings.defaultEffort !== null && efforts.includes(settings.defaultEffort) ? settings.defaultEffort : null
-    const contextWindow = windows.get(id) ?? null
+    // A model added by hand takes what this plugin keeps for its CLI.
+    const efforts = listed.get(id)?.efforts ?? (account.kind === 'api' ? [] : maintainedEffortsOf(account.kind, id))
+    const effort = efforts.find(effort => effort === settings.efforts[id]) ?? null
+    const autoEffort = efforts.find(effort => effort === settings.defaultEffort) ?? null
+    const contextWindow = listed.get(id)?.contextWindow ?? null
     const override = settings.contextWindows[id] ?? null
     const shown = !settings.hidden.includes(id)
     const favorite = settings.favorites.includes(id)
@@ -97,7 +83,7 @@ const settingsView = (account: Account, catalog: AccountCatalog, stored: StoredM
     kind: account.kind,
     inherit: stored.inherit,
     defaultEffort: stored.defaultEffort,
-    effortChoices: efforts,
+    effortChoices: Efforts.among(models.flatMap(model => model.efforts)),
     models,
     shown: models.filter(model => model.shown).length,
     available: models.length,
@@ -132,7 +118,7 @@ const applyChange = Effect.fn('change apply')(function* (
   const view = settingsView(account, catalog, stored)
   let next: StoredModelSettings = stored
   let customizes = false
-  const efforts = effortsOf(account.kind)
+  const efforts: ReadonlyArray<string> = view.effortChoices
   if (change.defaultEffort !== undefined) {
     if (change.defaultEffort !== null && !efforts.includes(change.defaultEffort))
       return yield* invalid(
@@ -181,7 +167,7 @@ const applyChange = Effect.fn('change apply')(function* (
       customizes = true
     }
     if (change.effort !== undefined) {
-      if (change.effort !== null && !row.efforts.includes(change.effort))
+      if (change.effort !== null && !row.efforts.some(effort => effort === change.effort))
         return yield* invalid(
           `${id} takes no reasoning effort ${change.effort}`,
           row.efforts.length === 0 ? `${id} takes no effort: leave it on Auto.` : `Pick one of ${row.efforts.join(', ')}, or null for Auto.`,

@@ -13,6 +13,7 @@ loads every built-in plugin and so sits above them in the workspace graph. Depen
 | `./layout-operations` | The `docklayout.*` operation contracts (a device's layout, named presets) and their errors. The docklayout plugin implements them.                                                                  |
 | `./notifications`     | The neutral notification contract: `NotificationEvent`, the `notify.publish`/`notify.resolve`/`notify.reconcile` operations, `NotificationKinds.define`/`register` and `NotificationKinds.publish`. |
 | `./slot-order`        | `orderContributions`/`resolveSlot`: `before`/`after`/`rank` ordering of slot contributions, cycles reported.                                                                                        |
+| `./reasoning-effort`  | `ReasoningEffort`, its levels in order, and `Efforts.within`, which lowers a level to one the model takes.                                                                                          |
 | `./secrets`           | The `Secrets` service (`secret:ALIAS` references) and `layerEnvSecrets`.                                                                                                                            |
 | `./settings`          | `runtimeSettings`: how a running runtime applies each runtime key (`live`, `reconnect`, `restart`).                                                                                                 |
 

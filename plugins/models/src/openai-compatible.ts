@@ -1,8 +1,8 @@
 import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import type { Account, ModelRequest, PromptCache, ReasoningEffort } from './contracts.ts'
-import { type CatalogEntry, defineProvider } from './provider.ts'
+import type { Account, ModelRequest, PromptCache } from './contracts.ts'
+import { apiEfforts, type CatalogEntry, defineProvider, type ProviderCall } from './provider.ts'
 
 /** Static headers for every request, or a function of the call's cache hint (its conversation key). */
 type CompatibleHeaders = Readonly<Record<string, string>> | ((request: { readonly cache?: PromptCache | undefined }) => Readonly<Record<string, string>>)
@@ -65,7 +65,7 @@ const chatModels = (list: typeof ModelList.Type): ReadonlyArray<CatalogEntry> =>
     })
 
 /** Unknown request properties pass through to the chat-completions body. */
-const reasoningConfig = (style: CompatibleOptions['reasoning'], effort: ReasoningEffort | undefined) => {
+const reasoningConfig = (style: CompatibleOptions['reasoning'], effort: ProviderCall['effort']) => {
   if (effort === undefined || style === undefined) return {}
   if (style === 'reasoning-object') return { reasoning: { effort } }
   return { reasoning_effort: effort }
@@ -242,6 +242,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     vision: options.vision === true,
     listModels: options.listModels === false ? undefined : listModelsFrom(options),
     completeList: options.completeList === true,
+    efforts: options.reasoning === undefined ? undefined : apiEfforts,
     ...(options.replayReasoning === false ? { preparePrompt: withoutReasoning } : {}),
     languageModel: call =>
       Effect.gen(function* () {
@@ -260,7 +261,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
         })
         return yield* OpenAiLanguageModel.make({
           model: call.model,
-          config: { max_output_tokens: call.request.maxOutputTokens, ...reasoningConfig(options.reasoning, call.request.reasoningEffort) },
+          config: { max_output_tokens: call.request.maxOutputTokens, ...reasoningConfig(options.reasoning, call.effort) },
         }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
       }),
   })

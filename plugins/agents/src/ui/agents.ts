@@ -1,3 +1,4 @@
+import { Efforts, type ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Combobox, Popover } from '@effect/ui-kit'
@@ -57,8 +58,6 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * `agents.save`, `agents.enable` or `agents.remove`, so a person here and an agent or `notre agents …` change the same
  * agents. Start thread asks the shell for a new thread tab with the agent picked (`OpenPanel { kind: 'thread' }`).
  */
-
-const efforts = ['low', 'medium', 'high'] as const
 
 /** A name as a mentionable handle (DSH's `Agents.handleFrom`), or `agent` when nothing usable is left. */
 const handleFrom = (name: string): string => {
@@ -137,7 +136,7 @@ const draftOf = (agent: AgentInfo): Draft => ({
   enabled: agent.enabled ?? true,
 })
 
-const effortOf = (value: string): (typeof efforts)[number] | null => efforts.find(effort => effort === value) ?? null
+const effortOf = (value: string): ReasoningEffort | null => reasoningEfforts.find(effort => effort === value) ?? null
 
 /** A fallback as the directory stores it: an account or `enabled: false` only when the row says so. */
 const fallbackOf = (route: Route) => {
@@ -2032,7 +2031,10 @@ const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
             label: 'Reasoning',
             value: draft.reasoningEffort,
             placeholder: 'Default reasoning',
-            options: [{ value: '', label: 'Default reasoning' }, ...efforts.map(effort => ({ value: effort, label: `${effort} reasoning` }))],
+            options: [
+              { value: '', label: 'Default reasoning' },
+              ...reasoningEfforts.map(effort => ({ value: effort, label: `${Efforts.label(effort)} reasoning` })),
+            ],
             wide: true,
           },
           onEmit: ({ value }) => AgentsMessage.PickedEffort({ value }),

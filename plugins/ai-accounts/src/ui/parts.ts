@@ -1,3 +1,4 @@
+import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -278,9 +279,6 @@ const planLabel = (plan: string) => `${plan.slice(0, 1).toUpperCase()}${plan.sli
 /** `272k`, `1M`: a token count the way DSH's context column writes it. */
 const formatTokens = (tokens: number): string => (tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`)
 
-/** `High`, `Medium`: an effort id with its capital, as DSH's selects list them. */
-const effortLabel = (effort: string): string => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
-
 const rowStyles = {
   row: css.class({
     display: 'flex',
@@ -314,7 +312,7 @@ const modelRow = <M>(h: Html.Tags<M>, input: { readonly row: AccountModelRow; re
   const row = input.row
   const effort = row.effort ?? row.autoEffort
   const window = row.contextWindowOverride ?? row.contextWindow
-  const facts = [effort === null ? null : effortLabel(effort), window === null ? null : formatTokens(window)].filter(fact => fact !== null).join(' · ')
+  const facts = [effort === null ? null : Efforts.label(effort), window === null ? null : formatTokens(window)].filter(fact => fact !== null).join(' · ')
   return h.button
     .attr('type', 'button')
     .attr('role', 'option')
@@ -362,7 +360,6 @@ export class AccountParts {
   static readonly accountCard = accountCard
   static readonly switchControl = switchControl
   static readonly formatTokens = formatTokens
-  static readonly effortLabel = effortLabel
   static readonly planLabel = planLabel
   static readonly modelRow = modelRow
 }

@@ -38,7 +38,7 @@ const runtimeAgent = (id: string, calls: Ref.Ref<ReadonlyArray<string>>, models:
           const listed = agents.some(agent => agent.id === id) ? agents : [...agents, { ...runtimeInfo(id), external: true }]
           // Like a CLI nobody read in this process: its catalog is known only once read.
           if (input.includeModels !== true || input.readModels !== true) return Effect.succeed(listed)
-          const modelChoices = models.map(model => ({ id: model, source: 'configured' as const, accounts: [], available: true }))
+          const modelChoices = models.map(model => ({ id: model, source: 'configured' as const, accounts: [], available: true, efforts: [] }))
           return Effect.succeed(listed.map(agent => (agent.id === id ? { ...agent, modelChoices } : agent)))
         },
       }),

@@ -1,3 +1,4 @@
+import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, Option, Schema } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
@@ -15,6 +16,12 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  * whatever list answers, each labelled `configured` on its own.
  */
 
+/** The efforts a CLI's list names per model; a model it names none for (an older CLI) is left out, so the kept ones answer. */
+const effortsByModel = (
+  models: ReadonlyArray<{ readonly id: string; readonly names: ReadonlyArray<string> | undefined }>,
+): Readonly<Record<string, ReadonlyArray<ReasoningEffort>>> =>
+  Object.fromEntries(models.flatMap(({ id, names }) => (names === undefined ? [] : [[id, Efforts.among(names)] as const])))
+
 /** A CLI account kind (`api` keys have no CLI, and so no catalog). */
 export type CliKind = Exclude<AccountKind, 'api'>
 
@@ -23,6 +30,8 @@ export interface CatalogReading {
   readonly ids: ReadonlyArray<string>
   /** Each alias among `ids` (`opus`) and the exact id it resolves to today (`claude-opus-5-5`), when the CLI says. */
   readonly aliases?: Readonly<Record<string, string>> | undefined
+  /** The reasoning efforts each id takes, when the CLI says; `maintainedEffortsOf` answers for an id it does not name. */
+  readonly efforts?: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>> | undefined
   /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
   readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
   /** The ids among `ids` the installation added (`cli.<kind>.extraModels`): `configured`, whatever `state` says. */
@@ -63,6 +72,7 @@ const CodexModelList = Schema.Struct({
       Schema.Struct({
         id: Schema.String,
         hidden: Schema.optionalKey(Schema.Boolean),
+        supportedReasoningEfforts: Schema.optionalKey(Schema.Array(Schema.Struct({ reasoningEffort: Schema.String }))),
       }),
     ),
     nextCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -81,6 +91,8 @@ const ClaudeInitialize = Schema.Struct({
         Schema.Struct({
           value: Schema.String,
           resolvedModel: Schema.optionalKey(Schema.String),
+          supportsEffort: Schema.optionalKey(Schema.Boolean),
+          supportedEffortLevels: Schema.optionalKey(Schema.Array(Schema.String)),
         }),
       ),
     }),
@@ -113,6 +125,12 @@ const claudeCatalog: CatalogSource = {
     return Option.some({
       ids,
       aliases,
+      efforts: effortsByModel(
+        models.flatMap(model => {
+          const names = model.supportedEffortLevels ?? (model.supportsEffort === false ? [] : undefined)
+          return [model.value, model.resolvedModel ?? model.value].map(id => ({ id, names }))
+        }),
+      ),
       state: Array.isReadonlyArrayEmpty(ids) ? 'unavailable' : 'discovered',
       detail: Array.isReadonlyArrayEmpty(ids) ? 'the CLI listed no model for this profile' : `${ids.length} model(s) from the CLI's own catalog`,
     })
@@ -134,9 +152,11 @@ const codexCatalog: CatalogSource = {
       if (Option.isNone(decoded))
         return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update notrecode' })
       // A hidden model is not one its own picker offers: showing it would advertise a route the CLI keeps for itself.
-      const ids = dedupe(decoded.value.result.data.filter(model => model.hidden !== true).map(model => model.id))
+      const offered = decoded.value.result.data.filter(model => model.hidden !== true)
+      const ids = dedupe(offered.map(model => model.id))
       return Option.some({
         ids,
+        efforts: effortsByModel(offered.map(model => ({ id: model.id, names: model.supportedReasoningEfforts?.map(level => level.reasoningEffort) }))),
         state: ids.length === 0 ? 'unavailable' : 'discovered',
         detail:
           ids.length === 0
@@ -157,7 +177,13 @@ const codexCatalog: CatalogSource = {
  */
 const CodexModelsCache = Schema.Struct({
   fetched_at: Schema.String,
-  models: Schema.Array(Schema.Struct({ slug: Schema.String, visibility: Schema.optionalKey(Schema.String) })),
+  models: Schema.Array(
+    Schema.Struct({
+      slug: Schema.String,
+      visibility: Schema.optionalKey(Schema.String),
+      supported_reasoning_levels: Schema.optionalKey(Schema.Array(Schema.Struct({ effort: Schema.String }))),
+    }),
+  ),
 })
 const decodeCodexModelsCache = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelsCache))
 
@@ -171,9 +197,11 @@ const codexCachedReading = (text: string): Option.Option<CachedReading> =>
   Option.flatMap(decodeCodexModelsCache(text), cache => {
     const at = Date.parse(cache.fetched_at)
     // Codex's own picker lists only `visibility: list`; a hidden slug is a route it keeps for itself.
-    const ids = dedupe(cache.models.filter(model => model.visibility === 'list').map(model => model.slug))
+    const offered = cache.models.filter(model => model.visibility === 'list')
+    const ids = dedupe(offered.map(model => model.slug))
     if (Number.isNaN(at) || Array.isReadonlyArrayEmpty(ids)) return Option.none()
-    return Option.some({ at, reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
+    const efforts = effortsByModel(offered.map(model => ({ id: model.slug, names: model.supported_reasoning_levels?.map(level => level.effort) })))
+    return Option.some({ at, reading: { ids, efforts, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
   })
 
 /**

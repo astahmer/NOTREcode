@@ -27,7 +27,8 @@ import {
 } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { type ExternalImage, type ExternalProtocol, type McpGatewayServer, PermissionAnswers } from '@notrecode/agent-runtime-contracts/protocol'
-import { ExternalAgentFailure, type ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { SessionLines } from './session-lines.ts'
 import { ClaudeSessions } from './claude-session.ts'
@@ -333,7 +334,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
   readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
-  readonly effort?: ExternalReasoningEffort | null
+  readonly effort?: ReasoningEffort | null
   /** The brief of the agent profile the turn carries (`ExternalProtocolArgs.instructions`); nothing when null or absent. */
   readonly instructions?: string | null
   /** Registers the way to stop the CLI and its process id (null when it runs on another machine), before it can produce output. */

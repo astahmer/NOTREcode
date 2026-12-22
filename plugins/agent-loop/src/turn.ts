@@ -10,15 +10,8 @@ import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import type { WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
-import {
-  type AccountChoice,
-  type Finish,
-  type ModelMessage,
-  ModelError,
-  type ModelRequest,
-  ReasoningEffort,
-  routeAttemptSink,
-} from '@notrecode/models/contracts'
+import { type AccountChoice, type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Random, Ref, Schema } from 'effect'

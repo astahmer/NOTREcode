@@ -131,7 +131,23 @@ describe('AI accounts panel operations', () => {
       assert.strictEqual(first.catalog.state, 'configured')
       assert.deepStrictEqual([first.shown, first.available], [3, 3])
       assert.isTrue(first.models.every(model => !model.overridden && model.shown && model.effort === null))
-      assert.deepStrictEqual(first.models[0]?.efforts, ['low', 'medium', 'high'])
+      assert.deepStrictEqual(
+        first.models.map(model => [model.id, model.efforts.at(-1)]),
+        [
+          ['gpt-6-luna', 'max'],
+          ['gpt-6.1-terra', 'ultra'],
+          ['gpt-5.5', 'high'],
+        ],
+        'each model offers its own efforts',
+      )
+      assert.deepStrictEqual(first.effortChoices, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'the account default may be any of them')
+      const ultra = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', defaultEffort: 'ultra' })
+      assert.deepStrictEqual(
+        ultra.models.map(model => model.autoEffort),
+        [null, 'ultra', null],
+        'and applies to the models that take it',
+      )
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', defaultEffort: null })
 
       const starred = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-5.5', favorite: true })
       assert.isFalse(starred.inherit, 'a row edit customizes the account')
@@ -193,9 +209,9 @@ describe('AI accounts panel operations', () => {
       const { kernel } = yield* curated()
       yield* kernel.invoke(accountsAdd, { id: 'codex-mine', kind: 'codex' })
       yield* kernel.invoke(accountsAdd, { id: 'opencode-go', kind: 'opencode' })
-      const badEffort = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', effort: 'max' }))
+      const badEffort = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', effort: 'ultra' }))
       assert.strictEqual(badEffort._tag, 'InvalidAccount')
-      assert.include(badEffort._tag === 'InvalidAccount' ? badEffort.hint : '', 'low, medium, high')
+      assert.include(badEffort._tag === 'InvalidAccount' ? badEffort.hint : '', 'low, medium, high, xhigh, max,')
       const noModel = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', shown: false }))
       assert.include(noModel._tag === 'InvalidAccount' ? noModel.message : '', 'needs `model`')
       const unknown = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-0', shown: false }))

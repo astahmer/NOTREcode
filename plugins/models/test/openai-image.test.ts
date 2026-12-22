@@ -80,6 +80,21 @@ const turnWithImage: ModelRequest = {
   messages: [{ role: 'user', content: 'look', attachments: [{ _tag: 'File', mediaType: 'image/png', data: pngBase64, name: 'screen.png' }] }],
 }
 
+const decodeReasoning = Schema.decodeUnknownSync(Schema.Struct({ reasoning: Schema.optionalKey(Schema.Struct({ effort: Schema.String })) }))
+
+describe('OpenAI Responses provider: the reasoning effort', () => {
+  it.live('posts the highest level the provider offers when a thread asks for one above it', () =>
+    Effect.gen(function* () {
+      const server = yield* responsesServer
+      const kernel = yield* modelsKernel([openAiProvider()], {
+        accounts: [{ id: 'work', provider: 'openai', apiKey: 'secret:OPENAI_TEST_KEY', baseUrl: server.baseUrl }],
+      })
+      yield* collect(kernel, { model: 'openai/gpt-5.4-mini', messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'max' })
+      assert.strictEqual(decodeReasoning(server.received[0]?.body).reasoning?.effort, 'high')
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ OPENAI_TEST_KEY: 'sk-openai-test' })))),
+  )
+})
+
 describe('OpenAI Responses provider: an attached image', () => {
   it.live('posts the image as an input_image data URL, not as text', () =>
     Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { type Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -9,7 +10,6 @@ import {
   ChatChannelMode,
   type ChatLink,
   ChatLinkStatus,
-  ChatEffort,
   ChatGuestRights,
   type ChatPause,
   type ChatRoute,
@@ -234,7 +234,7 @@ const BindingRow = Schema.Struct({
   created_at: Schema.Int,
   last_seen: Schema.NullOr(Schema.String),
   route_model: Schema.NullOr(Schema.String),
-  route_effort: Schema.NullOr(ChatEffort),
+  route_effort: Schema.NullOr(ReasoningEffort),
   route_agent: Schema.NullOr(Schema.String),
   channel: Schema.String,
   guild: Schema.String,

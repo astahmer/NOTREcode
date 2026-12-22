@@ -34,7 +34,13 @@ import { modelPicker, modelsEffortCommand } from '../src/ui-metadata.ts'
 
 const agent = (id: string, modelChoices: PickerAgent['modelChoices'] = []): PickerAgent => ({ id, isDefault: id === 'default', modelChoices })
 
-const model = (id: string, available: boolean): ModelInfo => ({ id, provider: id.split('/')[0] ?? id, available, price: null })
+const model = (id: string, available: boolean, efforts: ModelInfo['efforts'] = ['low', 'medium', 'high']): ModelInfo => ({
+  id,
+  provider: id.split('/')[0] ?? id,
+  available,
+  price: null,
+  efforts,
+})
 
 const baseCatalog: PickerCatalog = {
   agents: [agent('default'), agent('reviewer')],
@@ -44,10 +50,17 @@ const baseCatalog: PickerCatalog = {
 
 const thread = { threadId: 't1', anchor: 'composer-card', agent: 'default', model: 'scripted/default', effort: '', account: '', accountName: '' }
 
-const claude: PickerAgent = { ...agent('claude', [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true }]), external: true }
+const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+const claude: PickerAgent = {
+  ...agent('claude', [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true, efforts: claudeEfforts }]),
+  external: true,
+}
 const claudeWork: PickerAccount = { id: 'claude-work', name: 'Claude Work', kind: 'claude', provider: null, left: 73, unavailable: '', reset: null }
 const reserve: PickerAccount = { ...claudeWork, id: 'claude-reserve', name: 'Claude Reserve', left: 0, unavailable: 'Spent', reset: Date.UTC(2026, 11, 12, 14) }
-const both: PickerAgent = { ...claude, modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work', 'claude-reserve'], available: true }] }
+const both: PickerAgent = {
+  ...claude,
+  modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work', 'claude-reserve'], available: true, efforts: claudeEfforts }],
+}
 const accountsFix = { section: 'plugin:ai-accounts.accounts', title: 'Accounts' }
 
 const chip = Locator.attr('id', 'model-chip')
@@ -320,9 +333,38 @@ describe('the models picker', () => {
     }),
   )
 
+  const effortsShown = ['default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map(effort => ({
+    effort,
+    button: Locator.attr('data-effort', effort),
+  }))
+
+  it.effect('offers the efforts the shown model takes, and no effort section for a model that takes none', () =>
+    Effect.gen(function* () {
+      const catalog = { ...baseCatalog, agents: [agent('default'), claude], accounts: [claudeWork] }
+      const onClaude = yield* opened({ catalog, facts: { agent: 'claude', model: 'claude/claude-opus-5-5' } })
+      for (const { effort, button } of effortsShown) {
+        if (effort === 'ultra' || effort === 'persistent') onClaude.expect(button).toBeAbsent()
+        else onClaude.expect(button).toExist()
+      }
+      const without = yield* opened({ catalog: { ...baseCatalog, models: [model('scripted/default', true, [])] } })
+      without.expect(Locator.attr('id', 'picker-efforts')).toBeAbsent()
+    }),
+  )
+
+  it.effect('picking a model that does not take the thread’s effort runs it at the highest one it takes', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ facts: { threadId: '', effort: 'max' } })
+      s.click(Locator.attr('data-value', 'model:scripted/alt'))
+        .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
+        .emitted(applied({ agent: 'default', model: 'scripted/alt', effort: 'high' }))
+        .resolve(PublishOpen, PickerMessage.Focused())
+        .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
   it.effect('Use for new threads makes the shown model, account and effort what threads with no pick start on, in one press', () =>
     Effect.gen(function* () {
-      const opus: PickerAgent = { ...claude, modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true }] }
+      const opus: PickerAgent = { ...claude, modelChoices: [{ id: 'claude-opus-5-5', accounts: ['claude-work'], available: true, efforts: claudeEfforts }] }
       const s = yield* opened({ catalog: { ...baseCatalog, agents: [agent('default'), opus], accounts: [claudeWork] } })
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowUp')
       s.expect(Locator.attr('id', 'picker-start')).toHaveText('Use for new threads')

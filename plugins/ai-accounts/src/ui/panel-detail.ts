@@ -1,3 +1,4 @@
+import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -249,10 +250,7 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
                   id: 'default-effort',
                   label: 'Default reasoning effort',
                   value: settings.defaultEffort ?? 'auto',
-                  options: [
-                    { value: 'auto', label: 'Auto' },
-                    ...settings.effortChoices.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
-                  ],
+                  options: [{ value: 'auto', label: 'Auto' }, ...settings.effortChoices.map(effort => ({ value: effort, label: Efforts.label(effort) }))],
                 },
                 onEmit: ({ value }) => PanelMessage.PickedDefaultEffort({ value }),
               }),

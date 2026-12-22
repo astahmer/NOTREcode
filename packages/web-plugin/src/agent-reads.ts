@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { StreamOptions, TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 
@@ -11,9 +12,6 @@ import { Effect, Schema, Stream } from 'effect'
  * The views are the panel's own vocabulary, decoded by the plugin's real contracts: a field a view names is one the
  * plugin answers, and the page's provider is where a renamed or widened contract fails to compile.
  */
-
-/** How hard a model thinks on a turn, as the models plugin names it. */
-export const ReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
 
 /** The model route a thread runs on, as Settings stores it: a model, who pays (or automatic) and a reasoning effort. */
 export const ThreadModelRoute = Schema.Struct({
@@ -173,7 +171,7 @@ export interface AgentReads {
       readonly agent?: string
       readonly model?: string
       readonly route?: ThreadModelRoute | null
-      readonly reasoningEffort?: 'low' | 'medium' | 'high'
+      readonly reasoningEffort?: ReasoningEffort
       /** The composer's send key: a repeat of one press answers the turn it already started. */
       readonly idempotencyKey?: string
     },

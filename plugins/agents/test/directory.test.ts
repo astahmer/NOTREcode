@@ -42,7 +42,7 @@ const cliHarness = definePlugin({
           isDefault: false,
           external: true,
         }
-        const modelChoices = [{ id: 'fixcli/sol-1', source: 'configured' as const, accounts: [], available: true }]
+        const modelChoices = [{ id: 'fixcli/sol-1', source: 'configured' as const, accounts: [], available: true, efforts: [] }]
         return Effect.succeed([...agents, input.includeModels === true ? { ...row, modelChoices } : row])
       },
     }),

@@ -1,14 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import {
-  AgentEvent,
-  agentEventsOperation,
-  agentReads,
-  type AccountRow,
-  type AgentRow,
-  ReasoningEffort,
-  ThreadModelRoute,
-} from '@notrecode/web-plugin/agent-reads'
+import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import {
@@ -370,7 +363,7 @@ export const ThreadViewModel = Schema.Struct({
   agentPicked: Schema.Boolean,
   route: Schema.NullOr(ThreadModelRoute),
   accountName: Schema.String,
-  /** The reasoning effort picked for this thread's turns (`low`, `medium`, `high`); `''` sends none and the provider decides. */
+  /** The reasoning effort picked for this thread's turns (a `ReasoningEffort`); `''` sends none and the provider decides. */
   effort: Schema.String,
   /** The installation's default agent, which a thread with no picker choice runs with. */
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),

@@ -25,7 +25,7 @@ A built-in, **on by default**: it spends nothing on its own, only when a blind a
 
 1. `vision.model`: the model that looks (`provider/model`); the cheapest available one with vision when unset.
 2. `vision.maxOutputTokens`: output tokens one look may spend, 64–8000, default 1500.
-3. `vision.reasoningEffort`: low (default), medium or high; a description needs eyes, not thought.
+3. `vision.reasoningEffort`: low (default) or any higher level; a description needs eyes, not thought.
 4. `vision.cacheEntries`: answers kept in memory, default 256; 0 turns the cache off.
 5. `models.vision`: per model id, whether it reads images, over the provider's catalog.
 

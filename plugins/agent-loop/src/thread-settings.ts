@@ -1,4 +1,4 @@
-import { ReasoningEffort } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { AgentMode, ThreadModelRoute } from './contracts.ts'

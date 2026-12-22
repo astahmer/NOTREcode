@@ -1,3 +1,4 @@
+import { type ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { KernelHandle } from '@notrecode/kernel/kernel-service'
@@ -96,8 +97,6 @@ export interface ChatBridgeOptions {
 /** Attempts one mirrored message makes before the bridge gives up on it. */
 const maxMirrorAttempts = 5
 
-const efforts = ['low', 'medium', 'high'] as const
-
 /** What a top-level post in a links channel tracked before its mirror opened. */
 type Tracking = { readonly _tag: 'None' } | { readonly _tag: 'NoProject' } | { readonly _tag: 'Tracked'; readonly links: ReadonlyArray<ChatLink> }
 
@@ -107,7 +106,7 @@ interface OwnerTurn {
   wait?: boolean
   model?: string
   agent: string
-  reasoningEffort?: (typeof efforts)[number]
+  reasoningEffort?: ReasoningEffort
 }
 
 /** The ids a person types for a model: `provider/name`, as `agent.run` and `notre models list` take them. */
@@ -1179,7 +1178,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         return {
           model: models.filter(model => model.available).map(modelIdOf),
           profile: agents.map(agent => agent.id),
-          effort: Array.from<string>(efforts),
+          effort: Array.from<string>(reasoningEfforts),
         }
       })
 
@@ -1204,7 +1203,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const model = yield* pick('model', input.model, binding.route.model)
           const agent = yield* pick('profile', input.agent, binding.route.agent)
           const effortValue = yield* pick('effort', input.effort, binding.route.effort)
-          const effort = efforts.find(each => each === effortValue) ?? null
+          const effort = reasoningEfforts.find(each => each === effortValue) ?? null
           const route = { model, effort, agent }
           yield* store.setRoute(input.thread, route)
 

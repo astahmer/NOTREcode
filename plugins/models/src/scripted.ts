@@ -2,7 +2,7 @@ import { Duration, Effect, Stream } from 'effect'
 import { AiError, LanguageModel, type Prompt, type Response } from 'effect/ai'
 import type { ModelRequest, Price } from './contracts.ts'
 import type { ScriptedFailure, ScriptedStep, ScriptedTurn } from './settings.ts'
-import { defineProvider } from './provider.ts'
+import { apiEfforts, defineProvider } from './provider.ts'
 
 export interface ScriptedOptions {
   /** Provider prefix; models are `<provider>/<name>`. Defaults to `scripted`. */
@@ -96,6 +96,7 @@ export const scriptedModels = (options: ScriptedOptions) => {
     needsAccount: false,
     // Unset and `false` mean the same thing here (`provider.ts` reads `spec.vision === true`), so the spec is always explicit.
     vision: options.vision === true,
+    efforts: apiEfforts,
     catalog: (options.models ?? ['default']).map(name => ({ name, price: options.price })),
     languageModel: call =>
       LanguageModel.make({

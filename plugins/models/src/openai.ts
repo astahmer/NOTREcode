@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import type { PromptCache } from './contracts.ts'
-import { type CatalogEntry, defineProvider, dollarsPerMillion } from './provider.ts'
+import { apiEfforts, type CatalogEntry, defineProvider, dollarsPerMillion } from './provider.ts'
 
 /**
  * OpenAI's request-level cache lifetime: `prompt_cache_retention` takes `24h` (or `in_memory`), and only newer models
@@ -26,18 +26,22 @@ export const openAiProvider = (options: { readonly catalog?: ReadonlyArray<Catal
     catalog: options.catalog ?? catalog,
     // GPT-5 models read images and PDFs.
     vision: true,
+    efforts: apiEfforts,
     languageModel: call =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
         const { OpenAiClient, OpenAiLanguageModel } = yield* Effect.promise(() => import('@effect/ai-openai'))
         const client = yield* OpenAiClient.make({ apiKey: call.apiKey, apiUrl: call.account?.baseUrl })
-        const effort = call.request.reasoningEffort
         // OpenAI caches stable prefixes on its own; the key routes one conversation's calls to the same cache.
         const cacheKey = call.request.cache?.key
         const make = (config: Parameters<typeof OpenAiLanguageModel.make>[0]['config']) =>
           OpenAiLanguageModel.make({ model: call.model, config }).pipe(Effect.provideService(OpenAiClient.OpenAiClient, client))
         const retention = promptCacheRetention(call.request.cache)
-        const settings = { max_output_tokens: call.request.maxOutputTokens, reasoning: effort === undefined ? undefined : { effort }, ...retention }
+        const settings = {
+          max_output_tokens: call.request.maxOutputTokens,
+          reasoning: call.effort === undefined ? undefined : { effort: call.effort },
+          ...retention,
+        }
         if (cacheKey === undefined) return yield* make(settings)
         return yield* make({ ...settings, prompt_cache_key: cacheKey })
       }),

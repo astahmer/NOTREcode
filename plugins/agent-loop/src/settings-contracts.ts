@@ -1,4 +1,5 @@
-import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
+import { AccountChoice, ModelId } from '@notrecode/models/contracts'
+import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
@@ -288,12 +289,12 @@ export const AgentLoopSettings = Schema.Struct({
       'The model, account and reasoning effort a thread runs with, as picked in the model picker. Set per thread; set for the installation (Use for new threads), it is what a thread a person starts with no pick of its own runs on, and the thread keeps it. Automations never fall back to it.',
   }),
   /**
-   * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends
-   * the most output tokens and time on reasoning. Unset sends no effort, so the provider's own default applies.
+   * How much the model may think before it answers, from `low` (cheapest and fastest) up to the highest level the model
+   * takes; a level above that runs at the model's highest. Unset sends no effort, so the provider's own default applies.
    */
   reasoningEffort: Schema.optionalKey(ReasoningEffort).annotate({
     description:
-      'How much the model may think before it answers: low is cheapest and fastest, medium balances, high spends the most output tokens and time. Unset sends no effort and the provider decides.',
+      'How much the model may think before it answers: low is cheapest and fastest, and each level above spends more output tokens and time. A level the model does not take runs at its highest one. Unset sends no effort and the provider decides.',
   }),
   /** Model calls per run before the loop stops; unset: no cap; use budgets to limit spend. Agents may set their own. */
   maxSteps: Schema.optionalKey(PositiveCount).annotate({
