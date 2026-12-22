@@ -6,7 +6,8 @@ import type { Jj } from './jj.ts'
  * A thread workspace starts on the repository's landed line. A local `main` bookmark can be conflicted (a local move
  * raced a git import, or another tool landed directly on it) or ahead of `origin` with unpushed commits. Creation
  * resolves the base from the remote-tracking tip in those cases, without touching local `main`; the thread's notice
- * offers the repair as a separate press.
+ * offers the repair as a separate press. Reads of a recorded base (`JjBase.readThrough`) resolve the same way: a
+ * conflicted local bookmark reads through its one tracked remote bookmark.
  */
 
 /** A recorded base selector that names one local bookmark (`main`, `main@origin`, `trunk()`), else null. */
@@ -48,6 +49,10 @@ interface RemoteBase {
 }
 
 const isRootCommit = (commit: string): boolean => /^0+$/u.test(commit)
+
+/** Whether a failed `jj` command says the revision it was given named a bookmark several revisions sit on. */
+const namesConflictedBookmark = (error: JjCommandFailed): boolean =>
+  error.kind === 'conflicted-bookmark' || /Name [`"][^`"]+[`"] is conflicted/u.test(error.stderr)
 
 /** Whether a failed resolution says the revision does not exist, rather than the repository itself failing. */
 const missingRevision = (failure: Option.Option<JjCommandFailed>): boolean =>
@@ -95,7 +100,7 @@ const resolveCommit = (jj: Jj, project: string, revset: string): Effect.Effect<R
         const commit = result.success.trim()
         return { commit: commit === '' ? Option.none<string>() : Option.some(commit), failure: Option.none<JjCommandFailed>(), conflicted: false }
       }
-      const conflicted = result.failure.kind === 'conflicted-bookmark' || /Name [`"][^`"]+[`"] is conflicted/u.test(result.failure.stderr)
+      const conflicted = namesConflictedBookmark(result.failure)
       return { commit: Option.none<string>(), failure: Option.some(result.failure), conflicted }
     }),
   )
@@ -113,7 +118,38 @@ const failureOf = (failure: Option.Option<JjCommandFailed>, command: string, hin
     ),
   )
 
-/** The remote-tracking tip of a local bookmark: `<name>@origin`, else the remote bookmark `trunk()` names for it. */
+/**
+ * The remote bookmarks a local bookmark has (`main@origin`), the git backend's own ref left out: a local move racing a
+ * git import is one side of the conflict, not another remote to choose from. A read that cannot answer names none.
+ */
+const trackedRemotes = Effect.fn('workspace base tracked remotes')(function* (jj: Jj, cwd: string, bookmark: string) {
+  const listed = yield* jj
+    .text(
+      [
+        'log',
+        '--no-graph',
+        '-r',
+        `remote_bookmarks(exact:${JSON.stringify(bookmark)})`,
+        '-T',
+        'remote_bookmarks.map(|b| stringify(b.name() ++ "@" ++ b.remote())).join("\\n") ++ "\\n"',
+      ],
+      { cwd, ignoreWorkingCopy: true },
+    )
+    .pipe(Effect.orElseSucceed(() => ''))
+  const named = `${bookmark}@`
+
+  return [
+    ...new Set(
+      listed
+        .split('\n')
+        .map(ref => ref.trim())
+        .filter(ref => ref.startsWith(named) && !ref.endsWith('@git')),
+    ),
+  ]
+})
+
+/**
+ * The remote-tracking tip of a local bookmark: `<name>@origin`, else the remote bookmark `trunk()` names for it. */
 const remoteBaseOf = Effect.fn('workspace base remote')(function* (jj: Jj, project: string, name: string, pluginBase: string) {
   const origin = yield* resolveCommit(jj, project, `${name}@origin`)
   if (Option.isSome(origin.commit)) return Option.some({ selector: `${name}@origin`, commit: origin.commit.value })
@@ -227,6 +263,30 @@ const settleConflictedBookmark = Effect.fn('workspace base settle')(function* (j
  * read that cannot answer reads as clean so a notice never hides a working thread.
  */
 export class JjBase {
+  /**
+   * Runs a read against a workspace's recorded base, and again on that base's one tracked remote bookmark when the local
+   * bookmark is conflicted: `main` then reads through `main@origin`, which every reader of the base (status, diff, the
+   * unlanded count behind auto-archive, the other workspaces a removal checks) would otherwise fail on with `Name
+   * \`main\` is conflicted`. A base that resolves, a failure another cause made, and a conflict no single remote settles
+   * keep the read's own result and hint. Read-only: it never moves a local bookmark.
+   */
+  static readonly readThrough = <A>(
+    jj: Jj,
+    base: { readonly cwd: string; readonly base: string },
+    read: (selector: string) => Effect.Effect<A, JjCommandFailed>,
+  ): Effect.Effect<A, JjCommandFailed> =>
+    Effect.flatMap(Effect.result(read(base.base)), result => {
+      if (result._tag === 'Success') return Effect.succeed(result.success)
+      const local = localBaseBookmark(base.base)
+      // Only a plain local bookmark can be the conflicted one: `main@origin` names a remote-tracking ref already.
+      if (local === null || local !== base.base || !namesConflictedBookmark(result.failure)) return Effect.fail(result.failure)
+
+      return Effect.flatMap(trackedRemotes(jj, base.cwd, local), remotes => {
+        const [only] = remotes
+        return remotes.length === 1 && only !== undefined ? read(only) : Effect.fail(result.failure)
+      })
+    })
+
   static readonly inspect = Effect.fn('workspace base inspect')(function* (
     jj: Jj,
     options: { readonly project: string; readonly base: string; readonly pluginBase: string },

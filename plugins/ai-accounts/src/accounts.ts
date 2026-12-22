@@ -181,6 +181,9 @@ export interface AccountsDeps {
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
 
+/** How the reason of a hold a reading recorded starts: a later reading with headroom lifts it (`recordHold`). */
+const planSpent = 'plan spent: '
+
 /**
  * How often a handed-out sign-in is checked for its outcome, one status read (a CLI start of about half a second) each:
  * every 5 s while a person is likely at the browser step, then every 30 s until `loginTimeout`. A refresh (the status
@@ -716,7 +719,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       exhaustedUntil: exhausted ? (resets.length === 0 ? now + cooldown : Math.max(...resets)) : null,
       limitedRoutes: billable ? [] : QuotaLanes.blockedRoutes(reading, now),
       remainingPercent: remainingOf(plan),
-      reason: exhausted ? `plan spent: ${spent.map(window => window.label).join(', ')}` : null,
+      reason: exhausted ? `${planSpent}${spent.map(window => window.label).join(', ')}` : null,
       checkedAt: now,
     }
   }
@@ -760,16 +763,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
   })
 
   /**
-   * Records the hold a fresh reading proves. A reading that names lanes and finds one with headroom also lifts a hold
-   * recorded for the whole account: the lanes it spends are the windows' own business, and the wider verdict would keep
-   * the account out of routing and out of its next read for a reset it does not spend.
+   * Records the hold a fresh reading proves, and lifts the one it disproves. A plan can be reset or topped up before the
+   * date its spent window named, so a reading with headroom ends a hold that came from a spent plan: one a reading
+   * recorded, or a refusal that followed a spent reading. A refusal no spent window explains stands until its reset or
+   * `accounts.clearRefusal`, because the windows never showed what the provider refused. A reading that names lanes and
+   * finds one with headroom lifts any hold recorded for the whole account: the lanes it spends are the windows' own
+   * business.
    */
   const recordHold = (account: Account, value: Quota) =>
-    value.exhausted
-      ? deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
-      : QuotaLanes.namesLanes(value)
-        ? deps.store.markExhausted(account.id, null, null)
-        : Effect.void
+    Effect.gen(function* () {
+      if (value.exhausted) return yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      if (value.state !== 'known') return
+      const before = yield* deps.store.state(account.id)
+      const fromSpentPlan = before.quota?.exhausted === true || before.exhaustedReason?.startsWith(planSpent) === true
+      if (fromSpentPlan || QuotaLanes.namesLanes(value)) yield* deps.store.markExhausted(account.id, null, null)
+    })
 
   const quota = Effect.fn('accounts quota')(function* (id: string) {
     const stored = yield* require(id)

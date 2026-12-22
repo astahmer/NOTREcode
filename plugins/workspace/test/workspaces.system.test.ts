@@ -6,6 +6,7 @@ import {
   workspacesBase,
   workspacesChanges,
   workspacesCreate,
+  workspacesDiff,
   workspacesGet,
   workspacesForgeInspection,
   workspacesIntegrate,
@@ -319,6 +320,101 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'a conflicted local base reads through its origin tip and still refuses the removal of a workspace holding unlanded work',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        yield* publishOrigin({ root, jj })
+        const kernel = yield* autoWorkspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'conflicted', project: root })
+        assert.strictEqual(workspace.base, 'main', 'the record names the local bookmark it was created on')
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'conflicted', message: 'feature work' })
+        // The repository's local `main` now points at several revisions, and `main@origin` still holds the landed line.
+        yield* conflictMain(root, jj, false)
+
+        const status = yield* kernel.invoke(workspacesStatus, { thread: 'conflicted' })
+        assert.isTrue(
+          status.revisions.some(revision => revision.description.includes('feature work')),
+          'status lists the revision the workspace holds',
+        )
+        const diff = yield* kernel.invoke(workspacesDiff, { thread: 'conflicted' })
+        assert.include(diff.patch, 'feature.txt')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(threadsArchiveHolds, { thread: 'conflicted' })).holds.map(hold => hold.by),
+          ['workspace'],
+          'auto-archive still sees the unlanded revision',
+        )
+        const blocked = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 'conflicted', confirm: true }))
+        assert.strictEqual(blocked._tag, 'WorkspaceHasChanges')
+        assert.isTrue(yield* fs.exists(workspace.path))
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
+    'a conflicted local base counts work landed under a new commit id, so removal needs no force',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        yield* publishOrigin({ root, jj })
+        const kernel = yield* autoWorkspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'landed-through-conflict', project: root })
+        assert.strictEqual(workspace.base, 'main')
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'landed-through-conflict', message: 'feature work' })
+
+        // The queue lands the same change under a new commit id and pushes it: origin's line holds it, the workspace's
+        // own revision stays above it, and the local bookmark then goes conflicted without taking that landing.
+        yield* fs.writeFileString(path.join(root, 'feature.txt'), 'work\n')
+        yield* jj.text(['describe', '-m', 'feature work'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['git', 'push', '--bookmark', 'main'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        yield* conflictMain(root, jj, false)
+        const stillAbove = yield* jj.log('main@origin..@', { cwd: workspace.path })
+        assert.isTrue(
+          stillAbove.some(revision => revision.description.includes('feature work')),
+          'the landed revision is still not an ancestor of the origin tip',
+        )
+
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(threadsArchiveHolds, { thread: 'landed-through-conflict' })).holds,
+          [],
+          'landed content releases the thread',
+        )
+        yield* kernel.invoke(workspacesRemove, { thread: 'landed-through-conflict', confirm: true })
+        assert.isFalse(yield* fs.exists(workspace.path))
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
+    'a conflicted local base with no single remote keeps the error and its hint',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* autoWorkspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'no-remote', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'no-remote', message: 'feature work' })
+        // Only the colocated git ref tracks `main` here: no single remote settles the conflict.
+        yield* conflictMain(root, jj, false)
+
+        const failed = yield* Effect.flip(kernel.invoke(workspacesStatus, { thread: 'no-remote' }))
+        assert.strictEqual(failed._tag, 'JjCommandFailed')
+        if (failed._tag === 'JjCommandFailed') assert.include(failed.hint, 'jj bookmark set main -r')
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     'unlanded revisions hold the thread out of auto-archive until they are integrated',
     () =>
       Effect.gen(function* () {
@@ -335,7 +431,7 @@ describe.concurrent('jj thread workspaces', () => {
           held.map(hold => hold.by),
           ['workspace'],
         )
-        assert.include(held[0]?.hint ?? '', 'landing.enqueue')
+        assert.include(held[0]?.hint ?? '', `notre landing enqueue --thread ${workspace.thread}`, 'the hint names the command that lands the thread')
         yield* kernel.invoke(workspacesIntegrate, { thread: 'held' })
         assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: 'held' })).holds, [], 'landed work releases the thread')
       }).pipe(Effect.provide(services)),

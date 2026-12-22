@@ -58,8 +58,16 @@ describe('the plugin index the CLI build writes', () => {
           )
           const unknown = index.commands.filter(row => row.closure.status === 'unknown')
           assert.deepStrictEqual(unknown, [], 'every shipped command resolves to a chunk')
-          // A command's closure always carries its own package: the plugin that declared it.
-          for (const row of index.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
+          // A command's closure always carries its own package: the plugin that declared it. `packages` names plugins only, so
+          // `notre tui`, which the terminal app's own manifest declares, has none of its own to carry.
+          const app = '@notrecode/tui'
+          assert.deepStrictEqual(
+            index.commands.filter(row => row.package === app).map(row => row.command),
+            ['tui'],
+            'one command is an app’s, every other one a plugin’s',
+          )
+          for (const row of index.commands)
+            if (row.package !== app && row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // One real rolldown build of the CLI (about 2 s on an M4, more on a loaded CI runner).

@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { JjBase } from './base.ts'
 import { WorkspaceIoFailure, WorkspaceRevisionMissing } from './contracts.ts'
 import { FileChanges } from './file-changes.ts'
 import { fileListLimit } from './ignored-files.ts'
@@ -53,13 +54,14 @@ export const jjUnpushed = Effect.fn('jj unpushed')(function* <R extends { readon
 
 /**
  * The jj implementation of the workspace VCS seam: each verb is one scripted `jj` command over the repository, with the
- * working-copy snapshot taken where a read has to see edits no command recorded yet.
+ * working-copy snapshot taken where a read has to see edits no command recorded yet. Every verb that names the recorded
+ * base reads through `JjBase.readThrough`, so a conflicted local `main` still answers from `main@origin`.
  */
 export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBackend => ({
   vcs: 'jj',
   status: repo => jj.text(['status'], { cwd: repo.cwd }),
   // From where the workspace left its base, as `changedFiles` reads it: the base's newer commits are not deletions here.
-  diff: repo => jj.text(['diff', '--git', '--from', `fork_point((${repo.base}) | @)`, '--to', '@'], { cwd: repo.cwd }),
+  diff: repo => JjBase.readThrough(jj, repo, base => jj.text(['diff', '--git', '--from', `fork_point((${base}) | @)`, '--to', '@'], { cwd: repo.cwd })),
   revisionDiff: ({ cwd }, revision) => jj.text(['diff', '--git', '-r', revision], { cwd, ignoreWorkingCopy: true }),
   snapshot: ({ cwd, message }) =>
     Effect.gen(function* () {
@@ -76,18 +78,21 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
 
       return { changeId: current.changeId, description: message }
     }),
-  log: (repo, options) => jj.log(`(${repo.base})..@`, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
+  log: (repo, options) =>
+    JjBase.readThrough(jj, repo, base => jj.log(`(${base})..@`, { cwd: repo.cwd, ignoreWorkingCopy: options?.ignoreWorkingCopy === true })),
   landedCopies: (repo, revisions) =>
-    Effect.map(
-      landedCopies({
-        cwd: repo.cwd,
-        base: repo.base,
-        candidates: revisions.flatMap(revision => (revision.empty ? [] : [{ commitId: revision.commitId, subject: revision.description }])),
-      }),
-      copies => new Set(revisions.flatMap(revision => (copies.has(revision.commitId) ? [revision.changeId] : []))),
+    JjBase.readThrough(jj, repo, base =>
+      Effect.map(
+        landedCopies({
+          cwd: repo.cwd,
+          base,
+          candidates: revisions.flatMap(revision => (revision.empty ? [] : [{ commitId: revision.commitId, subject: revision.description }])),
+        }),
+        copies => new Set(revisions.flatMap(revision => (copies.has(revision.commitId) ? [revision.changeId] : []))),
+      ),
     ),
   reachedBase: (repo, options) =>
-    jjContentReachedBase(jj, { cwd: repo.cwd, base: repo.base, tip: '@', ignoreWorkingCopy: options?.ignoreWorkingCopy === true }),
+    JjBase.readThrough(jj, repo, base => jjContentReachedBase(jj, { cwd: repo.cwd, base, tip: '@', ignoreWorkingCopy: options?.ignoreWorkingCopy === true })),
   revision: ({ cwd }) =>
     Effect.map(jj.text(['log', '--no-graph', '-r', '@', '-T', String.raw`change_id ++ "\t" ++ commit_id`], { cwd }), line => {
       const [changeId = '', commitId = ''] = line.split('\t')
@@ -96,14 +101,19 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
     }),
   // From where the workspace left its base, not from the base's tip: a base that moved on is not this workspace's change.
   changedFiles: (repo, options) =>
-    Effect.map(
-      jj.text(['diff', '--summary', '--from', `fork_point((${repo.base}) | @)`, '--to', '@'], {
-        cwd: repo.cwd,
-        ignoreWorkingCopy: options?.ignoreWorkingCopy === true,
-      }),
-      output => FileChanges.fromJjSummary(output).map(file => ({ ...file, additions: null, deletions: null })),
+    JjBase.readThrough(jj, repo, base =>
+      Effect.map(
+        jj.text(['diff', '--summary', '--from', `fork_point((${base}) | @)`, '--to', '@'], {
+          cwd: repo.cwd,
+          ignoreWorkingCopy: options?.ignoreWorkingCopy === true,
+        }),
+        output => FileChanges.fromJjSummary(output).map(file => ({ ...file, additions: null, deletions: null })),
+      ),
     ),
-  exactChangedFiles: ({ cwd }, from) => Effect.map(jj.text(['diff', '--summary', '--from', from, '--to', '@'], { cwd }), FileChanges.exactFromJjSummary),
+  exactChangedFiles: ({ cwd }, from) =>
+    JjBase.readThrough(jj, { cwd, base: from }, base =>
+      Effect.map(jj.text(['diff', '--summary', '--from', base, '--to', '@'], { cwd }), FileChanges.exactFromJjSummary),
+    ),
   trackedFiles: ({ project }) =>
     Effect.gen(function* () {
       const root = yield* jj.root({ cwd: project })

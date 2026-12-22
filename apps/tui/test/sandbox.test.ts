@@ -259,10 +259,16 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
             `${name} reached a sandbox module`,
           )
 
-        // The exports map is the CLI's whole door into the package: `.` and `./first-paint`, both scanned above, never a
-        // subpath that could name the viewer.
+        // The exports map is the CLI's whole door into the package, and every module it opens is one a bundle above rendered
+        // (`notre tui` is the package's own command, so the CLI bundle carries it): never a subpath that could name the viewer.
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest))(yield* fs.readFileString(path.join(project, 'apps/tui/package.json')))
-        assert.deepStrictEqual(Object.keys(manifest.exports), ['.', './first-paint'])
+        assert.deepStrictEqual(Object.keys(manifest.exports), ['.', './cli/thin-tui', './cli/tui', './first-paint', './raw-terminal', './setting'])
+        const rendered = new Set(shipped.flatMap(([, output]) => moduleIds(output)))
+        assert.deepStrictEqual(
+          Object.values(manifest.exports).filter(file => !rendered.has(path.join(project, 'apps/tui', file))),
+          [],
+          'every exported module was scanned above',
+        )
         assert.deepStrictEqual(manifest.bin, { 'notrecode-tui': './src/main.ts' })
 
         // And the script that runs it is a repository script, not a `notre` command.

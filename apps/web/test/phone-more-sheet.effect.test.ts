@@ -46,8 +46,8 @@ describe('the phone More sheet', () => {
         sheetOf(page.element).scrollTop = 480
         page.root.send(ShellMessage.ToggledSidebar())
         yield* until(page.element, () => page.element.querySelector('[data-sidebar="open"]') !== null)
-        // The sheet's scroll is put back by an update command, which runs after the frame the observer saw, and a
-        // `scrollTop` write is not a DOM mutation: this waits on the drawn state instead (no clock, no longer budget).
+        // The sheet's scroll is put back by the reducer itself, before the frame that draws it, and a `scrollTop` write is
+        // not a DOM mutation: this waits on the drawn state instead (no clock, no longer budget).
         yield* untilDrawn(page.element, () => sheetOrNull(page.element)?.scrollTop === 0)
         assert.strictEqual(sheetOf(page.element).scrollTop, 0, 'reopened on its top')
         page.root.send(ShellMessage.ClosedSidebar())

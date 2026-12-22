@@ -416,19 +416,21 @@ export const workspaceContributions = ({
       const others = yield* Effect.forEach(
         workspaceRepos(workspace).filter(repo => repo.role !== 'submodule' && !isGit(repo)),
         repo =>
-          jj
-            .text(['log', '--no-graph', '-r', `working_copies() & descendants(roots((${repo.base})..@)) ~ @`, '-T', 'working_copies ++ "\\n"'], {
-              cwd: repo.path,
-              ignoreWorkingCopy: true,
-            })
-            .pipe(
-              Effect.map(text =>
-                text
-                  .split(/\s+/u)
-                  .filter(name => name.length > 0)
-                  .map(name => `${repo.name}: jj workspace ${name}`),
+          JjBase.readThrough(jj, { cwd: repo.path, base: repo.base }, base =>
+            jj
+              .text(['log', '--no-graph', '-r', `working_copies() & descendants(roots((${base})..@)) ~ @`, '-T', 'working_copies ++ "\\n"'], {
+                cwd: repo.path,
+                ignoreWorkingCopy: true,
+              })
+              .pipe(
+                Effect.map(text =>
+                  text
+                    .split(/\s+/u)
+                    .filter(name => name.length > 0)
+                    .map(name => `${repo.name}: jj workspace ${name}`),
+                ),
               ),
-            ),
+          ),
         { concurrency: 1 },
       )
 
