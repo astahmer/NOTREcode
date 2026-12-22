@@ -112,7 +112,12 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 
   Trial, 2026-12-22, Haiku through the Claude CLI on 20 made-up messages labelled beforehand: the card question was
   right on 19 (one missed card, no needless one on the 9 ordinary messages); the expected kind was among the picks for
-  9 of the 10 it passed, often with one or two extra kinds. Jev itself has not been tried.
+  9 of the 10 it passed, often with one or two extra kinds.
+
+  Same day, same messages, Jev (`jev-latest`): the card question was right on all 20 and the expected kind was always
+  picked, in 0.1 to 0.2 s without a card and 0.3 to 0.4 s with one. At its default 0.5 threshold it also picked 12 extra
+  kinds over the 11 cards; `threshold: 0.8` in `decide.jev` leaves 6 and loses nothing, but it applies to every question
+  Jev answers, not only this one.
 
 - `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
 
