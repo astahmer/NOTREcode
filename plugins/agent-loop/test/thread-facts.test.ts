@@ -364,6 +364,9 @@ describe('threads.facts', () => {
       // Only the reads the page itself makes: the queue's own `runs.list` (one per kind and thread, when a run settles)
       // forks from its own fiber, and a counter of the whole process counted it as a fifth read of the page (m1, emi).
       const measuring = Context.Reference<boolean>('thread-facts-measuring', { defaultValue: () => false })
+      // The kernel runs observers on detached fibers, in the order of their events: the page may answer before the counter
+      // saw its reads, and the page's own end is seen after all of them.
+      const pageSeen = yield* Deferred.make<void>()
       const counter = definePlugin({
         id: 'fixture-fact-reads',
         version: '1.0.0',
@@ -374,6 +377,11 @@ describe('threads.facts', () => {
               Effect.flatMap(measuring, measuring =>
                 event._tag === 'Started' && measuring ? Ref.update(counts, current => ({ ...current, runsList: current.runsList + 1 })) : Effect.void,
               ),
+          }),
+          contribute(threadsFacts).observe({
+            name: 'page-seen',
+            tap: event =>
+              Effect.flatMap(measuring, measuring => (event._tag === 'Succeeded' && measuring ? Deferred.succeed(pageSeen, undefined) : Effect.void)),
           }),
           contribute(runsGet).observe({
             name: 'count-runs-get',
@@ -408,6 +416,7 @@ describe('threads.facts', () => {
           const { facts } = yield* kernel
             .invoke(threadsFacts, { threads: [...started.map(each => each.id), ...drafts] })
             .pipe(Effect.provideService(measuring, true))
+          yield* Deferred.await(pageSeen)
           const read = yield* Ref.get(counts)
           assert.lengthOf(facts, 12)
           assert.isAbove(read.runsList, 0, 'the counter saw the page, not nothing')
