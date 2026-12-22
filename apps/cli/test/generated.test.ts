@@ -534,6 +534,16 @@ describe('notre threads list --started-by', () => {
       assert.deepStrictEqual(yield* inputWith('["@me", {"id": "bob"}]'), { startedBy: ['@me', { id: 'bob' }] })
     }),
   )
+
+  it.effect('takes @me as a bare word, and still refuses a word the list does not know as not JSON', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inputWith('@me'), { startedBy: ['@me'] })
+      const refused = yield* Effect.flip(inputWith('bob'))
+      assert.strictEqual(refused.code, 'invalid_value')
+      assert.include(refused.message, '--started-by is not JSON')
+      assert.include(command?.fields.find(field => field.flag === 'started-by')?.description ?? '', 'or `@me` alone')
+    }),
+  )
 })
 
 /** A third-party plugin the CLI has never heard of: four operations, all exposed with `exposeTools`. */

@@ -106,6 +106,8 @@ const positionalValue = Effect.fn('positional value')(function* (options: { read
  */
 const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string; readonly usage: string }) => {
   if (typeof options.raw !== 'string') return Effect.succeed<unknown>(options.raw)
+  // `--started-by @me`: a word the list's entries accept as it stands, sent as the list of that one entry.
+  if (options.field.type === 'json' && options.field.words?.includes(options.raw) === true) return Effect.succeed<unknown>([options.raw])
   if (options.field.type === 'json') return parseJson({ text: options.raw, what: `--${options.field.flag}`, operationId: options.operationId })
   if (options.field.type === 'integer' || options.field.type === 'number' || options.field.type === 'boolean')
     return positionalValue({ field: options.field, text: options.raw, usage: options.usage })

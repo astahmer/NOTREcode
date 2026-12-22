@@ -24,6 +24,11 @@ export interface FieldSpec {
    * would do. Any other `true`-only field is a boolean flag of its own (see `optInsOf`).
    */
   readonly confirm: boolean
+  /**
+   * The bare words a `json` list flag takes as its one entry (`--started-by @me` for `["@me"]`): the string constants its
+   * items accept beside their objects. Absent when the items accept none.
+   */
+  readonly words?: ReadonlyArray<string>
 }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
@@ -64,6 +69,19 @@ const withoutNull = (root: JsonObject, node: JsonObject): JsonObject => {
 }
 
 type Scalar = Pick<FieldSpec, 'type' | 'choices'>
+
+/** The string constants an array's items accept beside other shapes (`"@me"` beside a creator's object). */
+const wordsOf = (root: JsonObject, node: JsonObject): ReadonlyArray<string> => {
+  const items = node['type'] === 'array' ? asObject(node['items']) : undefined
+  if (items === undefined) return []
+  const resolved = resolve(root, items)
+  return asList(resolved['anyOf'] ?? resolved['oneOf']).flatMap(branch => {
+    const object = asObject(branch)
+    if (object === undefined) return []
+    const target = resolve(root, object)
+    return typeof target['const'] === 'string' ? [target['const']] : asStrings(target['enum'])
+  })
+}
 
 /** A string enum (or a union of string constants) is a choice; a lone `true` is a boolean (the confirm is read in `fieldsAt`). */
 const scalarOf = (root: JsonObject, raw: JsonObject): Scalar | undefined => {
@@ -166,7 +184,10 @@ const fieldsAt = (options: {
     })
     if (nested.length > 0) return nested
   }
-  return [{ ...base, type: 'json', repeated: false, choices: [], description: `${describe(node)} JSON value.`.trim() }]
+  const words = wordsOf(options.root, node)
+  const json = { ...base, type: 'json' as const, repeated: false, choices: [] }
+  if (words.length === 0) return [{ ...json, description: `${describe(node)} JSON value.`.trim() }]
+  return [{ ...json, words, description: `${describe(node)} JSON value, or ${words.map(word => `\`${word}\``).join(' or ')} alone.`.trim() }]
 }
 
 /** A top-level `true`-only input field and what it is: `--yes` sets a `confirm`; any other is a flag of its own. */
