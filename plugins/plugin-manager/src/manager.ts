@@ -713,7 +713,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         contributions: known.members.flatMap(member => registry.stepsByPlugin.get(member) ?? []),
         ui,
         cli: (known.manifest.cli ?? []).map(command => ({ command: `notre ${command.path.join(' ')}`, summary: command.summary })),
-        tui: (known.manifest.tui ?? []).map(screen => ({ screen: screen.screen, title: screen.title })),
+        tui: (known.manifest.tui ?? []).flatMap(row => ('screen' in row ? [{ screen: row.screen, title: row.title }] : [])),
         settings,
         requires: requiredPlugins(known.manifest).map(required => {
           const found = collected.known.find(each => each.id === required.id)

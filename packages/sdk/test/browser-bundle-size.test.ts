@@ -94,7 +94,11 @@ import { rolldown } from 'rolldown'
 // generated contract entries, so no lazy split applies.
 // 83 100 → 83 200 (2026-12-21): inbox.markAllRead's new optional view field adds 25 B gz on the gate (83 125 on
 // cachyos); contract field the client decodes, no new module in the chunk, ~75 B headroom as before.
-const budgetGzipBytes = 83_200
+// 83 200 → 84 400 (2026-12-22): effect 4.1.7 → 4.2.1 grows Effect's own runtime in the chunk by 1 078 B gz with the same
+// modules (internal/effect.js +3 040 B minified, Context.js +1 916, equal.js +814): main bde3c1c6 is 83 131 B gz on the
+// M4 and 84 209 with 4.2.1; the cachyos gate read 84 082 on an older main, over a first 84 000 budget. Main fits 83 200 on
+// the Linux landers, so 4.2.1 there is at most ~84 280: ~120 B headroom.
+const budgetGzipBytes = 84_400
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

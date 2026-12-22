@@ -1,9 +1,10 @@
 import type { Connection } from '@notrecode/sdk/client'
+import type { TuiFeatureActionOutcome as ActionOutcome } from '@notrecode/cli-plugin/tui'
 import type { UiController } from '@notrecode/ui-control'
-import { type ActionOutcome, TerminalPairing } from '@notrecode/tui-mcp/terminal'
 import { Deferred, Effect, Fiber, PubSub, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
+import { FeatureRegistry } from './app/features/index.ts'
 import { Layout } from './app/layout.ts'
 import { step } from './app/loop.ts'
 import { type Command, type Model, type Msg, TuiModel } from './app/model.ts'
@@ -431,8 +432,19 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           if (pairing === paired?.pairing) return
           if (paired !== undefined) yield* Fiber.interrupt(paired.fiber)
           paired = undefined
-          if (pairing === undefined) return
-          const fiber = yield* Effect.forkScoped(TerminalPairing.loop({ connection, pairing, control, describe: () => TuiActions.describe(), invoke, drawn }))
+          const entry = FeatureRegistry.ofKind('lease')[0]
+          if (pairing === undefined || entry === undefined) return
+          const fiber = yield* Effect.forkScoped(
+            Effect.gen(function* () {
+              // A module that will not load ends the loop where it would have started: the banner already names it.
+              const lease = yield* FeatureRegistry.load(entry.feature).pipe(
+                Effect.map(spec => spec.lease),
+                Effect.orElseSucceed(() => undefined),
+              )
+              if (lease === undefined) return
+              yield* lease.loop({ connection, pairing, control, describe: () => TuiActions.describe(), invoke, drawn }).pipe(Effect.ignore)
+            }),
+          )
           paired = { pairing, fiber }
         })
 
@@ -493,6 +505,9 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       }
       // A lease dies with the terminal that opened it: revoked explicitly so the kernel forgets it now, not in five
       // minutes, and quietly, because an exit never waits on the network.
-      if (model.pairing !== null) yield* runCommand(connection, { _tag: 'PairClose', pairing: model.pairing.id }, emit)
+      if (model.pairing !== null) {
+        const feature = FeatureRegistry.ofKind('lease')[0]?.feature
+        if (feature !== undefined) yield* runCommand(connection, { _tag: 'PairClose', pairing: model.pairing.id, feature }, emit)
+      }
     }),
   )

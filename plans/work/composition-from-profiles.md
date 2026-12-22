@@ -394,6 +394,7 @@ Every row is `OPEN` until the owner answers; the recommended pick is what the wa
 | D12 | docs/research weight | **Delete outright**, done by the research fold line: council artifacts deleted, live notes in `research/`, the rest folded into docs | `DECIDED` (owner, 2026-12-13) |
 | D13 | Evidence home | **Plugin `artifacts/`**; only shell-level claims stay in `apps/*/test` | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
 | D14 | Questions board | **Stays in agent-loop for now** | `DECIDED` (lead pick, owner did not object, 2026-12-13) |
+| D15 | TUI plugin features | **Declared as data, drawn by kind**: a plugin's `notrecode.tui` row carries an opaque `feature` id, a `kind` naming what the shell can draw (`lease`, `choice-card`, `context-source`, `picker-source`, `search-source`, `command-catalog`, `row-actions`), the operations it owns and a module loaded when it first runs; the shell compares ids and names no plugin. Slices: 1 `lease` (tui-mcp pairing), 2 `choice-card` (questions), 3 `picker-source` (models, agents), 4 `context-source` (context), 5 `search-source` (search), 6 `command-catalog`/`row-actions` (tools) with the helper-placement pass | `DECIDED` (orchestrator's conditions, 2026-12-22, owner can veto; slice 1 in flight) |
 
 ## 9. Execution strategy
 

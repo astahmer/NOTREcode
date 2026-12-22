@@ -32,7 +32,8 @@
     "./ui/turn-footer": "./src/ui/turn-footer.ts",
     "./question-board": "./src/question-board.ts",
     "./ui/questions": "./src/ui/questions.ts",
-    "./ui-metadata": "./src/ui-metadata.ts"
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./tui/questions": "./src/tui/questions.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -150,6 +151,18 @@
       {
         "chapter": "agents",
         "text": "An agent is a configured system prompt, model, tool allowlist and approval mode\n(plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,\nchat) or /agent in the REPL. `notre agents list` and `notre agents show <id>` show them with the tools each may call."
+      }
+    ],
+    "tui": [
+      {
+        "feature": "questions",
+        "kind": "choice-card",
+        "title": "Agent question",
+        "module": "./tui/questions",
+        "operations": [
+          "questions.list",
+          "questions.answer"
+        ]
       }
     ]
   }

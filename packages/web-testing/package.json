@@ -19,6 +19,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

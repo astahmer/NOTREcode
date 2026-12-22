@@ -292,6 +292,110 @@ describe('fleet launcher notre versions', () => {
   )
 })
 
+describe('fleet launcher lane-2 auto-deploy', () => {
+  // A stand-in for deploy-lander.ts: `--drift` compares each host's sha file to main's, a deploy writes main's sha to the
+  // hosts LANDER_DEPLOY_HOSTS names (or fails when `fail` exists) and records which hosts it was given.
+  const fakeDeploy = [
+    "import fs from 'node:fs'",
+    "import path from 'node:path'",
+    'const dir = path.dirname(process.argv[1])',
+    "const main = 'a'.repeat(64)",
+    "const hosts = (process.env.LANDER_DEPLOY_HOSTS ?? '').trim().split(' ').map(spec => spec.split(',')[0])",
+    "const shaOf = host => { const file = path.join(dir, `sha-${host}`); return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : 'b'.repeat(64) }",
+    "if (process.argv[2] === '--drift') {",
+    '  console.log(`main ${main}`)',
+    '  const ok = hosts.filter(host => shaOf(host) === main)',
+    '  for (const host of hosts) console.log(ok.includes(host) ? `ok ${host}` : `skip ${host}: land-git.sh ${shaOf(host).slice(0, 12)} != main ${main.slice(0, 12)}`)',
+    '  process.exit(ok.length > 0 ? 0 : 3)',
+    '}',
+    "fs.appendFileSync(path.join(dir, 'deploys'), `${(process.env.LANDER_DEPLOY_HOSTS ?? '').trim()}\\n`)",
+    "if (hosts.some(host => fs.existsSync(path.join(dir, `fail-${host}`)))) { console.error('deploy-lander: copy failed'); process.exit(1) }",
+    'for (const host of hosts) fs.writeFileSync(path.join(dir, `sha-${host}`), main)',
+  ].join('\n')
+
+  const lane = (autoDeploy: boolean) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const fleet = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lane-deploy-' })
+      const deployLander = path.join(fleet, 'deploy-lander.mjs')
+      yield* fs.writeFileString(deployLander, fakeDeploy)
+      // `.invalid` never resolves: the busy check's ssh fails at once and reads as idle.
+      const base = configOf(
+        `fleet=${fleet}\nhost m1,ssh=m1.invalid,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\nhost cachy,ssh=cachy.invalid,config=/c/lander.conf,cmd=bash /c/land-git.sh`,
+      )
+      const config: QueueConfig = { ...base, landGitDrift: true, autoDeploy, deployLander, guard: { ...base.guard, on: false } }
+      yield* fs.makeDirectory(path.join(config.directory, 'probe'), { recursive: true })
+      const at = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
+      for (const host of ['m1', 'cachy']) {
+        yield* fs.writeFileString(path.join(config.directory, 'probe', host), `${at}|ok\n`)
+        yield* fs.writeFileString(path.join(config.directory, 'probe', `${host}.env`), `LANDER_CLONE=/clone/${host}\n`)
+      }
+      const ledger = yield* makeLandingLedger({ directory: config.directory })
+      const steps = yield* makeLandingHostSteps({ config, ledger, pid: '4242', hostname: 'queue-host' })
+      const text = (name: string) => fs.readFileString(path.join(fleet, name)).pipe(Effect.orElseSucceed(() => ''))
+
+      return { fs, path, fleet, ledger, steps, text }
+    })
+
+  it.effect("deploys main's land-git.sh to the idle drifted lander no lane holds, and lane 2 takes it", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        const chosen = yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1'])
+        assert.deepStrictEqual(chosen, Option.some('cachy'))
+        assert.deepStrictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
+        assert.isFalse(yield* t.fs.exists(t.path.join(t.fleet, 'sha-m1')))
+        assert.include(
+          (yield* t.ledger.rows).map(row => row.detail),
+          "auto-deployed main's land-git.sh; landing on cachy",
+        )
+      }),
+    ),
+  )
+
+  it.effect('a failed deploy is tried and logged once per main sha, and lane 2 stays empty', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'fail-cachy'), '1\n')
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1'])))
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(10, 'l-z', ['m1'])))
+        assert.deepStrictEqual(
+          (yield* t.text('deploys')).split('\n').filter(line => line !== ''),
+          ['cachy,ssh=cachy.invalid,dest=/c/land-git.sh'],
+        )
+        assert.deepStrictEqual((yield* t.text('land-queue.log')).split('\n').filter(line => line.startsWith('WARNING auto-deploy to cachy exited 1')).length, 1)
+      }),
+    ),
+  )
+
+  it.effect('after the first idle host fails its one try, the next pass deploys the second', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'fail-m1'), '1\n')
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(9, 'l-y', [])))
+        assert.deepStrictEqual(yield* t.steps.ports.chooseSecond(10, 'l-z', []), Option.some('cachy'))
+        assert.deepStrictEqual(
+          (yield* t.text('deploys')).split('\n').filter(line => line !== ''),
+          ['m1,ssh=m1.invalid,dest=/m1/land-git.sh', 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh'],
+        )
+      }),
+    ),
+  )
+
+  it.effect('with autoDeploy off a drifted idle lander is left as it is', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(false)
+        assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1'])))
+        assert.deepStrictEqual(yield* t.text('deploys'), '')
+      }),
+    ),
+  )
+})
+
 /** `bash tooling/land-queue/landq.sh <args>` with a scratch landq.conf: its exit code and output. */
 const launch = (env: Record<string, string>, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {

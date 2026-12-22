@@ -50,10 +50,11 @@ describe('web: the goal row', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeAttached(page, `${row}[data-phase="paused"]`)
             yield* seeText(page, row, '4/5')
-            yield* seeAttached(page, '[data-goal-action="resume"]')
             yield* shoot('01-paused')
+            // The actions live in the body the row opens, on a phone as on a wide screen.
             yield* Effect.promise(() => page.locator('[data-goal-action="fold"]').click())
             yield* seeAttached(page, '[data-goal-part="body"]')
+            yield* seeAttached(page, '[data-goal-action="resume"]')
 
             // The pencil edits the objective in place; Enter saves it through goals.update.
             yield* Effect.promise(() => page.locator('[data-goal-action="edit"]').click())
@@ -67,10 +68,24 @@ describe('web: the goal row', () => {
               yield* shoot('02-hover')
               yield* Effect.promise(() => page.mouse.move(0, 0))
             } else {
+              // A phone keeps every action the row offers, each a 44 px target.
+              for (const action of ['edit', 'stop', 'resume']) {
+                const target = yield* Effect.promise(() => page.locator(`[data-goal-action="${action}"]`).boundingBox())
+                assert.isAtLeast(target?.width ?? 0, 44, `${action} is a 44 px target on a phone`)
+                assert.isAtLeast(target?.height ?? 0, 44, `${action} is a 44 px target on a phone`)
+              }
               const folded = yield* Effect.promise(() => page.locator(objective).evaluate(element => element.getBoundingClientRect().height))
+              // A phone cuts the objective to one line; a tap focuses it, which unfolds it in place and reads it whole.
+              const cut = yield* Effect.promise(() => page.locator(objective).evaluate(element => element.scrollWidth > element.clientWidth + 1))
+              assert.isTrue(cut, 'a phone cuts the objective to one line')
               yield* Effect.promise(() => page.locator(objective).click())
-              const unfolded = yield* Effect.promise(() => page.locator(objective).evaluate(element => element.getBoundingClientRect().height))
-              assert.isAbove(unfolded, folded * 2, 'a tap unfolds the objective in place')
+              const unfolded = yield* Effect.promise(() =>
+                page
+                  .locator(objective)
+                  .evaluate(element => ({ height: element.getBoundingClientRect().height, cut: element.scrollWidth > element.clientWidth + 1 })),
+              )
+              assert.isAbove(unfolded.height, folded, 'a tap unfolds the objective in place')
+              assert.isFalse(unfolded.cut, 'the tap reads the objective whole')
               yield* shoot('02-tapped')
               yield* Effect.promise(() => page.locator('#message-draft').focus())
             }
@@ -86,7 +101,12 @@ describe('web: the goal row', () => {
             yield* seeAttached(page, `${row}[data-phase="complete"]`)
             yield* seeText(page, row, '5/5')
             yield* seeText(page, '#messages', 'Goal complete.')
-            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-goal-action]').count()), 0, 'a complete goal has no action')
+            // A complete goal offers no way to change it: the fold stays, the four actions do not.
+            const offered = yield* Effect.promise(() =>
+              page.locator('[data-goal-action="edit"], [data-goal-action="stop"], [data-goal-action="pause"], [data-goal-action="resume"]').count(),
+            )
+            assert.strictEqual(offered, 0, 'a complete goal has no action')
+            yield* seeAttached(page, '[data-goal-action="fold"]')
             yield* shoot('04-complete')
             yield* Effect.promise(() => page.close())
           }

@@ -299,7 +299,8 @@ describe("web: DSH's process and subagent rows above the composer", () => {
           })
           // The child is released last, so its turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
-          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'stack-banners'), { recursive: true })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* Effect.forEach(['stack-banners', 'banner-align'], name => fs.makeDirectory(path.join(paths.artifacts, name), { recursive: true }))
           yield* runBannerAlignment({ open, paths, scratch })
           const setup = yield* open(viewports[1]!)
           const { thread, call } = yield* makeFixture(setup, scratch)

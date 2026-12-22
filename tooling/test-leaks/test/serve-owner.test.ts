@@ -21,10 +21,7 @@ describe('test serve spawns', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-        const files = yield* fs.glob('{apps/*/test,plugins/*/test,packages/web-testing/src}/**/*.ts', {
-          root,
-          exclude: ['**/node_modules', '**/dist'],
-        })
+        const files = yield* fs.glob(['{apps/*/test,plugins/*/test,packages/web-testing/src}/**/*.ts', '!**/node_modules', '!**/dist'], { root })
         assert.isAbove(files.length, 100, 'the scan reached the test sources')
         const offenders: Array<string> = []
         for (const file of files) {

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { type Cause, Console, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, CommandLine } from 'effect/process'
-import { servedBundle } from '@notrecode/web-testing'
+import { servedBundle } from '@notrecode/cli-testing/served'
 
 /**
  * `notre serve` on a home that already serves, on the BUNDLE (AGENTS Toolchain 10), one command for every case (owner,

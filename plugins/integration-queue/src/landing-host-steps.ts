@@ -141,8 +141,10 @@ class DriftRules {
   static read(text: string, code: number) {
     const reasons = new Map<string, string>()
     const log: Array<string> = []
+    let main = ''
     for (const line of text.split('\n')) {
       if (line === '') continue
+      if (line.startsWith('main ')) main = line.slice('main '.length).trim()
       if (line.startsWith('skip ')) {
         const host = line.slice('skip '.length).split(':')[0] ?? ''
         reasons.set(host, line.slice(`skip ${host}: `.length))
@@ -151,7 +153,7 @@ class DriftRules {
       else if (!line.startsWith('main ')) log.push(`land-git.sh drift gate: ${line}`)
     }
 
-    return { reasons, stale: code === 3, log, broken: code !== 0 && code !== 3 }
+    return { reasons, main, stale: code === 3, log, broken: code !== 0 && code !== 3 }
   }
 }
 
@@ -350,17 +352,20 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
   /** The candidates the drift check and the deploy compare: every lander that may land. */
-  const deploySpecs = Array.filter(config.landers, host => !config.never.includes(host))
-    .map(host => {
-      const command = hostOf(host).command
-      return `${host},ssh=${hostOf(host).ssh},dest=${command.slice(command.indexOf(' ') + 1)}`
-    })
-    .join(' ')
-  const deployEnv = { LANDER_DEPLOY_FLEET: config.fleet, LANDER_DEPLOY_HOSTS: ` ${deploySpecs}`, LANDER_DEPLOY_REPO: config.deployRepo }
+  const specsOf = (hosts: ReadonlyArray<string>) =>
+    hosts
+      .map(host => {
+        const command = hostOf(host).command
+        return `${host},ssh=${hostOf(host).ssh},dest=${command.slice(command.indexOf(' ') + 1)}`
+      })
+      .join(' ')
+  const envOf = (specs: string) => ({ LANDER_DEPLOY_FLEET: config.fleet, LANDER_DEPLOY_HOSTS: ` ${specs}`, LANDER_DEPLOY_REPO: config.deployRepo })
+  const deploySpecs = specsOf(Array.filter(config.landers, host => !config.never.includes(host)))
+  const deployEnv = envOf(deploySpecs)
 
   /** `land_git_read_drift`: which candidates run main@origin's land-git.sh; an unreadable check leaves the gate open. */
   const drift = Effect.gen(function* () {
-    const none = { reasons: new Map<string, string>(), stale: false }
+    const none = { reasons: new Map<string, string>(), main: '', stale: false }
     if (!config.landGitDrift || deploySpecs === '') return none
     if (!(yield* exists(config.deployLander))) {
       yield* log(`WARNING land-git.sh drift gate off: no ${config.deployLander} (deploy it with node ${config.deployLander})`)
@@ -378,7 +383,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       )
     }
 
-    return { reasons: drifted.reasons, stale: drifted.stale }
+    return { reasons: drifted.reasons, main: drifted.main, stale: drifted.stale }
   })
 
   /** The landers not on the notre the queue host's serve probated, as skip reasons (fleet-versions.tsv). */
@@ -389,6 +394,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     new Map([...late, ...Array.filter([...reasons], ([, reason]) => reason !== '')])
 
   const pass = (options: {
+    readonly landers?: ReadonlyArray<string>
     readonly seq: number
     readonly branch: string
     readonly reasons: ReadonlyMap<string, string>
@@ -400,7 +406,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   }) =>
     choosePass(
       {
-        landers: config.landers,
+        landers: options.landers ?? config.landers,
         never: config.never,
         exclude: options.exclude,
         affinity: options.affinity,
@@ -468,21 +474,69 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }),
     )
 
+  /** `<main sha> <host>` pairs the second lane already deployed to: one try each, so a failing copy is not retried every pass. */
+  const laneDeployed = new Set<string>()
+
+  /**
+   * The first lane's auto-deploy never runs while it keeps gating, so a lane past the first refused every idle lander
+   * on an older land-git.sh for as long as it gated (2026-12-22, from 04:56: 35 lines waited on lane 2). The first idle
+   * host held back only by that drift gets main's copy, never a host a lane holds, once per main sha.
+   */
+  const deployIdle = (input: {
+    readonly seq: number
+    readonly exclude: ReadonlyArray<string>
+    readonly reasons: ReadonlyMap<string, string>
+    readonly main: string
+    readonly late: ReadonlyMap<string, string>
+  }) =>
+    Effect.gen(function* () {
+      if (!config.autoDeploy || input.main === '' || !(yield* exists(config.deployLander))) return false
+      const drifted = Array.filter(
+        config.landers,
+        host => (input.reasons.get(host) ?? '').startsWith('land-git.sh ') && !input.late.has(host) && !laneDeployed.has(`${input.main} ${host}`),
+      )
+      const idle = yield* pass({
+        landers: drifted,
+        seq: input.seq,
+        branch: '',
+        exclude: input.exclude,
+        requireIdle: true,
+        affinity: Option.none(),
+        reasons: new Map(),
+        allowDrift: true,
+        quiet: true,
+      })
+      if (Option.isNone(idle.lander)) return false
+      const host = idle.lander.value
+      laneDeployed.add(`${input.main} ${host}`)
+      yield* log(
+        `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: ${host} is idle on an older land-git.sh; deploying main's copy to it before batch ${String(input.seq)}`,
+      )
+      const deployed = yield* readWithReason({ what: `deploy-lander ${host}`, effect: local(capture('node', [config.deployLander], envOf(specsOf([host])))) })
+      if (Option.isNone(deployed)) return false
+      if (deployed.value.output !== '') yield* log(deployed.value.output)
+      if (!deployed.value.ok) {
+        yield* log(`WARNING auto-deploy to ${host} exited ${String(deployed.value.code)}; no other try until main's land-git.sh changes`)
+        return false
+      }
+
+      return true
+    })
+
   /** `choose_lane_lander`: a lander for a lane past the first, idle, on main's land-git.sh, never one a running lane holds. */
   const chooseSecond: ConsumerPorts['chooseSecond'] = (seq, branch, exclude) =>
     local(
       Effect.gen(function* () {
-        const seen = yield* drift
-        const chosen = yield* pass({
-          seq,
-          branch,
-          exclude,
-          requireIdle: true,
-          affinity: Option.none(),
-          reasons: withBehind(seen.reasons, yield* behind),
-          allowDrift: false,
-          quiet: true,
-        })
+        const base = { seq, branch, exclude, requireIdle: true, affinity: Option.none<string>(), allowDrift: false, quiet: true }
+        let seen = yield* drift
+        const late = yield* behind
+        let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late) })
+        if (Option.isNone(chosen.lander) && (yield* deployIdle({ seq, exclude, reasons: seen.reasons, main: seen.main, late }))) {
+          seen = yield* drift
+          chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late) })
+          if (Option.isSome(chosen.lander))
+            yield* ledger.append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${chosen.lander.value}`).pipe(Effect.ignore)
+        }
         yield* fs.writeFileString(queueFile('lander2'), `${Option.getOrElse(chosen.lander, () => 'none')}\n`).pipe(Effect.ignore)
 
         return chosen.lander

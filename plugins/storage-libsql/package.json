@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@effect/sql-libsql": "4.1.7",
+    "@effect/sql-libsql": "4.2.1",
     "@libsql/client": "0.18.0",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:"

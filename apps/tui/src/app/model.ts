@@ -1,5 +1,5 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
-import type { TuiCommand } from '@notrecode/cli-plugin/tui'
+import type { TuiChoiceAsk, TuiCommand } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
@@ -161,17 +161,14 @@ interface ActiveRun {
   readonly wait?: PendingWait | null | undefined
 }
 
-/** The pending question an agent asked in the open thread (`questions.ask`): the card's text, its options and its mode. */
-export interface QuestionCard {
-  readonly id: string
-  readonly question: string
-  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string | undefined }>
-  readonly multiSelect: boolean
-  readonly allowCustom: boolean
-}
+/**
+ * The pending question an agent asked in the open thread, as the plugin that owns questions declares it: the card's text,
+ * its options and its mode. The shell draws it and sends the answer back through the same declaration.
+ */
+export type QuestionCard = TuiChoiceAsk
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = string
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -244,6 +241,8 @@ export interface Model {
   } | null
   /** The pending question the open thread's agent waits on, with the labels picked so far. */
   readonly question: QuestionCard | null
+  /** The feature that drew it, so the answer travels back through the same declaration. */
+  readonly questionFeature: string | null
   readonly questionPick: ReadonlyArray<string>
   readonly focus: Focus
   readonly composer: Field
@@ -355,6 +354,7 @@ const initialModel = (options: {
   lastRun: null,
   pending: null,
   question: null,
+  questionFeature: null,
   questionPick: [],
   focus: 'composer',
   composer: emptyField,
@@ -455,7 +455,7 @@ export type Msg =
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
-  | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
+  | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null; readonly feature: string }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
   | { readonly _tag: 'ScreenSpecLoaded'; readonly id: string }
   /** An answer to one read a screen named, tagged with the filter query it answered so a stale one is dropped. */
@@ -555,10 +555,17 @@ export type Command =
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }
-  | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }
+  | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number; readonly feature: string }
   /** A declared answer's operation (`runs.approve` for a question's Skip), by id with its filled input. */
   | { readonly _tag: 'RunAnswer'; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }
-  | { readonly _tag: 'AnswerQuestion'; readonly thread: string; readonly id: string; readonly selected: ReadonlyArray<string>; readonly custom: string }
+  | {
+      readonly _tag: 'AnswerQuestion'
+      readonly thread: string
+      readonly id: string
+      readonly selected: ReadonlyArray<string>
+      readonly custom: string
+      readonly feature: string
+    }
   | { readonly _tag: 'LoadScreenSpec'; readonly id: string }
   | {
       readonly _tag: 'LoadScreen'
@@ -600,8 +607,8 @@ export type Command =
       readonly at?: { readonly index: number; readonly section: number } | undefined
     }
   /** Opens the pairing this terminal offers: a random lease, five minutes, revocable from the status line. */
-  | { readonly _tag: 'PairOpen' }
-  | { readonly _tag: 'PairClose'; readonly pairing: string }
+  | { readonly _tag: 'PairOpen'; readonly feature: string }
+  | { readonly _tag: 'PairClose'; readonly pairing: string; readonly feature: string }
   /**
    * The draft in `$VISUAL`/`$EDITOR`: the runtime opens it inline, since the editor owns the terminal while it runs, and
    * answers with `DraftEdited`. A person's key only — a paired agent never opens someone's editor.

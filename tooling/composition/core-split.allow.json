@@ -23,10 +23,6 @@
     {
       "package": "@notrecode/threads",
       "reason": "static import: plugins/catch-up/src/plugin.ts \u2192 @notrecode/threads/seen; plugins/workspace/src/clone-contracts.ts \u2192 @notrecode/threads/projects"
-    },
-    {
-      "package": "@notrecode/tui-mcp",
-      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ],
   "binary": [
@@ -41,10 +37,6 @@
     {
       "package": "@notrecode/skills",
       "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
-    },
-    {
-      "package": "@notrecode/tui-mcp",
-      "reason": "static import: apps/tui/src/app/commands.ts \u2192 @notrecode/tui-mcp/terminal; apps/tui/src/runtime.ts \u2192 @notrecode/tui-mcp/terminal"
     }
   ]
 }

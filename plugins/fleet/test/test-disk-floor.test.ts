@@ -29,9 +29,8 @@ describe('fleet coordinators in tests', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-        const files = yield* fs.glob('{apps,packages,plugins,poc,tooling}/*/test/**/*.{ts,tsx}', {
+        const files = yield* fs.glob(['{apps,packages,plugins,poc,tooling}/*/test/**/*.{ts,tsx}', '!**/node_modules', '!**/dist', '!**/__snapshots__'], {
           root,
-          exclude: ['**/node_modules', '**/dist', '**/__snapshots__'],
         })
         assert.isAbove(files.length, 500, 'the scan reached the test sources')
         const offenders: Array<string> = []

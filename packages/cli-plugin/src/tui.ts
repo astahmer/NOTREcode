@@ -1,7 +1,11 @@
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
+import type { TuiFeatureKind } from '@notrecode/runtime-contracts/tui-feature'
 import { Context, Effect, Option, Record, Result, Schema, type Stream } from 'effect'
 import type * as Terminal from 'effect/Terminal'
 import { type CliFailure, failure } from './errors.ts'
 import type { CliKernelShape } from './kernel.ts'
+
+export type { TuiFeatureKind }
 
 /**
  * A whole TUI screen, declared by the plugin that owns the operations it works on. `@notrecode/cli-plugin/tui` is the
@@ -162,6 +166,106 @@ export interface ContributedScreen {
   readonly needsThread?: boolean
   /** The screen module, imported the first time the screen opens. */
   readonly load: () => Promise<ScreenSpec>
+}
+
+/**
+ * A feature a plugin declares in its manifest (`notrecode.tui`), with the module that implements it: the declaration is
+ * data, so the shell knows its kind and operations without loading plugin code, and the module loads when it runs.
+ */
+export interface ContributedFeature {
+  /** The shell treats this id as opaque: it only compares it with what the declaration says. */
+  readonly feature: string
+  readonly kind: TuiFeatureKind
+  readonly plugin: string
+  readonly title: string
+  /** The operations the feature owns: a failure from a missing one hides the feature instead of raising a banner. */
+  readonly operations: ReadonlyArray<string>
+  readonly load: () => Promise<TuiFeatureSpec>
+}
+
+/** The connection a feature module calls through: one typed call and one typed follow, the SDK `Connection`'s shape. */
+export interface TuiFeatureConnection {
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, unknown>
+}
+
+/** Who is driving a terminal command: a person, or a paired agent. */
+export type TuiFeatureCaller = { readonly _tag: 'human' } | { readonly _tag: 'agent'; readonly name: string }
+
+/** The terminal as a controller: the commands a key press, the palette and a paired agent share. */
+export interface TuiFeatureControl {
+  readonly commands: () => ReadonlyArray<{ readonly id: string; readonly permits: (caller: TuiFeatureCaller) => boolean }>
+  readonly run: (
+    id: string,
+    input: Schema.Json,
+    caller: TuiFeatureCaller,
+  ) => Effect.Effect<unknown, { readonly code: string; readonly message: string; readonly hint: string }>
+}
+
+/** One terminal action a paired agent may list: the declaration `tui.tools` reports. */
+interface TuiFeatureActionTool {
+  readonly name: string
+  readonly title: string
+  readonly description: string
+  readonly readOnly: boolean
+  readonly consequential: boolean
+  readonly inputSchema?: Schema.Json
+}
+
+/** One action's outcome: the frame it drew, or the reason it was refused. */
+export type TuiFeatureActionOutcome = { readonly text: string } | { readonly reason: string }
+
+/** A terminal lease a `lease` feature opens on this terminal's own connection and revokes. */
+export interface TuiLeaseFeature {
+  readonly open: (
+    connection: TuiFeatureConnection,
+  ) => Effect.Effect<{ readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }, unknown>
+  readonly close: (options: { readonly connection: TuiFeatureConnection; readonly pairing: string }) => Effect.Effect<void, unknown>
+  readonly loop: (options: {
+    readonly connection: TuiFeatureConnection
+    readonly pairing: string
+    readonly control: TuiFeatureControl
+    readonly describe: () => ReadonlyArray<TuiFeatureActionTool>
+    readonly invoke: (request: { readonly action: string; readonly input: Schema.Json }) => Effect.Effect<TuiFeatureActionOutcome>
+    readonly drawn: () => Effect.Effect<string>
+  }) => Effect.Effect<void, unknown>
+}
+
+/** One ask a thread's agent waits on: what the card says, the options it offers and how the person answers it. */
+export interface TuiChoiceAsk {
+  readonly id: string
+  readonly question: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string }>
+  readonly multiSelect: boolean
+  readonly allowCustom: boolean
+}
+
+/**
+ * A `choice-card` feature: the ask the card draws under the transcript now, and the answer the person sends. The shell
+ * owns the card, its digits and its Enter; a plugin only says what waits and what an answer carries, so answering stays a
+ * person's decision -- an agent has no command that reaches {@link TuiChoiceCard.answer}.
+ */
+export interface TuiChoiceCard {
+  /** The open thread's pending ask, read up to `attempts` times when the ask lands just after the message names it. */
+  readonly ask: (options: {
+    readonly connection: TuiFeatureConnection
+    readonly thread: string
+    readonly attempts: number
+  }) => Effect.Effect<TuiChoiceAsk | null, unknown>
+  /** Answers the ask `id`: the picked labels and the person's own words, neither of which skips it. */
+  readonly answer: (options: {
+    readonly connection: TuiFeatureConnection
+    readonly id: string
+    readonly selected: ReadonlyArray<string>
+    readonly custom: string
+  }) => Effect.Effect<void, unknown>
+}
+
+/** What a feature module default-exports: its id, matching its manifest row, and the capabilities its kind draws from. */
+export interface TuiFeatureSpec {
+  readonly id: string
+  readonly lease?: TuiLeaseFeature | undefined
+  readonly choices?: TuiChoiceCard | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''

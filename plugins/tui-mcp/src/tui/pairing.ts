@@ -1,7 +1,13 @@
-import { type TuiActionTool, type TuiAnswer, type TuiDispatch, tuiOffersOp, tuiPairOp } from './contracts.ts'
-import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
-import type { UiCaller, UiController } from '@notrecode/ui-control'
+import type {
+  TuiFeatureActionOutcome,
+  TuiFeatureCaller,
+  TuiFeatureConnection,
+  TuiFeatureControl,
+  TuiFeatureSpec,
+  TuiLeaseFeature,
+} from '@notrecode/cli-plugin/tui'
 import { Effect, type Schema, Stream } from 'effect'
+import { type TuiActionTool, type TuiAnswer, type TuiDispatch, tuiOffersOp, tuiPairOp } from '../contracts.ts'
 
 /**
  * The terminal's half of the channel: while a lease is live, one fiber follows it for what an agent asked, claims one
@@ -11,43 +17,30 @@ import { Effect, type Schema, Stream } from 'effect'
  * action's name. What no command covers yet (the frame read, the three row tools) runs in the loop, as a key press does.
  * This file owns only the connection side, and it ends quietly the moment the lease is gone.
  *
- * The terminal imports this module by its own subpath (`@notrecode/tui-mcp/terminal`) until the TUI has a plugin-module
- * hook to load it from the manifest instead.
+ * The TUI loads this module from the `tui-mcp` manifest's `tui` feature row (`lease`), never by a plugin package import.
  */
-
-/**
- * What the terminal's half needs of its connection: one typed unary call and one typed follow. The TUI's SDK `Connection`
- * is one; naming the methods here keeps this plugin off the SDK, which boots the runtime that loads this plugin.
- */
-interface PairingConnection {
-  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown>
-  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, unknown>
-}
 
 /** Who a paired call travels as: one name in the controller's log for the channel that answers it. */
-const pairedCaller: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
-
-/** One action's outcome, from the loop: the frame it drew, or the reason the action refused it. */
-export type ActionOutcome = { readonly text: string } | { readonly reason: string }
+const pairedCaller: TuiFeatureCaller = { _tag: 'agent', name: 'tui-mcp' }
 
 interface PairingLoopOptions {
-  readonly connection: PairingConnection
+  readonly connection: TuiFeatureConnection
   readonly pairing: string
   /**
    * The terminal as a controller: the commands a key press, the palette and a paired agent share, with the authority each
    * one declares and the log of what ran.
    */
-  readonly control: UiController
+  readonly control: TuiFeatureControl
   /** What the terminal's registry declares, for a list request. */
   readonly describe: () => ReadonlyArray<TuiActionTool>
   /** Runs one action against the model the loop holds, and answers with what the terminal shows afterwards. */
-  readonly invoke: (request: { readonly action: string; readonly input: Schema.Json }) => Effect.Effect<ActionOutcome>
+  readonly invoke: (request: { readonly action: string; readonly input: Schema.Json }) => Effect.Effect<TuiFeatureActionOutcome>
   /** The frame the terminal shows last, as text. */
   readonly drawn: () => Effect.Effect<string>
 }
 
 /** What one action answers, as the channel's own union: a refusal is text, never a fabricated success. */
-const answerOf = (asked: ActionOutcome): TuiAnswer => {
+const answerOf = (asked: TuiFeatureActionOutcome): TuiAnswer => {
   if ('reason' in asked) {
     const refused: TuiAnswer = { _tag: 'Refused', message: asked.reason }
     return refused
@@ -132,7 +125,7 @@ const pairingLoop = Effect.fn('pairing loop')(function* (options: PairingLoopOpt
 type LeaseOpened = { readonly _tag: 'Opened'; readonly pairing: string; readonly expiresAt: number } | { readonly _tag: 'NoLease' }
 
 /** Asks the channel for a lease: a random id, five minutes, revocable from the status line. */
-const openLease = (connection: PairingConnection) =>
+const openLease = (connection: TuiFeatureConnection) =>
   connection
     .invoke(tuiPairOp, { _tag: 'Open' })
     .pipe(
@@ -142,12 +135,20 @@ const openLease = (connection: PairingConnection) =>
     )
 
 /** Revokes the terminal's own lease; the caller says it is gone once this answers, never before. */
-const closeLease = (options: { readonly connection: PairingConnection; readonly pairing: string }) =>
+const closeLease = (options: { readonly connection: TuiFeatureConnection; readonly pairing: string }) =>
   Effect.asVoid(options.connection.invoke(tuiPairOp, { _tag: 'Close', pairing: options.pairing }))
 
 /** The terminal's side of a tui-mcp pairing: open and close its lease, and run the loop that answers paired agents. */
-export class TerminalPairing {
-  static readonly loop = pairingLoop
-  static readonly openLease = openLease
-  static readonly closeLease = closeLease
+const lease: TuiLeaseFeature = {
+  open: openLease,
+  close: closeLease,
+  loop: pairingLoop,
 }
+
+/** The `./tui/pairing` module `notrecode.tui` declares: the TUI loads it lazily when it opens or follows a lease. */
+const pairingFeature: TuiFeatureSpec = {
+  id: 'pairing',
+  lease,
+}
+
+export default pairingFeature

@@ -82,7 +82,7 @@ describe('a wait whose tool declares its answers', () => {
   it('a opens the thread’s question in the card, which is the terminal’s questions panel', () => {
     const tui = drive(waiting('question'))
     tui.press('a')
-    assert.deepStrictEqual(tui.commands, [{ _tag: 'LoadQuestions', thread: 't1', attempts: 1 }])
+    assert.deepStrictEqual(tui.commands, [{ _tag: 'LoadQuestions', thread: 't1', attempts: 1, feature: 'questions' }])
     assert.isNotNull(tui.model.pending, 'the wait stays until the question is answered or skipped')
   })
 

@@ -22,6 +22,8 @@ const syntaxOf = Schema.decodeUnknownSync(
 const argumentNamesOf = Schema.decodeUnknownSync(Schema.Struct({ properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }))
 /** The identity a screen module must share with its manifest row; the rows and actions are the module's own business. */
 const screenIdentity = Schema.Struct({ id: Schema.String, title: Schema.String, slash: Schema.String, load: Schema.Struct({ operation: Schema.String }) })
+/** The identity a feature module must share with its manifest row; the capabilities are the module's own business. */
+const featureIdentity = Schema.Struct({ id: Schema.String })
 
 export { surfaceFiles }
 
@@ -115,50 +117,93 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
 
   const seenScreens = new Set<string>()
   const screens = yield* Effect.forEach(declared, plugin =>
-    Effect.forEach(plugin.manifest.tui ?? [], screen =>
-      Effect.gen(function* () {
-        const route = `/${screen.screen}`
-        if (seenScreens.has(screen.screen))
-          return yield* new InvalidSurface({ message: `More than one plugin declares the ${route} screen; give each screen its own name.` })
-        seenScreens.add(screen.screen)
-        const absolute = yield* moduleOf(plugin, screen.module, `the ${route} screen`)
-        const url = yield* path.toFileUrl(absolute)
-        const load = yield* Effect.tryPromise({
-          try: () => import(url.href),
-          catch: error => new InvalidSurface({ message: `Cannot load ${plugin.pkg.name}${screen.module.slice(1)}: ${String(error)}` }),
-        })
-        const value = Predicate.hasProperty(load, 'default') ? load.default : undefined
-        const identity = yield* Schema.decodeUnknownEffect(screenIdentity)(value).pipe(
-          Effect.mapError(
-            () =>
-              new InvalidSurface({
-                message: `Export a ScreenSpec as default from ${plugin.pkg.name}${screen.module.slice(1)} for the ${route} screen.`,
-              }),
-          ),
-        )
-        if (identity.id !== screen.screen)
-          return yield* new InvalidSurface({
-            message: `The ${plugin.pkg.name} screen module's id is "${identity.id}" but its manifest row declares "${screen.screen}"; make them match.`,
+    Effect.forEach(
+      (plugin.manifest.tui ?? []).filter(row => 'screen' in row),
+      screen =>
+        Effect.gen(function* () {
+          const route = `/${screen.screen}`
+          if (seenScreens.has(screen.screen))
+            return yield* new InvalidSurface({ message: `More than one plugin declares the ${route} screen; give each screen its own name.` })
+          seenScreens.add(screen.screen)
+          const absolute = yield* moduleOf(plugin, screen.module, `the ${route} screen`)
+          const url = yield* path.toFileUrl(absolute)
+          const load = yield* Effect.tryPromise({
+            try: () => import(url.href),
+            catch: error => new InvalidSurface({ message: `Cannot load ${plugin.pkg.name}${screen.module.slice(1)}: ${String(error)}` }),
           })
-        if (identity.title !== screen.title)
-          return yield* new InvalidSurface({
-            message: `The ${route} screen's title is "${identity.title}" but its manifest row says "${screen.title}"; the palette shows the manifest's.`,
-          })
-        const slash = screen.slash ?? identity.slash
-        if (slash !== identity.slash)
-          return yield* new InvalidSurface({
-            message: `The ${route} screen opens on /${identity.slash} but its manifest row says /${slash}; make them match.`,
-          })
-        if (screen.operations[0] !== identity.load.operation)
-          return yield* new InvalidSurface({
-            message: `List ${identity.load.operation} first in ${plugin.pkg.name}'s tui operations for the ${route} screen: the palette and the remote gating read that first operation.`,
-          })
+          const value = Predicate.hasProperty(load, 'default') ? load.default : undefined
+          const identity = yield* Schema.decodeUnknownEffect(screenIdentity)(value).pipe(
+            Effect.mapError(
+              () =>
+                new InvalidSurface({
+                  message: `Export a ScreenSpec as default from ${plugin.pkg.name}${screen.module.slice(1)} for the ${route} screen.`,
+                }),
+            ),
+          )
+          if (identity.id !== screen.screen)
+            return yield* new InvalidSurface({
+              message: `The ${plugin.pkg.name} screen module's id is "${identity.id}" but its manifest row declares "${screen.screen}"; make them match.`,
+            })
+          if (identity.title !== screen.title)
+            return yield* new InvalidSurface({
+              message: `The ${route} screen's title is "${identity.title}" but its manifest row says "${screen.title}"; the palette shows the manifest's.`,
+            })
+          const slash = screen.slash ?? identity.slash
+          if (slash !== identity.slash)
+            return yield* new InvalidSurface({
+              message: `The ${route} screen opens on /${identity.slash} but its manifest row says /${slash}; make them match.`,
+            })
+          if (screen.operations[0] !== identity.load.operation)
+            return yield* new InvalidSurface({
+              message: `List ${identity.load.operation} first in ${plugin.pkg.name}'s tui operations for the ${route} screen: the palette and the remote gating read that first operation.`,
+            })
 
-        return {
-          screen: { screen: identity.id, title: identity.title, slash, operations: screen.operations, needsThread: screen.needsThread === true },
-          specifier: `${plugin.pkg.name}${screen.module.slice(1)}`,
-        }
-      }),
+          return {
+            screen: { screen: identity.id, title: identity.title, slash, operations: screen.operations, needsThread: screen.needsThread === true },
+            specifier: `${plugin.pkg.name}${screen.module.slice(1)}`,
+          }
+        }),
+    ),
+  ).pipe(Effect.map(groups => groups.flat()))
+
+  const seenFeatures = new Set<string>()
+  const features = yield* Effect.forEach(declared, plugin =>
+    Effect.forEach(
+      (plugin.manifest.tui ?? []).filter(row => 'feature' in row),
+      feature =>
+        Effect.gen(function* () {
+          if (seenFeatures.has(feature.feature))
+            return yield* new InvalidSurface({ message: `More than one plugin declares the ${feature.feature} TUI feature; give each feature its own name.` })
+          seenFeatures.add(feature.feature)
+          const absolute = yield* moduleOf(plugin, feature.module, `the ${feature.feature} TUI feature`)
+          const url = yield* path.toFileUrl(absolute)
+          const load = yield* Effect.tryPromise({
+            try: () => import(url.href),
+            catch: error => new InvalidSurface({ message: `Cannot load ${plugin.pkg.name}${feature.module.slice(1)}: ${String(error)}` }),
+          })
+          const value = Predicate.hasProperty(load, 'default') ? load.default : undefined
+          const identity = yield* Schema.decodeUnknownEffect(featureIdentity)(value).pipe(
+            Effect.mapError(
+              () =>
+                new InvalidSurface({
+                  message: `Export a TuiFeatureSpec as default from ${plugin.pkg.name}${feature.module.slice(1)} for the ${feature.feature} TUI feature.`,
+                }),
+            ),
+          )
+          if (identity.id !== feature.feature)
+            return yield* new InvalidSurface({
+              message: `The ${plugin.pkg.name} feature module's id is "${identity.id}" but its manifest row declares "${feature.feature}"; make them match.`,
+            })
+
+          return {
+            feature: feature.feature,
+            kind: feature.kind,
+            title: feature.title,
+            operations: feature.operations,
+            plugin: plugin.manifest.id,
+            specifier: `${plugin.pkg.name}${feature.module.slice(1)}`,
+          }
+        }),
     ),
   ).pipe(Effect.map(groups => groups.flat()))
 
@@ -243,12 +288,16 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     ({ screen, specifier }) =>
       `  { screen: ${JSON.stringify(screen.screen)}, title: ${JSON.stringify(screen.title)}, slash: ${JSON.stringify(screen.slash)}, operations: ${JSON.stringify(screen.operations)},${screen.needsThread ? ' needsThread: true,' : ''} load: () => import('${specifier}').then(module => module.default) },`,
   )
+  const featureLoaders = features.map(
+    ({ feature, kind, title, operations, plugin, specifier }) =>
+      `  { feature: ${JSON.stringify(feature)}, kind: ${JSON.stringify(kind)}, plugin: ${JSON.stringify(plugin)}, title: ${JSON.stringify(title)}, operations: ${JSON.stringify(operations)}, load: () => import('${specifier}').then(module => module.default) },`,
+  )
   return [
     `${header}import type { PluginCliCommand } from '../../../packages/runtime/src/manifest.ts'\n\n// oxfmt-ignore\nexport const contributedIndex: ReadonlyArray<PluginCliCommand & { readonly plugin: string }> = ${JSON.stringify(rows)}\n`,
     `${header}import type { CliSyntax } from '@notrecode/cli-plugin'\n\n// oxfmt-ignore\nexport const contributedSyntax = new Map<string, CliSyntax>(${JSON.stringify(syntax)})\n`,
     `${header}import type { CliCommand } from '@notrecode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
     `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`notrecode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
-    `${header}import type { ContributedScreen } from '@notrecode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
+    `${header}import type { ContributedFeature, ContributedScreen } from '@notrecode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n\n// oxfmt-ignore\nexport const contributedFeatures: ReadonlyArray<ContributedFeature> = [\n${featureLoaders.join('\n')}\n]\n`,
     `${header}// The operation each generated command stands in for, and the command's path: what an invalid input's hint names.\n// oxfmt-ignore\nexport const contributedReplaces: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(replaces)}\n`,
     `${header}\n// The command groups and guide chapters shipped plugins declare (\`notrecode.cliGroups\`, \`notrecode.cliGuide\`).\n// oxfmt-ignore\nexport const contributedGroups: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly summary: string; readonly alias?: string; readonly everyday?: boolean; readonly plugin: string }> = ${JSON.stringify(groups)}\n\n// oxfmt-ignore\nexport const contributedGuide: ReadonlyArray<{ readonly chapter: string; readonly text: string; readonly plugin: string }> = ${JSON.stringify(guide)}\n`,
     `${header}import type { HttpMountModule } from '@notrecode/transport/http-mount'\n\n// One row per \`notrecode.mounts\` route a shipped plugin declares: the server profile mounts what each module answers.\n// oxfmt-ignore\nexport const httpMounts: ReadonlyArray<{ readonly plugin: string; readonly prefix: \`/\${string}\`; readonly load: () => Promise<HttpMountModule> }> = [\n${mountLoaders.join('\n')}\n]\n`,

@@ -82,8 +82,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/web-testing": "workspace:*",
     "@playwright/test": "catalog:",
     "rolldown": "catalog:"
   }

@@ -186,8 +186,10 @@ export const runBannerAlignment = (input: {
       yield* call('threads.see', { thread, seq: 1 })
       yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Run the unread turn' }] })
       yield* call('agent.run', { threadId: thread, wait: true })
-      yield* call('wake.me', { threadId: thread, on: 'timer', target: '30m', message: 'Check the deploy' })
-      yield* call('wake.me', { threadId: thread, on: 'timer', target: '2h', message: 'Weekly triage of the queue' })
+      // Repeating wakes, never one-shot ones: a goal round that ends while a one-shot wake of the thread is pending waits
+      // for that wake instead of starting the next round, and then no turn runs and the Working banner never draws.
+      yield* call('wake.me', { threadId: thread, on: 'timer', every: '30m', message: 'Check the deploy' })
+      yield* call('wake.me', { threadId: thread, on: 'timer', every: '2h', message: 'Weekly triage of the queue' })
 
       const page = yield* input.open(viewport)
       const panel = `[data-thread-panel="${thread}"]`
@@ -222,6 +224,7 @@ export const runBannerAlignment = (input: {
       yield* seeVisible(page, `${panel} [data-goal-part="body"]`, 10_000)
       const opened = yield* geometry(page, panel)
       assertGeometry(`${viewport.name} open`, opened)
+      yield* input.paths.shoot(page, `banner-align/${viewport.name}-open.png`)
       if (collapsed?.dot !== null && collapsed?.dot !== undefined && opened?.dot !== null && opened?.dot !== undefined) {
         assert.strictEqual(Math.round(opened.dot.x), Math.round(collapsed.dot.x), `${viewport.name}: the dot keeps its x open and collapsed`)
         assert.isNotNull(opened.goalLine, `${viewport.name}: the open goal fold line is drawn`)

@@ -62,6 +62,7 @@
     "./text": "./src/text.ts",
     "./tokens": "./src/tokens.ts",
     "./tool-view": "./src/tool-view.ts",
+    "./tui-feature": "./src/tui-feature.ts",
     "./ui": "./src/ui.ts",
     "./ui-contribution": "./src/ui-contribution.ts",
     "./ui-host": "./src/ui-host.ts",

@@ -234,9 +234,6 @@ const styles = {
     alignItems: 'center',
     gap: 0.25,
     marginLeft: 'auto',
-    // A phone's three 44 px targets leave the objective nothing to say: it keeps the one action a person reaches for
-    // on the go, and edit and stop stay on a wide screen (owner 2026-12-19: the objective was cut to one letter).
-    phone: { '& [data-goal-action="edit"], & [data-goal-action="stop"]': { display: 'none' } },
   }),
   action: css.class({
     display: 'inline-flex',

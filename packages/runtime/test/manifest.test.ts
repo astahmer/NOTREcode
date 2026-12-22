@@ -84,13 +84,37 @@ const budgetCommand = {
 
 const budgetScreen = { screen: 'budgets', title: 'Budgets', slash: 'budgets', module: './tui/budgets', operations: ['budgets.status'] }
 
+/** A terminal feature row: an opaque id, the kind the shell draws, the module it loads and the operations it owns. */
+const pairingFeature = { feature: 'pairing', kind: 'lease', title: 'Terminal pairing', module: './tui/pairing', operations: ['tui.pair', 'tui.offers'] }
+
 describe('PluginManifest command and screen declarations', () => {
   it('accepts a cli command and a tui screen as data, so help never loads the plugin module', () => {
     const exit = decode({ id: 'budgets', cli: [budgetCommand], tui: [budgetScreen] })
     assert.isTrue(Exit.isSuccess(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
     if (!Exit.isSuccess(exit)) return
     assert.strictEqual(exit.value.cli?.[0]?.module, './cli/budgets')
-    assert.strictEqual(exit.value.tui?.[0]?.screen, 'budgets')
+    const [row] = exit.value.tui ?? []
+    assert.isTrue(row !== undefined && 'screen' in row, 'a tui row is a screen when it names one')
+    assert.strictEqual(row !== undefined && 'screen' in row ? row.screen : undefined, 'budgets')
+  })
+
+  it('accepts a tui feature row beside the screens, naming the kind the shell draws and no plugin', () => {
+    const exit = decode({ id: 'tui-mcp', tui: [pairingFeature] })
+    assert.isTrue(Exit.isSuccess(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
+    if (!Exit.isSuccess(exit)) return
+    const [row] = exit.value.tui ?? []
+    assert.isTrue(row !== undefined && 'feature' in row, 'a row carrying a feature id is a feature')
+    assert.strictEqual(row !== undefined && 'feature' in row ? row.feature : undefined, 'pairing')
+  })
+
+  it('rejects a feature kind no shell can draw, since the id alone says nothing about the drawing', () => {
+    assert.include(failureMessage({ id: 'tui-mcp', tui: [{ ...pairingFeature, kind: 'pairing-chip' }] }), 'lease')
+  })
+
+  it('rejects a kind nothing draws, so no plugin ships a feature the terminal would silently drop', () => {
+    for (const kind of ['search-source', 'command-catalog', 'row-actions']) {
+      assert.include(failureMessage({ id: 'tui-mcp', tui: [{ ...pairingFeature, kind }] }), 'lease', `${kind} is not a kind the shell draws`)
+    }
   })
 
   it('accepts the minimal command entry: a path, a summary, a module, operations and the JSON shape', () => {

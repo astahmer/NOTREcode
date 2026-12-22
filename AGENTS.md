@@ -98,7 +98,7 @@ notrecode has no users yet. Until the first public release, a change does not ke
 
 ## Effect
 
-1. Effect 4.1, pinned. Module paths: `effect`, `effect/workflow`, `effect/rpc`, `effect/http`, `effect/sql`, … No `effect/unstable/*`.
+1. Effect 4.2, pinned. Module paths: `effect`, `effect/workflow`, `effect/rpc`, `effect/http`, `effect/sql`, … No `effect/unstable/*`.
 2. `Effect.gen` / `Effect.fn`, `Schema.TaggedError` for domain errors, `Context.Service` + `Layer` for services, `Scope` for lifetimes.
 3. Wrapping an unchanged Promise implementation in `Effect.tryPromise` is not a migration.
 4. Patterns: `~/.references/opencode/packages/core/src`, `~/.references/t3code/apps/server/src`.

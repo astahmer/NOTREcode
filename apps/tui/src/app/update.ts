@@ -12,6 +12,8 @@ import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { FieldEditor } from './field.ts'
+import type { TuiFeatureKind } from '@notrecode/cli-plugin/tui'
+import { FeatureRegistry } from './features/index.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
@@ -178,13 +180,14 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     cardsRead: false,
   }
   if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
+  const questions = questionSources(model)
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
   return run(
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
     { _tag: 'FindRun', thread: id },
     { _tag: 'LoadStatusItems', thread: id },
     { _tag: 'LoadCards', thread: id },
-    ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
+    ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
   )
 }
@@ -292,7 +295,9 @@ const pressAnswer = (model: Model, answer: ApprovalButton): Next => {
       { _tag: 'RunAnswer', operation: answer.command, input: answer.input },
     )
   const thread = ApprovalAnswers.questionsThread(answer)
-  if (thread !== undefined && !model.unavailable.includes('questions')) return run({ ...model, focus: 'card' }, { _tag: 'LoadQuestions', thread, attempts: 1 })
+  const asked = questionSources(model)
+  if (thread !== undefined && asked.length > 0)
+    return run({ ...model, focus: 'card' }, ...asked.map(feature => ({ _tag: 'LoadQuestions', thread, attempts: 1, feature }) as const))
   return stay({ ...model, notice: answer.cli === undefined ? `${answer.label}: open it in the web app` : `${answer.label}: run ${answer.cli}` })
 }
 
@@ -305,9 +310,31 @@ const pendingOf = (runId: string, approval: PendingApproval): NonNullable<Model[
 const interrupt = (model: Model): Next =>
   model.run === null ? stay(model) : run({ ...model, notice: 'interrupting' }, { _tag: 'Interrupt', runId: model.run.runId })
 
+/** The feature whose lease the shell opens and follows, from its declared row: none when no plugin declares one. */
+const leaseFeature = (): string | undefined => FeatureRegistry.ofKind('lease')[0]?.feature
+
+/** The features of `kind` this connection still offers, in table order: what a failure marked unavailable is gone. */
+const offered = (model: Model, kind: TuiFeatureKind): ReadonlyArray<string> =>
+  FeatureRegistry.ofKind(kind)
+    .filter(entry => !model.unavailable.includes(entry.feature))
+    .map(entry => entry.feature)
+
+/**
+ * Every `choice-card` source a question read asks: the one that drew the card in hand, then each declaration still
+ * offered. Two plugins may declare a card, so a read that only asked the first would lose the other's ask.
+ */
+const questionSources = (model: Model): ReadonlyArray<string> => [
+  ...new Set([...(model.questionFeature === null ? [] : [model.questionFeature]), ...offered(model, 'choice-card')]),
+]
+
 /** The person's own switch: the chip, the palette row and nothing else revoke a lease, and the kernel forgets it at once. */
-const revokePairing = (model: Model): Next =>
-  model.pairing === null ? run(model, { _tag: 'PairOpen' }) : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id })
+const revokePairing = (model: Model): Next => {
+  const feature = leaseFeature()
+  if (feature === undefined) return stay(model)
+  return model.pairing === null
+    ? run(model, { _tag: 'PairOpen', feature })
+    : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id, feature })
+}
 
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
@@ -1214,10 +1241,10 @@ const answerQuestion = (model: Model, selected: ReadonlyArray<string>, custom: s
       ...model,
       notice: question.allowCustom ? 'pick an option with a digit, or type an answer in the composer' : 'pick an option with a digit',
     })
-  if (model.selected === null) return stay(model)
+  if (model.selected === null || model.questionFeature === null) return stay(model)
   return run(
     { ...model, composer: emptyField, questionPick: [], notice: 'answering…' },
-    { _tag: 'AnswerQuestion', thread: model.selected, id: question.id, selected: picked, custom: text },
+    { _tag: 'AnswerQuestion', thread: model.selected, id: question.id, selected: picked, custom: text, feature: model.questionFeature },
   )
 }
 
@@ -1629,7 +1656,12 @@ const update = (model: Model, msg: Msg): Next => {
     Connected: (msg): Next => {
       // A terminal that can pair shows its lease from the first frame; a server without the plugin hides it like a
       // missing feature, so nothing retries a channel this connection does not expose.
-      const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
+      const paired =
+        model.pairing !== null
+          ? []
+          : FeatureRegistry.ofKind('lease').flatMap(entry =>
+              model.unavailable.includes(entry.feature) ? [] : [{ _tag: 'PairOpen' as const, feature: entry.feature }],
+            )
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadStatusItems', thread: model.selected },
@@ -1686,7 +1718,8 @@ const update = (model: Model, msg: Msg): Next => {
         overlay: model.overlay._tag === 'Screen' ? { ...model.overlay, confirming: null } : model.overlay,
       }
       const commands: Array<Command> = []
-      if (model.pairing !== null) commands.push({ _tag: 'PairOpen' })
+      const lease = leaseFeature()
+      if (model.pairing !== null && lease !== undefined) commands.push({ _tag: 'PairOpen', feature: lease })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
       commands.push({ _tag: 'LoadSharing' })
@@ -1727,8 +1760,9 @@ const update = (model: Model, msg: Msg): Next => {
           earlierLoading: false,
         })
       const next: Model = { ...model, messages: upsertMessage(model.messages, msg.event.message) }
-      return asksQuestion(msg.event.message) && !next.unavailable.includes('questions')
-        ? run(next, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 })
+      const questions = questionSources(next)
+      return asksQuestion(msg.event.message) && questions.length > 0
+        ? run(next, ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: msg.thread, attempts: 10, feature }) as const))
         : stay(next)
     },
     MessagesOlder: (msg): Next => {
@@ -1742,7 +1776,10 @@ const update = (model: Model, msg: Msg): Next => {
       const followed: Model =
         next.run === null && msg.event._tag === 'StepStarted' ? { ...next, run: { runId: msg.event.runId, state: 'running', step: msg.event.step } } : next
       const asked = msg.event._tag === 'ToolCalled' && msg.event.operationId === 'questions.ask'
-      return asked && !followed.unavailable.includes('questions') ? run(followed, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 }) : stay(followed)
+      const questions = questionSources(followed)
+      return asked && questions.length > 0
+        ? run(followed, ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: msg.thread, attempts: 10, feature }) as const))
+        : stay(followed)
     },
     RunFound: (msg): Next => {
       if (msg.thread !== model.selected || msg.run === null) return stay(model)
@@ -1891,21 +1928,26 @@ const update = (model: Model, msg: Msg): Next => {
       ),
     QuestionsLoaded: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
+      // A source that answered nothing may only clear the card it drew: another plugin's ask still waits on the person.
+      const clears = msg.question === null && msg.feature === model.questionFeature
+      if (msg.question === null && !clears) return stay(model)
       // A new question takes the keys; the same one reloaded leaves the user's picks and focus alone.
       const fresh = msg.question !== null && msg.question.id !== model.question?.id
-      const released = msg.question === null && model.question !== null && model.focus === 'card'
+      const released = clears && model.question !== null && model.focus === 'card'
       return stay({
         ...model,
         question: msg.question,
+        questionFeature: msg.question === null ? null : msg.feature,
         questionPick: msg.question === null ? [] : fresh ? [] : model.questionPick,
         focus: fresh ? 'card' : released ? 'composer' : model.focus,
       })
     },
     QuestionAnswered: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
+      const questions = questionSources(model)
       return run(
-        { ...model, question: null, questionPick: [], focus: model.focus === 'card' ? 'composer' : model.focus },
-        { _tag: 'LoadQuestions', thread: msg.thread, attempts: 2 },
+        { ...model, question: null, questionFeature: null, questionPick: [], focus: model.focus === 'card' ? 'composer' : model.focus },
+        ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: msg.thread, attempts: 2, feature }) as const),
       )
     },
     ScreenSpecLoaded: (msg): Next => {

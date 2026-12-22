@@ -8,7 +8,7 @@ import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
 import { makeTuiMcpPlugin } from '../src/plugin.ts'
-import { TerminalPairing } from '../src/terminal.ts'
+import pairingFeature from '../src/tui/pairing.ts'
 
 /**
  * The terminal's half over the real kernel: an idle paired terminal sends nothing, and a call reaches it the moment a
@@ -59,14 +59,18 @@ describe('the terminal loop', () => {
       const opened = yield* asTerminal(kernel.invoke(tuiPairOp, { _tag: 'Open' }))
       if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       const control = yield* makeMemoryUiController({ commands: [], snapshot: initial })
-      yield* TerminalPairing.loop({
-        connection,
-        pairing: opened.pairing,
-        control,
-        describe: () => [{ name: 'tui.frame.read', title: 'Read the frame', description: 'What the person sees.', readOnly: true, consequential: false }],
-        invoke: () => Effect.succeed({ text: ' local  ● idle ' }),
-        drawn: () => Effect.succeed(''),
-      }).pipe(Effect.forkScoped)
+      const lease = pairingFeature.lease
+      if (lease === undefined) return yield* Effect.die('the pairing feature declares no lease')
+      yield* lease
+        .loop({
+          connection,
+          pairing: opened.pairing,
+          control,
+          describe: () => [{ name: 'tui.frame.read', title: 'Read the frame', description: 'What the person sees.', readOnly: true, consequential: false }],
+          invoke: () => Effect.succeed({ text: ' local  ● idle ' }),
+          drawn: () => Effect.succeed(''),
+        })
+        .pipe(Effect.forkScoped)
 
       for (let tick = 0; tick < 20; tick++) yield* TestClock.adjust('12 seconds')
       assert.strictEqual(calls.get(tuiPairOp.id) ?? 0, 0, 'an idle terminal sends no tui.pair')

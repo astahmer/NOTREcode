@@ -38,7 +38,7 @@ const workspaceFiles = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const files = (yield* fs.glob('{plugins/*/src,tooling}/**/*', { root, exclude: ['**/node_modules', '**/dist', '**/__snapshots__'] })).filter(
+  const files = (yield* fs.glob(['{plugins/*/src,tooling}/**/*', '!**/node_modules', '!**/dist', '!**/__snapshots__'], { root })).filter(
     file => (sourceFile.test(file) || scriptFile.test(file)) && !testPath.test(file),
   )
 

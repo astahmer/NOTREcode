@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect } from 'effect'
-import { fixedClock, recordingBootStep, recordingClock, recordingEpoch, resetRecordingBoots } from './clock.ts'
+import { fixedClock, recordingBootStep, recordingClock, recordingEpoch, resetRecordingBoots } from '../src/clock.ts'
 
 describe('the recording clock', () => {
   it('freezes wall time and still lets a sleep finish', () =>

@@ -19,6 +19,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "effect": "catalog:"
   }
 }

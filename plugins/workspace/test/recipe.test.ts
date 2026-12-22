@@ -159,6 +159,27 @@ describe('copying untracked files', () => {
     }),
   )
 
+  it.live('a catch-all copy rule never reaches dependency or VCS directories at any depth', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, write } = yield* withPath
+      yield* write('notes.md', 'n\n')
+      yield* write('node_modules/a/x.js', 'x\n')
+      yield* write('packages/p/node_modules/b/y.js', 'y\n')
+      yield* write('.git/config', 'c\n')
+      yield* write('packages/p/.git/config', 'c\n')
+      yield* write('.jj/repo/z', 'z\n')
+      const matched = yield* WorkspaceRecipes.matchCopy({
+        fs,
+        path,
+        project: root,
+        patterns: ['**/*'],
+        tracked: new Set(),
+        allowSecrets: false,
+      })
+      assert.deepStrictEqual(matched, { files: ['notes.md'], withheld: [] })
+    }),
+  )
+
   it.live('withholds direnv, env, dev and credential files a copy rule reaches, in any case', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath

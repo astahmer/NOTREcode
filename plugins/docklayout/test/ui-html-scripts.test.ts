@@ -25,7 +25,7 @@ const guardFindings = Effect.fn('plugin ui/ HTML guard')(function* (root: string
   const path = yield* Path.Path
   const files: Array<string> = []
   for (const directory of roots) {
-    const found = yield* fs.glob('**/ui/**/*.html', { root: path.join(root, directory), exclude: ['**/node_modules', '**/dist'] })
+    const found = yield* fs.glob(['**/ui/**/*.html', '!**/node_modules', '!**/dist'], { root: path.join(root, directory) })
     files.push(...found.map(file => path.join(directory, file)))
   }
 

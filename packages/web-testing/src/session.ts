@@ -4,7 +4,7 @@ import { Console, Context, Effect, Fiber, FileSystem, Layer, Option, Path, Schem
 import { checkout } from './checkout.ts'
 import { devReady as Ready, startDevChild } from './dev-child.ts'
 import { launchBrowser } from './engine.ts'
-import { stopSupervisorOnClose } from './scratch-supervisor.ts'
+import { stopSupervisorOnClose } from '@notrecode/cli-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
 import { pageLogs, waitStep } from './see.ts'
 import type { Viewport } from './viewports.ts'

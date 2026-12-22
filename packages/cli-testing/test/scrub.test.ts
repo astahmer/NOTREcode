@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { scrub, writeRecording } from './scrub.ts'
+import { scrub, writeRecording } from '../src/scrub.ts'
 
 const uuid = (seed: string) => `${seed}-aaaa-4bbb-8ccc-dddddddddddd`
 const scratch = (seed: string) => `/var/folders/x1/y2/T/notrecode-cli-${seed}`

@@ -18,7 +18,7 @@ describe('messages.watch in views', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-        const files = yield* fs.glob('{plugins/*/src/ui,apps/web/src}/**/*.ts', { root, exclude: ['**/node_modules', '**/dist'] })
+        const files = yield* fs.glob(['{plugins/*/src/ui,apps/web/src}/**/*.ts', '!**/node_modules', '!**/dist'], { root })
         assert.isAbove(files.length, 40, 'the scan reached the plugin views and the web app')
         const offenders: Array<string> = []
         for (const file of files) {

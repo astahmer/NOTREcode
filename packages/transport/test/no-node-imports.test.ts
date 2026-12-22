@@ -82,6 +82,10 @@ const adapters = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
+  // The lane-2 auto-deploy test's stand-in for deploy-lander.ts: the launcher runs it as `node <deployLander>`, so it is a
+  // Node script that keeps per-host sha files; `fs` and `path` are the child's imports, not this file's.
+  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:fs",
+  "plugins/integration-queue/test/fleet-launcher.test.ts: from 'node:path",
   // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
@@ -342,16 +346,15 @@ const platformNodeSpecifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)
 const entryModule = /(?:^|\/)(?:[^/]+-main|platform|node)\.tsx?$/u
 // A plugin's library code: `plugins/<plugin>/src/**`, minus those entry modules and the tests beside them.
 const pluginLibrarySource = (file: string) => /^plugins\/[^/]+\/src\//u.test(file) && sourceFile.test(file) && !testFile.test(file) && !entryModule.test(file)
-// Test files, test helpers (the browser test kit `packages/web-testing` among them) and the fixture scripts tests spawn.
-const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/web-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
+// Test files, test helpers (the test kits `packages/web-testing` and `packages/cli-testing` among them) and the fixture
+// scripts tests spawn.
+const testFile = /(?:^|\/)(?:test|tests|__tests__|fixtures)\/|^packages\/(?:web|cli)-testing\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const files = (yield* fs.glob('**/*', { root, exclude: ['**/node_modules', '**/dist', 'tooling/antislop', 'poc/*/.venv'] })).filter(file =>
-    sourceFile.test(file),
-  )
+  const files = (yield* fs.glob(['**/*', '!**/node_modules', '!**/dist', '!tooling/antislop', '!poc/*/.venv'], { root })).filter(file => sourceFile.test(file))
 
   assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
   const read = (file: string) => fs.readFileString(path.join(root, file))

@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, FileSystem, Option, type Path, Record, Schema } from 'effect'
+import { Effect, FileSystem, Option, type Path, PathFilter, Record, Schema } from 'effect'
 import { WorkspaceIoFailure, WorkspaceRecipeInvalid } from './contracts.ts'
 
 /** One named port in a recipe. Each workspace gets `base + slot`, so two workspaces of a project never clash. */
@@ -311,7 +311,7 @@ const matchCopy = Effect.fn('match copy')(function* (options: {
   const matches = yield* Effect.forEach(
     patterns,
     pattern =>
-      fs.glob(pattern, { root: project, dot: true, exclude: defaultCopyExcludes }).pipe(
+      fs.glob(PathFilter.select([pattern, ...defaultCopyExcludes.map(exclude => `!${exclude}`)], { dot: true }), { root: project }).pipe(
         Effect.mapError(
           error =>
             new WorkspaceIoFailure({

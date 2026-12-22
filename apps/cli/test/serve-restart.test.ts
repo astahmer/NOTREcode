@@ -28,6 +28,7 @@ const recorded = () => Ref.make<ReadonlyArray<string>>([])
 const quietHandle = ChildProcessSpawner.makeHandle({
   pid: ChildProcessSpawner.ProcessId(4321),
   exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+  exitStatus: Effect.succeed({ _tag: 'Exited', code: ChildProcessSpawner.ExitCode(0) }),
   isRunning: Effect.succeed(false),
   kill: () => Effect.void,
   stdin: Sink.drain,

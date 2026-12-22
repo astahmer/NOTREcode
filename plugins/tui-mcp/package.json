@@ -10,9 +10,10 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./policy": "./src/policy.ts",
-    "./terminal": "./src/terminal.ts"
+    "./tui/pairing": "./src/tui/pairing.ts"
   },
   "dependencies": {
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/ui-control": "workspace:*",
@@ -21,9 +22,23 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/plugin-manager": "workspace:*",
     "@notrecode/sdk": "workspace:*",
     "@notrecode/threads": "workspace:*"
+  },
+  "notrecode": {
+    "id": "tui-mcp",
+    "tui": [
+      {
+        "feature": "pairing",
+        "kind": "lease",
+        "title": "Terminal pairing",
+        "module": "./tui/pairing",
+        "operations": [
+          "tui.pair",
+          "tui.offers"
+        ]
+      }
+    ]
   }
 }

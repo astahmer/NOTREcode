@@ -17,20 +17,20 @@ packages:
 saveExact: true
 
 catalog:
-  '@effect/ai-anthropic': 4.1.7
-  '@effect/ai-openai': 4.1.7
-  '@effect/ai-openai-compat': 4.1.7
+  '@effect/ai-anthropic': 4.2.1
+  '@effect/ai-openai': 4.2.1
+  '@effect/ai-openai-compat': 4.2.1
   # Effect UI is not on npm: one snapshot sha for all its packages, upgraded in its own commit (plans/30-effect-ui.md).
   '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec
   '@effect/ui-kit': https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec
   '@effect/ui-devtools': https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec
-  '@effect/sql-sqlite-bun': 4.1.7
-  '@effect/sql-sqlite-node': 4.1.7
-  '@effect/sql-sqlite-do': 4.1.7
-  '@alchemy.run/cloudflare': 2.0.0-beta.87
-  '@alchemy.run/aws': 2.0.0-beta.87
+  '@effect/sql-sqlite-bun': 4.2.1
+  '@effect/sql-sqlite-node': 4.2.1
+  '@effect/sql-sqlite-do': 4.2.1
+  '@alchemy.run/cloudflare': 2.0.0-beta.88
+  '@alchemy.run/aws': 2.0.0-beta.88
   'xstate': 6.0.0-beta.13
-  '@effect/platform-browser': 4.1.7
+  '@effect/platform-browser': 4.2.1
   'vite': 8.4.4
   yumcss: 0.2.3
   oxc-parser: 0.148.0
@@ -42,12 +42,12 @@ catalog:
   '@lydell/node-pty': 1.2.0-beta.19
   'wrangler': 4.176.0
   '@cloudflare/workers-types': 5.20261217.1
-  '@effect/platform-node': 4.1.7
-  '@effect/vitest': 4.1.7
+  '@effect/platform-node': 4.2.1
+  '@effect/vitest': 4.2.1
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
-  alchemy: 2.0.0-beta.87
-  effect: 4.1.7
+  alchemy: 2.0.0-beta.88
+  effect: 4.2.1
   oxfmt: 0.83.0
   oxlint: 1.98.0
   tsrs: 7.1.0
@@ -65,5 +65,5 @@ minimumReleaseAgeExclude:
   - yumcss@0.2.3
 
 patchedDependencies:
-  '@effect/sql-sqlite-node@4.1.7': patches/@effect__sql-sqlite-node@4.1.7.patch
+  '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
   '@effect/ui': patches/@effect__ui@0.0.0.patch

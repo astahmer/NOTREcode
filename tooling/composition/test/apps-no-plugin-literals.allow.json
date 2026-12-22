@@ -16,7 +16,7 @@
     "apps/cli/src/shared-server/detach.ts": 5,
     "apps/cli/src/shared-server/projects.ts": 3,
     "apps/cli/src/shared-server/server-plugin.ts": 4,
-    "apps/tui/src/app/commands.ts": 3,
+    "apps/tui/src/app/commands.ts": 1,
     "apps/tui/src/app/update.ts": 15,
     "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,

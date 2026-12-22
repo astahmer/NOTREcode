@@ -31,7 +31,7 @@ const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const files = (yield* fs.glob('**/*', { root, exclude: ['**/node_modules', '**/dist', 'poc/*/.venv'] })).filter(file => sourceFile.test(file))
+  const files = (yield* fs.glob(['**/*', '!**/node_modules', '!**/dist', '!poc/*/.venv'], { root })).filter(file => sourceFile.test(file))
 
   assert.isAbove(files.length, 100, 'the scan reached the workspace sources')
   const read = (file: string) => fs.readFileString(path.join(root, file))
