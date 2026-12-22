@@ -518,10 +518,23 @@ Storage is one table, `skillbench_matches`: the columns a list filters by and th
 it). The leaderboard is Elo (start 1000, K 32) over every stored pair, oldest first: the judge's winner, else the higher
 score, so a match played without a judge still ranks. Dry matches stay off the board unless `includeDry`.
 
+### Contests (owner, 2026-12-22)
+
+The owner asked to bench several skills that do the same job at the same time.
+
+| Item | Status | Why |
+| --- | --- | --- |
+| `Plan.more` adds one to four players to `a` and `b`, on the same `skillbench.run` | DECIDED | One runner and one store (golden rule 15): a second operation would repeat the plan, the estimate and the refusals. |
+| Each player runs once; every two players are then judged in both orders | DECIDED | Runs cost most and grow with the players; only the judging grows with the duels (3, 6, 10, 15). |
+| Each duel is stored as an ordinary match that carries the same ranking | DECIDED | The match card, the list and the Elo board read a contest without a special case. |
+| Rank by share of points over all duels, then by mean score; name a winner only when it beat every other player beyond chance | DECIDED | A leader with one undecided duel is a leader, not a winner, and the summary names the open duel. |
+| At most eight seats (players times agents) | DECIDED | The limit `evals.run` puts on the configurations of one run. |
+| The runs of a contest take turns | DECIDED | See [deferred](../31-deferred.md#agent-roles-and-evals): parallel turns on one subscription account can race its token refresh. |
+
 ### Open
 
 1. Installed mode reaches the native agent loop only: a CLI agent (`claude-code`, `codex`) reads its own skills folder,
    not notrecode's, so `evals.estimate` refuses an installed skill with an `agent` rather than scoring it. Placing the
    folder where each CLI reads its skills would lift that.
-2. No real (paid) match has run yet: the first one should be a real skill against `none` on Flash with a cheap judge,
-   to check the pairwise judge's position bias and the cost guess against the bill.
+2. One real match has run (2026-12-21, `replicate-best` against `none`, three pairs, inline). No real match has used
+   trigger cases, and no real contest of three or more skills has run.

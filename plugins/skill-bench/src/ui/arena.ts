@@ -63,6 +63,10 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   ToggledForm: {},
   RoutesRead: { routes: EvalRoutes, kept: Schema.NullOr(Lineup) },
   TypedSide: { side: Schema.Literals(['a', 'b']), value: Schema.String },
+  /** A contest: a further skill on the same tasks. */
+  AddedSkill: {},
+  TypedMore: { index: Schema.Int, value: Schema.String },
+  RemovedSkill: { index: Schema.Int },
   /** The composer's model picker on a row kept a pick (`picker.applied`). */
   Picked: { role: Role, index: Schema.Int, pick: PickerPick },
   /** Anything else a row's picker asks of the page (a Settings section), passed on. */
@@ -479,6 +483,8 @@ const styles = {
     gap: 2,
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
   }),
+  // A further side: its field, then the button that takes it out.
+  moreSide: css.class({ display: 'flex', alignItems: 'flex-end', gap: 0.5, minWidth: 0, '& > label': { flex: '1', minWidth: 0 } }),
   formGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   formHead: css.class({
     display: 'flex',
@@ -651,6 +657,40 @@ const styles = {
   // The tug of war: A pulls from the start, B from the end, the judged pairs deciding where the rope sits.
   rope: css.class({ position: 'relative', display: 'flex', height: '14px', borderRadius: 'full', overflow: 'hidden', backgroundColor: 'bg-muted' }),
   ropeSide: css.class({ height: '100%', transition: 'width 600ms cubic-bezier(0.23, 1, 0.32, 1)' }),
+  // A contest's rows, on the live board and in its ranking: crest, name and number on a line, the lane or bar beneath.
+  contestRows: css.class({ display: 'flex', flexDirection: 'column', gap: 1.75, margin: 0, padding: 0, listStyle: 'none' }),
+  contestRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: '30px minmax(0, 1fr) auto',
+    gridTemplateAreas: '"crest who score" "crest bar bar"',
+    alignItems: 'center',
+    columnGap: 1.5,
+    rowGap: 0.75,
+  }),
+  contestWho: css.class({ gridArea: 'who', display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  contestFacts: css.class({ fontSize: 'xs', color: 'fg-muted', lineHeight: 'normal' }),
+  contestScore: css.class({ gridArea: 'score', fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
+  contestBar: css.class({ gridArea: 'bar', minWidth: 0 }),
+  contestTrack: css.class({ display: 'block', height: '6px', borderRadius: 'full', overflow: 'hidden', backgroundColor: 'bg-muted' }),
+  duels: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 15rem), 1fr))', gap: 0.5 }),
+  duel: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    minHeight: '44px',
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-current="true"]': { backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-accent)' } },
+  }),
   liveBell: css.class({
     margin: 0,
     textAlign: 'center',
@@ -733,7 +773,6 @@ const ArenaModel = Schema.Struct({
   loaded: Schema.Boolean,
   error: Schema.String,
   form: MatchForm,
-  /** Which agent and which judge the one picker of each role edits, when there are several. */
   /** The agent the leaderboard is cut to, or empty for every agent pooled. */
   boardAgent: Schema.String,
   /** Where turns can run, read when the form first opens. */
@@ -879,21 +918,18 @@ const shortName = (model: ArenaModel, match: MatchValue, side: SideValue) => {
   return label !== '' ? label : side.player.slice(side.player.lastIndexOf('@'))
 }
 
-/** The judge's win rate still crosses 50 %: the score lead is real, but the judge has not settled it yet. */
-const judgeOpen = (match: MatchValue) => match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5
-
 /** The two tests behind the verdict, each settled or not: the score difference, then the blind judge. */
 const checksOf = (match: MatchValue) => [
   match.verdict === 'unclear' ? { id: 'score', settled: false, text: 'Score: within chance' } : { id: 'score', settled: true, text: 'Score: significant' },
   match.winRate === null
     ? { id: 'judge', settled: true, text: 'Judge: not run' }
-    : judgeOpen(match)
+    : Stats.judgeOpen(match)
       ? { id: 'judge', settled: false, text: 'Judge: not settled yet (crosses 50 %)' }
       : { id: 'judge', settled: true, text: 'Judge: agrees' },
 ]
 
 /** Both checks hold: the only state that earns the winner the belt. */
-const beltOf = (match: MatchValue) => (match.verdict !== 'unclear' && !judgeOpen(match) && !match.dry ? match.verdict : null)
+const beltOf = (match: MatchValue) => (match.verdict !== 'unclear' && !Stats.judgeOpen(match) && !match.dry ? match.verdict : null)
 
 /**
  * About how many more rounds would settle an open result if the effect seen so far holds: an interval narrows as one over
@@ -936,7 +972,7 @@ const rematchOf = (match: MatchValue) => {
   const wanted = Math.ceil((match.pairs.length + more) / tasks)
   const repeats = Math.min(maxRepeats, Math.max(1, wanted))
 
-  return { repeats, pairs: tasks * repeats, short: wanted > maxRepeats }
+  return { repeats, pairs: tasks * repeats * (match.contest?.duels.length ?? 1), short: wanted > maxRepeats }
 }
 
 /** The form set to play a stored match again: the same sides, routes and judge, and the repeats `rematchOf` asks for. */
@@ -966,6 +1002,10 @@ const rematchForm = (form: ArenaModel['form'], match: MatchValue, repeats: numbe
     open: true,
     a: match.a.source ?? '',
     b: match.b.player === 'none' ? 'none' : (match.b.source ?? ''),
+    // A duel of a contest replays the contest: the open duel's sides first, then everyone else.
+    more: (match.contest?.ranking ?? [])
+      .filter(each => each.player !== match.a.player && each.player !== match.b.player)
+      .map(each => (each.player === 'none' ? 'none' : (each.source ?? ''))),
     repeats,
     agents,
     judged: match.judgeModel !== null,
@@ -1581,70 +1621,96 @@ const followLive = Stream.unwrap(KernelClient.use(client => Effect.succeed(clien
 
 type LiveValue = typeof LiveMatch.Type
 
-/** A side's name on the board: the skill, or no skill. */
-const liveName = (player: string) => (player === 'none' ? 'no skill' : baseOf(player))
+/** The sides' letters, in plan order. */
+const letters = ['A', 'B', 'C', 'D', 'E', 'F'] as const
+const letterOf = (index: number) => letters[index] ?? String(index + 1)
+/** A colour per player of the live board: the two sides' own, then four more of the theme's identity slots. */
+const playerColours = [team.a, team.b, ...[3, 2, 4, 6].map(slot => `var(--notre-color-agent-${slot})`)]
+const colourOf = (index: number) => playerColours[index] ?? team.a
 
-/** One side's lane: a slot per run it plays, each graded run in its colour with its score, the one in play pulsing. */
-const liveLane = ArenaDef.fragment((h, _model: ArenaModel, input: { readonly live: LiveValue; readonly id: 'a' | 'b' }) => {
-  const { live, id } = input
-  const done = live.runs.done.filter(run => run.side === id)
-  const running = live.runs.running?.side === id ? live.runs.running : null
-  const slots = Math.max(Math.ceil(live.runs.total / 2), done.length + (running === null ? 0 : 1))
+/** A player's name among the others: the skill, or no skill; its version or hash too when another player is the same skill. */
+const nameAmong = (model: ArenaModel, player: string, players: ReadonlyArray<string>) => {
+  if (player === 'none') return 'no skill'
+  if (players.filter(other => baseOf(other) === baseOf(player)).length < 2) return baseOf(player)
+  const label = labelOf(model, player)
+  return label === baseOf(player) ? player : label
+}
+const liveName = (model: ArenaModel, live: LiveValue, index: number) => nameAmong(model, live.players[index] ?? '', live.players)
+
+/** A player's judged points so far: a pair won is one, a tie half. */
+const livePoints = (live: LiveValue, index: number) =>
+  live.pairs.done.reduce((total, pair) => {
+    const as = pair.a === index ? 'a' : pair.b === index ? 'b' : null
+    return as === null ? total : total + (pair.winner === as ? 1 : pair.winner === 'tie' ? 0.5 : 0)
+  }, 0)
+
+/** A player's graded runs and their mean score, and whether that mean leads every other player's. */
+const liveScoreOf = (live: LiveValue, index: number) => {
+  const mean = (player: number) => {
+    const runs = live.runs.done.filter(run => run.player === player)
+    return runs.length === 0 ? null : runs.reduce((total, run) => total + run.score, 0) / runs.length
+  }
+  const own = mean(index)
+  const done = live.runs.done.filter(run => run.player === index)
+  return { mean: own, ahead: own !== null && live.players.every((_, other) => other === index || own > (mean(other) ?? -1)), done }
+}
+
+/** One player's lane: a slot per run it plays, each graded run in its colour with its score, the one in play pulsing. */
+const liveTiles = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly index: number }) => {
+  const { live, index } = input
+  const colour = colourOf(index)
+  const { done } = liveScoreOf(live, index)
+  const running = live.runs.running?.player === index ? live.runs.running : null
+  const slots = Math.max(Math.ceil(live.runs.total / live.players.length), done.length + (running === null ? 0 : 1))
   const waiting = slots - done.length - (running === null ? 0 : 1)
-  return [
-    h.span.class(styles.liveLane).style({ color: team[id] }).children(id.toUpperCase()),
-    h.div
-      .attr('data-arena-live-lane', id.toUpperCase())
-      .attr('aria-label', `${liveName(live[id])}: ${done.length} of ${slots} runs graded, ${done.filter(run => run.pass).length} passed`)
-      .class(styles.liveTiles)
-      .children(
-        ...done.map(run =>
-          h.span
-            .key(`${run.agent}:${run.task}#${run.attempt}`)
-            .attr('data-live-run', run.pass ? 'pass' : 'fail')
-            .attr(
-              'data-tip',
-              `${run.task} #${run.attempt}${run.agent === '' ? '' : ` on ${run.agent}`}: ${run.pass ? 'passed' : 'failed'}, score ${run.score.toFixed(2)}`,
-            )
-            .class(styles.liveTileDone)
-            .style(
-              run.pass
-                ? { backgroundColor: team[id], color: onTeam }
-                : { backgroundColor: tint(team[id], 14), color: 'var(--notre-color-fg-muted)', textDecoration: 'line-through' },
-            )
-            .children(run.score.toFixed(1)),
-        ),
-        running === null
-          ? []
-          : h.span
-              .key('running')
-              .attr('data-live-run', 'running')
-              .attr('data-tip', `${running.task} #${running.attempt}${running.agent === '' ? '' : ` on ${running.agent}`}: playing now`)
-              .class(styles.liveTileOn)
-              .style({ borderColor: team[id], backgroundColor: tint(team[id], 18) }),
-        ...Array.from({ length: Math.max(0, waiting) }, (_, index) => h.span.key(`wait-${index}`).attr('data-live-run', 'wait').class(styles.liveTileWait)),
+  return h.div
+    .attr('data-arena-live-lane', letterOf(index))
+    .attr('role', 'img')
+    .attr('aria-label', `${liveName(model, live, index)}: ${done.length} of ${slots} runs graded, ${done.filter(run => run.pass).length} passed`)
+    .class(styles.liveTiles)
+    .children(
+      ...done.map(run =>
+        h.span
+          .key(`${run.agent}:${run.task}#${run.attempt}`)
+          .attr('data-live-run', run.pass ? 'pass' : 'fail')
+          .attr(
+            'data-tip',
+            `${run.task} #${run.attempt}${run.agent === '' ? '' : ` on ${run.agent}`}: ${run.pass ? 'passed' : 'failed'}, score ${run.score.toFixed(2)}`,
+          )
+          .class(styles.liveTileDone)
+          .style(
+            run.pass
+              ? { backgroundColor: colour, color: onTeam }
+              : { backgroundColor: tint(colour, 14), color: 'var(--notre-color-fg-muted)', textDecoration: 'line-through' },
+          )
+          .children(run.score.toFixed(1)),
       ),
-  ]
+      running === null
+        ? []
+        : h.span
+            .key('running')
+            .attr('data-live-run', 'running')
+            .attr('data-tip', `${running.task} #${running.attempt}${running.agent === '' ? '' : ` on ${running.agent}`}: playing now`)
+            .class(styles.liveTileOn)
+            .style({ borderColor: colour, backgroundColor: tint(colour, 18) }),
+      ...Array.from({ length: Math.max(0, waiting) }, (_, at_) => h.span.key(`wait-${at_}`).attr('data-live-run', 'wait').class(styles.liveTileWait)),
+    )
 })
 
-/** A side's plate on the board: crest, name, runs passed so far and the mean grade of those graded, as the score. */
-const livePlate = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly id: 'a' | 'b' }) => {
-  const { live, id } = input
-  const done = live.runs.done.filter(run => run.side === id)
-  const mean = done.length === 0 ? null : done.reduce((total, run) => total + run.score, 0) / done.length
-  const other = live.runs.done.filter(run => run.side !== id)
-  const otherMean = other.length === 0 ? null : other.reduce((total, run) => total + run.score, 0) / other.length
-  const ahead = mean !== null && (otherMean === null || mean > otherMean)
+/** A side's plate on a board of two: crest, name, runs passed so far and the mean grade of those graded, as the score. */
+const livePlate = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly index: 0 | 1 }) => {
+  const { live, index } = input
+  const { mean, ahead, done } = liveScoreOf(live, index)
   return h.div
-    .attr('data-arena-live-side', id.toUpperCase())
-    .class(id === 'a' ? styles.plateA : styles.plateB)
+    .attr('data-arena-live-side', letterOf(index))
+    .class(index === 0 ? styles.plateA : styles.plateB)
     .children(
-      h.span.class(id === 'a' ? styles.stripA : styles.stripB).style({ backgroundColor: team[id] }),
-      hexagon(h, model, { text: crestOf(model, live[id]), colour: team[id] }),
+      h.span.class(index === 0 ? styles.stripA : styles.stripB).style({ backgroundColor: colourOf(index) }),
+      hexagon(h, model, { text: crestOf(model, live.players[index] ?? ''), colour: colourOf(index) }),
       h.span
         .class(styles.plateWho)
         .children(
-          h.span.class(styles.plateName).children(liveName(live[id])),
+          h.span.class(styles.plateName).children(liveName(model, live, index)),
           h.span.class(styles.plateFacts).children(`${done.filter(run => run.pass).length}/${done.length} passed`),
         ),
       h.span
@@ -1652,6 +1718,37 @@ const livePlate = ArenaDef.fragment((h, model: ArenaModel, input: { readonly liv
         .attr('data-tip', 'Score so far, 0 to 1: the mean grade of its graded runs')
         .style({ fontSize: 'clamp(28px, 6vw, 40px)', color: ahead ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)' })
         .children(mean === null ? '–' : mean.toFixed(2)),
+    )
+})
+
+/** One player of a contest on the board: crest, name and score on a line, its lane of runs under the name. */
+const liveRow = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly index: number }) => {
+  const { live, index } = input
+  const { mean, ahead, done } = liveScoreOf(live, index)
+  const judged = live.pairs.done.length > 0
+  return h.li
+    .key(live.players[index] ?? String(index))
+    .attr('data-arena-live-side', letterOf(index))
+    .class(styles.contestRow)
+    .children(
+      h.span.class(styles.crest).children(hexagon(h, model, { text: crestOf(model, live.players[index] ?? ''), colour: colourOf(index), small: true })),
+      h.span.class(styles.contestWho).children(
+        h.span
+          .class(styles.plateName)
+          .attr('data-tip', live.players[index])
+          .children(liveName(model, live, index)),
+        h.span
+          .class(styles.plateFacts)
+          .children(
+            `${done.filter(run => run.pass).length}/${done.length} passed${judged ? ` · ${TextKit.plural({ count: livePoints(live, index), one: 'point' })}` : ''}`,
+          ),
+      ),
+      h.span
+        .class(styles.contestScore)
+        .attr('data-tip', 'Score so far, 0 to 1: the mean grade of its graded runs')
+        .style({ color: ahead ? 'var(--notre-color-fg)' : 'var(--notre-color-fg-muted)' })
+        .children(mean === null ? '–' : mean.toFixed(2)),
+      h.div.class(styles.contestBar).children(liveTiles(h, model, { live, index })),
     )
 })
 
@@ -1672,23 +1769,26 @@ const liveStatusOf = (live: LiveValue) => {
 }
 
 /** The bell once the match is over: who won, no clear winner, or that it stopped; nothing while it plays. */
-const liveBellOf = (live: LiveValue): { readonly text: string; readonly ink: string } | null => {
+const liveBellOf = (model: ArenaModel, live: LiveValue): { readonly text: string; readonly ink: string } | null => {
   if (live.phase === 'failed') return { text: 'Match stopped', ink: 'var(--notre-color-danger-ink)' }
   if (live.phase !== 'done') return null
-  if (live.verdict === 'a' || live.verdict === 'b') return { text: `${liveName(live[live.verdict])} wins`, ink: team[live.verdict] }
+  if (live.winner !== null) return { text: `${liveName(model, live, live.winner)} wins`, ink: colourOf(live.winner) }
   return { text: 'No clear winner', ink: 'var(--notre-color-fg)' }
 }
 
 /**
  * The live board: the match in play drawn as it happens. Each side's runs fill their lane as they are graded, the one in
- * play pulsing; then the judge's picks pull a rope between the sides; then the bell, with the result.
+ * play pulsing; then the judge's picks pull a rope between the sides; then the bell, with the result. Two sides face each
+ * other; the three to six of a contest stack, a row each.
  */
 const liveBoard = ArenaDef.fragment((h, model: ArenaModel, live: LiveValue) => {
   const status = liveStatusOf(live)
-  const points = (id: 'a' | 'b') => live.pairs.done.reduce((total, pair) => total + (pair.winner === id ? 1 : pair.winner === 'tie' ? 0.5 : 0), 0)
   const judged = live.pairs.done.filter(pair => pair.winner !== null).length
-  const aShare = judged === 0 ? 0.5 : points('a') / judged
-  const bell = liveBellOf(live)
+  // Every judged pair gives out one point, so the shares of all players fill the rope.
+  const shares = live.players.map((_, index) => (judged === 0 ? 1 / live.players.length : livePoints(live, index) / judged))
+  const tally = live.players.map((_, index) => `${letterOf(index)} ${livePoints(live, index)}`)
+  const contest = live.players.length > 2
+  const bell = liveBellOf(model, live)
   return h.article
     .attr('data-arena-live', live.phase)
     .attr('aria-live', 'polite')
@@ -1718,20 +1818,37 @@ const liveBoard = ArenaDef.fragment((h, model: ArenaModel, live: LiveValue) => {
       bell === null
         ? []
         : h.p
-            .attr('data-arena-live-bell', live.verdict ?? live.phase)
+            .attr('data-arena-live-bell', live.winner === null ? live.phase : letterOf(live.winner))
             .class(styles.liveBell)
             .style({ color: bell.ink, fontSize: 'clamp(26px, 6vw, 36px)' })
             .children(bell.text),
-      h.div
-        .class(styles.versus)
-        .children(
-          livePlate(h, model, { live, id: 'a' }),
-          h.span.class(styles.vs).attr('aria-hidden', 'true').children(h.span.class(styles.vsText).children('VS')),
-          livePlate(h, model, { live, id: 'b' }),
-        ),
+      ...(contest
+        ? []
+        : [
+            h.div
+              .class(styles.versus)
+              .children(
+                livePlate(h, model, { live, index: 0 }),
+                h.span.class(styles.vs).attr('aria-hidden', 'true').children(h.span.class(styles.vsText).children('VS')),
+                livePlate(h, model, { live, index: 1 }),
+              ),
+          ]),
       h.div.children(
         h.div.class(styles.stageLabel).children(h.span.children('Runs'), h.span.children(`${live.runs.done.length} / ${live.runs.total} graded`)),
-        h.div.class(styles.liveLanes).children(...liveLane(h, model, { live, id: 'a' }), ...liveLane(h, model, { live, id: 'b' })),
+        contest
+          ? h.ol
+              .attr('aria-label', 'Players')
+              .class(styles.contestRows)
+              .children(...live.players.map((_, index) => liveRow(h, model, { live, index })))
+          : h.div.class(styles.liveLanes).children(
+              ...live.players.flatMap((_, index) => [
+                h.span
+                  .class(styles.liveLane)
+                  .style({ color: colourOf(index) })
+                  .children(letterOf(index)),
+                liveTiles(h, model, { live, index }),
+              ]),
+            ),
       ),
       live.pairs.total === 0
         ? []
@@ -1742,16 +1859,20 @@ const liveBoard = ArenaDef.fragment((h, model: ArenaModel, live: LiveValue) => {
                 h.span.children('Judge'),
                 h.span
                   .attr('data-arena-live-tally', '')
-                  .children(`A ${points('a')} · B ${points('b')} · ${live.pairs.done.length} / ${live.pairs.total} pairs`),
+                  .children([...(contest ? [] : tally), `${live.pairs.done.length} / ${live.pairs.total} pairs`].join(' · ')),
               ),
             h.div
-              .attr('data-arena-rope', aShare.toFixed(2))
+              .attr('data-arena-rope', (shares[0] ?? 0).toFixed(2))
               .attr('role', 'img')
-              .attr('aria-label', `Judge: A ${points('a')}, B ${points('b')} of ${live.pairs.done.length} pairs`)
+              .attr('aria-label', `Judge: ${tally.join(', ')} of ${live.pairs.done.length} pairs`)
               .class(styles.rope)
               .children(
-                h.span.class(styles.ropeSide).style({ width: `${(aShare * 100).toFixed(1)}%`, backgroundColor: judged === 0 ? 'transparent' : team.a }),
-                h.span.class(styles.ropeSide).style({ width: `${((1 - aShare) * 100).toFixed(1)}%`, backgroundColor: judged === 0 ? 'transparent' : team.b }),
+                ...shares.map((share, index) =>
+                  h.span
+                    .key(letterOf(index))
+                    .class(styles.ropeSide)
+                    .style({ width: `${(share * 100).toFixed(1)}%`, backgroundColor: judged === 0 ? 'transparent' : colourOf(index) }),
+                ),
               ),
           ),
       live.phase === 'done' || live.phase === 'failed'
@@ -1767,6 +1888,120 @@ const liveBoard = ArenaDef.fragment((h, model: ArenaModel, live: LiveValue) => {
                 .children('Dismiss'),
             )
         : [],
+    )
+})
+
+/** The contest's outcome in one line, and why it reads so. */
+const contestResult = (dry: boolean, contest: NonNullable<MatchValue['contest']>, name: (player: string) => string) => {
+  const [top] = contest.ranking
+  if (dry) return { headline: 'No contest', why: 'Nothing was played, so it decides nothing' }
+  if (contest.winner !== null) return { headline: `${name(contest.winner)} wins`, why: 'It beat every other skill beyond chance' }
+  if (top === undefined) return { headline: 'Nothing was played', why: '' }
+  const level = contest.ranking.filter(each => each.points === top.points && each.score === top.score)
+  if (level.length > 1)
+    return { headline: 'No clear winner', why: `${level.map(each => name(each.player)).join(', ')} are level on ${percent(top.points)} of the points` }
+  return {
+    headline: 'No clear winner',
+    why: `${name(top.player)} leads with ${percent(top.points)} of the points, but has not beaten every other skill beyond chance`,
+  }
+}
+
+/**
+ * A contest's ranking over the duel that is open below it: every player by its share of the points, then each duel to
+ * open. The open duel's two players wear its colours, so the ranking and the card under it read as one.
+ */
+const contestCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
+  const contest = match.contest
+  if (contest === undefined) return []
+  const players = contest.ranking.map(each => each.player)
+  const name = (player: string) => nameAmong(model, player, players)
+  const colour = (player: string) => (player === match.a.player ? team.a : player === match.b.player ? team.b : 'var(--notre-color-fg-subtle)')
+  const { headline, why } = contestResult(match.dry, contest, name)
+  return h.article
+    .attr('data-arena-contest', contest.id)
+    .attr('aria-label', 'Contest ranking')
+    .class(styles.stage)
+    .children(
+      h.div
+        .class(styles.stageBar)
+        .children(
+          h.span
+            .class(styles.eyebrow)
+            .children(
+              `${match.dry ? 'Practice contest' : 'Contest'} · ${players.length} players · ${TextKit.plural({ count: contest.duels.length, one: 'duel' })}`,
+            ),
+        ),
+      h.div.class(styles.result).children(
+        h.p
+          .attr('data-arena-contest-winner', contest.winner ?? '')
+          .class(styles.resultWord)
+          .style({ color: 'var(--notre-color-fg)', fontSize: 'clamp(26px, 6vw, 36px)' })
+          .children(headline),
+        h.p.class(styles.resultSub).children(why),
+      ),
+      h.ol
+        .attr('aria-label', 'Ranking')
+        .class(styles.contestRows)
+        .children(
+          ...contest.ranking.map((each, index) =>
+            h.li
+              .key(each.player)
+              .attr('data-arena-contest-rank', String(index + 1))
+              .class(styles.contestRow)
+              .children(
+                h.span.class(styles.crest).children(hexagon(h, model, { text: crestOf(model, each.player), colour: colour(each.player), small: true })),
+                h.span.class(styles.contestWho).children(
+                  h.span
+                    .class(styles.plateName)
+                    .attr('data-tip', each.source ?? each.player)
+                    .children(`${index + 1}. ${name(each.player)}`),
+                  h.span
+                    .class(styles.contestFacts)
+                    .children(
+                      `Score ${each.score.toFixed(2)} · ${each.passed}/${each.runs} passed · duels ${each.won} won, ${each.lost} lost, ${each.open} open`,
+                    ),
+                ),
+                h.span
+                  .class(styles.contestScore)
+                  .attr('data-tip', 'Its share of the points over every pair of its duels: a pair won is one, a tie half')
+                  .children(percent(each.points)),
+                h.span
+                  .class(`${styles.contestBar} ${styles.contestTrack}`)
+                  .attr('aria-hidden', 'true')
+                  .children(
+                    h.span
+                      .class(styles.ropeSide)
+                      .style({ display: 'block', width: `${(each.points * 100).toFixed(1)}%`, backgroundColor: colour(each.player) }),
+                  ),
+              ),
+          ),
+        ),
+      h.div.children(
+        h.div.class(styles.stageLabel).children(h.span.children('Duels'), h.span.children('Open one to see its rounds')),
+        h.div.class(styles.duels).children(
+          ...contest.duels.map(duel =>
+            h.button
+              .key(duel.id)
+              .attr('type', 'button')
+              .attr('data-arena-duel', duel.id)
+              .attr('aria-current', duel.id === match.id ? 'true' : 'false')
+              .class(styles.duel)
+              .on('click', () => ArenaMessage.ClickedMatch({ id: duel.id }))
+              .children(
+                h.span.class(styles.plateName).children(`${name(duel.a)} vs ${name(duel.b)}`),
+                h.span
+                  .class(styles.plateFacts)
+                  .children(
+                    match.dry
+                      ? 'Dry run'
+                      : duel.verdict === 'unclear'
+                        ? `Too close · ${Math.abs(duel.scoreDelta).toFixed(2)} apart`
+                        : `${name(duel[duel.verdict])} ahead by ${Math.abs(duel.scoreDelta).toFixed(2)}`,
+                  ),
+              ),
+          ),
+        ),
+      ),
     )
 })
 
@@ -1944,6 +2179,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
   const routes = model.routes
   const most = role === 'agent' ? NewMatch.maxAgents : NewMatch.maxJudges
   const several = list.length > 1
+  const sides = model.form.more.length > 0 ? 'every side' : 'both sides'
   const noun = role === 'agent' ? 'agent' : 'judge'
   const vias = new Set(list.map(each => each.via))
   // A row's picker starts on its route, so a row remounts (by key) whenever its route changes from outside.
@@ -2007,8 +2243,8 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
           .children(
             role === 'agent'
               ? several
-                ? 'Agents: each plays both sides'
-                : 'Agent: plays both sides'
+                ? `Agents: each plays ${sides}`
+                : `Agent: plays ${sides}`
               : several
                 ? 'Judges: the majority picks'
                 : 'Judge: compares each pair blind',
@@ -2018,7 +2254,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
           : h.button
               .attr('type', 'button')
               .attr('data-arena-add', role)
-              .attr('data-tip', role === 'agent' ? 'Each agent plays every task on both sides' : 'Judges vote; the majority picks each pair')
+              .attr('data-tip', role === 'agent' ? `Each agent plays every task on ${sides}` : 'Judges vote; the majority picks each pair')
               .class(buttonClasses.ghostSm)
               .on('click', ArenaMessage.AddedRoute({ role }))
               .children(role === 'agent' ? '+ Add agent' : '+ Add judge'),
@@ -2040,7 +2276,11 @@ const quoteText = (estimate: typeof MatchEstimate.Type) => {
     ...(estimate.pairwiseMicros > 0 ? [`judging ${dollars(estimate.pairwiseMicros)}`] : []),
     ...(estimate.totalMicros > 0 ? [`up to ${dollars(estimate.totalMicros)} in all`] : ['no dollars, subscription quota only']),
   ]
-  return [`${TextKit.plural({ count: estimate.runs, one: 'run' })} on ${TextKit.plural({ count: estimate.tasks.length, one: 'task' })}`, ...priced].join(' · ')
+  return [
+    `${TextKit.plural({ count: estimate.runs, one: 'run' })} on ${TextKit.plural({ count: estimate.tasks.length, one: 'task' })}`,
+    ...(estimate.duels > 1 ? [`${estimate.duels} duels`] : []),
+    ...priced,
+  ].join(' · ')
 }
 
 /** Where each role runs, repeated beside the accept box so it can be checked without scrolling back up. */
@@ -2055,9 +2295,9 @@ const routesText = (form: ArenaModel['form']) => {
 /** What the estimate asks the person to accept: dollars on the API, quota on a subscription, never one silently for the other. */
 const acceptText = (model: ArenaModel, estimate: typeof MatchEstimate.Type) => {
   const { agents, judges } = model.form
-  // Each agent plays its share of the runs; every judge is asked about every pair of every agent, in both orders.
+  // Each agent plays its share of the runs; every judge is asked about every pair of every agent and duel, in both orders.
   const runsEach = Math.round(estimate.runs / Math.max(1, agents.length))
-  const judgeCalls = model.form.judged ? estimate.runs : 0
+  const judgeCalls = model.form.judged ? estimate.comparisons : 0
   // Grouped by account, so one account paying for several seats is named once. An agent run is many model turns, so
   // count runs and calls, never turns.
   const accounts = new Map<string, { runs: number; calls: number }>()
@@ -2085,7 +2325,7 @@ const acceptText = (model: ArenaModel, estimate: typeof MatchEstimate.Type) => {
   return [estimate.totalMicros > 0 ? `up to ${dollars(estimate.totalMicros)}` : '', quotaText].filter(part => part !== '').join(', plus ')
 }
 
-/** On the API, the most the agent can spend per task before any estimate: both sides, every repeat, each held at the cap. */
+/** On the API, the most the agent can spend per task before any estimate: every side, every repeat, each held at the cap. */
 const worstCase = (form: ArenaModel['form']) => {
   const cap = Math.round(Number.parseFloat(form.capDollars) * 1_000_000)
   const onApi = form.agents.filter(agent => agent.via === 'api').length
@@ -2093,8 +2333,9 @@ const worstCase = (form: ArenaModel['form']) => {
   const apiJudges = form.judged ? form.judges.filter(judge => judge.via === 'api').length : 0
   const judge =
     apiJudges === 0 ? '' : `, plus up to ${dollars(NewMatch.judgeBudgetMicros * apiJudges)} for ${apiJudges === 1 ? 'the judge' : `${apiJudges} judges`}`
+  const sides = 2 + form.more.length
   const agents = onApi === 1 ? '' : ` × ${onApi} API agents`
-  return `At most ${dollars(cap * 2 * form.repeats * onApi)} a task (2 sides × ${TextKit.plural({ count: form.repeats, one: 'repeat' })}${agents} × ${dollars(cap)})${judge}. Estimate counts the tasks.`
+  return `At most ${dollars(cap * sides * form.repeats * onApi)} a task (${sides} sides × ${TextKit.plural({ count: form.repeats, one: 'repeat' })}${agents} × ${dollars(cap)})${judge}. Estimate counts the tasks.`
 }
 
 /** Whether no judge stands outside the agents' model families: a council with one outsider already checks the rest. */
@@ -2133,6 +2374,52 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
                 .on('input', ({ value }) => ArenaMessage.TypedSide({ side, value })),
             ),
         ),
+        ...form.more.map((text, index) => {
+          const letter = letterOf(index + 2)
+          return h.div
+            .key(`more-${index}`)
+            .class(styles.moreSide)
+            .children(
+              h.label.class(panelClasses.field).children(
+                h.span.class(styles.label).children(`Side ${letter}`),
+                h.input
+                  .attr('type', 'text')
+                  .attr('data-arena-side-input', letter)
+                  .attr('placeholder', 'a skill, a /path, or none')
+                  .attr('autocomplete', 'off')
+                  .attr('spellcheck', 'false')
+                  .class(panelClasses.input)
+                  .value(text)
+                  .on('input', ({ value }) => ArenaMessage.TypedMore({ index, value })),
+              ),
+              h.button
+                .attr('type', 'button')
+                .attr('data-arena-remove-skill', letter)
+                .attr('aria-label', `Remove side ${letter}`)
+                .attr('data-tip', `Remove side ${letter}`)
+                .class(buttonClasses.iconSm)
+                .on('click', ArenaMessage.RemovedSkill({ index }))
+                .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+            )
+        }),
+      ),
+      h.div.class(styles.formHead).children(
+        h.p
+          .attr('data-arena-contest-note', '')
+          .class(styles.formNote)
+          .children(
+            form.more.length === 0
+              ? 'More skills for the same job? Add them: all play the same tasks, then are ranked.'
+              : `${form.more.length + 2} sides play the same tasks, taking turns; then all ${((form.more.length + 2) * (form.more.length + 1)) / 2} duels between them are ${form.judged ? 'judged' : 'scored'} and ranked.`,
+          ),
+        form.more.length + 2 >= NewMatch.maxPlayers
+          ? []
+          : h.button
+              .attr('type', 'button')
+              .attr('data-arena-add-skill', '')
+              .class(buttonClasses.ghostSm)
+              .on('click', ArenaMessage.AddedSkill())
+              .children('+ Add skill'),
       ),
       routePicker(h, model, 'agent'),
       // The judge's own section: whether there is one, where it runs, and the family warning, under one divider.
@@ -2435,6 +2722,7 @@ const matchList = ArenaDef.fragment((h, model: ArenaModel) =>
                         row.verdict === 'unclear'
                           ? 'Too close to call'
                           : `${rowName(model, row, row.verdict)} ${row.judgeOpen ? 'leads' : 'wins'} by ${Math.abs(row.scoreDelta).toFixed(2)}`,
+                        row.contest === undefined ? '' : ` · contest of ${row.contest.players}`,
                       ),
                   ),
                 h.span
@@ -2495,6 +2783,10 @@ export const ArenaNoDeps = ArenaDef.make({
     },
     RoutesRead: ($, { routes, kept }) => $.evolve({ routes, form: NewMatch.withRoutes($.model.form, routes, kept) }),
     TypedSide: ($, { side, value }) => $.evolve(edited({ ...$.model.form, [side]: value })),
+    AddedSkill: $ =>
+      $.model.form.more.length + 2 >= NewMatch.maxPlayers ? $.evolve({}) : $.evolve(edited({ ...$.model.form, more: [...$.model.form.more, ''] })),
+    TypedMore: ($, { index, value }) => $.evolve(edited({ ...$.model.form, more: $.model.form.more.map((text, at_) => (at_ === index ? value : text)) })),
+    RemovedSkill: ($, { index }) => $.evolve(edited({ ...$.model.form, more: $.model.form.more.filter((_, at_) => at_ !== index) })),
     Picked: ($, { role, index, pick }) => {
       const routes = $.model.routes
       if (routes === null) return $.evolve({})
@@ -2605,6 +2897,7 @@ export const ArenaNoDeps = ArenaDef.make({
             : h.div
                 .class(styles.section)
                 .children(
+                  contestCard(h, model, model.match),
                   versusCard(h, model, model.match),
                   model.standings.length === 0 && model.boardAgent === '' ? [] : leaderboard(h, model),
                   matchList(h, model),

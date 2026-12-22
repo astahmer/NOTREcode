@@ -159,12 +159,103 @@ const routes = {
 }
 const estimate = {
   ok: true as const,
-  output: { tasks: ['notes-minor', 'notes-breaking', 'notes-security'], runs: 18, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] },
+  output: {
+    tasks: ['notes-minor', 'notes-breaking', 'notes-security'],
+    runs: 18,
+    duels: 1,
+    comparisons: 18,
+    evalMicros: 0,
+    pairwiseMicros: 0,
+    totalMicros: 0,
+    refusals: [],
+  },
 }
 
 const populated = [
   { operation: 'skillbench.matches', reply: matches },
   { operation: 'skillbench.match', reply: match },
+  { operation: 'skillbench.leaderboard', reply: leaderboard },
+  { operation: 'evals.routes', reply: routes },
+  { operation: 'skillbench.estimate', reply: estimate },
+]
+
+/** Three skills for one job on the same tasks: the ranking, and its top duel open under it. */
+const changelog = side('changelog@c41d77e2', 'changelog', 0.58, 5, 36_400, 7, 280_300, 352_000, 'changelog')
+const contest = {
+  id: 'mxl9a7-2b8d',
+  ranking: [
+    {
+      player: latest.a.player,
+      source: '/home/me/skills/release-notes',
+      points: 0.96,
+      score: 0.81,
+      runs: 9,
+      passed: 8,
+      costMicros: 41_200,
+      millis: 418_000,
+      won: 2,
+      lost: 0,
+      open: 0,
+    },
+    {
+      player: latest.b.player,
+      source: 'release-notes',
+      points: 0.29,
+      score: 0.64,
+      runs: 9,
+      passed: 5,
+      costMicros: 38_900,
+      millis: 377_000,
+      won: 0,
+      lost: 1,
+      open: 1,
+    },
+    {
+      player: changelog.player,
+      source: 'changelog',
+      points: 0.25,
+      score: 0.58,
+      runs: 9,
+      passed: 5,
+      costMicros: 36_400,
+      millis: 352_000,
+      won: 0,
+      lost: 1,
+      open: 1,
+    },
+  ],
+  duels: [
+    { id: 'match-mxl9a7-2b8d-ab', a: latest.a.player, b: latest.b.player, verdict: 'a', scoreDelta: 0.17 },
+    { id: 'match-mxl9a7-2b8d-ac', a: latest.a.player, b: changelog.player, verdict: 'a', scoreDelta: 0.23 },
+    { id: 'match-mxl9a7-2b8d-bc', a: latest.b.player, b: changelog.player, verdict: 'unclear', scoreDelta: 0.06 },
+  ],
+  winner: latest.a.player,
+  summary: `${latest.a.player} beats all 2 others beyond chance.`,
+}
+const topDuel = {
+  ...latest,
+  id: 'match-mxl9a7-2b8d-ab',
+  evalId: 'mxl9a7-2b8d',
+  pairs: latest.pairs.map(each => ({ ...each, firstOrder: 'a', secondOrder: 'a', winner: 'a', reason: 'Names the breaking change first.' })),
+  winRate: 1,
+  winRateLow: 0.61,
+  winRateHigh: 1,
+  summary: 'release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].',
+  contest,
+}
+const contestRows = contest.duels.map(duel => ({
+  ...row(latest),
+  id: duel.id,
+  a: duel.a,
+  b: duel.b,
+  verdict: duel.verdict,
+  scoreDelta: duel.scoreDelta,
+  judgeOpen: duel.verdict === 'unclear',
+  contest: { id: contest.id, players: 3 },
+}))
+const contested = [
+  { operation: 'skillbench.matches', reply: { ok: true as const, output: [...contestRows, row(lift)] } },
+  { operation: 'skillbench.match', reply: { ok: true as const, output: topDuel } },
   { operation: 'skillbench.leaderboard', reply: leaderboard },
   { operation: 'evals.routes', reply: routes },
   { operation: 'skillbench.estimate', reply: estimate },
@@ -201,5 +292,7 @@ export default defineScenes({
     },
     { id: 'skill-bench-populated', label: 'Two versions of a skill, judged blind', state: 'populated', viewport: 'desktop', fixtures: populated },
     { id: 'skill-bench-phone', label: 'The match on a phone', state: 'phone', viewport: 'phone', fixtures: populated },
+    { id: 'skill-bench-contest', label: 'Three skills for one job, ranked', state: 'populated', viewport: 'desktop', fixtures: contested },
+    { id: 'skill-bench-contest-phone', label: 'The contest on a phone', state: 'phone', viewport: 'phone', fixtures: contested },
   ],
 })

@@ -36,6 +36,8 @@ describe('the Skill arena from its scenes', () => {
         'skill-bench-error error desktop',
         'skill-bench-populated populated desktop',
         'skill-bench-phone phone phone',
+        'skill-bench-contest populated desktop',
+        'skill-bench-contest-phone phone phone',
       ],
     )
   })
@@ -46,6 +48,15 @@ describe('the Skill arena from its scenes', () => {
       yield* play.expect(Locator.attr('data-arena-verdict')).toHaveCount(1)
       yield* play.expect(Locator.attr('data-arena-leaderboard')).toHaveCount(1)
       yield* play.expect(Locator.attr('data-arena-empty')).toBeAbsent()
+    }),
+  )
+
+  it.effect('contest: the ranking opens over its top duel', () =>
+    Effect.gen(function* () {
+      const play = yield* arenaOn('skill-bench-contest')
+      yield* play.expect(Locator.attr('data-arena-contest-rank')).toHaveCount(3)
+      yield* play.expect(Locator.attr('data-arena-duel')).toHaveCount(3)
+      yield* play.expect(Locator.attr('data-arena-verdict')).toHaveCount(1)
     }),
   )
 

@@ -42,6 +42,15 @@ describe('NewMatch.plan', () => {
     })
   })
 
+  it('plays a contest of further skills, and refuses an empty, a repeated or one skill too many', () => {
+    const plan = NewMatch.plan({ ...filled, more: ['/skills/notes-v2', 'changelog'] })
+    expect(plan).toMatchObject({ b: 'none', more: [{ dir: '/skills/notes-v2' }, { skill: 'changelog' }] })
+    expect(NewMatch.plan({ ...filled, more: ['changelog', ' '] })).toMatch(/Name side D/)
+    expect(NewMatch.plan({ ...filled, more: ['none'] })).toMatch(/Two sides are the same/)
+    const agents = ['one', 'two', 'three'].map(account => ({ via: 'subscription' as const, account, model: '' }))
+    expect(NewMatch.plan({ ...filled, more: ['changelog'], agents })).toMatch(/3 skills on 3 agents is 9 seats/)
+  })
+
   it('says what is missing instead of a plan', () => {
     expect(NewMatch.plan({ ...filled, a: ' ' })).toMatch(/side A/)
     expect(NewMatch.plan({ ...filled, a: 'none' })).toMatch(/side A/)

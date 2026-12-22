@@ -38,9 +38,9 @@ const storageFailure = (cause: { readonly message: string }) =>
     hint: 'Check that the SQLite database is writable and not locked by another process, then retry.',
   })
 
-/** The matches table: one row per match, newest read first. */
+/** The matches table: one row per match, newest read first. A contest's duels share a time: the last one written is its newest. */
 export const makeStore = (sql: SqlClient.SqlClient) => {
-  const record = (match: Match) =>
+  const insert = (match: Match) =>
     encodeMatch(match).pipe(
       Effect.flatMap(
         json =>
@@ -48,14 +48,17 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
               VALUES (${match.id}, ${match.at}, ${match.a.player}, ${match.b.player}, ${match.a.skill}, ${match.b.skill}, ${match.dry ? 1 : 0}, ${match.verdict}, ${json})`,
       ),
       Effect.asVoid,
-      Effect.mapError(storageFailure),
     )
+
+  /** All of them or none, in this order: a contest never reads back with a duel missing. */
+  const record = (matches: ReadonlyArray<Match>) =>
+    sql.withTransaction(Effect.forEach(matches, insert, { discard: true })).pipe(Effect.mapError(storageFailure))
 
   const list = (input: { readonly skill: string | null; readonly limit: number; readonly includeDry: boolean }) =>
     sql`SELECT match FROM skillbench_matches
         WHERE ${input.skill === null ? sql`1 = 1` : sql`(a_skill = ${input.skill} OR b_skill = ${input.skill})`}
           AND ${input.includeDry ? sql`1 = 1` : sql`dry = 0`}
-        ORDER BY at DESC, id DESC
+        ORDER BY at DESC, rowid DESC
         LIMIT ${input.limit}`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => rows.map(row => row.match)),
@@ -64,7 +67,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
   const one = (id: string | null) =>
     (id === null
-      ? sql`SELECT match FROM skillbench_matches ORDER BY at DESC, id DESC LIMIT 1`
+      ? sql`SELECT match FROM skillbench_matches ORDER BY at DESC, rowid DESC LIMIT 1`
       : sql`SELECT match FROM skillbench_matches WHERE id = ${id}`
     ).pipe(
       Effect.flatMap(decodeRows),

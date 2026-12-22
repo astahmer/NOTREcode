@@ -1,7 +1,7 @@
 # @notrecode/skill-bench
 
 Says whether a skill (a `SKILL.md` folder) is any good, and plays two skills against each other: a new skill against no
-skill, two versions of one skill, or two rival skills for the same job. Every run is an ordinary `evals.run` run
+skill, two versions of one skill, or up to six rival skills for the same job. Every run is an ordinary `evals.run` run
 (isolated, budgeted, recorded); the bench adds a static lint, trigger accuracy, a blind pairwise judge played in both
 orders, the statistics that say whether a difference is real, and an Elo leaderboard
 ([plan](../../plans/work/agent-profiles-and-evals.md) §14).
@@ -19,7 +19,7 @@ orders, the statistics that say whether a difference is real, and an Elo leaderb
 | `skillbench.match`       | query    | One match whole (default: the newest).                                                                                                      |
 | `skillbench.leaderboard` | query    | Elo per player (`name@hash8`, or `none`) over every stored pair.                                                                            |
 
-The Skill arena panel shows the latest match as a versus card (each side's score, passes, cost, tokens, time, how often
+The Skill arena panel shows a contest's ranking and its duels, and the latest match as a versus card (each side's score, passes, cost, tokens, time, how often
 the skill loaded, trigger recall and specificity), the verdict, the score-difference and win-rate intervals as gauges,
 each task's pair, the leaderboard and every match.
 
@@ -35,6 +35,8 @@ notre skill-bench estimate --a '{"dir":"/abs/path/release-notes"}' --b '"none"' 
 #   --judge.model gpt-6.3-astra --judge.account codex-main --judge.budget-micros 1
 notre skill-bench run … --accept-total-micros <the estimate's total>
 notre skill-bench leaderboard
+# several skills for the same job, on the same tasks, ranked
+notre skill-bench estimate --a '{"skill":"release-notes"}' --b '{"skill":"changelog"}' --more '["none"]' …
 ```
 
 1. **Sides**: `a` is a skill, installed (`{"skill":"name"}`) or a folder (`{"dir":"/abs/path"}`); `b` is another one
@@ -46,6 +48,11 @@ notre skill-bench leaderboard
 4. **Mode**: `installed` (default) puts the skill in the run's own home, so the agent must find it by its description;
    `inline` puts its instructions in the prompt, which measures the guidance alone. A CLI agent (`agent`) reads its own
    skills folder, so `installed` is refused for it.
+
+5. **Contest**: `more` adds one to four players (three to six in all). Each plays every task once, every two of them are
+   judged against each other, and each duel is stored as its own match with the ranking of the whole contest. A winner
+   is named only when it beat every other player beyond chance; otherwise the summary names the duel still open. The
+   runs take turns, so a contest lasts about as long as its runs added up. In the panel, press **Add skill**.
 
 ## Is the difference real
 

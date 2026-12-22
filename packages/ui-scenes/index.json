@@ -26378,6 +26378,8 @@
               "output": {
                 "tasks": ["notes-minor", "notes-breaking", "notes-security"],
                 "runs": 18,
+                "duels": 1,
+                "comparisons": 18,
                 "evalMicros": 0,
                 "pairwiseMicros": 0,
                 "totalMicros": 0,
@@ -26680,6 +26682,838 @@
               "output": {
                 "tasks": ["notes-minor", "notes-breaking", "notes-security"],
                 "runs": 18,
+                "duels": 1,
+                "comparisons": 18,
+                "evalMicros": 0,
+                "pairwiseMicros": 0,
+                "totalMicros": 0,
+                "refusals": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "skill-bench-contest",
+        "label": "Three skills for one job, ranked",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "skillbench.matches",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "match-mxl9a7-2b8d-ab",
+                  "at": 1766100000000,
+                  "a": "release-notes@3be07c1a",
+                  "b": "release-notes@9f12aa40",
+                  "verdict": "a",
+                  "scoreDelta": 0.17,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxl9a7-2b8d-ac",
+                  "at": 1766100000000,
+                  "a": "release-notes@3be07c1a",
+                  "b": "changelog@c41d77e2",
+                  "verdict": "a",
+                  "scoreDelta": 0.23,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxl9a7-2b8d-bc",
+                  "at": 1766100000000,
+                  "a": "release-notes@9f12aa40",
+                  "b": "changelog@c41d77e2",
+                  "verdict": "unclear",
+                  "scoreDelta": 0.06,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": true,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxjz80-a1c4",
+                  "at": 1766090000000,
+                  "a": "release-notes@9f12aa40",
+                  "b": "none",
+                  "verdict": "a",
+                  "scoreDelta": 0.28,
+                  "scoreDeltaLow": 0.12,
+                  "scoreDeltaHigh": 0.41,
+                  "winRate": null,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "skillbench.match",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "match-mxl9a7-2b8d-ab",
+                "at": 1766100000000,
+                "evalId": "mxl9a7-2b8d",
+                "dry": false,
+                "mode": "installed",
+                "model": "opencode-go/deepseek-v4.1-flash",
+                "judgeModel": "opencode-go/glm-5.1",
+                "a": {
+                  "player": "release-notes@3be07c1a",
+                  "skill": "release-notes",
+                  "hash": "3be07c1a00000000000000000000000000000000000000000000000000000000",
+                  "source": "/home/me/skills/release-notes",
+                  "runs": 9,
+                  "passed": 8,
+                  "score": 0.81,
+                  "costMicros": 41200,
+                  "inputTokens": 312000,
+                  "outputTokens": 22286,
+                  "millis": 418000,
+                  "loaded": 8
+                },
+                "b": {
+                  "player": "release-notes@9f12aa40",
+                  "skill": "release-notes",
+                  "hash": "9f12aa4000000000000000000000000000000000000000000000000000000000",
+                  "source": "release-notes",
+                  "runs": 9,
+                  "passed": 5,
+                  "score": 0.64,
+                  "costMicros": 38900,
+                  "inputTokens": 291500,
+                  "outputTokens": 20821,
+                  "millis": 377000,
+                  "loaded": 6
+                },
+                "triggers": {
+                  "a": {
+                    "recall": 1,
+                    "specificity": 1,
+                    "cases": 4
+                  },
+                  "b": {
+                    "recall": 0.67,
+                    "specificity": 1,
+                    "cases": 4
+                  }
+                },
+                "pairs": [
+                  {
+                    "task": "notes-minor",
+                    "attempt": 1,
+                    "aScore": 0.9,
+                    "bScore": 0.7,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-minor",
+                    "attempt": 2,
+                    "aScore": 0.85,
+                    "bScore": 0.7,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-minor",
+                    "attempt": 3,
+                    "aScore": 0.8,
+                    "bScore": 0.75,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 1,
+                    "aScore": 0.75,
+                    "bScore": 0.45,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 2,
+                    "aScore": 0.7,
+                    "bScore": 0.5,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 3,
+                    "aScore": 0.6,
+                    "bScore": 0.65,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  }
+                ],
+                "scoreDelta": 0.17,
+                "scoreDeltaLow": 0.06,
+                "scoreDeltaHigh": 0.27,
+                "winRate": 1,
+                "winRateLow": 0.61,
+                "winRateHigh": 1,
+                "judgeCostMicros": 9800,
+                "verdict": "a",
+                "summary": "release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].",
+                "contest": {
+                  "id": "mxl9a7-2b8d",
+                  "ranking": [
+                    {
+                      "player": "release-notes@3be07c1a",
+                      "source": "/home/me/skills/release-notes",
+                      "points": 0.96,
+                      "score": 0.81,
+                      "runs": 9,
+                      "passed": 8,
+                      "costMicros": 41200,
+                      "millis": 418000,
+                      "won": 2,
+                      "lost": 0,
+                      "open": 0
+                    },
+                    {
+                      "player": "release-notes@9f12aa40",
+                      "source": "release-notes",
+                      "points": 0.29,
+                      "score": 0.64,
+                      "runs": 9,
+                      "passed": 5,
+                      "costMicros": 38900,
+                      "millis": 377000,
+                      "won": 0,
+                      "lost": 1,
+                      "open": 1
+                    },
+                    {
+                      "player": "changelog@c41d77e2",
+                      "source": "changelog",
+                      "points": 0.25,
+                      "score": 0.58,
+                      "runs": 9,
+                      "passed": 5,
+                      "costMicros": 36400,
+                      "millis": 352000,
+                      "won": 0,
+                      "lost": 1,
+                      "open": 1
+                    }
+                  ],
+                  "duels": [
+                    {
+                      "id": "match-mxl9a7-2b8d-ab",
+                      "a": "release-notes@3be07c1a",
+                      "b": "release-notes@9f12aa40",
+                      "verdict": "a",
+                      "scoreDelta": 0.17
+                    },
+                    {
+                      "id": "match-mxl9a7-2b8d-ac",
+                      "a": "release-notes@3be07c1a",
+                      "b": "changelog@c41d77e2",
+                      "verdict": "a",
+                      "scoreDelta": 0.23
+                    },
+                    {
+                      "id": "match-mxl9a7-2b8d-bc",
+                      "a": "release-notes@9f12aa40",
+                      "b": "changelog@c41d77e2",
+                      "verdict": "unclear",
+                      "scoreDelta": 0.06
+                    }
+                  ],
+                  "winner": "release-notes@3be07c1a",
+                  "summary": "release-notes@3be07c1a beats all 2 others beyond chance."
+                }
+              }
+            }
+          },
+          {
+            "operation": "skillbench.leaderboard",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "player": "release-notes@3be07c1a",
+                  "skill": "release-notes",
+                  "version": 2,
+                  "rating": 1063,
+                  "wins": 4,
+                  "losses": 1,
+                  "ties": 1,
+                  "matches": 1,
+                  "recent": [
+                    {
+                      "match": "match-mxk2d1-9q3f",
+                      "change": 63,
+                      "result": "open"
+                    }
+                  ]
+                },
+                {
+                  "player": "release-notes@9f12aa40",
+                  "skill": "release-notes",
+                  "version": 1,
+                  "rating": 1014,
+                  "wins": 7,
+                  "losses": 4,
+                  "ties": 1,
+                  "matches": 2,
+                  "recent": [
+                    {
+                      "match": "match-mxk2d1-9q3f",
+                      "change": -63,
+                      "result": "open"
+                    },
+                    {
+                      "match": "match-mxjz80-a1c4",
+                      "change": 77,
+                      "result": "win"
+                    }
+                  ]
+                },
+                {
+                  "player": "none",
+                  "skill": null,
+                  "rating": 923,
+                  "wins": 0,
+                  "losses": 6,
+                  "ties": 0,
+                  "matches": 1,
+                  "recent": [
+                    {
+                      "match": "match-mxjz80-a1c4",
+                      "change": -77,
+                      "result": "loss"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "evals.routes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "accounts": [
+                  {
+                    "id": "claude-main",
+                    "kind": "claude",
+                    "agent": "claude-code",
+                    "judges": true,
+                    "models": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]
+                  },
+                  {
+                    "id": "go-plan",
+                    "kind": "opencode",
+                    "agent": "opencode",
+                    "judges": false,
+                    "models": ["opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5.1"]
+                  }
+                ],
+                "models": [
+                  {
+                    "id": "openrouter/deepseek-v4.1-flash",
+                    "provider": "openrouter",
+                    "available": true,
+                    "price": {
+                      "inputPerMillion": 270000,
+                      "outputPerMillion": 1100000
+                    }
+                  },
+                  {
+                    "id": "openrouter/glm-5.1",
+                    "provider": "openrouter",
+                    "available": true,
+                    "price": {
+                      "inputPerMillion": 600000,
+                      "outputPerMillion": 2200000
+                    }
+                  },
+                  {
+                    "id": "openai/gpt-6.3",
+                    "provider": "openai",
+                    "available": false,
+                    "price": {
+                      "inputPerMillion": 1250000,
+                      "outputPerMillion": 10000000
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "skillbench.estimate",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": ["notes-minor", "notes-breaking", "notes-security"],
+                "runs": 18,
+                "duels": 1,
+                "comparisons": 18,
+                "evalMicros": 0,
+                "pairwiseMicros": 0,
+                "totalMicros": 0,
+                "refusals": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "skill-bench-contest-phone",
+        "label": "The contest on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "skillbench.matches",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "match-mxl9a7-2b8d-ab",
+                  "at": 1766100000000,
+                  "a": "release-notes@3be07c1a",
+                  "b": "release-notes@9f12aa40",
+                  "verdict": "a",
+                  "scoreDelta": 0.17,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxl9a7-2b8d-ac",
+                  "at": 1766100000000,
+                  "a": "release-notes@3be07c1a",
+                  "b": "changelog@c41d77e2",
+                  "verdict": "a",
+                  "scoreDelta": 0.23,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxl9a7-2b8d-bc",
+                  "at": 1766100000000,
+                  "a": "release-notes@9f12aa40",
+                  "b": "changelog@c41d77e2",
+                  "verdict": "unclear",
+                  "scoreDelta": 0.06,
+                  "scoreDeltaLow": 0.06,
+                  "scoreDeltaHigh": 0.27,
+                  "winRate": 0.75,
+                  "judgeOpen": true,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"],
+                  "contest": {
+                    "id": "mxl9a7-2b8d",
+                    "players": 3
+                  }
+                },
+                {
+                  "id": "match-mxjz80-a1c4",
+                  "at": 1766090000000,
+                  "a": "release-notes@9f12aa40",
+                  "b": "none",
+                  "verdict": "a",
+                  "scoreDelta": 0.28,
+                  "scoreDeltaLow": 0.12,
+                  "scoreDeltaHigh": 0.41,
+                  "winRate": null,
+                  "judgeOpen": false,
+                  "runs": 18,
+                  "dry": false,
+                  "agents": ["opencode-go/deepseek-v4.1-flash"]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "skillbench.match",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "match-mxl9a7-2b8d-ab",
+                "at": 1766100000000,
+                "evalId": "mxl9a7-2b8d",
+                "dry": false,
+                "mode": "installed",
+                "model": "opencode-go/deepseek-v4.1-flash",
+                "judgeModel": "opencode-go/glm-5.1",
+                "a": {
+                  "player": "release-notes@3be07c1a",
+                  "skill": "release-notes",
+                  "hash": "3be07c1a00000000000000000000000000000000000000000000000000000000",
+                  "source": "/home/me/skills/release-notes",
+                  "runs": 9,
+                  "passed": 8,
+                  "score": 0.81,
+                  "costMicros": 41200,
+                  "inputTokens": 312000,
+                  "outputTokens": 22286,
+                  "millis": 418000,
+                  "loaded": 8
+                },
+                "b": {
+                  "player": "release-notes@9f12aa40",
+                  "skill": "release-notes",
+                  "hash": "9f12aa4000000000000000000000000000000000000000000000000000000000",
+                  "source": "release-notes",
+                  "runs": 9,
+                  "passed": 5,
+                  "score": 0.64,
+                  "costMicros": 38900,
+                  "inputTokens": 291500,
+                  "outputTokens": 20821,
+                  "millis": 377000,
+                  "loaded": 6
+                },
+                "triggers": {
+                  "a": {
+                    "recall": 1,
+                    "specificity": 1,
+                    "cases": 4
+                  },
+                  "b": {
+                    "recall": 0.67,
+                    "specificity": 1,
+                    "cases": 4
+                  }
+                },
+                "pairs": [
+                  {
+                    "task": "notes-minor",
+                    "attempt": 1,
+                    "aScore": 0.9,
+                    "bScore": 0.7,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-minor",
+                    "attempt": 2,
+                    "aScore": 0.85,
+                    "bScore": 0.7,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-minor",
+                    "attempt": 3,
+                    "aScore": 0.8,
+                    "bScore": 0.75,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 1,
+                    "aScore": 0.75,
+                    "bScore": 0.45,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 2,
+                    "aScore": 0.7,
+                    "bScore": 0.5,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  },
+                  {
+                    "task": "notes-breaking",
+                    "attempt": 3,
+                    "aScore": 0.6,
+                    "bScore": 0.65,
+                    "firstOrder": "a",
+                    "secondOrder": "a",
+                    "winner": "a",
+                    "reason": "Names the breaking change first."
+                  }
+                ],
+                "scoreDelta": 0.17,
+                "scoreDeltaLow": 0.06,
+                "scoreDeltaHigh": 0.27,
+                "winRate": 1,
+                "winRateLow": 0.61,
+                "winRateHigh": 1,
+                "judgeCostMicros": 9800,
+                "verdict": "a",
+                "summary": "release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].",
+                "contest": {
+                  "id": "mxl9a7-2b8d",
+                  "ranking": [
+                    {
+                      "player": "release-notes@3be07c1a",
+                      "source": "/home/me/skills/release-notes",
+                      "points": 0.96,
+                      "score": 0.81,
+                      "runs": 9,
+                      "passed": 8,
+                      "costMicros": 41200,
+                      "millis": 418000,
+                      "won": 2,
+                      "lost": 0,
+                      "open": 0
+                    },
+                    {
+                      "player": "release-notes@9f12aa40",
+                      "source": "release-notes",
+                      "points": 0.29,
+                      "score": 0.64,
+                      "runs": 9,
+                      "passed": 5,
+                      "costMicros": 38900,
+                      "millis": 377000,
+                      "won": 0,
+                      "lost": 1,
+                      "open": 1
+                    },
+                    {
+                      "player": "changelog@c41d77e2",
+                      "source": "changelog",
+                      "points": 0.25,
+                      "score": 0.58,
+                      "runs": 9,
+                      "passed": 5,
+                      "costMicros": 36400,
+                      "millis": 352000,
+                      "won": 0,
+                      "lost": 1,
+                      "open": 1
+                    }
+                  ],
+                  "duels": [
+                    {
+                      "id": "match-mxl9a7-2b8d-ab",
+                      "a": "release-notes@3be07c1a",
+                      "b": "release-notes@9f12aa40",
+                      "verdict": "a",
+                      "scoreDelta": 0.17
+                    },
+                    {
+                      "id": "match-mxl9a7-2b8d-ac",
+                      "a": "release-notes@3be07c1a",
+                      "b": "changelog@c41d77e2",
+                      "verdict": "a",
+                      "scoreDelta": 0.23
+                    },
+                    {
+                      "id": "match-mxl9a7-2b8d-bc",
+                      "a": "release-notes@9f12aa40",
+                      "b": "changelog@c41d77e2",
+                      "verdict": "unclear",
+                      "scoreDelta": 0.06
+                    }
+                  ],
+                  "winner": "release-notes@3be07c1a",
+                  "summary": "release-notes@3be07c1a beats all 2 others beyond chance."
+                }
+              }
+            }
+          },
+          {
+            "operation": "skillbench.leaderboard",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "player": "release-notes@3be07c1a",
+                  "skill": "release-notes",
+                  "version": 2,
+                  "rating": 1063,
+                  "wins": 4,
+                  "losses": 1,
+                  "ties": 1,
+                  "matches": 1,
+                  "recent": [
+                    {
+                      "match": "match-mxk2d1-9q3f",
+                      "change": 63,
+                      "result": "open"
+                    }
+                  ]
+                },
+                {
+                  "player": "release-notes@9f12aa40",
+                  "skill": "release-notes",
+                  "version": 1,
+                  "rating": 1014,
+                  "wins": 7,
+                  "losses": 4,
+                  "ties": 1,
+                  "matches": 2,
+                  "recent": [
+                    {
+                      "match": "match-mxk2d1-9q3f",
+                      "change": -63,
+                      "result": "open"
+                    },
+                    {
+                      "match": "match-mxjz80-a1c4",
+                      "change": 77,
+                      "result": "win"
+                    }
+                  ]
+                },
+                {
+                  "player": "none",
+                  "skill": null,
+                  "rating": 923,
+                  "wins": 0,
+                  "losses": 6,
+                  "ties": 0,
+                  "matches": 1,
+                  "recent": [
+                    {
+                      "match": "match-mxjz80-a1c4",
+                      "change": -77,
+                      "result": "loss"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "operation": "evals.routes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "accounts": [
+                  {
+                    "id": "claude-main",
+                    "kind": "claude",
+                    "agent": "claude-code",
+                    "judges": true,
+                    "models": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]
+                  },
+                  {
+                    "id": "go-plan",
+                    "kind": "opencode",
+                    "agent": "opencode",
+                    "judges": false,
+                    "models": ["opencode-go/deepseek-v4.1-flash", "opencode-go/glm-5.1"]
+                  }
+                ],
+                "models": [
+                  {
+                    "id": "openrouter/deepseek-v4.1-flash",
+                    "provider": "openrouter",
+                    "available": true,
+                    "price": {
+                      "inputPerMillion": 270000,
+                      "outputPerMillion": 1100000
+                    }
+                  },
+                  {
+                    "id": "openrouter/glm-5.1",
+                    "provider": "openrouter",
+                    "available": true,
+                    "price": {
+                      "inputPerMillion": 600000,
+                      "outputPerMillion": 2200000
+                    }
+                  },
+                  {
+                    "id": "openai/gpt-6.3",
+                    "provider": "openai",
+                    "available": false,
+                    "price": {
+                      "inputPerMillion": 1250000,
+                      "outputPerMillion": 10000000
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "skillbench.estimate",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tasks": ["notes-minor", "notes-breaking", "notes-security"],
+                "runs": 18,
+                "duels": 1,
+                "comparisons": 18,
                 "evalMicros": 0,
                 "pairwiseMicros": 0,
                 "totalMicros": 0,

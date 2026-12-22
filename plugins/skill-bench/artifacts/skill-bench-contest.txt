@@ -1,0 +1,25 @@
+$ notre skill-bench estimate --a {"dir":"<scratch>/skills/release-notes"} --b {"dir":"<scratch>/skills/changelog"} --more ["none"] --tasks notes-write --repeats 1 --dry --budget-micros 1
+tasks notes-write
+3 runs	3 duels	eval 0 µ$	pairwise 0 µ$	total 0 µ$
+
+$ notre skill-bench run --a {"dir":"<scratch>/skills/release-notes"} --b {"dir":"<scratch>/skills/changelog"} --more ["none"] --tasks notes-write --repeats 1 --dry --budget-micros 1 --accept-total-micros 0
+match-mxywikte-1518-ab	release-notes@a3dd84ba vs changelog@536eb9fe	installed · dry
+contest mxywikte-1518: No player beats every other one beyond chance: release-notes@a3dd84ba, changelog@536eb9fe, none are level on 50 % of the points.
+release-notes@a3dd84ba	0.50 of the points	score 1.00	1/1 passed	duels 0 won, 0 lost, 2 open
+changelog@536eb9fe	0.50 of the points	score 1.00	1/1 passed	duels 0 won, 0 lost, 2 open
+none	0.50 of the points	score 1.00	1/1 passed	duels 0 won, 0 lost, 2 open
+duel match-mxywikte-1518-ab	release-notes@a3dd84ba vs changelog@536eb9fe	delta 0.00	unclear
+duel match-mxywikte-1518-ac	release-notes@a3dd84ba vs none	delta 0.00	unclear
+duel match-mxywikte-1518-bc	changelog@536eb9fe vs none	delta 0.00	unclear
+verdict unclear: No side wins beyond chance: score +0.00 [-1.00, +1.00] over 1 pair. Play more tasks or repeats: under three pairs nothing is decided.
+A release-notes@a3dd84ba	score 1.00	1/1 passed	loaded 0/1	0 µ$	3571 in	2 out	9479 ms
+B changelog@536eb9fe	score 1.00	1/1 passed	loaded 0/1	0 µ$	3571 in	2 out	8146 ms
+score delta 0.00 [-1.00, 1.00]	win rate —	judge 0 µ$
+triggers A recall — specificity — · B recall — specificity —
+default model · notes-write#0	A 1.00	B 1.00	not judged	not judged
+
+$ notre skill-bench matches
+match-mxywikte-1518-ab	just now	release-notes@a3dd84ba vs changelog@536eb9fe	unclear	delta 0.00	win —	2 runs · dry · contest of 3
+match-mxywikte-1518-bc	just now	changelog@536eb9fe vs none	unclear	delta 0.00	win —	2 runs · dry · contest of 3
+match-mxywikte-1518-ac	just now	release-notes@a3dd84ba vs none	unclear	delta 0.00	win —	2 runs · dry · contest of 3
+

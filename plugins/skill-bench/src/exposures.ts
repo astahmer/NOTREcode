@@ -13,6 +13,12 @@ import {
 
 const matchLines = [
   '{id}\t{a.player} vs {b.player}\t{mode}{dry|yes: · dry}',
+  '[[contest {contest.id}: {contest.summary}]]',
+  {
+    each: 'contest.ranking',
+    lines: ['{player}\t{points|fixed:2} of the points\tscore {score|fixed:2}\t{passed}/{runs} passed\tduels {won} won, {lost} lost, {open} open'],
+  },
+  { each: 'contest.duels', lines: ['duel {id}\t{a} vs {b}\tdelta {scoreDelta|fixed:2}\t{verdict|map:a=first wins,b=second wins,unclear=unclear}'] },
   'verdict {verdict|map:a=A wins,b=B wins,unclear=unclear}: {summary}',
   'A {a.player}\tscore {a.score|fixed:2}\t{a.passed}/{a.runs} passed\tloaded {a.loaded}/{a.runs}\t{a.costMicros} µ$\t{a.inputTokens} in\t{a.outputTokens} out\t{a.millis} ms',
   'B {b.player}\tscore {b.score|fixed:2}\t{b.passed}/{b.runs} passed\tloaded {b.loaded}/{b.runs}\t{b.costMicros} µ$\t{b.inputTokens} in\t{b.outputTokens} out\t{b.millis} ms',
@@ -69,7 +75,7 @@ export const exposures = whenLoaded(
           _tag: 'Text',
           lines: [
             'tasks {tasks|join}',
-            '{runs} runs\teval {evalMicros} µ$\tpairwise {pairwiseMicros} µ$\ttotal {totalMicros} µ$',
+            '{runs} runs\t{duels} {duels|map:1=duel,*=duels}\teval {evalMicros} µ$\tpairwise {pairwiseMicros} µ$\ttotal {totalMicros} µ$',
             { each: 'refusals', lines: ['refused: {.}'] },
           ],
         },
@@ -85,7 +91,7 @@ export const exposures = whenLoaded(
             {
               each: '',
               lines: [
-                '{id}\t{at|ago}\t{a} vs {b}\t{verdict}\tdelta {scoreDelta|fixed:2}\twin {winRate|fixed:2}{winRate|missing:—}\t{runs} runs{dry|yes: · dry}',
+                '{id}\t{at|ago}\t{a} vs {b}\t{verdict}\tdelta {scoreDelta|fixed:2}\twin {winRate|fixed:2}{winRate|missing:—}\t{runs} runs{dry|yes: · dry}[[ · contest of {contest.players}]]',
               ],
               empty: 'no match yet: notre skill-bench estimate, then notre skill-bench run',
             },

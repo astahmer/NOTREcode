@@ -14,6 +14,7 @@ import { modelsList } from '@notrecode/models/contracts'
 import { skillsGet } from '@notrecode/skills/contracts'
 import { Clock, Effect, Fiber, type FileSystem, Option, type Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { ContestRanking } from './contest.ts'
 import {
   type LiveMatch,
   type Match,
@@ -52,6 +53,21 @@ const ignored = ['.git/', '.jj/', 'node_modules/']
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 const playerId = (player: Player) => (player.kind === 'none' ? 'none' : `${player.name}@${player.hash.slice(0, 8)}`)
+
+/** A player's key in a match: A and B, then the rest of a contest. */
+const entrantKeys = ['a', 'b', 'c', 'd', 'e', 'f'] as const
+type EntrantKey = (typeof entrantKeys)[number]
+
+/** One who plays: its key, its place in the plan, what it was asked as and what that resolved to. */
+interface Entrant {
+  readonly key: EntrantKey
+  readonly index: number
+  readonly from: Side
+  readonly player: Player
+}
+
+/** The most configurations one eval takes: every player on every agent. */
+const maxConfigs = 8
 
 type Judge = NonNullable<Plan['judge']>
 
@@ -118,7 +134,7 @@ interface BenchServices {
 }
 
 /**
- * Skill matches on top of evals: two sides play the same tasks through `evals.run` (each run isolated, budgeted and
+ * Skill matches on top of evals: two sides (or the three to six of a contest) play the same tasks through `evals.run` (each run isolated, budgeted and
  * kept), a judge compares each pair of runs blind in both orders, and the match stores what it found. No second runner:
  * everything a run does is an eval's run.
  */
@@ -226,27 +242,37 @@ export const makeBench = (services: BenchServices) => {
   const prepare = (input: Plan) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const a = yield* resolveSide(input.a)
-      const b = yield* resolveSide(input.b ?? 'none')
-      if (a.kind === 'none' && b.kind === 'none')
+      const sides = [input.a, input.b ?? 'none', ...(input.more ?? [])]
+      const entrants: ReadonlyArray<Entrant> = yield* Effect.forEach(
+        entrantKeys.flatMap((key, index) => (sides[index] === undefined ? [] : [{ key, index, from: sides[index] }])),
+        entrant => Effect.map(resolveSide(entrant.from), player => ({ ...entrant, player })),
+      )
+      const skills = entrants.flatMap(({ player }) => (player.kind === 'skill' ? [player] : []))
+      const [first] = skills
+      if (first === undefined)
         return yield* new SkillBenchRefused({
           message: 'neither side has a skill',
           hint: 'Give `a` a skill: `{ "skill": "<name>" }` or `{ "dir": "/abs/path" }`.',
         })
-      if (a.kind === 'skill' && b.kind === 'skill' && a.hash === b.hash)
+      const same = skills.find((skill, index) => skills.findIndex(other => other.hash === skill.hash) !== index)
+      if (same !== undefined)
         return yield* new SkillBenchRefused({
-          message: `both sides are the same skill (${playerId(a)})`,
+          message: entrants.length === 2 ? `both sides are the same skill (${playerId(same)})` : `two players are the same skill (${playerId(same)})`,
           hint: 'Play it against another version, another skill, or "none".',
         })
-      // Both sides sit in one seat: the folder name the agent loads a skill by. Routing then reads only each side's
-      // description, the tasks' trigger cases name one skill for both, and the judge never sees which side is which.
-      const seat = a.kind === 'skill' ? a.name : b.kind === 'skill' ? b.name : ''
+      if (entrants.length - skills.length > 1)
+        return yield* new SkillBenchRefused({ message: 'the baseline "none" is in the contest twice', hint: 'Give "none" once: `b` is "none" when left out.' })
+      // Every player sits in one seat: the folder name the agent loads a skill by. Routing then reads only each player's
+      // description, the tasks' trigger cases name one skill for all, and the judge never sees which player is which.
+      const seat = first.name
       if (!skillName.test(seat))
         return yield* new SkillBenchRefused({
           message: `${seat} is not a skill name a run can install`,
           hint: 'Name the skill folder with lower case letters, digits, dots, dashes or underscores.',
         })
-      const names = new Set([a, b].flatMap(player => (player.kind === 'skill' ? [player.name] : [])))
+      const names = new Set(skills.map(skill => skill.name))
+      // Every two players meet once.
+      const duels = entrants.flatMap((x, at) => entrants.slice(at + 1).map(y => ({ a: x, b: y })))
 
       const listed = yield* kernel.invoke(evalsTasks, {}).pipe(Effect.mapError(fromEval))
       const entries = input.tasks === undefined ? listed.tasks.filter(entry => entry.task.skill !== undefined && names.has(entry.task.skill)) : listed.tasks
@@ -285,22 +311,27 @@ export const makeBench = (services: BenchServices) => {
       const twice = labels.find((label, index) => labels.indexOf(label) !== index)
       if (twice !== undefined)
         return yield* new SkillBenchRefused({ message: `${twice} is in the plan twice`, hint: 'Give each agent once; repeats play it more.' })
+      if (routes.length * entrants.length > maxConfigs)
+        return yield* new SkillBenchRefused({
+          message: `${entrants.length} players on ${routes.length} agents is ${routes.length * entrants.length} configurations, over the ${maxConfigs} one eval takes`,
+          hint: 'Play fewer agents, or fewer players.',
+        })
       // One agent keeps the configurations `a` and `b`; several number theirs, `a-1`, `b-1`, `a-2` …
       const lineup = routes.map((route, index) => ({
         route,
         label: labels[index] ?? '',
-        config: (side: 'a' | 'b') => (routes.length === 1 ? side : `${side}-${index + 1}`),
+        config: (side: EntrantKey) => (routes.length === 1 ? side : `${side}-${index + 1}`),
       }))
       const mode = input.mode ?? 'installed'
-      const configOf = (side: 'a' | 'b', player: Player, agent: (typeof lineup)[number]): EvalConfig => ({
-        label: agent.config(side),
+      const configOf = ({ key, player }: Entrant, agent: (typeof lineup)[number]): EvalConfig => ({
+        label: agent.config(key),
         ...agent.route,
         skill: player.kind === 'none' ? 'none' : { name: seat, files: player.files, mode },
       })
       const repeats = input.repeats ?? 3
       const evalPlan = {
         tasks: chosen.map(task => task.id),
-        configs: lineup.flatMap(agent => [configOf('a', a, agent), configOf('b', b, agent)]),
+        configs: lineup.flatMap(agent => entrants.map(entrant => configOf(entrant, agent))),
         repeats,
         budgetMicros: input.budgetMicros,
         keep: true,
@@ -311,7 +342,7 @@ export const makeBench = (services: BenchServices) => {
       const estimate = yield* kernel.invoke(evalsEstimate, evalPlan).pipe(Effect.mapError(fromEval))
 
       const judged = chosen.filter(task => !isTrigger(task))
-      const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2 * lineup.length
+      const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2 * lineup.length * duels.length
       const priceOf = yield* listedPrices
       // Accounts a judge names must be ones evals can sign in as a judge: a typo refuses here, not mid-match.
       const accountRoutes = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.option)
@@ -334,14 +365,14 @@ export const makeBench = (services: BenchServices) => {
           refusals.push(`the judge ${label} has no known price, so its pairwise budget cannot be held: give the judge a \`price\``)
         if (comparisons > 0 && perCall * comparisons > seat.judge.budgetMicros)
           refusals.push(
-            `${comparisons} pairwise comparisons by ${label} are estimated at ${perCall * comparisons} µ$, over its budget of ${seat.judge.budgetMicros} µ$: raise its budgetMicros or run fewer repeats`,
+            `${comparisons} pairwise comparisons by ${label} are estimated at ${perCall * comparisons} µ$, over its budget of ${seat.judge.budgetMicros} µ$: raise its budgetMicros, or play fewer repeats${entrants.length === 2 ? '' : ' or players'}`,
           )
       }
       const pairwiseMicros = seats.reduce((total, seat) => total + (seat.price === null ? 0 : pairwiseGuessMicros(seat.price) * comparisons), 0)
 
       return {
-        a,
-        b,
+        entrants,
+        duels,
         seat,
         mode,
         chosen,
@@ -351,6 +382,8 @@ export const makeBench = (services: BenchServices) => {
         estimate: {
           tasks: chosen.map(task => task.id),
           runs: estimate.runs.length,
+          duels: duels.length,
+          comparisons,
           evalMicros: estimate.totalMicros,
           pairwiseMicros,
           totalMicros: estimate.totalMicros + pairwiseMicros,
@@ -376,10 +409,12 @@ export const makeBench = (services: BenchServices) => {
         hint: 'Show the estimate (`notre skill-bench estimate …`) and accept its total, or play fewer tasks or repeats.',
       })
 
-    // The live board: each config label is one side on one agent, so a graded run lands on its side of the board.
+    // The live board: each config label is one player on one agent, so a graded run lands in its player's lane.
     const startedAt = yield* Clock.currentTimeMillis
     const key = `live-${startedAt.toString(36)}-${(yield* Random.nextIntBetween(0, 36 ** 4)).toString(36)}`
-    const seatOf = new Map(prepared.lineup.flatMap(agent => (['a', 'b'] as const).map(side => [agent.config(side), { side, agent: agent.label }] as const)))
+    const seatOf = new Map(
+      prepared.lineup.flatMap(agent => prepared.entrants.map(({ key, index }) => [agent.config(key), { player: index, agent: agent.label }] as const)),
+    )
     const placed = <T extends { readonly config: string }>(row: T) => {
       const seat = seatOf.get(row.config)
       return seat === undefined ? [] : [{ ...row, ...seat }]
@@ -389,14 +424,13 @@ export const makeBench = (services: BenchServices) => {
     yield* SubscriptionRef.set(services.live, {
       key,
       startedAt,
-      a: playerId(prepared.a),
-      b: playerId(prepared.b),
+      players: prepared.entrants.map(entrant => playerId(entrant.player)),
       agents: prepared.lineup.map(agent => agent.label),
       phase: 'playing',
       runs: { total: shown.runs, done: [], running: null },
       pairs: { total: 0, done: [] },
       matchId: null,
-      verdict: null,
+      winner: null,
       summary: '',
     })
     const follower = yield* kernel.stream(evalsProgress, { key }).pipe(
@@ -408,12 +442,19 @@ export const makeBench = (services: BenchServices) => {
               runs: {
                 total: progress.total,
                 done: progress.done.flatMap(row =>
-                  placed(row).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
+                  placed(row).map(each => ({
+                    task: each.task,
+                    player: each.player,
+                    agent: each.agent,
+                    attempt: each.attempt,
+                    pass: each.pass,
+                    score: each.score,
+                  })),
                 ),
                 running:
                   progress.running === null
                     ? null
-                    : (placed(progress.running).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt }))[0] ?? null),
+                    : (placed(progress.running).map(each => ({ task: each.task, player: each.player, agent: each.agent, attempt: each.attempt }))[0] ?? null),
               },
             })),
       ),
@@ -452,28 +493,33 @@ export const makeBench = (services: BenchServices) => {
 
       return pick.winner === '1' ? first : other[first]
     }
-    // A pair is one task and attempt on one agent: both sides' runs there, never one agent's run against another's.
-    const paired = prepared.lineup.flatMap(agent => {
-      const bRows = byCell(agent.config('b'))
-      return [...byCell(agent.config('a')).entries()].flatMap(([key, aRow]) => {
-        const bRow = bRows.get(key)
-        const task = tasks.get(aRow.task)
-        return bRow === undefined || task === undefined || isTrigger(task) ? [] : [{ agent: agent.label, task, aRow, bRow }]
-      })
-    })
+    // A pair is one task and attempt on one agent: both players' runs there, never one agent's run against another's.
+    // Each player ran once; its runs are read again in every duel it plays.
+    const bouts = prepared.duels.map(duel => ({
+      duel,
+      paired: prepared.lineup.flatMap(agent => {
+        const bRows = byCell(agent.config(duel.b.key))
+        return [...byCell(agent.config(duel.a.key)).entries()].flatMap(([cell, aRow]) => {
+          const bRow = bRows.get(cell)
+          const task = tasks.get(aRow.task)
+          return bRow === undefined || task === undefined || isTrigger(task) ? [] : [{ agent: agent.label, task, aRow, bRow }]
+        })
+      }),
+    }))
+    type Bout = (typeof bouts)[number]
     yield* setLive(current => ({
       ...current,
       phase: 'judging',
       runs: {
         total: ran.results.length,
         done: ran.results.flatMap(row =>
-          placed(row).map(each => ({ task: each.task, side: each.side, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
+          placed(row).map(each => ({ task: each.task, player: each.player, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
         ),
         running: null,
       },
-      pairs: { total: paired.length, done: [] },
+      pairs: { total: bouts.reduce((total, bout) => total + bout.paired.length, 0), done: [] },
     }))
-    const pairs = yield* Effect.forEach(paired, ({ agent, task, aRow, bRow }) =>
+    const judgePair = (duel: Bout['duel'], { agent, task, aRow, bRow }: Bout['paired'][number]) =>
       Effect.gen(function* () {
         const base = { agent, task: task.id, attempt: aRow.attempt, aScore: aRow.score, bScore: bRow.score }
         if (panel.length === 0 || aRow.submission === null || bRow.submission === null)
@@ -552,13 +598,21 @@ export const makeBench = (services: BenchServices) => {
               ...current.pairs,
               done: [
                 ...current.pairs.done,
-                { task: verdict.task, agent: verdict.agent, attempt: verdict.attempt, winner: verdict.winner, aScore: verdict.aScore, bScore: verdict.bScore },
+                {
+                  a: duel.a.index,
+                  b: duel.b.index,
+                  task: verdict.task,
+                  agent: verdict.agent,
+                  attempt: verdict.attempt,
+                  winner: verdict.winner,
+                  aScore: verdict.aScore,
+                  bScore: verdict.bScore,
+                },
               ],
             },
           })),
         ),
-      ),
-    )
+      )
 
     // The score difference, the win rate and the verdict of some pairs: every pair, or one agent's.
     const resultOf = (some: ReadonlyArray<PairVerdict>) => {
@@ -569,10 +623,8 @@ export const makeBench = (services: BenchServices) => {
       const win = Stats.wilson(aPoints, judgedPairs.length)
       return { deltas, delta, judgedPairs, win, verdict: Stats.verdict({ delta, win }) }
     }
-    const { deltas, delta, judgedPairs, win, verdict } = resultOf(pairs)
-
-    const configsOf = (side: 'a' | 'b') => new Set(prepared.lineup.map(agent => agent.config(side)))
-    /** A side's runs and summary lines over every agent: counts add up, the score is the mean over all its runs. */
+    const configsOf = ({ key }: Entrant) => new Set(prepared.lineup.map(agent => agent.config(key)))
+    /** A player's runs and summary lines over every agent: counts add up, the score is the mean over all its runs. */
     const pooled = (labels: ReadonlySet<string>) => {
       const lines = ran.summary.filter(each => labels.has(each.config))
       const sum = (pick: (line: (typeof lines)[number]) => number) => lines.reduce((total, line) => total + pick(line), 0)
@@ -587,8 +639,9 @@ export const makeBench = (services: BenchServices) => {
         millis: sum(line => line.millis),
       }
     }
-    const summaryOf = (side: 'a' | 'b', player: Player, from: Side) => {
-      const labels = configsOf(side)
+    const summaryOf = (entrant: Entrant) => {
+      const { player, from } = entrant
+      const labels = configsOf(entrant)
       const rows = ran.results.filter(row => labels.has(row.config))
       const line = pooled(labels)
       return {
@@ -601,8 +654,9 @@ export const makeBench = (services: BenchServices) => {
         loaded: rows.filter(row => row.skillsLoaded.includes(prepared.seat)).length,
       }
     }
-    const triggersOf = (side: 'a' | 'b', player: Player) => {
-      const labels = configsOf(side)
+    const triggersOf = (entrant: Entrant) => {
+      const { player } = entrant
+      const labels = configsOf(entrant)
       const rows = ran.results.filter(row => labels.has(row.config))
       const cases = rows.flatMap(row => {
         const want = Option.fromNullishOr(tasks.get(row.task)).pipe(Option.flatMapNullishOr(task => shouldLoad(task, prepared.seat)))
@@ -614,82 +668,110 @@ export const makeBench = (services: BenchServices) => {
       }
       return { recall: rate(true), specificity: rate(false), cases: cases.length }
     }
-    const aSummary = summaryOf('a', prepared.a, input.a)
-    const bSummary = summaryOf('b', prepared.b, input.b ?? 'none')
     const pct = (value: number) => `${Math.round(value * 100)} %`
     const signed = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}`
-    const evidence = [
-      `score ${signed(delta.mean)} [${signed(delta.low)}, ${signed(delta.high)}] over ${deltas.length} ${deltas.length === 1 ? 'pair' : 'pairs'}`,
-      ...(win === null ? [] : [`A won ${pct(win.rate)} of ${judgedPairs.length} judged pairs [${pct(win.low)}, ${pct(win.high)}]`]),
-    ].join('; ')
-    const summary =
-      verdict === 'unclear'
-        ? `No side wins beyond chance: ${evidence}.${deltas.length < 3 ? ' Play more tasks or repeats: under three pairs nothing is decided.' : ''}`
-        : `${verdict === 'a' ? aSummary.player : bSummary.player} wins: ${evidence}.`
-    const at = yield* Clock.currentTimeMillis
     const chair = chairOf(input)
-    const panelSpent = (yield* Effect.forEach(panel, seat => seat.pairwise.spent)).reduce((total, spent) => total + spent, 0)
-    const match: Match = {
-      id: `match-${ran.evalId}`,
-      at,
-      evalId: ran.evalId,
-      dry: input.dry === true,
-      mode: prepared.mode,
-      model: input.agents === undefined ? (input.model ?? null) : null,
-      ...(input.account === undefined ? {} : { account: input.account }),
-      ...(prepared.lineup.length < 2
-        ? {}
-        : {
-            agents: prepared.lineup.map(agent => {
-              const own = resultOf(pairs.filter(pair => pair.agent === agent.label))
-              const sideOf = (side: 'a' | 'b') => {
-                const line = pooled(new Set([agent.config(side)]))
-                return { runs: line.runs, passed: line.passed, score: line.score }
-              }
-              return {
-                label: agent.label,
-                model: agent.route.model ?? null,
-                ...(agent.route.account === undefined ? {} : { account: agent.route.account }),
-                ...(agent.route.agent === undefined ? {} : { agent: agent.route.agent }),
-                a: sideOf('a'),
-                b: sideOf('b'),
-                scoreDelta: own.delta.mean,
-                scoreDeltaLow: own.delta.low,
-                scoreDeltaHigh: own.delta.high,
-                winRate: own.win?.rate ?? null,
-                winRateLow: own.win?.low ?? null,
-                winRateHigh: own.win?.high ?? null,
-                verdict: own.verdict,
-              }
+    const spentSoFar = Effect.map(
+      Effect.forEach(panel, seat => seat.pairwise.spent),
+      spent => spent.reduce((total, each) => total + each, 0),
+    )
+    const matchOf = (at: number, duel: Bout['duel'], pairs: ReadonlyArray<PairVerdict>, judgingMicros: number) => {
+      const { deltas, delta, judgedPairs, win, verdict } = resultOf(pairs)
+      const aSummary = summaryOf(duel.a)
+      const bSummary = summaryOf(duel.b)
+      const graded = new Set([...configsOf(duel.a), ...configsOf(duel.b)])
+      const evidence = [
+        `score ${signed(delta.mean)} [${signed(delta.low)}, ${signed(delta.high)}] over ${deltas.length} ${deltas.length === 1 ? 'pair' : 'pairs'}`,
+        ...(win === null ? [] : [`A won ${pct(win.rate)} of ${judgedPairs.length} judged pairs [${pct(win.low)}, ${pct(win.high)}]`]),
+      ].join('; ')
+      const summary =
+        verdict === 'unclear'
+          ? `No side wins beyond chance: ${evidence}.${deltas.length < 3 ? ' Play more tasks or repeats: under three pairs nothing is decided.' : ''}`
+          : `${verdict === 'a' ? aSummary.player : bSummary.player} wins: ${evidence}.`
+      const match: Match = {
+        // A match of two is its eval; a contest's duels say who met.
+        id: prepared.duels.length === 1 ? `match-${ran.evalId}` : `match-${ran.evalId}-${duel.a.key}${duel.b.key}`,
+        at,
+        evalId: ran.evalId,
+        dry: input.dry === true,
+        mode: prepared.mode,
+        model: input.agents === undefined ? (input.model ?? null) : null,
+        ...(input.account === undefined ? {} : { account: input.account }),
+        ...(prepared.lineup.length < 2
+          ? {}
+          : {
+              agents: prepared.lineup.map(agent => {
+                const own = resultOf(pairs.filter(pair => pair.agent === agent.label))
+                const sideOf = ({ key }: Entrant) => {
+                  const line = pooled(new Set([agent.config(key)]))
+                  return { runs: line.runs, passed: line.passed, score: line.score }
+                }
+                return {
+                  label: agent.label,
+                  model: agent.route.model ?? null,
+                  ...(agent.route.account === undefined ? {} : { account: agent.route.account }),
+                  ...(agent.route.agent === undefined ? {} : { agent: agent.route.agent }),
+                  a: sideOf(duel.a),
+                  b: sideOf(duel.b),
+                  scoreDelta: own.delta.mean,
+                  scoreDeltaLow: own.delta.low,
+                  scoreDeltaHigh: own.delta.high,
+                  winRate: own.win?.rate ?? null,
+                  winRateLow: own.win?.low ?? null,
+                  winRateHigh: own.win?.high ?? null,
+                  verdict: own.verdict,
+                }
+              }),
             }),
-          }),
-      ...(chair?.account === undefined ? {} : { judgeAccount: chair.account }),
-      judgeModel: chair === undefined ? null : judgeLabel(chair),
-      ...(prepared.seats.length === 0
-        ? {}
-        : {
-            judges: prepared.seats.map(seat =>
-              seat.judge.account === undefined ? { model: seat.judge.model } : { model: seat.judge.model, account: seat.judge.account },
-            ),
-          }),
-      a: aSummary,
-      b: bSummary,
-      triggers: { a: triggersOf('a', prepared.a), b: triggersOf('b', prepared.b) },
-      pairs,
-      scoreDelta: delta.mean,
-      scoreDeltaLow: delta.low,
-      scoreDeltaHigh: delta.high,
-      winRate: win?.rate ?? null,
-      winRateLow: win?.low ?? null,
-      winRateHigh: win?.high ?? null,
-      judgeCostMicros: panelSpent + ran.results.reduce((total, row: EvalResult) => total + row.judgeCostMicros, 0),
-      verdict,
-      summary,
-    }
-    yield* store.record(match)
-    yield* setLive(current => ({ ...current, phase: 'done', matchId: match.id, verdict, summary }))
+        ...(chair?.account === undefined ? {} : { judgeAccount: chair.account }),
+        judgeModel: chair === undefined ? null : judgeLabel(chair),
+        ...(prepared.seats.length === 0
+          ? {}
+          : {
+              judges: prepared.seats.map(seat =>
+                seat.judge.account === undefined ? { model: seat.judge.model } : { model: seat.judge.model, account: seat.judge.account },
+              ),
+            }),
+        a: aSummary,
+        b: bSummary,
+        triggers: { a: triggersOf(duel.a), b: triggersOf(duel.b) },
+        pairs,
+        scoreDelta: delta.mean,
+        scoreDeltaLow: delta.low,
+        scoreDeltaHigh: delta.high,
+        winRate: win?.rate ?? null,
+        winRateLow: win?.low ?? null,
+        winRateHigh: win?.high ?? null,
+        judgeCostMicros: judgingMicros + ran.results.reduce((total, row: EvalResult) => total + (graded.has(row.config) ? row.judgeCostMicros : 0), 0),
+        verdict,
+        summary,
+      }
 
-    return match
+      return match
+    }
+    const judged = yield* Effect.forEach(bouts, ({ duel, paired }) =>
+      Effect.gen(function* () {
+        const before = yield* spentSoFar
+        const pairs = yield* Effect.forEach(paired, pair => judgePair(duel, pair))
+
+        return { duel, pairs, judgingMicros: (yield* spentSoFar) - before }
+      }),
+    )
+    const at = yield* Clock.currentTimeMillis
+    const played = judged.map(({ duel, pairs, judgingMicros }) => matchOf(at, duel, pairs, judgingMicros))
+    const [only] = played
+    if (only === undefined) return yield* new SkillBenchFailure({ message: 'the match had no duel to judge', hint: 'Estimate the match again, then play it.' })
+    const contest = played.length === 1 ? undefined : ContestRanking.of({ id: ran.evalId, duels: played })
+    const headline = contest === undefined ? only : { ...(ContestRanking.headline(contest, played) ?? only), contest }
+    // The headline is written last, so it is the newest match a reader opens.
+    yield* store.record([...played.filter(each => each.id !== headline.id).map(each => (contest === undefined ? each : { ...each, contest })), headline])
+    const winner = contest === undefined ? (headline.verdict === 'unclear' ? null : headline[headline.verdict].player) : contest.winner
+    yield* setLive(current => {
+      const at_ = winner === null ? -1 : current.players.indexOf(winner)
+      return { ...current, phase: 'done', matchId: headline.id, winner: at_ < 0 ? null : at_, summary: contest?.summary ?? headline.summary }
+    })
+
+    return headline
   })
 
   const matches = Effect.fn('skillbench matches')(function* (input: typeof skillbenchMatches.input.Type) {
@@ -705,10 +787,11 @@ export const makeBench = (services: BenchServices) => {
       scoreDeltaLow: match.scoreDeltaLow,
       scoreDeltaHigh: match.scoreDeltaHigh,
       winRate: match.winRate,
-      judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
+      judgeOpen: Stats.judgeOpen(match),
       runs: match.a.runs + match.b.runs,
       dry: match.dry,
       agents: agentsOf(match),
+      ...(match.contest === undefined ? {} : { contest: { id: match.contest.id, players: match.contest.ranking.length } }),
     }))
   })
 
@@ -779,8 +862,7 @@ export const makeBench = (services: BenchServices) => {
       const list = recent.get(change.player) ?? []
       if (each === undefined || list.length >= 10) continue
       const seat = each.a.player === change.player ? 'a' : 'b'
-      const judgeOpen = each.winRate !== null && (each.winRateLow ?? 0) <= 0.5 && (each.winRateHigh ?? 1) >= 0.5
-      const settled = each.verdict !== 'unclear' && !judgeOpen && !each.dry
+      const settled = each.verdict !== 'unclear' && !Stats.judgeOpen(each) && !each.dry
       list.push({ match: change.id, change: change.change, result: settled ? (each.verdict === seat ? 'win' : 'loss') : 'open' })
       recent.set(change.player, list)
     }

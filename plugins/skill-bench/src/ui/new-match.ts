@@ -1,6 +1,6 @@
 import type { EvalRoutes } from '@notrecode/evals/contracts'
 import { Schema } from 'effect'
-import type { skillbenchDraft, skillbenchEstimate, Side } from '../contracts.ts'
+import type { Side, skillbenchDraft, skillbenchEstimate } from '../contracts.ts'
 
 /**
  * The arena's New match form as data: who plays, where the agents and the judges run (each a subscription account and
@@ -25,6 +25,8 @@ export const MatchForm = Schema.Struct({
   /** A skill by name, an absolute folder path, or `none`. */
   a: Schema.String,
   b: Schema.String,
+  /** Further players of a contest, each written like B: every skill plays the same tasks, then all are ranked. */
+  more: Schema.Array(Schema.String),
   repeats: Schema.Int,
   /** Each agent plays both sides of every task: one, or several to see where the skill helps. */
   agents: Schema.Array(MatchRoute),
@@ -72,12 +74,16 @@ export class NewMatch {
   /** The most agents and judges a match takes, as the plan bounds them. */
   static readonly maxAgents = 4
   static readonly maxJudges = 5
+  /** The most skills a contest takes, and the most players times agents one eval run holds. */
+  static readonly maxPlayers = 6
+  static readonly maxSeats = 8
   static readonly emptyRoute = emptyRoute
 
   static readonly closed: MatchForm = {
     open: false,
     a: '',
     b: 'none',
+    more: [],
     repeats: 3,
     agents: [emptyRoute],
     judged: true,
@@ -186,6 +192,16 @@ export class NewMatch {
     const a = NewMatch.side(form.a)
     if (a === null || a === 'none') return 'Name the skill for side A: an installed skill or an absolute folder path.'
     const b = NewMatch.side(form.b) ?? 'none'
+    const more: Array<Side> = []
+    for (const [index, text] of form.more.entries()) {
+      const player = NewMatch.side(text)
+      if (player === null) return `Name side ${'CDEF'[index]}: a skill, an absolute folder path or none, or remove it.`
+      more.push(player)
+    }
+    const names = [a, b, ...more].map(player => (player === 'none' ? 'none' : 'dir' in player ? player.dir : player.skill))
+    if (more.length > 0 && new Set(names).size < names.length) return 'Two sides are the same: change one, or remove it.'
+    if (names.length * form.agents.length > NewMatch.maxSeats)
+      return `${names.length} skills on ${form.agents.length} agents is ${names.length * form.agents.length} seats, and a match holds ${NewMatch.maxSeats}: remove an agent or a skill.`
     const several = (list: ReadonlyArray<MatchRoute>, index: number, role: string) => (list.length === 1 ? role : `${role} ${index + 1}`)
     for (const [index, agent] of form.agents.entries()) {
       const who = several(form.agents, index, 'the agent')
@@ -221,6 +237,7 @@ export class NewMatch {
     return {
       a,
       b,
+      ...(more.length === 0 ? {} : { more }),
       repeats: form.repeats,
       // The CLI agents read their own skills folder, not notrecode's: on a subscription the skill opens the prompt, and
       // every agent of a match gets it the same way so the sides compare.

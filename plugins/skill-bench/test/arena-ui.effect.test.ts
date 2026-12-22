@@ -6,6 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { ModelPicker } from '@notrecode/models/ui/picker'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ContestRanking } from '../src/contest.ts'
 import type { LiveMatch, Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
 import type { EvalRoutes } from '@notrecode/evals/contracts'
 import {
@@ -127,28 +128,27 @@ const applied = (pick: { readonly agent?: string; readonly model: string; readon
     command: 'picker.applied',
     input: { agent: pick.agent ?? '', model: pick.model, effort: '', account: pick.account ?? '', accountName: pick.account ?? '' },
   })
-const quote = { tasks: ['notes'], runs: 6, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] }
+const quote = { tasks: ['notes'], runs: 6, duels: 1, comparisons: 6, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] }
 
 /** A match in play on the live board: A has two runs graded, B one, and B's second plays now. */
 const playing: LiveMatch = {
   key: 'live-1',
   startedAt: 1,
-  a: 'release-notes@aaaaaaaa',
-  b: 'none',
+  players: ['release-notes@aaaaaaaa', 'none'],
   agents: [''],
   phase: 'playing',
   runs: {
     total: 6,
     done: [
-      { task: 'notes', side: 'a', agent: '', attempt: 1, pass: true, score: 0.9 },
-      { task: 'notes', side: 'b', agent: '', attempt: 1, pass: false, score: 0.3 },
-      { task: 'notes', side: 'a', agent: '', attempt: 2, pass: true, score: 0.7 },
+      { task: 'notes', player: 0, agent: '', attempt: 1, pass: true, score: 0.9 },
+      { task: 'notes', player: 1, agent: '', attempt: 1, pass: false, score: 0.3 },
+      { task: 'notes', player: 0, agent: '', attempt: 2, pass: true, score: 0.7 },
     ],
-    running: { task: 'notes', side: 'b', agent: '', attempt: 2 },
+    running: { task: 'notes', player: 1, agent: '', attempt: 2 },
   },
   pairs: { total: 0, done: [] },
   matchId: null,
-  verdict: null,
+  winner: null,
   summary: '',
 }
 
@@ -572,7 +572,7 @@ describe('Skill arena on Effect UI', () => {
             },
           }),
         )
-        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, runs: 12, pairwiseMicros: 4_000, totalMicros: 4_000 } }))
+        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, runs: 12, comparisons: 12, pairwiseMicros: 4_000, totalMicros: 4_000 } }))
         .expect(Locator.attr('data-arena-quote', 'ready'))
         .toHaveText(
           /Agents: claude-sonnet-5-5 on claude-main, opencode-go\/deepseek-v4.1-flash on go-plan · judges: claude-sonnet-5-5 on claude-main, openrouter\/flash \(API\).*I accept up to \$0\.0040, plus 6 agent runs and about 12 judge calls on claude-main, 6 agent runs on go-plan of subscription quota/,
@@ -701,17 +701,20 @@ describe('Skill arena on Effect UI', () => {
         phase: 'judging',
         runs: {
           total: 4,
-          done: [...playing.runs.done, { task: 'notes', side: 'b', agent: '', attempt: 2, pass: true, score: 0.5 }],
+          done: [...playing.runs.done, { task: 'notes', player: 1, agent: '', attempt: 2, pass: true, score: 0.5 }],
           running: null,
         },
-        pairs: { total: 2, done: [{ task: 'notes', agent: '', attempt: 1, winner: 'a', aScore: 0.9, bScore: 0.3 }] },
+        pairs: { total: 2, done: [{ a: 0, b: 1, task: 'notes', agent: '', attempt: 1, winner: 'a', aScore: 0.9, bScore: 0.3 }] },
       }
       const done: LiveMatch = {
         ...judging,
         phase: 'done',
-        pairs: { ...judging.pairs, done: [...judging.pairs.done, { task: 'notes', agent: '', attempt: 2, winner: 'tie', aScore: 0.7, bScore: 0.5 }] },
+        pairs: {
+          ...judging.pairs,
+          done: [...judging.pairs.done, { a: 0, b: 1, task: 'notes', agent: '', attempt: 2, winner: 'tie', aScore: 0.7, bScore: 0.5 }],
+        },
         matchId: 'match-e1',
-        verdict: 'a',
+        winner: 0,
         summary: 'release-notes@aaaaaaaa wins.',
       }
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
@@ -745,13 +748,107 @@ describe('Skill arena on Effect UI', () => {
         .subscription('live', ArenaMessage.LiveSeen({ live: done }))
         .expectExact(LoadArena.make())
         .resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
-        .expect(Locator.attr('data-arena-live-bell', 'a'))
+        .expect(Locator.attr('data-arena-live-bell', 'A'))
         .toHaveText('release-notes wins')
         .expect(Locator.attr('data-arena-rope', '0.75'))
         .toExist()
         .click(Locator.attr('data-arena-live-dismiss', ''))
         .expect(Locator.attr('data-arena-live'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a contest of three plays a row per skill, then opens as a ranking over its duels', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      const players = ['notes@aaaaaaaa', 'notes@bbbbbbbb', 'changelog@cccccccc']
+      const live: LiveMatch = {
+        ...playing,
+        players,
+        phase: 'judging',
+        runs: {
+          total: 3,
+          done: players.map((_, player) => ({ task: 'notes', player, agent: '', attempt: 1, pass: true, score: 0.9 - player / 10 })),
+          running: null,
+        },
+        pairs: {
+          total: 3,
+          done: [
+            { a: 0, b: 1, task: 'notes', agent: '', attempt: 1, winner: 'a', aScore: 0.9, bScore: 0.8 },
+            { a: 1, b: 2, task: 'notes', agent: '', attempt: 1, winner: 'tie', aScore: 0.8, bScore: 0.7 },
+          ],
+        },
+      }
+      const duel = (id: string, a: string, b: string, verdict: Match['verdict']): Match => ({
+        ...won,
+        id,
+        a: { ...won.a, player: a, source: `/skills/${a}` },
+        b: { ...won.a, player: b, source: `/skills/${b}` },
+        verdict,
+      })
+      const duels = [
+        duel('d-ab', 'notes@aaaaaaaa', 'notes@bbbbbbbb', 'a'),
+        duel('d-ac', 'notes@aaaaaaaa', 'changelog@cccccccc', 'a'),
+        duel('d-bc', 'notes@bbbbbbbb', 'changelog@cccccccc', 'unclear'),
+      ]
+      const contest = ContestRanking.of({ id: 'c1', duels })
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings: [] }))
+        .expect(Locator.attr('data-arena-contest'))
+        .toBeAbsent()
+        .subscription('live', ArenaMessage.LiveSeen({ live }))
+        .expect(Locator.attr('data-arena-live-lane'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-arena-live-side', 'A'))
+        .toHaveText(/notes@aaaaaaaa.*1\/1 passed · 1 point.*0\.90/)
+        .expect(Locator.attr('data-arena-live-side', 'C'))
+        .toHaveText(/changelog.*0\.5 point/)
+        .expect(Locator.attr('data-arena-live-tally', ''))
+        .toHaveText('2 / 3 pairs')
+        .subscription('live', ArenaMessage.LiveSeen({ live: { ...live, phase: 'done', winner: 2 } }))
+        .expect(Locator.attr('data-arena-live-bell', 'C'))
+        .toHaveText('changelog wins')
+        .resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: { ...duels[0]!, contest }, standings: [] }))
+        .expect(Locator.attr('data-arena-contest-winner', 'notes@aaaaaaaa'))
+        .toHaveText('notes@aaaaaaaa wins')
+        .expect(Locator.attr('data-arena-contest-rank', '1'))
+        .toHaveText(/1\. notes@aaaaaaaa.*duels 2 won, 0 lost, 0 open/)
+        .expect(Locator.attr('data-arena-duel', 'd-ab'))
+        .toHaveAttribute('aria-current', 'true')
+        .click(Locator.attr('data-arena-duel', 'd-bc'))
+        .expectExact(OpenMatch.make({ id: 'd-bc' }))
+        .resolve(OpenMatch, ArenaMessage.Opened({ match: { ...duels[2]!, contest } }))
+        .expect(Locator.attr('data-arena-duel', 'd-bc'))
+        .toHaveAttribute('aria-current', 'true')
+    }),
+  )
+
+  it.effect('scene: New match adds skills up to six, takes one out, and an edit drops the estimate', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
+        .type(Locator.attr('data-arena-side-input', 'A'), 'notes')
+        .click(Locator.attr('data-arena-add-skill', ''))
+        .expect(Locator.attr('data-arena-missing', ''))
+        .toHaveText(/Name side C/)
+        .type(Locator.attr('data-arena-side-input', 'C'), 'changelog')
+        .expect(Locator.attr('data-arena-contest-note', ''))
+        .toHaveText(/3 sides play the same tasks.*all 3 duels/)
+        .click(Locator.attr('data-arena-estimate', ''))
+        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, runs: 9, duels: 3, comparisons: 18 } }))
+        .expect(Locator.attr('data-arena-quote', 'ready'))
+        .toHaveText(/9 runs on 1 task · 3 duels.*9 agent runs and about 18 judge calls/)
+        .click(Locator.attr('data-arena-add-skill', ''))
+        .expect(Locator.attr('data-arena-quote'))
+        .toBeAbsent()
+        .click(Locator.attr('data-arena-add-skill', ''))
+        .click(Locator.attr('data-arena-add-skill', ''))
+        .expect(Locator.attr('data-arena-add-skill', ''))
+        .toBeAbsent()
+        .click(Locator.attr('data-arena-remove-skill', 'F'))
+        .expect(Locator.attr('data-arena-add-skill', ''))
+        .toExist()
     }),
   )
 })

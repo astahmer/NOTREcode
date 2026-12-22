@@ -153,8 +153,14 @@ const Plan = {
   b: Schema.optionalKey(
     Side.annotate({ description: 'What it plays against: another skill, another version, or `"none"` (default): its lift over no skill.' }),
   ),
+  more: Schema.optionalKey(
+    Schema.Array(Side).check(Schema.isMinLength(1), Schema.isMaxLength(4)).annotate({
+      description:
+        'Up to four more players for a contest of three to six: every skill plays the same tasks once, then every two of them are judged against each other and ranked. Each player adds runs, and judging grows with the number of duels (3 players: 3, 4: 6, 6: 15). Players times agents is at most 8.',
+    }),
+  ),
   tasks: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({ description: 'Eval task ids (`notre evals tasks`). Default: every task whose `skill` names either side.' }),
+    Schema.Array(Schema.String).annotate({ description: 'Eval task ids (`notre evals tasks`). Default: every task whose `skill` names a player.' }),
   ),
   mode: Schema.optionalKey(
     Schema.Literals(['inline', 'installed']).annotate({
@@ -175,7 +181,7 @@ const Plan = {
   agents: Schema.optionalKey(
     Schema.Array(AgentRoute).check(Schema.isMinLength(1), Schema.isMaxLength(4)).annotate({
       description:
-        'Several agents instead of `model`/`account`/`agent`/`preset`/`price`: each plays both sides of every task, so the match says whether the skill helps on each agent and over all of them. Runs multiply by the count.',
+        'Several agents instead of `model`/`account`/`agent`/`preset`/`price`: each plays every side of every task, so the match says whether the skill helps on each agent and over all of them. Runs multiply by the count.',
     }),
   ),
   repeats: Schema.optionalKey(
@@ -196,6 +202,10 @@ const Plan = {
 export const MatchEstimate = Schema.Struct({
   tasks: Schema.Array(Schema.String),
   runs: Count,
+  /** How many two-player duels are judged: 1, or every two players of a contest. */
+  duels: Count,
+  /** Judge calls each judge makes: two per pair of runs, in every duel. */
+  comparisons: Count,
   /** The eval's own estimate (runs and rubric judging). */
   evalMicros: Count,
   /** Two judge calls per pair of runs, one in each order. */
@@ -263,6 +273,9 @@ export const PairVerdict = Schema.Struct({
 })
 export type PairVerdict = typeof PairVerdict.Type
 
+/** `a` or `b` when the evidence excludes chance, `unclear` otherwise. */
+const Verdict = Schema.Literals(['a', 'b', 'unclear'])
+
 /** One agent's own result in a match of several: both sides on it alone, its score difference, win rate and verdict. */
 const AgentResult = Schema.Struct({
   label: Schema.String,
@@ -277,8 +290,40 @@ const AgentResult = Schema.Struct({
   winRate: Schema.NullOr(Schema.Number),
   winRateLow: Schema.NullOr(Schema.Number),
   winRateHigh: Schema.NullOr(Schema.Number),
-  verdict: Schema.Literals(['a', 'b', 'unclear']),
+  verdict: Verdict,
 })
+
+/**
+ * Three or more skills on the same tasks. Each player ran once and every two of them were judged, so a contest is its
+ * duels, each an ordinary match, plus this ranking, which every one of them carries.
+ */
+const Contest = Schema.Struct({
+  id: Schema.String,
+  /** Best first: by share of points, then by mean score. */
+  ranking: Schema.Array(
+    Schema.Struct({
+      player: Schema.String,
+      /** What it was played from, as its side keeps it; absent for no skill. */
+      source: Schema.optionalKey(Schema.String),
+      /** Its share of the points over every pair of every duel it played (a win 1, a tie half): the judge's pick, else the higher score. */
+      points: Schema.Number,
+      score: Schema.Number,
+      runs: Count,
+      passed: Count,
+      costMicros: Count,
+      millis: Count,
+      /** Its duels: won and lost beyond chance, or open, a lead the judge has not settled included. */
+      won: Count,
+      lost: Count,
+      open: Count,
+    }),
+  ),
+  duels: Schema.Array(Schema.Struct({ id: Schema.String, a: Schema.String, b: Schema.String, verdict: Verdict, scoreDelta: Schema.Number })),
+  /** The player that beat every other one beyond chance; `null` while any of its duels is open. */
+  winner: Schema.NullOr(Schema.String),
+  summary: Schema.String,
+})
+export type Contest = typeof Contest.Type
 
 export const Match = Schema.Struct({
   id: Schema.String,
@@ -310,9 +355,11 @@ export const Match = Schema.Struct({
   winRateHigh: Schema.NullOr(Schema.Number),
   judgeCostMicros: Count,
   /** `a` or `b` when the evidence excludes chance, `unclear` otherwise: the one line a person reads first. */
-  verdict: Schema.Literals(['a', 'b', 'unclear']),
+  verdict: Verdict,
   /** Why, in a sentence. */
   summary: Schema.String,
+  /** The contest this match is one duel of. Absent for a match of two. */
+  contest: Schema.optionalKey(Contest),
 })
 export type Match = typeof Match.Type
 
@@ -330,7 +377,7 @@ export const skillbenchRun = defineOperation({
   id: 'skillbench.run',
   kind: 'mutation',
   description:
-    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when the user asked.',
+    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. With `more`, three to six skills play the same tasks in one contest: every duel is stored as a match, and the duel of the top two is returned with the ranking. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when the user asked.',
   input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (skillbench.estimate).' }) }),
   output: Match,
   error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
@@ -341,7 +388,7 @@ const MatchRow = Schema.Struct({
   at: Count,
   a: Schema.String,
   b: Schema.String,
-  verdict: Schema.Literals(['a', 'b', 'unclear']),
+  verdict: Verdict,
   scoreDelta: Schema.Number,
   /** The score difference's 95 % bootstrap interval. */
   scoreDeltaLow: Schema.Number,
@@ -353,6 +400,8 @@ const MatchRow = Schema.Struct({
   dry: Schema.Boolean,
   /** The agents it was played on, as pairs name them. */
   agents: Schema.Array(Schema.String),
+  /** The contest it is one duel of, and how many skills played it. */
+  contest: Schema.optionalKey(Schema.Struct({ id: Schema.String, players: Count })),
 })
 
 export const skillbenchMatches = defineOperation({
@@ -417,18 +466,19 @@ export const skillbenchLeaderboard = defineOperation({
   error: SkillBenchFailure,
 })
 
-const LiveSide = Schema.Literals(['a', 'b'])
+/** A player by its place in `players`. */
+const LivePlayer = Count.annotate({ description: 'The player, by its index in `players`.' })
 
 /**
- * The match in play, or the last one played, as a live view draws it: the runs of both sides as they start and are
- * graded, then the judge's verdict on each pair, then the result. One per installation: a second match takes its place.
+ * The match in play, or the last one played, as a live view draws it: every player's runs as they start and are graded,
+ * then the judge's verdict on each pair, then the result. One per installation: a second match takes its place.
  */
 export const LiveMatch = Schema.Struct({
   /** Which match this is: a new key is a new match. */
   key: Schema.String,
   startedAt: Count,
-  a: Schema.String,
-  b: Schema.String,
+  /** Who plays, in plan order: A, B, then the rest of a contest. */
+  players: Schema.Array(Schema.String),
   /** The agents that play, by their labels in a match. */
   agents: Schema.Array(Schema.String),
   /** `playing` while the runs go, `judging` while the judge compares pairs, then `done` or `failed`. */
@@ -436,14 +486,16 @@ export const LiveMatch = Schema.Struct({
   runs: Schema.Struct({
     total: Count,
     done: Schema.Array(
-      Schema.Struct({ task: Schema.String, side: LiveSide, agent: Schema.String, attempt: Count, pass: Schema.Boolean, score: Schema.Number }),
+      Schema.Struct({ task: Schema.String, player: LivePlayer, agent: Schema.String, attempt: Count, pass: Schema.Boolean, score: Schema.Number }),
     ),
-    running: Schema.NullOr(Schema.Struct({ task: Schema.String, side: LiveSide, agent: Schema.String, attempt: Count })),
+    running: Schema.NullOr(Schema.Struct({ task: Schema.String, player: LivePlayer, agent: Schema.String, attempt: Count })),
   }),
   pairs: Schema.Struct({
     total: Count,
     done: Schema.Array(
       Schema.Struct({
+        a: LivePlayer,
+        b: LivePlayer,
         task: Schema.String,
         agent: Schema.String,
         attempt: Count,
@@ -453,9 +505,9 @@ export const LiveMatch = Schema.Struct({
       }),
     ),
   }),
-  /** Once done: the stored match, its verdict and summary. Once failed: why, in `summary`. */
+  /** Once done: the stored match (a contest's top duel), who won beyond chance if anyone did, and the summary. Once failed: why, in `summary`. */
   matchId: Schema.NullOr(Schema.String),
-  verdict: Schema.NullOr(Schema.Literals(['a', 'b', 'unclear'])),
+  winner: Schema.NullOr(LivePlayer),
   summary: Schema.String,
 })
 export type LiveMatch = typeof LiveMatch.Type

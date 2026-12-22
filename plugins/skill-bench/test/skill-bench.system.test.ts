@@ -177,11 +177,8 @@ describe('skill bench', () => {
               seen.some(live => live?.runs.running !== null && live?.phase === 'playing'),
               'the board shows the run in play',
             )
-            assert.deepStrictEqual(last?.runs.done.map(run => run.side).toSorted(), ['a', 'a', 'b', 'b'], 'every graded run lands on its side')
-            assert.deepStrictEqual(
-              [last?.pairs.total, last?.pairs.done.map(pair => pair.winner), last?.matchId, last?.verdict],
-              [1, ['tie'], lift.id, lift.verdict],
-            )
+            assert.deepStrictEqual(last?.runs.done.map(run => run.player).toSorted(), [0, 0, 1, 1], 'every graded run lands on its side')
+            assert.deepStrictEqual([last?.pairs.total, last?.pairs.done.map(pair => pair.winner), last?.matchId, last?.winner], [1, ['tie'], lift.id, null])
             assert.match(lift.a.player, /^demo@[0-9a-f]{8}$/)
             assert.strictEqual(lift.b.player, 'none')
             assert.deepStrictEqual([lift.a.source, lift.b.source], [v1, undefined], 'a side keeps what it was played from, for a rematch')
@@ -243,6 +240,56 @@ describe('skill bench', () => {
               'its matches’ changes add up to its rating',
             )
             assert.deepStrictEqual([listed[0]?.scoreDeltaLow, listed[0]?.scoreDeltaHigh], [versus.scoreDeltaLow, versus.scoreDeltaHigh])
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'plays three skills on the same tasks in one contest: each once, every two judged, ranked, and each duel kept as a match',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const v1 = yield* dirs.skill('v1', skillV1)
+        const v2 = yield* dirs.skill('v2', skillV2)
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [notes] }, turns: judgeTurns },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const plan = { a: { dir: v1 }, b: { dir: v2 }, more: ['none' as const], repeats: 1, dry: true, budgetMicros: 1, judge }
+            const twice = yield* kernel.invoke(skillbenchEstimate, { ...plan, more: [{ dir: v1 }] }).pipe(Effect.exit)
+            assert.isTrue(Exit.isFailure(twice), 'no skill plays a contest twice')
+
+            const shown = yield* kernel.invoke(skillbenchEstimate, plan)
+            assert.deepStrictEqual([shown.runs, shown.duels, shown.comparisons, shown.refusals], [3, 3, 6, []], 'three runs, not one pair of runs per duel')
+
+            const top = yield* kernel.invoke(skillbenchRun, { ...plan, acceptTotalMicros: shown.totalMicros })
+            const contest = top.contest
+            assert.isDefined(contest)
+            assert.strictEqual(contest.ranking.length, 3)
+            assert.deepStrictEqual(
+              contest.ranking.map(each => each.runs),
+              [1, 1, 1],
+              'each skill ran once, whatever its number of duels',
+            )
+            assert.isNull(contest.winner, 'one pair a duel decides nothing')
+            const listed = yield* kernel.invoke(skillbenchMatches, {})
+            assert.sameMembers(
+              listed.map(row => row.id),
+              contest.duels.map(duel => duel.id),
+            )
+            assert.deepStrictEqual(
+              listed.map(row => row.contest),
+              contest.duels.map(() => ({ id: contest.id, players: 3 })),
+            )
+            for (const duel of contest.duels) assert.deepStrictEqual((yield* kernel.invoke(skillbenchMatch, { id: duel.id }))?.contest, contest)
+            assert.deepStrictEqual(yield* kernel.invoke(skillbenchMatch, {}), top, 'the duel of the top two is the latest match')
+
+            const live = yield* kernel.stream(skillbenchLive, {}).pipe(Stream.runHead)
+            const seen = live._tag === 'Some' ? live.value : null
+            assert.deepStrictEqual([seen?.players.length, seen?.runs.done.length, seen?.pairs.done.length, seen?.matchId], [3, 3, 3, top.id])
+            assert.deepStrictEqual(yield* dirs.left, [], 'every scratch home is removed after its run')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

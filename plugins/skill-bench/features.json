@@ -54,6 +54,53 @@
       ]
     },
     {
+      "id": "contest",
+      "title": "Rank several skills that do the same job, on the same tasks, in one contest",
+      "summary": "skillbench.run takes up to four more players beside A and B. Each player runs every task once, every two players are judged blind in both orders, and each duel is stored as an ordinary match that carries the contest's ranking: share of points, mean score, duels won, and a winner only when one player beat every other beyond chance. skillbench.estimate counts the runs, the duels and the judge calls first. The New match form adds and removes skills, the live board gives each player a row, and the panel shows the ranking with a button per duel.",
+      "surfaces": ["cli", "agent", "mcp", "web"],
+      "evidence": {
+        "web": {
+          "scenes": ["skill-bench-contest", "skill-bench-contest-phone"],
+          "screenshots": ["plugins/skill-bench/artifacts/desktop-arena-02-contest.png", "plugins/skill-bench/artifacts/phone-arena-02-contest.png"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/skill-bench/artifacts/skill-bench-contest.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["skillbench.estimate", "skillbench.run"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/skill-bench/test/skill-bench.system.test.ts",
+          "test": "plays three skills on the same tasks in one contest: each once, every two judged, ranked, and each duel kept as a match"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/contest.test.ts",
+          "test": "names the player that beat every other one beyond chance"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/contest.test.ts",
+          "test": "leads without winning while one duel is open, and says against whom"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/skill-bench/artifacts/desktop-arena-02-contest.png",
+          "phone": "plugins/skill-bench/artifacts/phone-arena-02-contest.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/skill-bench/artifacts/skill-bench-contest.txt"
+        }
+      ]
+    },
+    {
       "id": "lint-and-draft",
       "title": "Lint a skill for free, and draft its eval tasks for a person to review",
       "summary": "skillbench.lint checks a skill folder without a model: front matter, name, description length and wording, body size in tokens and lines, and files it names that do not exist, scored out of 100. skillbench.draft makes one budgeted model call that proposes judged tasks and trigger cases (should load, should stay out) and writes each as an .eval.json file a person reads and edits before a paid match; it never overwrites a file.",

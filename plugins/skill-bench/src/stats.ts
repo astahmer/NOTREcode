@@ -155,11 +155,16 @@ const eloMargin = (input: { readonly wins: number; readonly losses: number; read
   return Math.round((1.96 * 400) / Math.LN10 / Math.sqrt(games * share * (1 - share)))
 }
 
+/** The judge's win rate still crosses 50 %: the score lead is real, but the judge has not settled it yet. */
+const judgeOpen = (result: { readonly winRate: number | null; readonly winRateLow: number | null; readonly winRateHigh: number | null }) =>
+  result.winRate !== null && (result.winRateLow ?? 0) <= 0.5 && (result.winRateHigh ?? 1) >= 0.5
+
 export class Stats {
   static readonly mean = mean
   static readonly pairedDelta = pairedDelta
   static readonly wilson = wilson
   static readonly verdict = verdictOf
+  static readonly judgeOpen = judgeOpen
   static readonly elo = elo
   static readonly eloChanges = eloChanges
   static readonly eloMargin = eloMargin
