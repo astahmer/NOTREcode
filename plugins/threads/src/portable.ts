@@ -671,6 +671,7 @@ export const makePortableThreadsPlugin = (
                 working: 0,
                 attention: 0,
                 settleAfter: settleMillis,
+                ...(input.startedBy === undefined ? {} : { narrowed: true as const }),
                 ...(yield* sectionCounts({ project: input.project, open: input.open ?? [], startedBy: storedStartedBy(input.startedBy) })),
               }
             }),

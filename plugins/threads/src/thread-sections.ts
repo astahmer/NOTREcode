@@ -82,7 +82,7 @@ const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts 
 }
 
 /** The most active subagents `threads.counts` names: a list past this is a fleet, not a glance. */
-const maxActiveSubagents = 100
+export const maxActiveSubagents = 100
 
 /**
  * The subagents a turn works or waits on, at any depth, each with its ancestors root first: the list nests a subagent

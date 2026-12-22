@@ -29,7 +29,7 @@ import {
   threadsWatch,
 } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
-import { Cause, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
+import { Array, Cause, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -102,7 +102,9 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
+import { threadsCounts, threadsCountsChanges, threadsFacts } from '@notrecode/threads/facts'
 import { ThreadPages } from '@notrecode/threads/page-merge'
+import { ThreadTally } from '@notrecode/threads/thread-counts'
 import { SharedThread } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
@@ -495,15 +497,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           return yield* responseFailure(response, options.host.url)
         })
 
-      const remoteThreadsFor = (participant: Participant): Effect.Effect<ReadonlyArray<Thread>, never, Kernel> =>
+      /** The grants `participant` holds on other owners' threads now, and the key they are held under. */
+      const heldShares = (participant: Participant) =>
         Effect.gen(function* () {
-          const settings = options.remoteThreads ?? {}
-          if (settings.enabled === false) return []
-          const kernel = yield* Kernel
-          const ttlMs = settings.ttlMs ?? 30_000
-          const timeoutMs = settings.timeoutMs ?? 2_000
           const signer = yield* PeerClient.resolveSigner(deps, participant)
-          if (signer === undefined) return []
+          if (signer === undefined) return undefined
           const at = yield* now
           const held = (yield* store.heldCapabilities()).filter(
             capacity =>
@@ -512,7 +510,34 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               capacity.capability.operations.includes('messages.list') &&
               capacity.capability.expiresAt > at,
           )
-          if (held.length === 0) return []
+          return held.length === 0 ? undefined : { signer, held }
+        })
+
+      /** The shared threads as last read from their owners: what `threads.list` lists after its refresh. */
+      const cachedShares = ({ signer, held }: NonNullable<Effect.Success<ReturnType<typeof heldShares>>>) =>
+        Effect.gen(function* () {
+          const heldResources = new Set(held.map(capacity => capacity.capability.resource))
+          const rows = (yield* store.remoteThreads(signer.key.did)).filter(row => heldResources.has(row.resource))
+          return yield* Effect.forEach(rows, row =>
+            // One corrupt cached row drops itself, never the whole page.
+            Effect.map(
+              Effect.option(decodeThread(row.thread)),
+              Option.map(thread => ({ ...thread, id: row.resource, project: null })),
+            ),
+          ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
+        })
+
+      const remoteThreadsFor = (participant: Participant): Effect.Effect<ReadonlyArray<Thread>, never, Kernel> =>
+        Effect.gen(function* () {
+          const settings = options.remoteThreads ?? {}
+          if (settings.enabled === false) return []
+          const kernel = yield* Kernel
+          const ttlMs = settings.ttlMs ?? 30_000
+          const timeoutMs = settings.timeoutMs ?? 2_000
+          const shares = yield* heldShares(participant)
+          if (shares === undefined) return []
+          const { signer, held } = shares
+          const at = yield* now
           const cached = yield* store.remoteThreads(signer.key.did)
           // A row a feed listed carries a title only, so it never counts as this thread's own answer: that one is fetched.
           const threads = yield* Effect.forEach(cached, row => Effect.map(Effect.option(decodeThread(row.thread)), Option.isSome))
@@ -536,19 +561,24 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               Effect.catchCause(cause => Effect.as(Effect.logDebug(`federation remote-threads refresh of ${resource} failed`, { cause }), undefined)),
             )
           yield* Effect.forEach(stale, capacity => refresh(capacity.capability.resource), { concurrency: 4, discard: true })
-          const heldResources = new Set(held.map(capacity => capacity.capability.resource))
           // Re-read: a concurrent refresh may have written rows this call has not seen.
-          const rows = (yield* store.remoteThreads(signer.key.did)).filter(row => heldResources.has(row.resource))
-          return yield* Effect.forEach(rows, row =>
-            // One corrupt cached row drops itself, never the whole page.
-            Effect.map(
-              Effect.option(decodeThread(row.thread)),
-              Option.map(thread => ({ ...thread, id: row.resource, project: null })),
-            ),
-          ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
+          return yield* cachedShares(shares)
         }).pipe(
           Effect.catchCause(cause => Effect.map(Effect.logWarning('remote threads left out of threads.list', { cause }), (): ReadonlyArray<Thread> => [])),
         )
+
+      /**
+       * The shared threads the counts add (`threads.counts`): the rows the list last read, never a call to an owner, so a
+       * peer that is down never holds back a count that runs again after each burst of changes.
+       */
+      const countedShares = (participant: Participant): Effect.Effect<ReadonlyArray<Thread>> =>
+        options.remoteThreads?.enabled === false
+          ? Effect.succeed([])
+          : Effect.flatMap(heldShares(participant), shares => (shares === undefined ? Effect.succeed([]) : cachedShares(shares))).pipe(
+              Effect.catchCause(cause =>
+                Effect.map(Effect.logWarning('remote threads left out of threads.counts', { cause }), (): ReadonlyArray<Thread> => []),
+              ),
+            )
 
       /** The text of a message's `Text` parts: what the owner's index would have matched on this side. */
       const messageText = (message: Message): string => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
@@ -1285,6 +1315,51 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 includeArchived: input.includeArchived === true,
               })
             }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.list', { cause }), output))),
+        }),
+
+        contribute(threadsCounts).finalize({
+          name: 'remote-threads',
+          band: 'outermost',
+          map: (output, input) =>
+            Effect.gen(function* () {
+              if (input.project !== undefined || input.localOnly === true) return output
+              if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
+              const threads = startedByShared(yield* countedShares((yield* CurrentInvocation).participant), input.startedBy)
+              if (threads.length === 0) return output
+              const kernel = yield* Kernel
+              // The reader's own marks and runs on them, as the list's rows read them.
+              const pages = yield* Effect.forEach(Array.chunksOf(threads, 100), chunk =>
+                kernel.invoke(threadsFacts, { threads: chunk.map(thread => thread.id) }),
+              )
+              const shared = ThreadTally.ofShared({
+                threads,
+                facts: pages.flatMap(page => page.facts),
+                open: input.open ?? [],
+                now: yield* now,
+                settleAfter: output.settleAfter,
+              })
+
+              return ThreadTally.merge(output, [shared])
+            }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.counts', { cause }), output))),
+        }),
+
+        // The list's watch re-reads the owners at the cache's cadence; a shared row that came, moved or left is counted then.
+        contribute(threadsCountsChanges).around({
+          name: 'remote-threads',
+          wrap: next => input =>
+            Stream.unwrap(
+              Effect.map(CurrentInvocation, invocation =>
+                Stream.merge(
+                  next(input),
+                  Stream.fromSchedule(Schedule.spaced(Math.max(options.remoteThreads?.ttlMs ?? 30_000, remoteWatchFloorMs))).pipe(
+                    Stream.mapEffect(() => Effect.map(countedShares(invocation.participant), threads => SharedThread.digest(rowsOf(threads)))),
+                    Stream.changes,
+                    Stream.as({}),
+                  ),
+                  { haltStrategy: 'left' },
+                ),
+              ),
+            ),
         }),
 
         contribute(threadsSearch).finalize({

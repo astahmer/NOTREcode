@@ -115,6 +115,16 @@ export const ThreadCounts = Schema.Struct({
    * them under Active, where a folded or unloaded parent hid them.
    */
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
+  /**
+   * Set when `startedBy` was read: a server from before that field counts every creator's threads and says nothing, so
+   * the one that asked leaves its counts out instead of adding threads nobody asked for.
+   */
+  narrowed: Schema.optionalKey(Schema.Literal(true)),
+})
+export type ThreadCounts = typeof ThreadCounts.Type
+
+const countsLocalOnly = Schema.optionalKey(Schema.Boolean).annotate({
+  description: "Only the threads this server holds: a paired server's and the ones shared from another installation are left out, as in `threads.list`.",
 })
 
 const CountsInput = Schema.Struct({
@@ -123,6 +133,7 @@ const CountsInput = Schema.Struct({
     description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
   }),
   startedBy: Schema.optionalKey(StartedByInput),
+  localOnly: countsLocalOnly,
 })
 
 export const threadsCounts = defineOperation({
@@ -130,7 +141,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,
@@ -163,9 +174,10 @@ export const threadsMarkAllRead = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only. Runs only when the user asked.",
+    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only; without it the owner's paired servers mark theirs too, unless `localOnly`. Runs only when the user asked.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` marks the threads with no project." }),
+    localOnly: Schema.optionalKey(Schema.Boolean).annotate({ description: "Only the threads this server holds, never a paired server's." }),
   }),
   output: Schema.Struct({ marked: Schema.Number }),
   error: ReadError,
