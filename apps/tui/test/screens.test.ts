@@ -172,9 +172,14 @@ describe('screens', () => {
             isDefault: true,
           },
         ],
-        models: [
-          { id: 'anthropic/claude-sonnet', provider: 'anthropic', available: true, price: null },
-          { id: 'openai/gpt-5', provider: 'openai', available: false, price: null },
+        pickers: [
+          {
+            feature: 'models',
+            rows: [
+              { id: 'anthropic/claude-sonnet', label: 'model anthropic/claude-sonnet', detail: 'anthropic' },
+              { id: 'openai/gpt-5', label: 'model openai/gpt-5', detail: 'openai · no account' },
+            ],
+          },
         ],
         overlay: { _tag: 'Picker', query: { text: '', caret: 0 }, index: 0 },
       }),

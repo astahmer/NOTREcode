@@ -33,7 +33,8 @@
     "./question-board": "./src/question-board.ts",
     "./ui/questions": "./src/ui/questions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./tui/questions": "./src/tui/questions.ts"
+    "./tui/questions": "./src/tui/questions.ts",
+    "./tui/context": "./src/tui/context.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -162,6 +163,15 @@
         "operations": [
           "questions.list",
           "questions.answer"
+        ]
+      },
+      {
+        "feature": "context",
+        "kind": "context-source",
+        "title": "Thread context",
+        "module": "./tui/context",
+        "operations": [
+          "agent.context"
         ]
       }
     ]

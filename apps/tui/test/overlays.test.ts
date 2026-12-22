@@ -65,7 +65,7 @@ describe('overlays, the inbox screen and mouse', () => {
 
           // The picker: agents and models from agents.list and models.list; the choice goes to the status bar.
           yield* term.press('ctrl+o')
-          yield* frames.until(seen => seen.model.overlay._tag === 'Picker' && seen.model.models.length > 0 && seen.model.agents.length > 0)
+          yield* frames.until(seen => seen.model.overlay._tag === 'Picker' && seen.model.pickers.length > 0 && seen.model.agents.length > 0)
           yield* term.type('model scripted/default')
           yield* term.press('return')
           const chosen = yield* frames.until(seen => seen.model.choice.model === 'scripted/default')

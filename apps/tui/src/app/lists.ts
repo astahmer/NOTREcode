@@ -133,14 +133,10 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
         action: { _tag: 'Model', id: choice.id, agent: agent.id } as const,
       })),
   )
-  const models: ReadonlyArray<Row<PickerAction>> = [...model.models]
-    .sort((left, right) => Number(right.available) - Number(left.available))
-    .map(info => ({
-      key: `model:${info.id}`,
-      label: `model ${info.id}`,
-      detail: info.available ? info.provider : `${info.provider} · no account`,
-      action: { _tag: 'Model', id: info.id },
-    }))
+  // The model rows are the plugins': each `picker-source` names its own label and detail, and the shell draws them.
+  const models: ReadonlyArray<Row<PickerAction>> = model.pickers.flatMap(source =>
+    source.rows.map(row => ({ key: `model:${row.id}`, label: row.label, detail: row.detail, action: { _tag: 'Model', id: row.id } as const })),
+  )
   const reset: Row<PickerAction> = { key: 'defaults', label: 'Use the defaults', detail: 'configured agent and model', action: { _tag: 'Defaults' } }
   return fuzzyRank([...agents, ...choices, ...models, reset], query, row => `${row.label} ${row.detail}`)
 }

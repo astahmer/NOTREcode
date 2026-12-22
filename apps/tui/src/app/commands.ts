@@ -1,7 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { agentContext } from '@notrecode/agent-loop/context'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import { TuiContributions, type TuiChoiceCard } from '@notrecode/cli-plugin/tui'
+import { TuiContributions, type TuiFeatureSpec } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -9,7 +8,6 @@ import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
-import { modelsList } from '@notrecode/models/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
@@ -154,8 +152,6 @@ export interface CommandSettings {
 /** The feature a command reads, so a failure from a missing plugin hides that feature instead of raising a banner. */
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
-  LoadContext: 'context',
-  LoadModels: 'models',
   LoadAgents: 'agents',
   LoadTools: 'tools',
   SearchThreads: 'search',
@@ -163,14 +159,21 @@ const commandFeatures: CommandFeatures = {
 
 const featureOf = (command: Command): Feature | undefined => ('feature' in command ? command.feature : commandFeatures[command._tag])
 
-/** What a `choice-card` feature declares about the ask its plugin owns, or the sentence its card cannot be drawn. */
-const choiceCards = (feature: Feature): Effect.Effect<{ readonly choices: TuiChoiceCard } | { readonly message: string }> =>
+/** A feature's own module, or the sentence saying why the shell cannot load it (the banner the person reads). */
+const featureSpec = (feature: Feature): Effect.Effect<{ readonly spec: TuiFeatureSpec } | { readonly message: string }> =>
   FeatureRegistry.load(feature).pipe(
     Effect.match({
       onFailure: error => ({ message: describe(error) }),
-      onSuccess: spec => (spec.choices === undefined ? { message: `the ${feature} feature declares no question card` } : { choices: spec.choices }),
+      onSuccess: spec => ({ spec }),
     }),
   )
+
+/**
+ * The capability a feature declares for the kind being drawn, or the sentence saying it declares none. One shape for
+ * every kind: a feature that loads without its own capability is a plugin bug the person reads, never a crash.
+ */
+const capability = <T>(declared: T | undefined, sentence: string): { readonly capability: T } | { readonly message: string } =>
+  declared === undefined ? { message: sentence } : { capability: declared }
 
 const sendAndRun = (
   connection: Connection,
@@ -244,7 +247,16 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     // It costs one bounded read per stale CLI profile (no tokens); a plain agents read elsewhere stays cheap.
     LoadAgents: (): Effect.Effect<void, unknown> =>
       Effect.flatMap(connection.invoke(agentsList, { includeModels: true, readModels: true }), agents => emit({ _tag: 'AgentsLoaded', agents })),
-    LoadModels: (): Effect.Effect<void, unknown> => Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models })),
+    LoadPicker: (command): Effect.Effect<void, unknown> =>
+      Effect.gen(function* () {
+        const loaded = yield* featureSpec(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const declared = capability(loaded.spec.pickers, `the ${command.feature} feature declares no picker rows`)
+        if ('message' in declared) return yield* emit({ _tag: 'Failed', message: declared.message })
+        const rows = yield* declared.capability.rows({ connection }).pipe(Effect.result)
+        if (rows._tag === 'Failure') return yield* emit(failure(rows.failure, command.feature))
+        yield* emit({ _tag: 'PickerRows', feature: command.feature, rows: rows.success })
+      }),
     // The plugins' `/` commands come with the tools: a row is offered while its operation is, so both are read together.
     // A server without the layout contributes none.
     LoadTools: (): Effect.Effect<void, unknown> =>
@@ -378,26 +390,34 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
         emit({ _tag: 'MessagesOlder', thread: command.thread, messages: page.messages, earlier: page.next }),
       ),
     LoadContext: (command): Effect.Effect<void, unknown> =>
-      Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
-        emit({
-          _tag: 'ContextLoaded',
-          thread: command.thread,
-          context: { through: context.through, mode: context.mode },
-        }),
-      ),
+      Effect.gen(function* () {
+        const loaded = yield* featureSpec(command.feature)
+        if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
+        const declared = capability(loaded.spec.context, `the ${command.feature} feature declares no context read`)
+        if ('message' in declared) return yield* emit({ _tag: 'Failed', message: declared.message })
+        const read = yield* declared.capability.read({ connection, thread: command.thread }).pipe(Effect.result)
+        if (read._tag === 'Failure') return yield* emit(failure(read.failure, command.feature))
+        yield* emit({ _tag: 'ContextLoaded', thread: command.thread, context: read.success })
+      }),
     LoadQuestions: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const loaded = yield* choiceCards(command.feature)
+        const loaded = yield* featureSpec(command.feature)
         if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
-        const asked = yield* loaded.choices.ask({ connection, thread: command.thread, attempts: Math.max(1, command.attempts) }).pipe(Effect.result)
+        const declared = capability(loaded.spec.choices, `the ${command.feature} feature declares no question card`)
+        if ('message' in declared) return yield* emit({ _tag: 'Failed', message: declared.message })
+        const asked = yield* declared.capability.ask({ connection, thread: command.thread, attempts: Math.max(1, command.attempts) }).pipe(Effect.result)
         if (asked._tag === 'Failure') return yield* emit(failure(asked.failure, command.feature))
         yield* emit({ _tag: 'QuestionsLoaded', thread: command.thread, question: asked.success, feature: command.feature })
       }),
     AnswerQuestion: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
-        const loaded = yield* choiceCards(command.feature)
+        const loaded = yield* featureSpec(command.feature)
         if ('message' in loaded) return yield* emit({ _tag: 'Failed', message: loaded.message })
-        const answered = yield* loaded.choices.answer({ connection, id: command.id, selected: command.selected, custom: command.custom }).pipe(Effect.result)
+        const declared = capability(loaded.spec.choices, `the ${command.feature} feature declares no question card`)
+        if ('message' in declared) return yield* emit({ _tag: 'Failed', message: declared.message })
+        const answered = yield* declared.capability
+          .answer({ connection, id: command.id, selected: command.selected, custom: command.custom })
+          .pipe(Effect.result)
         if (answered._tag === 'Failure') return yield* emit({ _tag: 'Failed', message: describe(answered.failure) })
         yield* emit({ _tag: 'QuestionAnswered', thread: command.thread })
       }),

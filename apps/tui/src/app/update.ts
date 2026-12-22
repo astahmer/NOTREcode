@@ -181,6 +181,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   }
   if (id === null) return run(base, { _tag: 'LoadStatusItems', thread: null })
   const questions = questionSources(model)
+  const contexts = offered(model, 'context-source')
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
   return run(
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
@@ -188,7 +189,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { _tag: 'LoadStatusItems', thread: id },
     { _tag: 'LoadCards', thread: id },
     ...questions.map(feature => ({ _tag: 'LoadQuestions', thread: id, attempts: 1, feature }) as const),
-    ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
+    ...contexts.map(feature => ({ _tag: 'LoadContext', thread: id, feature }) as const),
   )
 }
 
@@ -344,7 +345,11 @@ const openPalette = (model: Model): Next => {
 const openPicker = (model: Model): Next => {
   const commands: Array<Command> = []
   if (model.agents.length === 0 && !model.unavailable.includes('agents')) commands.push({ _tag: 'LoadAgents' })
-  if (model.models.length === 0 && !model.unavailable.includes('models')) commands.push({ _tag: 'LoadModels' })
+  // A source that answered no rows has nothing to show yet -- a plugin whose catalogue lands later -- so it is asked
+  // again at the next open instead of counting as read.
+  const read = new Set(model.pickers.filter(entry => entry.rows.length > 0).map(entry => entry.feature))
+  const missing = offered(model, 'picker-source').filter(feature => !read.has(feature))
+  if (missing.length > 0) commands.push(...missing.map(feature => ({ _tag: 'LoadPicker', feature }) as const))
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
@@ -1724,10 +1729,11 @@ const update = (model: Model, msg: Msg): Next => {
       // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
       commands.push({ _tag: 'LoadSharing' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
-      if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })
+      if (model.pickers.length > 0) commands.push(...offered(model, 'picker-source').map(feature => ({ _tag: 'LoadPicker', feature }) as const))
       const thread = model.selected
       if (thread !== null) {
-        if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
+        const contexts = model.context === null ? [] : offered(model, 'context-source')
+        commands.push(...contexts.map(feature => ({ _tag: 'LoadContext', thread, feature }) as const))
         commands.push({ _tag: 'LoadCards', thread })
       }
       if (model.overlay._tag === 'Screen') {
@@ -1813,7 +1819,7 @@ const update = (model: Model, msg: Msg): Next => {
         return run(
           ended,
           { _tag: 'LoadStatusItems', thread },
-          ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
+          ...(thread === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread, feature }) as const)),
           // A run held for review, a check that ran: what the turn left behind is the cards' to say.
           ...(thread === null ? [] : [{ _tag: 'LoadCards', thread } as const]),
         )
@@ -1833,7 +1839,7 @@ const update = (model: Model, msg: Msg): Next => {
         next,
         { _tag: 'ReadRun', runId: msg.runId },
         ...(parkedOn === null ? [] : [{ _tag: 'LoadStatusItems', thread: parkedOn } as const]),
-        ...(parkedOn === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: parkedOn } as const]),
+        ...(parkedOn === null ? [] : offered(model, 'context-source').map(feature => ({ _tag: 'LoadContext', thread: parkedOn, feature }) as const)),
       )
     },
     RunRead: (msg): Next => {
@@ -1891,7 +1897,13 @@ const update = (model: Model, msg: Msg): Next => {
     },
     Unavailable: (msg): Next => stay(markUnavailable(model, msg.feature)),
     AgentsLoaded: (msg): Next => stay({ ...model, agents: msg.agents }),
-    ModelsLoaded: (msg): Next => stay({ ...model, models: msg.models }),
+    // A source's rows replace its own entry and leave every other declaration where it was: the plugin named the rows.
+    PickerRows: (msg): Next =>
+      stay(
+        model.pickers.some(entry => entry.feature === msg.feature)
+          ? { ...model, pickers: model.pickers.map(entry => (entry.feature === msg.feature ? { feature: msg.feature, rows: msg.rows } : entry)) }
+          : { ...model, pickers: [...model.pickers, { feature: msg.feature, rows: msg.rows }] },
+      ),
     ToolsLoaded: (msg): Next =>
       stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands }),
     // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.

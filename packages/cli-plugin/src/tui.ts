@@ -261,11 +261,36 @@ export interface TuiChoiceCard {
   }) => Effect.Effect<void, unknown>
 }
 
+/** The open thread's context as the status line reads it: the message it was read through, and the mode a turn runs in. */
+export interface TuiContextRead {
+  readonly through: number
+  readonly mode: 'build' | 'plan'
+}
+
+/** A `context-source` feature: the read the mode chip and the context wait behind, for the thread the shell has open. */
+export interface TuiContextSource {
+  readonly read: (options: { readonly connection: TuiFeatureConnection; readonly thread: string }) => Effect.Effect<TuiContextRead, unknown>
+}
+
+/** One row a picker offers: what it shows, and the id a choice names. The plugin names the row, the shell sorts nothing. */
+export interface TuiPickerRow {
+  readonly id: string
+  readonly label: string
+  readonly detail: string
+}
+
+/** A `picker-source` feature: the rows a picker adds, read when the person opens it. */
+export interface TuiPickerSource {
+  readonly rows: (options: { readonly connection: TuiFeatureConnection }) => Effect.Effect<ReadonlyArray<TuiPickerRow>, unknown>
+}
+
 /** What a feature module default-exports: its id, matching its manifest row, and the capabilities its kind draws from. */
 export interface TuiFeatureSpec {
   readonly id: string
   readonly lease?: TuiLeaseFeature | undefined
   readonly choices?: TuiChoiceCard | undefined
+  readonly context?: TuiContextSource | undefined
+  readonly pickers?: TuiPickerSource | undefined
 }
 
 const sectionOf = (row: ScreenRow | undefined) => row?.section ?? ''

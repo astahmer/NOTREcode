@@ -72,5 +72,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
 // oxfmt-ignore
 export const contributedFeatures: ReadonlyArray<ContributedFeature> = [
   { feature: "questions", kind: "choice-card", plugin: "agent-loop", title: "Agent question", operations: ["questions.list","questions.answer"], load: () => import('@notrecode/agent-loop/tui/questions').then(module => module.default) },
+  { feature: "context", kind: "context-source", plugin: "agent-loop", title: "Thread context", operations: ["agent.context"], load: () => import('@notrecode/agent-loop/tui/context').then(module => module.default) },
+  { feature: "models", kind: "picker-source", plugin: "models", title: "Models", operations: ["models.list"], load: () => import('@notrecode/models/tui/models').then(module => module.default) },
   { feature: "pairing", kind: "lease", plugin: "tui-mcp", title: "Terminal pairing", operations: ["tui.pair","tui.offers"], load: () => import('@notrecode/tui-mcp/tui/pairing').then(module => module.default) },
 ]

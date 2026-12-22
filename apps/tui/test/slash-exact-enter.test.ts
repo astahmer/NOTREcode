@@ -76,7 +76,7 @@ const model = (text: string, change: Partial<Model> = {}): Model => ({
   messages: [message],
   tools,
   agents: [{ id: 'default', description: '', model: null, systemPrompt: '', tools: [], approvalMode: 'inherit', maxSteps: 20, isDefault: true }],
-  models: [{ id: 'scripted/default', provider: 'scripted', available: true, price: null }],
+  pickers: [{ feature: 'models', rows: [{ id: 'scripted/default', label: 'model scripted/default', detail: 'scripted' }] }],
   focus: 'composer',
   composer: { text, caret: text.length },
   slash: { index: 0, dismissed: false },

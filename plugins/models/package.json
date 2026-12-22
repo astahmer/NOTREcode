@@ -17,7 +17,8 @@
     "./picker-contracts": "./src/picker-contracts.ts",
     "./ui/models": "./src/ui/models.ts",
     "./ui/picker": "./src/ui/picker.ts",
-    "./picker-rows": "./src/ui/picker-rows.ts"
+    "./picker-rows": "./src/ui/picker-rows.ts",
+    "./tui/models": "./src/tui/models.ts"
   },
   "dependencies": {
     "@effect/ai-anthropic": "catalog:",
@@ -26,6 +27,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/health": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -37,5 +39,19 @@
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
     "happy-dom": "catalog:"
+  },
+  "notrecode": {
+    "id": "models",
+    "tui": [
+      {
+        "feature": "models",
+        "kind": "picker-source",
+        "title": "Models",
+        "module": "./tui/models",
+        "operations": [
+          "models.list"
+        ]
+      }
+    ]
   }
 }

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { AgentInfo } from '@notrecode/agent-loop/contracts'
-import type { ModelInfo } from '@notrecode/models/contracts'
+import type { TuiPickerRow } from '@notrecode/cli-plugin/tui'
 import type { Thread } from '@notrecode/threads/contracts'
 import { step } from '../src/app/loop.ts'
 import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.ts'
@@ -44,7 +44,7 @@ const agent = (id: string, isDefault: boolean): AgentInfo => ({
   isDefault,
 })
 
-const modelInfo = (id: string): ModelInfo => ({ id, provider: 'scripted', available: true, price: null })
+const modelRow = (id: string): TuiPickerRow => ({ id, label: `model ${id}`, detail: 'scripted' })
 
 /** An agent a CLI runs, with the exact ids its own catalog offers and one it can no longer serve. */
 const cliAgent = (id: string, choices: ReadonlyArray<[string, 'discovered' | 'configured', boolean]>): AgentInfo => ({
@@ -62,7 +62,7 @@ const base = (change: Partial<Model> = {}): Model => ({
   threads: [thread('t1', 'Ask the watcher why', 5), thread('t2', 'Port the inbox', 4)],
   selected: 't1',
   agents: [agent('default', true), agent('reviewer', false)],
-  models: [modelInfo('scripted-a'), modelInfo('scripted-b')],
+  pickers: [{ feature: 'models', rows: [modelRow('scripted-a'), modelRow('scripted-b')] }],
   ...change,
 })
 

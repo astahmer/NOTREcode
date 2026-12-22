@@ -11,7 +11,7 @@
     "dev": "astro dev --root site"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.42.0",
+    "@astrojs/starlight": "0.43.3",
     "@effect/platform-node": "catalog:",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
@@ -21,9 +21,9 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",
-    "astro": "7.3.1",
+    "astro": "7.5.2",
     "effect": "catalog:",
-    "starlight-links-validator": "0.26.0"
+    "starlight-links-validator": "0.27.2"
   },
   "devDependencies": {
     "@notrecode/cli": "workspace:*",

@@ -36,7 +36,7 @@ catalog:
   oxc-parser: 0.148.0
   '@playwright/test': 1.65.2
   happy-dom: 21.0.4
-  'rolldown': 1.3.4
+  'rolldown': 1.5.1
   'ws': 8.23.0
   # The processes supervisor's pty, and an external of the CLI bundle that resolves it from apps/cli (tooling/build-externals.ts).
   '@lydell/node-pty': 1.2.0-beta.19
