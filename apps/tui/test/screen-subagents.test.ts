@@ -34,6 +34,16 @@ const inScreen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.mo
 const errorOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'subagents' ? seen.model.overlay.error : '')
 const rowCount = (seen: Seen) => (seen.model.overlay._tag === 'Screen' ? seen.model.overlay.rows.length : -1)
 
+/**
+ * The open thread's cards landed, including the one a finished subagent adds above the composer (`Subagents · 1
+ * finished`). A frame taken before that card arrives draws the room two rows taller, with the transcript at its first
+ * row: it matches every other wait below, so a snapshot of it is a frame the next machine cannot reproduce.
+ */
+const cardsLanded = (seen: Seen) =>
+  seen.model.cards !== null &&
+  seen.model.cards.thread === seen.model.selected &&
+  seen.model.cards.views.some(view => view.title === 'Subagents' && view.summary !== null)
+
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
@@ -166,7 +176,7 @@ describe('the subagents screen', () => {
         // The report wakes the coordinator for one more turn: the frame waits for it to settle, so the thread behind the screen is stable.
         const listed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.run === null && rowCount(seen) === 1 && seen.text.includes('apples'),
+          seen => inScreen(seen) && seen.model.run === null && rowCount(seen) === 1 && cardsLanded(seen) && seen.text.includes('apples'),
           'the child row',
         )
         assert.include(listed.text, 'apples', 'the row names the child’s task title')
@@ -177,12 +187,20 @@ describe('the subagents screen', () => {
 
         // `r` reads the children again — the screen's own refresh, with no timer behind it.
         yield* term.type('r')
-        const refreshed = yield* frameMatching(frames, seen => inScreen(seen) && errorOf(seen) === '' && seen.text.includes('apples: 3'), 'the re-read rows')
+        const refreshed = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && errorOf(seen) === '' && cardsLanded(seen) && seen.text.includes('apples: 3'),
+          'the re-read rows',
+        )
         assert.include(refreshed.text, 'reported', 'the re-read kept what the first read showed')
 
         // The same row at a wider terminal: both sizes are the recorded evidence.
         yield* term.resize(120, 40)
-        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120 && seen.text.includes('apples'), 'the wide frame')
+        const wide = yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.width === 120 && cardsLanded(seen) && seen.text.includes('apples'),
+          'the wide frame',
+        )
         yield* snapshot('subagents-wide', wide)
 
         // Enter opens the child's thread: the sidebar row's own command, `tui.thread.select`.

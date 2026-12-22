@@ -27,6 +27,13 @@ export interface VaultBackendOptions {
 
 const defaultProbeTtl = Duration.seconds(30)
 
+/**
+ * How long a version or readiness answer may take. It is not the read bound: those two commands never wait on an
+ * unlock prompt, so a machine under load must not turn an installed vault into `missing` (and its alias into "not
+ * stored") because one spawn took longer than the read's own bound. A read keeps `timeout`.
+ */
+const probeBound = Duration.seconds(10)
+
 /** One detected vault: the absolute binary and the version its `--version` printed. */
 interface Detected {
   readonly path: string
@@ -78,20 +85,25 @@ export const vaultBackend = Effect.fn('vault backend')(function* (
       args: definition.versionArgs,
       env: options.env,
       next: install,
-      timeout: options.timeout,
+      timeout: probeBound,
     }).pipe(
       Effect.map(Option.some),
-      // The contract says a probe never fails: a binary that cannot answer its version is not usable, and `next` says how.
+      // The contract says a probe never fails: a version that did not answer leaves the binary installed (it is on
+      // PATH) with no version to show. Readiness, not the banner, decides what it can read.
       Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
     )
 
-    if (Option.isNone(answer) || answer.value.exitCode !== 0) return Option.none<Detected>()
-    return Option.some({ path: found.value, version: versionOf(answer.value.stdout) })
+    const version = Option.isSome(answer) && answer.value.exitCode === 0 ? versionOf(answer.value.stdout) : undefined
+    return Option.some({ path: found.value, version })
   })
   // Cached for this plugin generation: installing or replacing a vault is picked up on the next restart or config reload.
   const detected = yield* Effect.cached(detect)
 
-  /** `ready`, `locked` or `missing`, from the vault's own check: a start failure is missing, never a false ready. */
+  /**
+   * `ready`, `locked` or `missing`, from the vault's own check: a binary that is not on `PATH` is missing, never a
+   * false ready. A check that ran but did not answer is `locked`, not `missing`: nothing is installed by then, and the
+   * unlock command is what makes the next read answer.
+   */
   const checkReadiness: Effect.Effect<'ready' | 'locked' | 'missing'> = Effect.gen(function* () {
     const readyBinary = yield* findOnPath({ fs, path }, { binary: definition.ready.binary, searchPath, platform: options.platform })
     if (Option.isNone(readyBinary)) return 'missing' as const
@@ -100,13 +112,13 @@ export const vaultBackend = Effect.fn('vault backend')(function* (
       args: definition.ready.args,
       env: options.env,
       next: definition.unlock,
-      timeout: options.timeout,
+      timeout: probeBound,
     }).pipe(
       Effect.map(Option.some),
       Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
     )
 
-    if (Option.isNone(answer)) return 'missing' as const
+    if (Option.isNone(answer)) return 'locked' as const
     if (answer.value.exitCode !== 0) return 'locked' as const
     if (definition.readyExpects !== 'bw-status') return 'ready' as const
     const status = Schema.decodeUnknownOption(BwStatus)(answer.value.stdout)

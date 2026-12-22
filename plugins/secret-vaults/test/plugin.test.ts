@@ -8,7 +8,7 @@ import { fileBackend, secretStoresPlugin } from '@notrecode/secret-stores'
 import { ConfigProvider, type Duration, Effect, FileSystem, Layer, Logger, Option, Path, Redacted, type Scope } from 'effect'
 import { secretVaultsPlugin } from '../src/plugin.ts'
 import type { SecretVaultsOptions } from '../src/settings.ts'
-import { configureFake, fakeArgv, fakeVaults, type FakeVaults, hangFake } from './fake-vaults.ts'
+import { configureFake, fakeArgv, fakeVaults, type FakeVaults, hangFake, slowProbe } from './fake-vaults.ts'
 
 /** The value no operation output, error or log of the chain may contain. */
 const sentinel = 'sk-chain-vault-sentinel-never-print-5b7a'
@@ -141,6 +141,17 @@ describe('the secret-vaults plugin', () => {
       yield* Effect.forEach([1, 2, 3], () => secrets.resolve('secret:STORED_KEY'), { discard: true })
       const statuses = (yield* fakeArgv(fake)).split('\n').filter(line => line.startsWith('bw status'))
       assert.lengthOf(statuses, 1)
+    }),
+  )
+
+  // A readiness check is not a read: it never waits on an unlock prompt, so a slow machine must not turn an installed
+  // vault into `missing`, which resolves a mapped alias to "not stored" with an install command nobody needs.
+  live('a readiness check slower than the read bound is still believed, so the value is read', () =>
+    Effect.gen(function* () {
+      const { fake, secrets } = yield* session({ vaults: { bw: { names: { ANTHROPIC_API_KEY: 'anthropic' } } }, timeout: '300 millis' })
+      yield* configureFake(fake, { name: 'anthropic', value: sentinel })
+      yield* slowProbe(fake)
+      assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:ANTHROPIC_API_KEY')), sentinel)
     }),
   )
 

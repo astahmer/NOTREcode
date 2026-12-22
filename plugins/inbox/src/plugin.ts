@@ -451,18 +451,20 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       /**
        * The next row's wait from now, never more than an hour: a row landing in this process wakes the pass itself, but a
        * row another process changed - or a machine suspended across the due time - must not leave it asleep for days.
+       * A look with nothing due is one read: `null` is an inbox with no row queued, not a pass to run, and a pass there
+       * writes an `UPDATE` that matches no row. That write takes SQLite's write lock, which a one-shot `notre` boot
+       * behind a running server then waits on.
        */
       const waitForWork = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const due = yield* store.nextArchiveAt(archiveAges)
-        if (due === null || due <= now) {
-          const changes = yield* withWrites(store.autoArchive({ now, ...archiveAges }))
-          yield* Effect.forEach(changes, publish, { discard: true })
-          const next = yield* store.nextArchiveAt(archiveAges)
-          return next === null ? hour : Math.min(hour, Math.max(1, next - (yield* Clock.currentTimeMillis)))
-        }
+        if (due === null) return hour
+        if (due > now) return Math.min(hour, due - now)
+        const changes = yield* withWrites(store.autoArchive({ now, ...archiveAges }))
+        yield* Effect.forEach(changes, publish, { discard: true })
+        const next = yield* store.nextArchiveAt(archiveAges)
 
-        return Math.min(hour, due - now)
+        return next === null ? hour : Math.min(hour, Math.max(1, next - (yield* Clock.currentTimeMillis)))
       })
       if (archiveAges.readMs > 0 || archiveAges.unreadMs > 0 || archiveAges.failedReadMs > 0)
         yield* Effect.forkScoped(

@@ -1,8 +1,8 @@
-┌─ threads 2 ──────────┐┌─ split the counting between subagents ───────────────┐
-│/ search              ││ you                                                  │
-│  split the counting …││  split the counting between subagents                │
-│  apples              ││                                                      │
-│                      ││ default                                              │
+┌─ threads 2 ──────────┐┌─ split the counting between subagents ──── ↑ 2 ──────┐
+│/ search              ││                                                      │
+│  split the counting …││ default                                              │
+│  apples              ││  Ready.                                              │
+│                      ││  ── Answered on <machine> · scripted/default ──      │
 │ ┌─ Subagents · children · 1 ───────────────────────────────────────────────┐ │
 │ │ › ✓ apples   completed · no agent named · reported · ↩ apples: 3         │ │
 │ │                                                                          │ │
@@ -10,13 +10,13 @@
 │ │                                                                          │ │
 │ │ [r] Read the children again  [esc] close                                 │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││  thread <id>         │
-│                      ││                                                      │
 │                      ││  apples: 3                                           │
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Both answered.                                      │
-│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ context ────────────────────────────────────────────┐
+│                      ││ Subagents · 1 finished                               │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │

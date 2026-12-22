@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { Clock, Effect } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { SqlClient, Statement } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { inboxGet, inboxMarkRead } from '../src/contracts.ts'
 import { makeInboxPlugin } from '../src/index.ts'
@@ -83,6 +83,32 @@ describe('inbox auto-archive', () => {
       }).pipe(Effect.provide(database)),
     // Two simulated hours, one pass each: the read the pass makes is a single query.
     10_000,
+  )
+
+  it.effect('a pass that finds no row due writes nothing, so a warm boot never takes the write lock', () =>
+    Effect.gen(function* () {
+      const statements: Array<string> = []
+      const watch: Statement.Transformer = statement =>
+        Effect.sync(() => {
+          statements.push(statement.compile()[0])
+          return statement
+        })
+      yield* Effect.gen(function* () {
+        yield* boot()
+        // Two looks: the one a boot takes, and the hourly one the pass comes round for with nothing to archive.
+        yield* TestClock.adjust('1 hour')
+        yield* TestClock.adjust('1 hour')
+      }).pipe(Effect.provideService(Statement.CurrentTransformer, watch))
+      assert.isTrue(
+        statements.some(sql => sql.includes('FROM inbox_items')),
+        'the pass read the inbox, so this test watched it',
+      )
+      assert.deepStrictEqual(
+        statements.filter(sql => /^\s*UPDATE inbox_items/i.test(sql)),
+        [],
+        'a pass with nothing due wrote: a one-shot boot behind a writer would wait on its lock',
+      )
+    }).pipe(Effect.provide(database)),
   )
 
   it.effect('archives nothing when every age is 0', () =>

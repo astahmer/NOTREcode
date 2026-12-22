@@ -49,8 +49,15 @@ const queueLine = Effect.gen(function* () {
   // Prints the links of the thread it is asked about, and records which one that was.
   yield* fs.writeFileString(links, `echo "$1" > "${path.join(root, 'asked')}"\necho '{"threadId":"t","nodes":[{"id":"aaaa0001"},{"id":"ws-not-an-id"}]}'\n`)
   const cli = path.resolve(import.meta.dirname, '../src/landing-ledger-main.ts')
+  // `LANDQ_NO_START=1`: `enqueue` starts the consumer when `landq.sh` exported `LANDQ_LAUNCHER`, and the child inherits
+  // this process's environment (`captureProcess` extends it). A consumer started here writes its log and state into
+  // `landq/`, which is this test's temp root: removing it then fails with ENOTEMPTY, as it did on a lander's own run.
   const enqueue = (input: { readonly by: string; readonly linksCommand: string }) =>
-    exec({ command: 'node', args: [cli, '--conf', conf, 'enqueue', 'l-line', '--by', input.by], env: { LANDQ_WORK_LINKS: input.linksCommand } })
+    exec({
+      command: 'node',
+      args: [cli, '--conf', conf, 'enqueue', 'l-line', '--by', input.by],
+      env: { LANDQ_WORK_LINKS: input.linksCommand, LANDQ_NO_START: '1' },
+    })
   const sidecar = WorkStamp.file({ join: path.join, directory: path.join(root, 'landq'), branch: 'l-line' })
 
   return { root, repo, links, enqueue, sidecar, message: yield* git(repo, ['log', '-1', '--format=%B', 'refs/remotes/origin/l-line']) }
