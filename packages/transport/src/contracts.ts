@@ -16,6 +16,8 @@ export const OperationContract = Schema.Struct({
   input: Schema.JsonObject,
   output: Schema.JsonObject,
   error: Schema.optionalKey(Schema.JsonObject),
+  /** What makes a write safe to send again after a lost connection: doing it twice is doing it once, or it carries a key. */
+  repeats: Schema.optionalKey(Schema.Literals(['idempotent', 'keyed'])),
 })
 export type OperationContract = typeof OperationContract.Type
 
@@ -52,7 +54,15 @@ const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof
   return digestHex.slice(0, 16)
 })
 
-const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {
+/** A client sends such a write again on its own (`client.ts`), so the server's promise is part of the contract. */
+const repeatsOf = (operation: AnyOperation): OperationContract['repeats'] => {
+  if (operation.kind !== 'mutation') return undefined
+  if (operation.idempotent === true) return 'idempotent'
+  return operation.idempotencyKey === undefined ? undefined : 'keyed'
+}
+
+/** One operation's contract: its JSON Schemas and their fingerprint. */
+export const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {
   // Compile the same canonical JSON AST as Schema.toJsonSchemaDocument without pulling the compiler into browser boot.
   const documents = yield* Effect.promise(() => import('./contract-documents.ts'))
 
@@ -60,16 +70,14 @@ const contractOf = Effect.fn('contract export')(function* (operation: AnyOperati
   const input = standalone(operation.input)
   const output = standalone(operation.output)
   const error = operation.error === undefined ? undefined : standalone(operation.error)
+  const repeats = repeatsOf(operation)
+  const rest = { input, output, ...(error === undefined ? {} : { error }), ...(repeats === undefined ? {} : { repeats }) }
   return {
     id: operation.id,
     kind: operation.kind,
     ...(operation.description === undefined ? {} : { description: operation.description }),
-    fingerprint: yield* error === undefined
-      ? fingerprintOf({ id: operation.id, kind: operation.kind, input, output })
-      : fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
-    input,
-    output,
-    ...(error === undefined ? {} : { error }),
+    fingerprint: yield* fingerprintOf({ id: operation.id, kind: operation.kind, ...rest }),
+    ...rest,
   } satisfies OperationContract
 })
 

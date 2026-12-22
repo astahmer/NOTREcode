@@ -392,10 +392,17 @@ const dropped = (message: string) => new Disconnected({ message })
 
 const defaultStreamWindow = 64
 
-const contractDrift = (options: { readonly operation: string; readonly local: string; readonly remote: string }) =>
+interface ContractDrift {
+  readonly operation: string
+  /** This client's fingerprint, and the server's. */
+  readonly local: string
+  readonly remote: string
+}
+
+const contractDrift = (options: ContractDrift & { readonly reason?: string }) =>
   new ProtocolError({
     kind: 'contract',
-    message: `${options.operation}: this client's contract (fingerprint ${options.local}) differs from the server's (${options.remote}); the call was not sent`,
+    message: `${options.operation}: this client's contract (fingerprint ${options.local}) differs from the server's (${options.remote})${options.reason === undefined ? '' : `: ${options.reason}`}; the call was not sent`,
     hint: `Run the same version of the plugin that defines ${options.operation} on both sides (compare with operations.contracts { ids: ["${options.operation}"] } on each), or upgrade the older side.`,
   })
 
@@ -496,17 +503,72 @@ export const connect = Effect.fn('client connect')(function* (
   const window = Math.max(1, options.streamWindow ?? defaultStreamWindow)
   const grantEvery = Math.max(1, Math.floor(window / 2))
 
-  /** Refuses a call whose operation's contract differs from the server's, before anything is sent. */
-  const checkContract = (connection: Connection, operation: AnyOperation): Effect.Effect<void, ProtocolError> => {
+  /** Sends one `Invoke` on this connection and waits for its answer; interrupting it cancels the call on the server. */
+  const exchange = (
+    connection: Connection,
+    request: { readonly operation: string; readonly input: Schema.Json; readonly correlationId?: string | undefined; readonly pin?: PinRef | undefined },
+  ): Effect.Effect<Schema.Json, WireError | Disconnected | InvalidInput> =>
+    Effect.suspend(() => {
+      const id = `r${++nextId}`
+      const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
+      connection.pending.set(id, reply)
+      return connection
+        .request({ _tag: 'Invoke', id, operation: request.operation, input: request.input, correlationId: request.correlationId, pin: request.pin })
+        .pipe(
+          Effect.andThen(Deferred.await(reply)),
+          Effect.onInterrupt(() =>
+            connection.send({ _tag: 'Cancel', id }).pipe(
+              // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
+              Effect.catchTag('Disconnected', () => Effect.void),
+            ),
+          ),
+          Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
+        )
+    })
+
+  // Per operation definition, what comparing it with each server contract it differed from said: a reason, or `undefined`
+  // when every call and answer still reads as it was written.
+  const comparisons = new WeakMap<AnyOperation, Map<string, string | undefined>>()
+
+  /** This client's fingerprint and the server's when they differ; `undefined` when they match or there is none to check. */
+  const driftOn = (connection: Connection, operation: AnyOperation) => {
     const remote = connection.contracts?.[operation.id]
-    if (remote === undefined || encodedOperations.has(operation)) return Effect.void
-    return Effect.flatMap(contractFingerprint(operation), local =>
-      local === remote ? Effect.void : Effect.fail(contractDrift({ operation: operation.id, local, remote })),
-    )
+    if (remote === undefined || encodedOperations.has(operation)) return Effect.undefined
+    return Effect.map(contractFingerprint(operation), local => (local === remote ? undefined : { operation: operation.id, local, remote }))
   }
 
-  /** The server sent this operation's fingerprint: a call whose contract differed was refused before it ran, so they match. */
-  const contractsMatch = (operation: AnyOperation) => current?.contracts?.[operation.id] !== undefined && !encodedOperations.has(operation)
+  /**
+   * Lets a drifted call through only when the server's contract, read once from `operations.contracts`, takes what this
+   * client writes and answers what it reads. A server that does not serve its contracts refuses, as does anything the
+   * comparison cannot follow.
+   */
+  const settleDrift = (connection: Connection, operation: AnyOperation, drift: ContractDrift): Effect.Effect<void, ProtocolError | Disconnected> =>
+    Effect.gen(function* () {
+      const known = comparisons.get(operation) ?? new Map<string, string | undefined>()
+      if (!known.has(drift.remote)) {
+        const answer = yield* exchange(connection, { operation: 'operations.contracts', input: { ids: [operation.id] } }).pipe(
+          Effect.catchIf(
+            error => error._tag !== 'Disconnected',
+            () => Effect.fail(contractDrift(drift)),
+          ),
+        )
+        const { compareServed } = yield* Effect.promise(() => import('./contract-compat.ts'))
+        known.set(drift.remote, yield* compareServed({ operation, remote: drift.remote, answer }))
+        comparisons.set(operation, known)
+      }
+      const reason = known.get(drift.remote)
+      if (reason !== undefined) return yield* contractDrift({ ...drift, reason })
+    })
+
+  /** Refuses a call the server would read, or answer, otherwise than this client means it, before anything is sent. */
+  const checkContract = (connection: Connection, operation: AnyOperation): Effect.Effect<void, ProtocolError | Disconnected> =>
+    Effect.flatMap(driftOn(connection, operation), drift => (drift === undefined ? Effect.void : settleDrift(connection, operation, drift)))
+
+  /** The server sent this operation's fingerprint and it is this client's: a difference was refused or compared before the call ran. */
+  const contractsMatch = (operation: AnyOperation) => {
+    const remote = current?.contracts?.[operation.id]
+    return remote !== undefined && !encodedOperations.has(operation) && comparisons.get(operation)?.has(remote) !== true
+  }
 
   const setGeneration = (info: GenerationInfo) =>
     SubscriptionRef.update(generation, previous => (previous?.id === info.id && previous.identity === info.identity ? previous : info))
@@ -519,29 +581,44 @@ export const connect = Effect.fn('client connect')(function* (
   }
 
   // On protocol 2 the server may send `window - queued` elements; every consumed element earns one more credit.
-  const subscribeOn = (connection: Connection, subscription: Subscription): Effect.Effect<void, Disconnected> =>
+  const sendStream = (connection: Connection, subscription: Subscription): Effect.Effect<void, Disconnected | InvalidInput> =>
+    Effect.suspend(() => {
+      // The consumer may have left, or taken elements this credit already counts, while the contract was compared.
+      if (subscription.done || subscriptions.get(subscription.id) !== subscription) return Effect.void
+      subscription.consumed = 0
+      subscription.pendingCredit = false
+      return connection.request({
+        _tag: 'Stream',
+        id: subscription.id,
+        operation: subscription.operation.id,
+        input: subscription.input,
+        correlationId: subscription.correlationId,
+        pin: subscription.pin,
+        cursor: subscription.cursor,
+        credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
+      })
+    })
+
+  /**
+   * Sends the subscription's request on this connection, once. `apart` is where a drifted contract is compared: the
+   * reconnect passes its own scope, since the server's answer arrives only once that same fiber reads the socket.
+   */
+  const subscribeOn = (connection: Connection, subscription: Subscription, apart?: Scope.Scope): Effect.Effect<void, Disconnected> =>
     Effect.suspend(() => {
       if (subscription.done || subscription.lagged || subscription.sentOn === connection) return Effect.void
       subscription.sentOn = connection
-      subscription.consumed = 0
-      subscription.pendingCredit = false
-      return checkContract(connection, subscription.operation).pipe(
-        Effect.matchEffect({
-          onFailure: refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused)))),
-          onSuccess: () =>
-            connection.request({
-              _tag: 'Stream',
-              id: subscription.id,
-              operation: subscription.operation.id,
-              input: subscription.input,
-              correlationId: subscription.correlationId,
-              pin: subscription.pin,
-              cursor: subscription.cursor,
-              credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
-            }),
-        }),
-        Effect.catchTag('InvalidInput', refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused))))),
-      )
+      const refuse = (refused: ProtocolError | InvalidInput) =>
+        Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused))))
+      const settled = (drift: ContractDrift) =>
+        settleDrift(connection, subscription.operation, drift).pipe(
+          Effect.andThen(sendStream(connection, subscription)),
+          Effect.catchTags({ ProtocolError: refuse, InvalidInput: refuse }),
+          quietly,
+        )
+      return Effect.flatMap(driftOn(connection, subscription.operation), drift => {
+        if (drift === undefined) return Effect.catchTag(sendStream(connection, subscription), 'InvalidInput', refuse)
+        return apart === undefined ? settled(drift) : Effect.asVoid(Effect.forkIn(settled(drift), apart))
+      })
     })
 
   // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already ended the request; the reconnect resubscribes
@@ -699,7 +776,8 @@ export const connect = Effect.fn('client connect')(function* (
     }
     const connection: Connection = { send, request, pending, version, contracts: first.contracts }
     yield* setGeneration(first.generation)
-    yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription), { discard: true })
+    const own = yield* Effect.scope
+    yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription, own), { discard: true })
     current = connection
     yield* ready.open
     yield* SubscriptionRef.set(nextAttempt, undefined)
@@ -793,42 +871,26 @@ export const connect = Effect.fn('client connect')(function* (
   const scope = yield* Effect.scope
 
   /**
-   * Sends one `Invoke` and waits for its answer; interrupting it cancels the call on the server. A `repeatable` call the
-   * drop cut waits for the next connection and is sent again, so a page's reads ride out a reconnect instead of failing;
-   * once the client has ended, the drop is the answer.
+   * One call on the live connection. A `repeatable` one the drop cut waits for the next connection and is sent again, so
+   * a page's reads ride out a reconnect instead of failing; once the client has ended, the drop is the answer.
    */
   const call = (request: {
     readonly operation: string
     readonly input: Schema.Json
     readonly options: RequestOptions | undefined
     readonly repeatable: boolean
-    readonly check: (connection: Connection) => Effect.Effect<void, ProtocolError>
+    readonly check: (connection: Connection) => Effect.Effect<void, ProtocolError | Disconnected>
   }): Effect.Effect<Schema.Json, WireError | ClientError> =>
     Effect.gen(function* () {
-      const id = `r${++nextId}`
       const connection = yield* awaitConnection
       yield* request.check(connection)
-      const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
-      connection.pending.set(id, reply)
-      return yield* connection
-        .request({
-          _tag: 'Invoke',
-          id,
-          operation: request.operation,
-          input: request.input,
-          correlationId: request.options?.correlationId,
-          pin: request.options?.pin,
-        })
-        .pipe(
-          Effect.andThen(Deferred.await(reply)),
-          Effect.onInterrupt(() =>
-            connection.send({ _tag: 'Cancel', id }).pipe(
-              // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
-              Effect.catchTag('Disconnected', () => Effect.void),
-            ),
-          ),
-          Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
-        )
+
+      return yield* exchange(connection, {
+        operation: request.operation,
+        input: request.input,
+        correlationId: request.options?.correlationId,
+        pin: request.options?.pin,
+      })
     }).pipe(Effect.catchTag('Disconnected', error => (request.repeatable && terminal === undefined ? call(request) : Effect.fail(error))))
 
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
