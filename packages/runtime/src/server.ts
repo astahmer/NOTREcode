@@ -151,7 +151,8 @@ const signsIn = (request: HttpServerRequest.HttpServerRequest, path: string): bo
     path === '/web/request/status' ||
     path === '/web/resume' ||
     path === '/web/tailnet' ||
-    path.startsWith('/web/passkey/'))
+    path.startsWith('/web/passkey/') ||
+    path.startsWith('/web/pin/'))
 
 /**
  * What the served page answers: its own files and routes (`GET`/`HEAD`). Never the transport's own paths or a WebSocket

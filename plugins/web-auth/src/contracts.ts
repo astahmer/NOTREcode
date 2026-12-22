@@ -698,6 +698,111 @@ export const webExtend = defineOperation({
   error: WebFailure,
 })
 
+/** The phone this page runs on: the token it holds and the host it reached, like every sign-in route. */
+const PinDevice = { token: Bounded(100), host: Bounded(255) }
+
+/** Four digits. The refusal names the rule, never what was typed. */
+export const PhonePinCode = Schema.String.check(Schema.isPattern(/^[0-9]{4}$/u, { message: 'a PIN of exactly four digits' }))
+
+/** Minutes a phone may sit unused before it locks: one minute to a day. */
+export const PhonePinMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))
+
+/** Durations, never moments: the phone's clock may differ from the server's. */
+export const PhonePinStatus = Schema.Struct({
+  /** False on a guest's session, which has no PIN. */
+  offered: Schema.Boolean,
+  /** This session is a phone or tablet: the PIN locks it. */
+  phone: Schema.Boolean,
+  configured: Schema.Boolean,
+  locked: Schema.Boolean,
+  afterMinutes: PhonePinMinutes,
+  /** How long until this phone locks if nobody touches it; null when it never does. */
+  locksInMillis: Schema.NullOr(Schema.Int),
+  /** How long wrong PINs make the next one wait; 0 when it may be typed now. */
+  retryInMillis: Schema.Int,
+})
+export type PhonePinStatus = typeof PhonePinStatus.Type
+
+/** The phone lock refused: a wrong PIN, too many of them, or a change this device may not make. The session stands. */
+export class PhonePinRefused extends Schema.TaggedError<PhonePinRefused>()('PhonePinRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+  retryInMillis: Schema.Int,
+}) {}
+
+const phonePinError = Schema.Union([WebFailure, PhonePinRefused])
+
+export const webPinStatus = defineOperation({
+  id: 'web.pinStatus',
+  kind: 'mutation',
+  description: 'Whether this browser session has the phone lock, and whether it is locked now. The /web/pin/status route calls it.',
+  /** `touch`: the page runs on a touch device whose user agent reads as a computer. It only ever adds the lock. */
+  input: Schema.Struct({ ...PinDevice, touch: Schema.optionalKey(Schema.Boolean) }),
+  output: PhonePinStatus,
+  error: WebFailure,
+})
+
+export const webPinSave = defineOperation({
+  id: 'web.pinSave',
+  kind: 'mutation',
+  description:
+    'Set the phone PIN or the minutes before a phone locks, for every phone of the signed-in person. A phone types the current PIN first; a computer does not. The /web/pin/save route calls it.',
+  input: Schema.Struct({
+    ...PinDevice,
+    pin: Schema.optionalKey(PhonePinCode),
+    afterMinutes: Schema.optionalKey(PhonePinMinutes),
+    current: Schema.optionalKey(PhonePinCode),
+  }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinClear = defineOperation({
+  id: 'web.pinClear',
+  kind: 'mutation',
+  description: 'Turn the phone lock off from the page. A phone types the current PIN first. The /web/pin/clear route calls it.',
+  input: Schema.Struct({ ...PinDevice, current: Schema.optionalKey(PhonePinCode) }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinUnlock = defineOperation({
+  id: 'web.pinUnlock',
+  kind: 'mutation',
+  description: 'Unlock this phone with its PIN. Wrong PINs make the next one wait. The /web/pin/unlock route calls it.',
+  input: Schema.Struct({ ...PinDevice, pin: PhonePinCode }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinActivity = defineOperation({
+  id: 'web.pinActivity',
+  kind: 'mutation',
+  description: 'A person touched this phone, so its lock moves back; or lock it now. A locked phone stays locked. The /web/pin/activity route calls it.',
+  input: Schema.Struct({
+    ...PinDevice,
+    /** How long ago the last touch was. */
+    idleMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
+    lock: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: PhonePinStatus,
+  error: WebFailure,
+})
+
+export const webPinRemove = defineOperation({
+  id: 'web.pinRemove',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Remove a person’s phone PIN, for one who forgot it: their phones unlock and stop locking until they set a new one. Your own, or anyone’s for the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({
+    participant: Schema.optionalKey(Bounded(200)).annotate({ description: 'Whose PIN; yours when omitted.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ participant: Schema.String, removed: Schema.Boolean }),
+  error: WebFailure,
+})
+
 export const operations = [
   webLogin,
   webRedeem,
@@ -708,6 +813,12 @@ export const operations = [
   webPasskeyRecoverChallenge,
   webPasskeyRecover,
   webPasskeyRemove,
+  webPinStatus,
+  webPinSave,
+  webPinClear,
+  webPinUnlock,
+  webPinActivity,
+  webPinRemove,
   webSessions,
   webRevoke,
   webExtend,

@@ -5,6 +5,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
 import type { mountLogin } from './login-page.ts'
 import { type HeldCredential, LoginSession } from './session.ts'
+import { PhoneLock } from './phone-lock.ts'
 import { connectionWakes, watchHeldSession } from './session-watch.ts'
 
 type LoginProps = Parameters<typeof mountLogin>[1]
@@ -12,6 +13,11 @@ type LoginProps = Parameters<typeof mountLogin>[1]
 const showLogin = async (container: HTMLElement, props: LoginProps) => {
   const page = await import('./login-page.ts')
   page.mountLogin(container, props)
+}
+
+const showLock = async (container: HTMLElement, props: { readonly token: string; readonly error: string }) => {
+  const page = await import('./phone-lock-page.ts')
+  page.mountPhoneLock(container, props)
 }
 
 /**
@@ -23,7 +29,9 @@ const followSession = (credential: HeldCredential, client: TransportClient) =>
     watchHeldSession({
       check: LoginSession.watchedOn(client, credential),
       wakes: connectionWakes(client.status),
-      onExpired: Effect.sync(() => {
+      onExpired: Effect.gen(function* () {
+        // A phone that locked is still signed in: the reload shows its PIN screen, and forgetting the session would not.
+        if (PhoneLock.locksHere() && (yield* PhoneLock.lockedNow(credential.current()))) return globalThis.location.reload()
         // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
         // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
         LoginSession.clear()
@@ -83,12 +91,20 @@ export const enterServed = async (input: {
     if (await enterLocal()) return
     return showLogin(input.container, { mode: 'signin' })
   }
-  viewer.participant = Option.some(session.value.participant.id)
   const token = session.value.token
+  const strict = LoginSession.takeStrict()
+  if (PhoneLock.locksHere()) {
+    // Before anything mounts: a locked phone draws its PIN screen and nothing of the app.
+    // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
+    const lock = await Effect.runPromise(PhoneLock.atBoot({ token, strict }))
+    if (lock._tag === 'locked') return showLock(input.container, { token, error: lock.error })
+    Effect.runFork(PhoneLock.follow(token))
+  }
+  viewer.participant = Option.some(session.value.participant.id)
   // The normal load: the shell mounts on its own connection and the kept session is checked on it, so the composer never
   // waits for a throwaway socket (one round of handshake, Welcome and `ui.contributions` less: `verification/bench/tti`). A refusal
   // reloads this tab onto the strict path below, which probes before anything mounts and names the reason.
-  if (!LoginSession.takeStrict()) {
+  if (!strict) {
     const strictReload = () => {
       LoginSession.strictNext()
       globalThis.location.reload()

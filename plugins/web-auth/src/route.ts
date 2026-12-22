@@ -6,6 +6,13 @@ import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'eff
 import {
   AccessRequestRole,
   AccessRequestThread,
+  PhonePinCode,
+  PhonePinMinutes,
+  webPinActivity,
+  webPinClear,
+  webPinSave,
+  webPinStatus,
+  webPinUnlock,
   webRedeem,
   webRequestAccess,
   webRequestStatus,
@@ -325,6 +332,62 @@ const passkey = Effect.fn('web passkey route')(function* (options: { readonly ke
 
 const passkeyPaths = new Set(['/web/passkey/challenge', '/web/passkey/save', '/web/passkey/recover/challenge', '/web/passkey/recover'])
 
+/** The body of every `/web/pin/*` step; each reads the fields its operation takes. */
+const pinBody = Schema.Struct({
+  touch: Schema.optionalKey(Schema.Boolean),
+  pin: Schema.optionalKey(PhonePinCode),
+  current: Schema.optionalKey(PhonePinCode),
+  afterMinutes: Schema.optionalKey(PhonePinMinutes),
+  idleMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
+  lock: Schema.optionalKey(Schema.Boolean),
+})
+
+/** One fixed text: a refused body may hold a PIN, so nothing of it is echoed. */
+const badPinBody = () => json(400, { error: 'the phone lock takes a PIN of exactly four digits and 1 to 1440 minutes', hint: 'Check both and try again.' })
+
+/**
+ * `POST /web/pin/status`, `/save`, `/clear`, `/unlock` and `/activity`: the phone lock, for the session this page holds. They
+ * are the only calls a locked phone may make, so they stand beside the sign-in and never go through the resolver.
+ */
+const phonePin = Effect.fn('web phone pin route')(function* (options: { readonly kernel: KernelShape; readonly step: string }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  const token = presentedToken(request)
+  if (token === undefined) return json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' })
+  const text = yield* request.text
+  if (new TextEncoder().encode(text).byteLength > maxLoginBodyBytes) return badPinBody()
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(pinBody))(text)
+  if (Option.isNone(decoded)) return badPinBody()
+  const { touch, pin, current, afterMinutes, idleMillis, lock } = decoded.value
+  const device = { token, host: request.headers['host'] ?? '' }
+  const { kernel } = options
+  const answered = () => {
+    if (options.step === 'status') return kernel.invoke(webPinStatus, { ...device, ...(touch === undefined ? {} : { touch }) })
+    if (options.step === 'save')
+      return kernel.invoke(webPinSave, {
+        ...device,
+        ...(pin === undefined ? {} : { pin }),
+        ...(current === undefined ? {} : { current }),
+        ...(afterMinutes === undefined ? {} : { afterMinutes }),
+      })
+    if (options.step === 'clear') return kernel.invoke(webPinClear, { ...device, ...(current === undefined ? {} : { current }) })
+    if (options.step === 'unlock') return pin === undefined ? undefined : kernel.invoke(webPinUnlock, { ...device, pin })
+    return kernel.invoke(webPinActivity, { ...device, ...(idleMillis === undefined ? {} : { idleMillis }), ...(lock === undefined ? {} : { lock }) })
+  }
+  const call = answered()
+  if (call === undefined) return badPinBody()
+  return yield* call.pipe(
+    Effect.provideService(CurrentInvocation, serviceInvocation),
+    Effect.map(status => json(200, status)),
+    Effect.catchTag('PhonePinRefused', refusal =>
+      Effect.succeed(json(refusal.retryInMillis > 0 ? 429 : 403, { error: refusal.message, hint: refusal.hint, retryInMillis: refusal.retryInMillis })),
+    ),
+    Effect.catchTag('WebFailure', failure => Effect.succeed(json(401, { error: failure.message, hint: failure.hint }))),
+  )
+})
+
+const pinPath = /^\/web\/pin\/(status|save|clear|unlock|activity)$/u
+
 export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   readonly kernel: KernelShape
 }): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> {
@@ -336,6 +399,8 @@ export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   if (path === '/web/resume') return yield* resume(options)
   if (passkeyPaths.has(path)) return yield* passkey({ kernel: options.kernel, path })
   if (path === '/web/tailnet') return yield* tailnet(options)
+  const pinStep = pinPath.exec(path)?.[1]
+  if (pinStep !== undefined) return yield* phonePin({ kernel: options.kernel, step: pinStep })
 
   return json(404, {
     error: `${path} is not a sign-in endpoint`,

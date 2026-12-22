@@ -654,6 +654,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 16. ✓ Sign-in is off by default when the server only listens on this machine.
 17. ○ Secrets move between stores: every alias can be exported from one backend (the local file store, the macOS Keychain, Linux Secret Service, Bitwarden, 1Password, the `secret` CLI or an opt-in vault) and imported into another, behind a preview with a per-alias status, and no value is ever printed. missing: the migration operation with its preview and per-alias status, a writer for each store, and the CLI and web ways to run it.
 18. ◐ An open browser tab signs out the moment its session is revoked anywhere (the command line, Settings, another device), and an idle tab no longer asks the server every few seconds whether it is still signed in. missing: landing, and an instant sign-out of other tabs when only one tab sees an expiry.
+19. ◐ An optional four-digit PIN locks a phone nobody used for the minutes its owner chose: the server refuses the locked session until the PIN is typed, computers never lock, and a forgotten PIN is changed from a computer. missing: landing.
 
 ## 14. Observability and self-improvement
 

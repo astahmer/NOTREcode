@@ -596,6 +596,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.open",
   "web.origins",
   "web.passkeyRemove",
+  "web.pinRemove",
   "web.providers",
   "web.publicOrigin",
   "web.revoke",
@@ -1676,6 +1677,7 @@ export interface ExposedOperations {
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
   readonly "web.origins": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origins: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly origin: string }>; readonly enable: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly operation: string }> } }
   readonly "web.passkeyRemove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: number } }
+  readonly "web.pinRemove": { readonly kind: "mutation"; readonly input: { readonly participant?: string; readonly confirm: true }; readonly output: { readonly participant: string; readonly removed: boolean } }
   readonly "web.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly operation: string; readonly configured: boolean; readonly setup: string }> }
   readonly "web.publicOrigin": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origin: string | null } }
   readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebExtendOutput }

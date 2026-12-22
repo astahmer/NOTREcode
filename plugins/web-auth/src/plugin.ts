@@ -45,6 +45,12 @@ import {
   webPasskeyRecoverChallenge,
   webPasskeyRemove,
   webPasskeySave,
+  webPinActivity,
+  webPinClear,
+  webPinRemove,
+  webPinSave,
+  webPinStatus,
+  webPinUnlock,
   webRequestAccess,
   webRequestStatus,
   webRevoke,
@@ -55,10 +61,18 @@ import { liveSession, WebSessions } from './resolver.ts'
 import { wordCodeOf as wordCode } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { makePasskeys } from './passkey.ts'
+import { makePhonePins } from './phone-pin.ts'
 import { deviceOf } from './device.ts'
 import { makeGuestJoinStore } from './guest-joins.ts'
 import { type Consumed, makeWebStore, migrationLedger, migrations } from './store.ts'
-import { accessRequestsPanel, browsersSettingsSection, pairPhoneLauncher, pairPhonePanel, signOutTimerSettingsSection } from './ui-metadata.ts'
+import {
+  accessRequestsPanel,
+  browsersSettingsSection,
+  pairPhoneLauncher,
+  pairPhonePanel,
+  phoneLockSettingsSection,
+  signOutTimerSettingsSection,
+} from './ui-metadata.ts'
 
 /** `plugins.builtin.web-auth.config` plus the seams the host and a test inject. */
 export interface WebAuthPluginOptions extends WebAuthSettings {
@@ -329,6 +343,27 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
+    { _tag: 'Internal', operation: webPinStatus.id, reason: 'the page’s own device: the /web/pin/status route calls it with the session token' },
+    { _tag: 'Internal', operation: webPinSave.id, reason: 'it carries a PIN: only the /web/pin/save route calls it, never a tool' },
+    { _tag: 'Internal', operation: webPinClear.id, reason: 'it carries a PIN: only the /web/pin/clear route calls it, never a tool' },
+    { _tag: 'Internal', operation: webPinUnlock.id, reason: 'it carries a PIN: only the /web/pin/unlock route calls it, never a tool' },
+    { _tag: 'Internal', operation: webPinActivity.id, reason: 'the page’s own device: the /web/pin/activity route calls it with the session token' },
+    {
+      _tag: 'Tool',
+      operation: webPinRemove.id,
+      destructive: true,
+      cli: { path: ['web', 'pin', 'remove'], positional: ['participant'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            when: '{removed|yes:x}',
+            lines: ['removed the phone PIN of {participant}: their phones no longer lock. A new one is set in Settings › Phone lock.'],
+          },
+          { when: '{removed|no:x}', lines: ['{participant} has no phone PIN, so nothing changed.'] },
+        ],
+      },
+    },
     {
       _tag: 'Tool',
       operation: webPasskeyRemove.id,
@@ -499,6 +534,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webPasskeyRecoverChallenge,
       webPasskeyRecover,
       webPasskeyRemove,
+      webPinStatus,
+      webPinSave,
+      webPinClear,
+      webPinUnlock,
+      webPinActivity,
+      webPinRemove,
       webSessions,
       webRevoke,
       webExtend,
@@ -537,6 +578,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
 
       const passkeys = makePasskeys({ store, hash, randomToken, now, idleHours: settings.sessionIdleHours, deviceDays: settings.deviceDays })
+      const phonePins = yield* makePhonePins({ store, hash, now, idleHours: settings.sessionIdleHours })
 
       /** Failed redeems per address, in process memory: a restart resets the window, like every other in-memory limit. */
       const misses = new Map<string, ReadonlyArray<number>>()
@@ -908,6 +950,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             pairedBy: null,
             host: input.host.toLowerCase(),
           })
+          // Nobody proved who holds the phone here, so with a PIN set it starts locked: clearing its storage is no way past.
+          yield* store.phonePins.setActive({ id: sessionId, at: 0 })
 
           return { token, sessionId, participant, expiresAt }
         }).pipe(Effect.withSpan('web tailnet sign-in'))
@@ -942,6 +986,17 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             )
           return yield* passkeys.remove({ id: found.id, at: yield* now })
         }).pipe(Effect.withSpan('web passkey remove'))
+
+      /** The way back from a forgotten PIN on the server's own shell: your own, or anyone's for the owner. */
+      const removePhonePin = (input: { readonly participant?: string | undefined; readonly confirm: true }) =>
+        Effect.gen(function* () {
+          const caller = (yield* CurrentInvocation).participant.id
+          const participant = input.participant ?? caller
+          if (participant !== caller && options.owner?.participantId !== caller)
+            return yield* failure(`the phone PIN of ${participant} is not yours to remove`, 'Remove your own, or ask the installation owner.')
+
+          return { participant, removed: yield* store.phonePins.remove(participant) }
+        }).pipe(Effect.withSpan('web phone pin remove'))
 
       /**
        * The extension: never measured from the old expiry but from now, so a session past its ceiling by a minute is not
@@ -1475,6 +1530,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webPasskeyRecoverChallenge).impl({ name: 'web', strength: 'default', run: passkeys.recoverChallenge }),
         contribute(webPasskeyRecover).impl({ name: 'web', strength: 'default', run: passkeys.recover }),
         contribute(webPasskeyRemove).impl({ name: 'sqlite', strength: 'default', run: removePasskey }),
+        contribute(webPinStatus).impl({ name: 'web', strength: 'default', run: phonePins.status }),
+        contribute(webPinSave).impl({ name: 'web', strength: 'default', run: phonePins.save }),
+        contribute(webPinClear).impl({ name: 'web', strength: 'default', run: phonePins.clear }),
+        contribute(webPinUnlock).impl({ name: 'web', strength: 'default', run: phonePins.unlock }),
+        contribute(webPinActivity).impl({ name: 'web', strength: 'default', run: phonePins.activity }),
+        contribute(webPinRemove).impl({ name: 'sqlite', strength: 'default', run: removePhonePin }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
         contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),
@@ -1522,7 +1583,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         whenLoaded(exposures),
         contributeUi({
           plugin: 'web-auth',
-          entries: [pairPhonePanel, pairPhoneLauncher, accessRequestsPanel, signOutTimerSettingsSection, browsersSettingsSection],
+          entries: [pairPhonePanel, pairPhoneLauncher, accessRequestsPanel, signOutTimerSettingsSection, browsersSettingsSection, phoneLockSettingsSection],
         }),
       ]
     }),

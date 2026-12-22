@@ -2,7 +2,7 @@
 
 How a browser signs in to the web UI a server serves (`web-app`), without ever holding a `server.tokens` value. Every
 sign-in surface lives here: login links, owner-approved requests, browser sessions, the Settings sections Sign-out
-timer and Signed-in browsers, Pair a phone and Access requests.
+timer, Signed-in browsers and Phone lock, Pair a phone and Access requests.
 
 - `web.login` mints one link: `<origin>/#login=<code>`. The code is 256 random bits, valid ten minutes, stored only as
   its SHA-256.
@@ -88,6 +88,24 @@ another loopback port such as a dev server) is refused with 403. Everyone else
 login or invitation link opened here still signs that browser in as the link says. `localSignIn: true` asks for
 sign-in here too, and setting `publicUrl` (a proxy forwards other machines to this bind) does the same.
 
+## Phone lock
+
+Optional, and off until you set it. In Settings › Phone lock, type a four-digit PIN and how many minutes a phone may sit
+unused (5 by default, 1–1440). From then on:
+
+- Every phone and tablet you are signed in on locks after that many minutes, and at once with **Lock now**. The page
+  covers itself, then draws the PIN screen in place of the app. The right PIN reopens the address the phone was on.
+- The server holds the lock, not the page: a locked phone's session is refused on every call, an open connection
+  included, so reloading or editing the page does not get around it.
+- Computers never lock. Guests of an invitation have no PIN.
+- Four wrong PINs are free. The fifth makes the next try wait one minute, then five, fifteen and sixty.
+- A phone needs the current PIN to change or turn off the lock. **Forgot it?** Change it from a computer signed in as
+  you, or run `notre web pin remove` on the server.
+
+The PIN is stored as a salted hash and never listed or logged. Three limits: a phone is known by what its browser says
+(user agent, then touch), so one that asks for the desktop site is locked only once its page has reported touch; the page
+this machine opens without signing in never locks; and notifications still show on the phone's own lock screen.
+
 ## Sign-in off
 
 `notre plugins disable web-auth` makes notrecode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
@@ -96,8 +114,8 @@ and Docker Desktop's dashboards behave on localhost:
 - The page at `http://127.0.0.1:<port>` opens straight into the app. It reads `GET /web/local`, which answers a
   credential minted per server process (never written anywhere) that speaks for the installation's participant, so the
   owner's own authority applies. A reload asks again, so a restarted server is picked up.
-- Every sign-in surface leaves with the plugin: no sign-in screen, no login links, no Sign-out timer or Signed-in
-  browsers in Settings, no Pair a phone.
+- Every sign-in surface leaves with the plugin: no sign-in screen, no login links, no Sign-out timer, Signed-in
+  browsers or Phone lock in Settings, no Pair a phone.
 - Two guards keep it on this machine. `notre serve` (and a live rebind) refuses any bind but loopback (`localhost`,
   `127.0.0.0/8`, `::1`) with "turn sign-in on with `notre plugins enable web-auth`, or `notre config set server.host
   127.0.0.1`"; a LAN, tailnet or `0.0.0.0` bind needs sign-in. And every request must name a loopback `Host` and, when
@@ -153,6 +171,9 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.extend`                                                                                   | mutation | `@admin`, `@ui` | Push a session's expiry out; past `sessionMaxDays` a person approves it.            |
 | `web.passkeyRemove`                                                                            | mutation | `@admin`        | Remove a paired device's passkey alone; the device stays signed in.                 |
 | `web.passkeyChallenge`, `web.passkeySave`, `web.passkeyRecoverChallenge`, `web.passkeyRecover` | mutation | none (Internal) | The `/web/passkey/*` routes' save and recovery steps.                               |
+| `web.pinStatus`                                                                                | query    | none (Internal) | Whether this browser locks, is locked, and when.                                    |
+| `web.pinSave`, `web.pinClear`, `web.pinUnlock`, `web.pinActivity`                              | mutation | none (Internal) | The `/web/pin/*` routes' steps: set, turn off, unlock, and report use or Lock now.  |
+| `web.pinRemove`                                                                                | mutation | `@admin`        | Remove a forgotten phone PIN: your own, or anyone's as the owner.                   |
 | `web.requestAccess`                                                                            | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
 | `web.requestStatus`                                                                            | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
 | `web.accessRequests`                                                                           | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |

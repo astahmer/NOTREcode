@@ -189,6 +189,7 @@ export const pluginIslands = {
   '@notrecode/web-auth/ui/browsers': () => import('@notrecode/web-auth/ui/browsers'),
   '@notrecode/web-auth/ui/pair-phone': () => import('@notrecode/web-auth/ui/pair-phone'),
   '@notrecode/web-auth/ui/pair-phone-popover': () => import('@notrecode/web-auth/ui/pair-phone-popover'),
+  '@notrecode/web-auth/ui/phone-lock': () => import('@notrecode/web-auth/ui/phone-lock'),
   '@notrecode/web-auth/ui/sign-out-timer': () => import('@notrecode/web-auth/ui/sign-out-timer'),
   '@notrecode/webmcp/ui/settings': () => import('@notrecode/webmcp/ui/settings'),
   '@notrecode/whiteboard/ui/boards': () => import('@notrecode/whiteboard/ui/boards'),

@@ -788,6 +788,7 @@
     "web.login",
     "web.open",
     "web.passkeyRemove",
+    "web.pinRemove",
     "web.revoke",
     "web.serverInvoke",
     "web.serverStart",

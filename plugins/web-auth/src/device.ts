@@ -26,3 +26,6 @@ export const deviceOf = (userAgent: string | null | undefined): string | null =>
   const device = devices.find(([pattern]) => pattern.test(userAgent))?.[1]
   return device === undefined ? browser : `${browser} on ${device}`
 }
+
+/** A phone or tablet by its user agent: what the phone lock covers. An iPad calls itself a Mac; its page says so. */
+export const isPhone = (userAgent: string | null | undefined): boolean => /iPhone|iPad|iPod|Android|Mobile/u.test(userAgent ?? '')

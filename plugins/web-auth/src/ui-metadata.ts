@@ -68,6 +68,21 @@ export const signOutTimerSettingsSection = {
   source: { _tag: 'Island', module: '@notrecode/web-auth/ui/sign-out-timer' },
 } satisfies UiContribution
 
+/** Settings › Phone lock: the optional four-digit PIN that locks this person's phones after some minutes unused. */
+export const phoneLockSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'web-auth',
+  id: 'phone-lock',
+  title: 'Phone lock',
+  group: 'harness',
+  category: 'people',
+  icon: 'lock',
+  keywords: 'pin code lock unlock phone mobile passcode security',
+  description: 'A four-digit PIN that locks your phones when they sit unused.',
+  rank: 5,
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/phone-lock' },
+} satisfies UiContribution
+
 /** Settings › Signed-in browsers: the browsers signed in to this installation, and this device's own sign-out. */
 export const browsersSettingsSection = {
   _tag: 'SettingsSection',
