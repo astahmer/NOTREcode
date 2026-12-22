@@ -495,10 +495,13 @@ const pendingOf = (proposals: ReadonlyArray<typeof Proposal.Type>): number =>
 
 const tabLabels = { notes: 'Notes', archived: 'Archived', review: 'Review' } satisfies Record<MemoryView, string>
 
-const actionLabels = { archive: 'Archive', rewrite: 'Rewrite', shorten: 'Shorten', merge: 'Merge' } satisfies Record<ProposalItem['action'], string>
+const actionLabels = { archive: 'Archive', rewrite: 'Rewrite', shorten: 'Shorten', merge: 'Merge', distill: 'Move to repository' } satisfies Record<
+  ProposalItem['action'],
+  string
+>
 
 /** What a decided item says on its folded row: the change that was made, or why none was. */
-const appliedLabels = { archive: '✓ Archived', rewrite: '✓ Rewritten', shorten: '✓ Shortened', merge: '✓ Merged' } satisfies Record<
+const appliedLabels = { archive: '✓ Archived', rewrite: '✓ Rewritten', shorten: '✓ Shortened', merge: '✓ Merged', distill: '✓ Moved' } satisfies Record<
   ProposalItem['action'],
   string
 >

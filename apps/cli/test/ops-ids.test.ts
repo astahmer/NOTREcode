@@ -282,6 +282,7 @@ memory.archive
 memory.clean
 memory.digest
 memory.dismiss
+memory.distill
 memory.forget
 memory.history
 memory.import
@@ -291,6 +292,7 @@ memory.pin
 memory.proposals
 memory.propose
 memory.purify
+memory.reconcile
 memory.search
 memory.unarchive
 messages.list

@@ -265,6 +265,59 @@
       ]
     },
     {
+      "id": "distill",
+      "title": "Move a repository's notes into its own files",
+      "summary": "`memory.distill { project }` returns the active, unpinned project, reference and feedback notes of a repository that sit in no open proposal — each with its sha256 and `widens: true` when personal — and stores nothing; with `drafts` it stores one `distill` proposal and returns the preview. Only a person applies it: apply creates a fresh thread workspace through `workspaces.startThread`, appends each picked item's drafted text to its repo-relative file there, records a described commit `docs(memory): move <n> notes into the repository` with the note ids in the body, and marks each note moving with its workspace, revision, path, drafted-text sha256 and a 14-day lease. It never writes to main or the project folder.",
+      "surfaces": ["agent"],
+      "operations": ["memory.distill", "memory.apply"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "inventory lists only project, reference and feedback notes of the repository, a personal one widens"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "an agent caller can distill but is refused on apply of a distill item"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "apply writes the text into the new worktree file as a commit, never into the main checkout, and marks the note moving"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "a moving note is not offered by a second distill inventory"
+        }
+      ]
+    },
+    {
+      "id": "reconcile",
+      "title": "A moving note is archived on main or returned to active",
+      "summary": "`memory.reconcile {}` is deterministic and model-free: a moving note whose drafted content is on the default branch (whitespace-normalized content match, not commit identity) is archived with reason `moved to <path>`; one whose revision no longer resolves or whose 14-day lease passed returns to active with a `returned` history row and an owner notification through `notify.publish`; a changed commit id heartbeats the lease. Archived, returned and moving note id lists are returned, and the plugin runs it hourly on a scoped fiber.",
+      "surfaces": ["agent"],
+      "operations": ["memory.reconcile"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "archived only when the drafted content is on main, even after its commit identity changed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "an abandoned revision returns the note to active with a returned history row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/distill.test.ts",
+          "test": "a moving note whose lease passed returns to active"
+        }
+      ]
+    },
+    {
       "id": "redaction",
       "title": "Credentials never land in a note",
       "summary": "Notes are redacted before they are stored and again on every read: common credential shapes, caller-supplied literals, tokenized URLs and password assignments become placeholders while ordinary code stays intact.",

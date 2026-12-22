@@ -144,6 +144,28 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A distill item moves a note into a repository file in a thread workspace: one row per moving note, with where
+    // it lands and its lease, until `memory.reconcile` archives it on main or returns it to active.
+    id: '010-memory-moving',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE IF NOT EXISTS memory_moving (
+          note_id TEXT PRIMARY KEY,
+          repository TEXT NOT NULL,
+          vcs TEXT NOT NULL,
+          workspace TEXT NOT NULL,
+          revision TEXT NOT NULL,
+          commit_id TEXT,
+          path TEXT NOT NULL,
+          text TEXT NOT NULL,
+          text_sha256 TEXT NOT NULL,
+          lease_until INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        )`,
+      ),
+    ),
+  },
 ]
 
 const noteColumns =
@@ -208,6 +230,37 @@ const ImportedNoteRow = Schema.Struct({
   note_id: Schema.String,
 })
 const decodeImportedNotes = Schema.decodeUnknownEffect(Schema.Array(ImportedNoteRow))
+
+const MovingRow = Schema.Struct({
+  note_id: Schema.String,
+  repository: Schema.String,
+  vcs: Schema.Literals(['jj', 'git']),
+  workspace: Schema.String,
+  revision: Schema.String,
+  commit_id: Schema.NullOr(Schema.String),
+  path: Schema.String,
+  text: Schema.String,
+  text_sha256: Schema.String,
+  lease_until: Schema.Number,
+  created_at: Schema.Number,
+})
+const decodeMovingRows = Schema.decodeUnknownEffect(Schema.Array(MovingRow))
+
+/** One moving note as `memory.apply` recorded it and `memory.reconcile` checks. */
+export interface MovingNote {
+  readonly noteId: string
+  readonly repository: string
+  readonly vcs: 'jj' | 'git'
+  readonly workspace: string
+  readonly revision: string
+  /** Last seen commit id of the revision, the heartbeat baseline; null until first observed. */
+  readonly commitId: string | null
+  readonly path: string
+  readonly text: string
+  readonly textSha256: string
+  readonly leaseUntil: number
+  readonly createdAt: number
+}
 
 interface HistoryWrite {
   readonly noteId: string
@@ -569,8 +622,94 @@ export const makeStore = (options: {
           )
         if (options.fullTextSearch) yield* sql`DELETE FROM memory_notes_fts WHERE note_id = ${id}`
         yield* sql`DELETE FROM memory_history WHERE note_id = ${id}`
+        yield* sql`DELETE FROM memory_moving WHERE note_id = ${id}`
 
         return { id, forgotten: true }
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Records that a distill item is moving a note into a repository file and adds its content-free history row. */
+    markMoving: (input: {
+      readonly noteId: string
+      readonly repository: string
+      readonly vcs: 'jj' | 'git'
+      readonly workspace: string
+      readonly revision: string
+      readonly commitId: string | null
+      readonly path: string
+      readonly text: string
+      readonly draftSha256: string
+      readonly leaseUntil: number
+      readonly at: number
+      readonly actor: string
+      readonly proposalId: string
+    }) =>
+      Effect.gen(function* () {
+        const [note] = yield* sql<{ readonly text: string }>`SELECT text FROM memory_notes WHERE id = ${input.noteId}`
+        if (note === undefined) return yield* Effect.fail(new MemoryNoteNotFound({ id: input.noteId, hint: 'check the id; `memory.list` lists the notes' }))
+        const textSha256 = yield* options.sha256(note.text)
+        yield* sql`INSERT OR REPLACE INTO memory_moving
+          (note_id, repository, vcs, workspace, revision, commit_id, path, text, text_sha256, lease_until, created_at)
+          VALUES (${input.noteId}, ${input.repository}, ${input.vcs}, ${input.workspace}, ${input.revision}, ${input.commitId}, ${input.path}, ${input.text}, ${input.draftSha256}, ${input.leaseUntil}, ${input.at})`
+        yield* recordHistory([{ noteId: input.noteId, action: 'distill-apply', actor: input.actor, proposalId: input.proposalId, textSha256, at: input.at }])
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Every note currently moving, oldest first. */
+    movingRows: () =>
+      sql`SELECT note_id, repository, vcs, workspace, revision, commit_id, path, text, text_sha256, lease_until, created_at
+          FROM memory_moving ORDER BY created_at ASC, note_id ASC`.pipe(
+        Effect.flatMap(decodeMovingRows),
+        Effect.mapError(storageFailure),
+        Effect.map(rows =>
+          rows.map((row): MovingNote => ({
+            noteId: row.note_id,
+            repository: row.repository,
+            vcs: row.vcs,
+            workspace: row.workspace,
+            revision: row.revision,
+            commitId: row.commit_id,
+            path: row.path,
+            text: row.text,
+            textSha256: row.text_sha256,
+            leaseUntil: row.lease_until,
+            createdAt: row.created_at,
+          })),
+        ),
+      ),
+
+    /** Ids of the notes currently moving: they stay out of new proposals. */
+    movingNoteIds: () =>
+      sql`SELECT note_id FROM memory_moving`.pipe(
+        Effect.map(rows => new Set(rows.map(row => String(row.note_id)))),
+        Effect.catchTag('SqlError', failStorage),
+      ),
+
+    /** Updates a moving row's heartbeat baseline and lease. */
+    heartbeatMoving: (input: { readonly noteId: string; readonly commitId: string; readonly leaseUntil: number }) =>
+      sql`UPDATE memory_moving SET commit_id = ${input.commitId}, lease_until = ${input.leaseUntil} WHERE note_id = ${input.noteId}`.pipe(
+        Effect.asVoid,
+        Effect.catchTag('SqlError', failStorage),
+      ),
+
+    /** Archives a note whose drafted content is on main, clears its moving row and writes the content-free `moved` row. */
+    archiveMoved: (input: { readonly noteId: string; readonly reason: string; readonly actor: string; readonly at: number }) =>
+      Effect.gen(function* () {
+        const [note] = yield* sql<{ readonly text: string }>`SELECT text FROM memory_notes WHERE id = ${input.noteId}`
+        yield* sql`DELETE FROM memory_moving WHERE note_id = ${input.noteId}`
+        if (note === undefined) return
+        yield* sql`UPDATE memory_notes SET archived_at = ${input.at}, archive_reason = ${input.reason} WHERE id = ${input.noteId}`
+        const textSha256 = yield* options.sha256(note.text)
+        yield* recordHistory([{ noteId: input.noteId, action: 'moved', actor: input.actor, textSha256, at: input.at }])
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** Clears the moving rows of notes returned to active and writes one content-free `returned` row for each. */
+    returnMoved: (input: { readonly noteIds: ReadonlyArray<string>; readonly actor: string; readonly at: number }) =>
+      Effect.gen(function* () {
+        const ids = [...new Set(input.noteIds)]
+        if (ids.length === 0) return
+        const found = yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM memory_notes WHERE ${sql.in('id', ids)}`
+        yield* sql`DELETE FROM memory_moving WHERE ${sql.in('note_id', ids)}`
+        const hashed = yield* Effect.forEach(found, row => Effect.map(options.sha256(row.text), textSha256 => ({ id: row.id, textSha256 })))
+        yield* recordHistory(hashed.map(row => ({ noteId: row.id, action: 'returned' as const, actor: input.actor, textSha256: row.textSha256, at: input.at })))
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     history: (id: string) =>

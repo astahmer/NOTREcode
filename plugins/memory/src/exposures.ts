@@ -75,6 +75,24 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'memory.distill',
+    render: {
+      _tag: 'Text',
+      lines: ['{hint}', { each: 'inventory', lines: ['  n:{id}\t{kind}\t{scope}\t{text}'] }, { each: 'proposal.items', lines: ['  {id}\t{action}\t{reason}'] }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'memory.reconcile',
+    render: {
+      _tag: 'Text',
+      lines: ['reconciled: {archived|count} archived, {returned|count} returned, {moving|count} moving'],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'memory.proposals',
     render: {
       _tag: 'Text',

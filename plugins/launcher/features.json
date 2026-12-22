@@ -41,16 +41,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/runtime-contracts/test/panel-badge.test.ts",
-          "test": "is part of a panel kind any client decodes; a field that is not a dotted path, an empty query or an unknown tone is refused"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/panel-badge.test.ts",
-          "test": "counts the whole number the field names, a list by its rows, and nothing for anything else"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/launcher/test/launcher.effect.test.ts",
           "test": "a view with things waiting wears its count pill after its name, 99+ past 99; a view with none wears no pill"
         },
@@ -74,31 +64,6 @@
       "operations": [],
       "settings": [],
       "proof": [
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
-          "test": "drops a view on another view to make a folder there, named after its first view until renamed"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
-          "test": "takes a view out of its folder; a folder left with one view dissolves into it"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
-          "test": "keeps folders and hidden views through a saved document"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/rail-folders.test.ts",
-          "test": "draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/rail-folders.test.ts",
-          "test": "the rail + lists the views it can add and opens one as the rail’s last item; New folder waits at the end"
-        },
         {
           "kind": "screenshot",
           "desktop": "plugins/launcher/artifacts/rail-folders/desktop-02-open.png",
@@ -154,26 +119,6 @@
       "operations": [],
       "settings": [],
       "proof": [
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout.test.ts",
-          "test": "splits a dock into two groups sharing its height, on the half the drop names"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout.test.ts",
-          "test": "collapses back to one group when a stacked group's last tab closes or leaves"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime-contracts/test/layout.test.ts",
-          "test": "keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/ui-panels.test.ts",
-          "test": "moves a tab onto a sidebar's top half without a pointer, as page.layout.move does"
-        },
         {
           "kind": "screenshot",
           "desktop": "plugins/launcher/artifacts/dock-stack/desktop-light-02-dropped-bottom-half.png",

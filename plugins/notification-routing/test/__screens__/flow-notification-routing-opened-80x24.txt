@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Notification rules · quiet hours · 21 ──────────────────────────────────┐ │
+│/┌─ Notification rules · quiet hours · 22 ──────────────────────────────────┐ │
 │ │ › Quiet hours                          off                               │ │
 │ │   ● All notifications                  on                                │ │
 │ │   ● A budget is exceeded               on                                │ │

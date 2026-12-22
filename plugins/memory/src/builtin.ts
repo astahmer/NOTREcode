@@ -7,6 +7,7 @@ export const memoryBuiltin = {
   enabledByDefault: true,
   config: MemoryConfig,
   manifest: { area: 'data' as const, tags: ['agents', 'storage'] as const },
+  notificationKinds: async () => (await import('./notification.ts')).memoryNotificationKinds,
   load: async (config: MemoryOptions) => {
     const { memoryPlugin } = await import('./index.ts')
     return [memoryPlugin(config)]

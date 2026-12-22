@@ -295,7 +295,15 @@ describe('the Memory panel is the memory plugin’s own panel, and Settings keep
   })
 
   it('exposes the memory options as the built-in config, so Settings › Memory lists that form', () => {
-    assert.deepStrictEqual(Object.keys(memoryBuiltin.config.fields), ['search', 'rerank', 'supersedeAdvice', 'redactLiterals'])
+    assert.deepStrictEqual(Object.keys(memoryBuiltin.config.fields), [
+      'search',
+      'rerank',
+      'supersedeAdvice',
+      'purifyModel',
+      'purifyMaxBytes',
+      'purifyModelName',
+      'redactLiterals',
+    ])
   })
 
   it.effect('draws the shared panel page: the Memory header above its tabs', () =>

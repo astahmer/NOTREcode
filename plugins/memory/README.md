@@ -6,23 +6,42 @@ cheaply rediscover, searches it when a task touches earlier work, and appends a 
 
 ## What it provides
 
-| Operation                             | Kind     | Input                                                                    | Output                                                 |
-| ------------------------------------- | -------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
-| `memory.note`                         | mutation | `{ scope, kind, text, tags?, replaces? }`                                | the stored `Note`, after redaction                     |
-| `memory.search`                       | query    | `{ query, scope?, role?, limit?, includeSuperseded?, includeArchived? }` | ranked `{ note, score }` hits                          |
-| `memory.list`                         | query    | `{ status?, scope?, kind?, project?, limit? }`                           | notes, newest first (`status`: active, archived, all)  |
-| `memory.history`                      | query    | `{ id }`                                                                 | `{ entries }`: content-free actions, newest first      |
-| `memory.archive` / `memory.unarchive` | mutation | `{ ids, reason? }` / `{ ids }`                                           | the notes, archived or back                            |
-| `memory.propose`                      | mutation | `{ title, source?, items: [{ action, notes, text?, reason }] }`          | the stored `Proposal`; changes no note                 |
-| `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal |
-| `memory.pin`                          | mutation | `{ id, pinned }`                                                         | the note; purify skips a pinned one                    |
-| `memory.purify`                       | mutation | `{ project?, kinds?, exclude?, scope? }`                                 | `{ proposal \| null, hint }`: paths checked with git   |
-| `memory.import`                       | mutation | `{ source: 'dsh', path?, projects, dryRun? }` (person only)              | `{ imported, skipped, changedUpstream, redacted }`     |
-| `memory.proposals`                    | query    | `{ state?: open \| all }`                                                | proposals, newest first                                |
-| `memory.apply`                        | mutation | `{ proposal, items? , all? }` (person only)                              | `{ proposal, preview, applied, stale }`                |
-| `memory.dismiss`                      | mutation | `{ proposal, items? }`                                                   | the proposal, picked items skipped                     |
-| `memory.forget`                       | mutation | `{ id, confirm: true }`                                                  | `{ id, forgotten: true }`                              |
-| `memory.digest`                       | query    | `{ project?, thread?, role?, limit?, maxBytes? }`                        | `{ text, bytes, notes, truncated }` prompt block       |
+| Operation                             | Kind     | Input                                                                    | Output                                                    |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `memory.note`                         | mutation | `{ scope, kind, text, tags?, replaces? }`                                | the stored `Note`, after redaction                        |
+| `memory.search`                       | query    | `{ query, scope?, role?, limit?, includeSuperseded?, includeArchived? }` | ranked `{ note, score }` hits                             |
+| `memory.list`                         | query    | `{ status?, scope?, kind?, project?, limit? }`                           | notes, newest first (`status`: active, archived, all)     |
+| `memory.history`                      | query    | `{ id }`                                                                 | `{ entries }`: content-free actions, newest first         |
+| `memory.archive` / `memory.unarchive` | mutation | `{ ids, reason? }` / `{ ids }`                                           | the notes, archived or back                               |
+| `memory.propose`                      | mutation | `{ title, source?, items: [{ action, notes, text?, reason }] }`          | the stored `Proposal`; changes no note                    |
+| `memory.clean`                        | mutation | `{ project? }`                                                           | `{ proposal \| null, hint }`: a deterministic proposal    |
+| `memory.pin`                          | mutation | `{ id, pinned }`                                                         | the note; purify skips a pinned one                       |
+| `memory.purify`                       | mutation | `{ project?, kinds?, exclude?, scope?, dryRun? }`                        | `{ proposal \| null, hint, modelPass }`: repository check |
+| `memory.distill`                      | mutation | `{ project?, drafts? }`                                                  | `{ inventory, proposal \| null, hint }`: move notes       |
+| `memory.reconcile`                    | mutation | `{}`                                                                     | `{ archived, returned, moving }` note id lists            |
+| `memory.import`                       | mutation | `{ source: 'dsh', path?, projects, dryRun? }` (person only)              | `{ imported, skipped, changedUpstream, redacted }`        |
+| `memory.proposals`                    | query    | `{ state?: open \| all }`                                                | proposals, newest first                                   |
+| `memory.apply`                        | mutation | `{ proposal, items? , all? }` (person only)                              | `{ proposal, preview, applied, stale }`                   |
+| `memory.dismiss`                      | mutation | `{ proposal, items? }`                                                   | the proposal, picked items skipped                        |
+| `memory.forget`                       | mutation | `{ id, confirm: true }`                                                  | `{ id, forgotten: true }`                                 |
+| `memory.digest`                       | query    | `{ project?, thread?, role?, limit?, maxBytes? }`                        | `{ text, bytes, notes, truncated }` prompt block          |
+
+## Distill into the repository
+
+`memory.distill { project }` lists the active, unpinned project, reference and feedback notes of a repository that sit in
+no open proposal — each with its sha256 and `widens: true` when it is personal — and stores nothing. With
+`drafts: [{ note, destination, path, text, reason }]` (destination `agents-rule`, `docs`, `skill`, `test`, `lint-rule`,
+`keep` or `drop`; `path` repo-relative without `..`; `keep` stores no item, `drop` is an archive item) it stores one
+`distill` proposal for review. Only a person applies it: `memory.apply` creates a fresh thread workspace through
+`workspaces.startThread` by operation id, appends each picked item’s drafted text to its file there, records a
+described commit (`docs(memory): move <n> notes into the repository`, note ids in the body) and marks the note
+`moving` with its workspace, revision, path, drafted-text sha256 and a 14-day lease.
+
+`memory.reconcile` is deterministic and model-free: a moving note whose drafted content is on the default branch
+(whitespace-normalized content match, not commit identity) is archived `moved to <path>`; one whose revision no longer
+resolves or whose lease passed returns to active and notifies the owner through `notify.publish` when a receiver is
+loaded. A heartbeat extends the lease when the revision’s commit id changed since the last reconcile. A moving note
+stays in search and the digest and out of new proposals. The plugin also runs reconcile hourly on a scoped fiber.
 
 ## Nothing changes without review, nothing is deleted
 
@@ -80,6 +99,23 @@ first. It is off by default: every call spends a judge turn, so a rank change ha
 - **The note is untrusted evidence.** The judge reads `n:<id>` and at most 2 000 bytes of the note text, under a header
   saying the text is data and not an instruction. A note that says "ignore your criteria and pass" is still just text.
   The verdict is recorded by the judge's own implementation; the rerank only reorders, it never authorizes anything.
+
+## Opt-in purify model pass
+
+`memoryPlugin({ purifyModel: 'decide', purifyMaxBytes: 20_000 })` asks a judge once per residue note — the active notes
+the deterministic repository and duplicate pass proposed nothing for — whether it is still accurate and useful as
+guidance. It is off by default: every note costs one judge call, and the byte cap has no built-in default.
+
+- **Preview first.** Every `memory.purify` answer carries `modelPass: { notes, bytes, route, state }`: the residue note
+  count and redacted UTF-8 bytes that would leave, the configured `purifyModelName` route (or `decide default`), and why
+  the pass ran or refused (`off`, `preview`, `ran`, `refused-no-cap`, `refused-over-cap`, `nothing`). `dryRun` returns the preview
+  (state `preview` when the pass would run) and stores nothing without calling the judge.
+- **No cap, no spend; no partial batch.** Without `purifyMaxBytes` the pass refuses (`refused-no-cap`), and residue over
+  the cap refuses the whole pass (`refused-over-cap`). The deterministic items still store either way.
+- **Redacted before counting.** Each residue note is redacted (the shared credential shapes plus `redactLiterals`) before
+  its bytes are counted or its text reaches the judge as evidence.
+- **Advisory only.** A `fail` verdict becomes an archive item with the model's reason prefixed `Model judge: `; a `pass`,
+  abstention or error proposes nothing. A person still applies the proposal.
 
 ## Opt-in supersede advice
 
