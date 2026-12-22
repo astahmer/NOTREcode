@@ -51,11 +51,19 @@ and Discord's its servers in its drawer. A view opens from the bottom bar or the
 ## Juggling (VP9, VP10)
 
 Focusing a tab moves the bubble to that tab's project (a thread tab's through `threads.get`, read once per thread; a
-new-thread tab's folder); a tab with no project leaves it. A bubble press changes only the project the side views show,
-never a tab. The active tab's project then keeps a ring in its colour until a press on it or the next tab change
+new-thread tab's folder); a tab with no project leaves it. A bubble press changes the project the side views show and, on the rail, opens or
+shows Threads (VP25); it never touches another tab. The active tab's project then keeps a ring in its colour until a press on it or the next tab change
 realigns everything (VP10). A layout applied whose bubbles leave out the project the side views follow brings them to
 the active tab's project when it has a bubble there, else to All. Many projects scroll inside the rail's top half, so its
 launchers and foot stay in view.
+
+## The project's apps keep their order in the layout (VP26)
+
+The apps in the second column (the views that follow the project) reorder by drag, before or after by the half they land
+on, or with Alt and an arrow on a focused app. The order is part of the layout: `apps` on the layout document, panel kinds
+in order (absent: the registry's order; a kind not named follows, a kind no longer registered is skipped), written
+through the shell's `page.layout.apps` and kept by a saved layout. Proof: `test/apps.effect.test.ts`,
+`plugins/docklayout/test/project-scope-layout.test.ts`.
 
 It adds no operation and no table. Proof: `test/bubbles.effect.test.ts`; the followers'
 `plugins/threads/test/thread-list-project-scope.effect.test.ts` and
