@@ -110,6 +110,11 @@ const adapters = [
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
+  // The coverage recorder of main-check's recording run asks V8's inspector for each file's precise coverage and reads the
+  // modules it loaded to map it: Node's own profiler, in the test worker, which no Effect service observes.
+  "tooling/vitest/trace-coverage.ts: from 'node:fs",
+  "tooling/vitest/trace-coverage.ts: from 'node:inspector",
+  "tooling/vitest/trace-coverage.ts: from 'node:module",
   // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.
   "tooling/vitest/trace-reads.ts: from 'node:fs",
@@ -134,6 +139,8 @@ const adapters = [
     'verification/bench/evals/hard-tasks/fixtures/hard-rank-ties/test/rank.test.js',
     'verification/bench/evals/hard-tasks/fixtures/hard-tz-dst/test/day.test.js',
   ].flatMap(file => [`${file}: from 'node:assert/strict`, `${file}: from 'node:test`]),
+  // The hand-run carry bench undoes each commit with `git apply -R` on a scratch copy, synchronously between replays.
+  "verification/bench/test-select/carry.ts: from 'node:child_process",
 ]
 
 /**
@@ -223,6 +230,8 @@ const processReaders = [
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
   // drives Playwright and reads a Chromium trace.
   'verification/bench/theme-frames/frames.ts',
+  // The carry bench takes its record, window and `--apply` index from `argv` and prints its table to stdout.
+  'verification/bench/test-select/carry.ts',
   // The payload bench reads its own `argv`, spawns one child per candidate with the interpreter that runs it, and samples
   // its own peak RSS: the process it measures is the one it lives in, which Effect does not model.
   'verification/bench/payload/node.ts',
