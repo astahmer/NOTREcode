@@ -291,6 +291,7 @@ export const AutomationsCardNoDeps = Def.make({
       state: model.hover,
       rested: id => AutomationsCardMessage.Rested({ id }),
       closed: () => AutomationsCardMessage.ClosedCard(),
+      off: { item: id => `[data-automation="${CSS.escape(id)}"]`, left: id => AutomationsCardMessage.Left({ id }) },
     }),
   ],
   view: (h, model) => {

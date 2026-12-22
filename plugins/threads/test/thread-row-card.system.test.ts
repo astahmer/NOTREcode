@@ -56,5 +56,45 @@ describe('web: a thread list row shows a hover card', () => {
       // Justified: the dev server and Chromium boot once, then each viewport waits for its scripted answer and the list.
       240_000,
     )
+    it.effect(
+      'a card closes once the mouse moves off it, when its row moved away under the pointer or took keyboard focus',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }]))
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* fill(page, '#message-draft', 'Moves away')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '[data-wb-body]', 'First answer.')
+          const row = page.locator('#threads li[data-thread]', { hasText: 'Moves away' })
+          const card = page.locator('[data-row-card]')
+          const cardOpens = Effect.promise(() => card.waitFor({ state: 'visible', timeout: 30_000 }))
+          const mouseMovesOff = Effect.gen(function* () {
+            yield* Effect.promise(() => page.mouse.move(900, 400, { steps: 3 }))
+            yield* Effect.promise(() => card.waitFor({ state: 'detached', timeout: 3_000 }))
+          })
+
+          // The list re-sorts: the row leaves the pointer's place and no other row takes it. Chromium sends no `mouseleave`.
+          yield* Effect.promise(() => row.hover())
+          yield* cardOpens
+          yield* Effect.promise(() =>
+            row.evaluate(element => {
+              const gap = document.createElement('li')
+              gap.style.height = '120px'
+              element.before(gap)
+              gap.after(element)
+            }),
+          )
+          yield* mouseMovesOff
+
+          // A closing dialog hands focus back to the row after a key press: the pointer was never on it.
+          yield* Effect.promise(() => page.keyboard.press('Shift'))
+          yield* Effect.promise(() => row.locator('button[id^="select-"]').focus())
+          yield* cardOpens
+          yield* mouseMovesOff
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: the dev server and Chromium boot once and one scripted turn runs.
+      120_000,
+    )
   })
 })

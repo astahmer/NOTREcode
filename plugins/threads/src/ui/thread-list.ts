@@ -3128,6 +3128,7 @@ const makeThreadList = (compact: boolean) =>
         state: $.model.hover,
         rested: thread => ThreadListMessage.RestedOnRow({ thread }),
         closed: () => ThreadListMessage.ClosedRowCard(),
+        off: { item: thread => `[data-row-hover="${CSS.escape(thread)}"]`, left: thread => ThreadListMessage.LeftRow({ thread }) },
       }),
       $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
         ? Subscription.make(

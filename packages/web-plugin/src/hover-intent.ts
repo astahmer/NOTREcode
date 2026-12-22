@@ -1,6 +1,6 @@
 import { Subscription } from '@effect/ui'
 import type { PreviewCard } from '@effect/ui-kit'
-import { Duration, Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 
 /**
  * One hover card shared by a list of items (Linear's sidebar, VS Code's activity bar peek, GitHub's hovercards): it opens
@@ -27,6 +27,26 @@ const loadPreviewCard = Effect.tryPromise(() => import('@effect/ui-kit/PreviewCa
   Effect.ignore,
 )
 
+/**
+ * Emits `message` when the mouse moves outside the elements `selector` matches. `mouseleave` alone misses two ways out: a
+ * browser sends none for an item that moved out from under a still pointer (a list that re-sorts), and an item that
+ * keyboard focus opened was never entered. `mousemove` is a real move: scrolling under a still pointer sends none.
+ */
+const movedOff = <Message>(selector: string, message: Message) =>
+  Stream.callback<Message>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const page = globalThis.document
+        const moved = (event: MouseEvent) => {
+          if (!(event.target instanceof Element && event.target.closest(selector) !== null)) Queue.offerUnsafe(queue, message)
+        }
+        page.addEventListener('mousemove', moved, { capture: true, passive: true })
+        return () => page.removeEventListener('mousemove', moved, { capture: true })
+      }),
+      unlisten => Effect.sync(unlisten),
+    ).pipe(Effect.andThen(Effect.never)),
+  )
+
 export const hoverIntent = {
   idle,
   /** The pointer came onto an item: an open card follows it there, a closed one waits for the rest. */
@@ -43,17 +63,20 @@ export const hoverIntent = {
   /** What a rest waits for: a scene that rests by message loads it first. */
   loadPreviewCard,
   /**
-   * The two timers: `<key>-rest` opens the card of an item the pointer stayed on, once the card's chunk is in too,
+   * Two timers and a watch: `<key>-rest` opens the card of an item the pointer stayed on, once the card's chunk is in too,
    * `<key>-linger` closes an open card nothing points at any more. Both are keyed by the item, so moving on restarts them.
+   * `<key>-off` tells a list whose items move or take focus that the mouse is no longer on the pointed one (`item` selects it).
    */
-  subscriptions: <Rested, Closed>(options: {
+  subscriptions: <Rested, Closed, Left = never>(options: {
     readonly key: string
     readonly state: HoverIntent
     readonly rested: (id: string) => Rested
     readonly closed: () => Closed
+    readonly off?: { readonly item: (id: string) => string; readonly left: (id: string) => Left }
     readonly restMillis?: number
     readonly lingerMillis?: number
   }) => {
+    const { off } = options
     const after = <Message>(millis: number, message: Message) => Stream.fromEffect(Effect.sleep(Duration.millis(millis)).pipe(Effect.as(message)))
     return [
       options.state.pointing !== '' && options.state.open === ''
@@ -67,6 +90,9 @@ export const hoverIntent = {
         : false,
       options.state.pointing === '' && options.state.open !== ''
         ? Subscription.make(`${options.key}-linger`, options.state.open, () => after(options.lingerMillis ?? 150, options.closed()))
+        : false,
+      off !== undefined && options.state.pointing !== ''
+        ? Subscription.make(`${options.key}-off`, options.state.pointing, id => movedOff(off.item(id), off.left(id)))
         : false,
     ] as const
   },
