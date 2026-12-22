@@ -1,6 +1,6 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRoutes, evalsRun, evalsTasks } from './contracts.ts'
+import { evalsAsk, evalsEstimate, evalsHistory, evalsNew, evalsProgress, evalsResults, evalsRoutes, evalsRun, evalsTasks } from './contracts.ts'
 
 const summaryLines = {
   each: 'summary',
@@ -89,6 +89,12 @@ export const exposures = whenLoaded(
           ],
         },
       },
+      {
+        _tag: 'Internal',
+        operation: evalsAsk.id,
+        reason: 'plugin seam: one judge call on an evals route, made by skill-bench; an agent runs evals.run or skillbench.run instead',
+      },
+      { _tag: 'View', operation: evalsProgress.id, reason: 'live feed of a running eval; evals.results is the exposed read' },
     ],
   }),
 )

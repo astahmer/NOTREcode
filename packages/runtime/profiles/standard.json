@@ -102,9 +102,6 @@
         "evals": {
           "source": "notrecode:standard"
         },
-        "skill-bench": {
-          "source": "notrecode:standard"
-        },
         "workflows": {
           "source": "notrecode:standard"
         },
@@ -175,6 +172,9 @@
           "source": "notrecode:standard"
         },
         "skills": {
+          "source": "notrecode:standard"
+        },
+        "skill-bench": {
           "source": "notrecode:standard"
         },
         "prompt-stash": {

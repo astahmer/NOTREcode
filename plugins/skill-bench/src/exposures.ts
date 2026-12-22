@@ -1,6 +1,15 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { skillbenchDraft, skillbenchEstimate, skillbenchLeaderboard, skillbenchLint, skillbenchMatch, skillbenchMatches, skillbenchRun } from './contracts.ts'
+import {
+  skillbenchDraft,
+  skillbenchEstimate,
+  skillbenchLeaderboard,
+  skillbenchLint,
+  skillbenchLive,
+  skillbenchMatch,
+  skillbenchMatches,
+  skillbenchRun,
+} from './contracts.ts'
 
 const matchLines = [
   '{id}\t{a.player} vs {b.player}\t{mode}{dry|yes: · dry}',
@@ -104,6 +113,7 @@ export const exposures = whenLoaded(
           ],
         },
       },
+      { _tag: 'View', operation: skillbenchLive.id, reason: 'the arena plays it: the live feed of a running match; skillbench.match is the exposed read' },
     ],
   }),
 )

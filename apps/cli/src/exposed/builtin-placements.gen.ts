@@ -66,6 +66,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"federation","enabled":false,"conditional":false,"people":false,"operations":["identities.*","capabilities.*","revocations.*","resources.*","hosting.*","federation.*","peers.*","workers.*","shares.*","redaction.*"]},
   {"id":"task-collab","enabled":false,"conditional":false,"people":false,"operations":["tasks.*"]},
   {"id":"skills","enabled":true,"conditional":false,"people":false,"operations":["skills.*"]},
+  {"id":"skill-bench","enabled":false,"conditional":false,"people":false,"operations":["skillbench.*"]},
   {"id":"prompt-stash","enabled":false,"conditional":false,"people":false,"operations":["prompts.*"]},
   {"id":"whiteboard","enabled":false,"conditional":false,"people":false,"operations":["whiteboard.*"]},
   {"id":"ui-kit","enabled":false,"conditional":false,"people":false,"operations":["kit.*"]},

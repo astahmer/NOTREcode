@@ -42,6 +42,9 @@
   },
   "notrecode": {
     "id": "models",
+    "extends": [
+      "./ui/picker"
+    ],
     "tui": [
       {
         "feature": "models",

@@ -529,7 +529,7 @@ const styles = {
     gap: 0.75,
     cursor: 'pointer',
     touch: { minHeight: '44px' },
-    '&:hover': { color: 'fg' },
+    _hover: { color: 'fg' },
     // A flex summary loses its marker: draw one, turned down while the section is open.
     '&::before': { content: '"▸"', transition: 'transform 160ms ease-out' },
   }),
@@ -716,7 +716,7 @@ const styles = {
     textAlign: 'start',
     cursor: 'pointer',
     minHeight: '44px',
-    '&:hover': { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover' },
     // DESIGN: a selected row is a wash and an accent edge.
     '&[aria-current="true"]': { backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--notre-color-accent)' } },
     phone: { gridTemplateColumns: 'minmax(0, 1fr) auto' },
