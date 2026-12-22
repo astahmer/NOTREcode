@@ -1833,6 +1833,15 @@ describe('a child nobody waits on', () => {
             const archivedParent = yield* kernel.invoke(threadsCreate, { title: 'archived child' })
             yield* kernel.invoke(messagesSend, { thread: archivedParent.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
             yield* kernel.invoke(agentRun, { threadId: archivedParent.id, agent: 'coordinator', wait: true })
+            // The coordinator's turn ends before its child's: archived mid-turn, the child fails on the read-only thread and
+            // rightly wakes its coordinator. The notice that its work still runs says its own turn is over.
+            yield* kernel.stream(messagesWatch, { thread: archivedParent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('### bg — waiting (fixture.background waiting)')),
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
             const [archived] = yield* kernel.invoke(agentChildren, { threadId: archivedParent.id })
             yield* kernel.invoke(threadsArchive, { thread: archived?.threadId ?? '' })
             const archivedTurns = yield* turnsOn(archivedParent.id)
