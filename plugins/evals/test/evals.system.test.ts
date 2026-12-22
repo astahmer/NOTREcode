@@ -334,6 +334,8 @@ describe('evals', () => {
             { type: 'file-equals', path: 'own.txt', content: '1\n' },
             { type: 'file-equals', path: 'other.txt', content: '0\n' },
             // Codex and OpenCode read `~/.agents/skills`: the person's own skills must not reach a run.
+            // A warm Claude Code session waits ten minutes for a next turn that never comes: a run keeps none.
+            { type: 'file-contains', path: 'warm.txt', text: 'agent-runtimes.claudeSessions = false' },
             { type: 'command', run: `case "$(cat user.txt)" in ${dirs.runs}/*) exit 0;; *) exit 1;; esac` },
           ],
           tokenGuess: { input: 1000, output: 100 },
@@ -344,7 +346,7 @@ describe('evals', () => {
                   id: 'c1',
                   name: 'shell_run',
                   params: {
-                    command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; echo "$HOME" > user.txt; true`,
+                    command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; echo "$HOME" > user.txt; "${process.execPath}" --no-warnings ${notre} config get agent-runtimes.claudeSessions > warm.txt; true`,
                   },
                 },
               ],

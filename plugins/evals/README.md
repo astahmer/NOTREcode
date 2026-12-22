@@ -39,7 +39,8 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 5. **No person answers**: each run's home turns `questions.ask` off (an agent's question would park the turn), and a
    turn past `timeoutSeconds` (default 900) is stopped (`stopped: timeout`) and scored 0; its usage still counts.
 6. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
-   budget, preset, turn, file check, usage, table) at zero tokens.
+   budget, preset, turn, file check, usage, table) with no tokens spent on turns. A `judge` in the plan is still called
+   and spends its own.
 
 A run starts `notre` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.

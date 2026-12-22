@@ -76,7 +76,7 @@ export type Scorer = typeof Scorer.Type
 /**
  * One task: a prompt, the files the workspace starts with, the scorers that grade what the run left and the threshold
  * its weighted score must reach, and the scripted transcript a dry run replays instead of a model (the
- * `NOTRECODE_SCRIPTED_MODEL` format), so the whole pipeline is proven at zero tokens.
+ * `NOTRECODE_SCRIPTED_MODEL` format), so the turns spend no tokens; a judge is still called.
  */
 export const EvalTask = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/)),

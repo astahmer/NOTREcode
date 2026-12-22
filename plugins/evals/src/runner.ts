@@ -635,6 +635,8 @@ export const makeRunner = (services: RunnerServices) => {
         ),
       )
       yield* setup(['accounts', 'add', '--id', account.id, '--kind', account.kind, '--profile-dir', profile, '--json'], place)
+      // One turn per run: a warm session would hold its CLI for ten minutes after the run's home is gone.
+      if (account.kind === 'claude') yield* setup(['config', 'set', 'agent-runtimes.claudeSessions', 'false', '--json'], place)
     })
 
   /** One setup command of a run: a refusal stops the run with the command's own message rather than scoring a turn. */

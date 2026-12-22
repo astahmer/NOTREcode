@@ -195,7 +195,11 @@ const Plan = {
         'A judge council instead of `judge`: each judge compares each pair blind in both orders and the majority picks; the first also grades rubric scorers. Mix model families: a judge can favour writing like its own. An odd count breaks ties.',
     }),
   ),
-  dry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Replay each task’s script instead of a model: proves the pipeline at zero tokens.' })),
+  dry: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: 'Replay each task’s script instead of a model: the players use no tokens, but the judge is still called and spends its own.',
+    }),
+  ),
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
   parallel: Schema.optionalKey(
     Schema.Boolean.annotate({

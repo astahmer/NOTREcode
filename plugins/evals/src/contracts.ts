@@ -122,7 +122,10 @@ const Plan = {
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })).annotate({ description: 'Runs per task and configuration. Default 1.' }),
   ),
   dry: Schema.optionalKey(
-    Schema.Boolean.annotate({ description: 'Replay each task’s scripted transcript instead of a model: proves the pipeline at zero tokens. Default false.' }),
+    Schema.Boolean.annotate({
+      description:
+        'Replay each task’s scripted transcript instead of a model: the turns use no tokens, but a judge named in the plan is still called and spends its own. Default false.',
+    }),
   ),
   budgetMicros: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
     description:
