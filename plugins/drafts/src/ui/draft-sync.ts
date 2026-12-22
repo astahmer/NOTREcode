@@ -1,7 +1,7 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Match, Option, Result, Schedule, Schema, Stream } from 'effect'
+import { Effect, Hash, Match, Option, Result, Schedule, Schema, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import { draftMetaName, draftsCursor, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftEvent, type DraftSummary } from '../contracts.ts'
@@ -137,21 +137,11 @@ const rememberShown = (storage: Storage | undefined, draftId: string, shown: Sho
  * The Yjs client that brings `text` into a draft at `base`: the same for every page that brings the same text into the
  * same state, so two tabs restoring one kept draft write identical items and the draft holds it once (D178). The state
  * is its Yjs snapshot, the deletions with the clocks: a deletion moves no clock, so two pages at one state vector can
- * hold different texts, and one client writing two different edits would split the pages from the server. FNV-1a,
- * never 0.
+ * hold different texts, and one client writing two different edits would split the pages from the server. Never 0.
  */
-const broughtInClient = (draftId: string, base: Uint8Array, text: string): number => {
-  let hash = 0x811c9dc5
-  const mix = (code: number) => {
-    hash = Math.imul(hash ^ code, 0x01000193)
-  }
-  for (let index = 0; index < draftId.length; index += 1) mix(draftId.charCodeAt(index))
-  mix(0x10000)
-  for (const byte of base) mix(byte)
-  mix(0x10001)
-  for (let index = 0; index < text.length; index += 1) mix(text.charCodeAt(index))
-  return hash >>> 0 || 1
-}
+const broughtInClient = (draftId: string, base: Uint8Array, text: string): number =>
+  // Neither a draft id nor base64 holds a line break, so no two triples spell the same text.
+  Hash.string(`${draftId}\n${Base64.encode(base)}\n${text}`) >>> 0 || 1
 
 /** The transport surface a bound field needs: a call and a subscription, nothing else (a test binds a kernel directly). */
 export type DraftClient = Pick<TransportClient, 'invoke' | 'stream'>
