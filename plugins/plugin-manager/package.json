@@ -10,6 +10,7 @@
     "./cli/discover": "./src/cli/discover.ts",
     "./cli/packs": "./src/cli/packs.ts",
     "./cli/plugins": "./src/cli/plugins.ts",
+    "./cli/setup": "./src/cli/setup.ts",
     "./cli/setup-walk": "./src/cli/setup-walk.ts",
     "./contracts": "./src/contracts.ts",
     "./discover/builder": "./src/ui/discover/builder.ts",
@@ -61,6 +62,26 @@
   "notrecode": {
     "id": "plugin-manager",
     "cli": [
+      {
+        "path": [
+          "setup"
+        ],
+        "featured": true,
+        "summary": "Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web opens the same steps on the web UI's setup page (<server>/?setup) with a one-use login link, starting `notre serve` when none runs.",
+        "module": "./cli/setup",
+        "export": "setupCommand",
+        "operations": [
+          "onboarding.status"
+        ],
+        "capabilities": [
+          "sessions",
+          "ai-accounts"
+        ],
+        "json": "OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}",
+        "remote": {
+          "localOnly": "writes this machine's home"
+        }
+      },
       {
         "path": [
           "plugins",

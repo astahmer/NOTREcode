@@ -17,7 +17,7 @@ import { spawnPty, type PtySession } from './pty.ts'
  *
  * Typing `s` does not skip here: `Prompt.Select` answers the arrows, `j`/`k`, tab and Enter, and beeps at a letter. The
  * skip below is the keyboard path the prompt does offer (down, Enter); binding `s` is a change to
- * `apps/cli/src/commands/setup.ts`, outside this order's own files.
+ * the setup row's module (`plugins/plugin-manager/src/cli/setup.ts`), outside this order's own files.
  */
 
 /** The pty merges stdout and stderr and wraps lines itself, so text is compared with its colour gone. */

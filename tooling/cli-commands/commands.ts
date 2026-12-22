@@ -19,7 +19,6 @@ export const coreCommands = {
   'completions.ts': 'keep: shell completion needs the command tree it completes',
   'guide.ts': 'keep: the guide is help text (`notre guide`)',
   'lkg.ts': 'keep: last-known-good recovery must run without a kernel',
-  'logs.ts': 'keep: reads this CLI’s own shared-server log slot',
   'ops.ts': 'keep: registry introspection (`notre ops *`)',
   'plugin-history.ts': 'keep: `plugins revert` and `plugins forget` call the hot-plugin host, which is the boot a plugin cannot reach',
   'repl.ts': 'keep: the REPL entry',
@@ -30,8 +29,6 @@ export const coreCommands = {
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`notre serve install` keeps its own beside it)',
   'serve.ts': 'keep: `notre serve` entry',
   'setup-web.ts': 'keep: `notre setup --web` finds or starts this home’s `notre serve` before any plugin loads',
-  'setup.ts':
-    'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@notrecode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',

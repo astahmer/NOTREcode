@@ -80,6 +80,13 @@ export interface CliHostShape {
   readonly asksOtherBoot: Effect.Effect<boolean>
   /** Every shared-server slot this home's daemons left on disk, for a command that reads their logs (`notre logs`). */
   readonly serverSlots: Effect.Effect<ReadonlyArray<CliHostSlot>, CliFailure>
+  /**
+   * The web UI's own setup page (`<server>/?setup`) in the person's browser, for `notre setup --web`: the one-use login
+   * link of this home's running `notre serve`, or that server started here first when none runs. Opening it is the CLI
+   * serving itself — the browser, the serve it may start and the page's link are the app's — so a command declares
+   * `boot: 'none'` and calls this instead of booting a profile to mint a link.
+   */
+  readonly openSetupPage: (options: { readonly port: number | undefined }) => Effect.Effect<void, CliFailure>
 }
 
 /**

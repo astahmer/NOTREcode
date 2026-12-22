@@ -313,7 +313,10 @@ const pureCalls = [
 // `railBeside`) and skips a panel the host offers elsewhere (`offRail`), and a `project: 'opens'` view fills
 // `params.project` from the host's `scopedProject` reader. Measured 41 505 B gz on the M4 after the rebase; ~100 B over
 // that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 41_600 } as const
+// 41 600 → 42 450 on 2026-12-22 for the scroll keeper every view swap uses (`scroll-keep.ts`): a swapped view keeps its
+// own scrollers' offsets in every build, only within its container, and stops when the person scrolls. 42 341 B gz
+// measured on emi (Linux); ~100 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 42_450 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

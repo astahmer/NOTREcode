@@ -13,6 +13,7 @@ import type {
 } from '@notrecode/runtime-contracts/ui'
 import { makeModelCarry, type ModelCarry } from './model-carry.ts'
 import { Params, slotItemKey } from './params.ts'
+import { makeScrollKeeper } from './scroll-keep.ts'
 
 /**
  * The page's registry of panel kinds and slot items: a kind or an item is data (id, title, icon, order) plus a lazy
@@ -182,6 +183,8 @@ export interface Registry<R = never> {
    * loads starts from them. Every other build has none and drops the code that would read it.
    */
   readonly carry: ModelCarry | undefined
+  /** Restores the scroll offsets captured before a reload, once the swapped body has mounted. */
+  readonly restoreScrolls: () => void
   /** Increments on every registration change; `subscribe` calls back after each. */
   readonly version: () => number
   readonly subscribe: (listener: () => void) => () => void
@@ -226,6 +229,7 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
   const hidden = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
   const listeners = new Set<() => void>()
+  const scrolls = makeScrollKeeper()
   const carry = import.meta.env.NOTRECODE_HOT ? makeModelCarry({ onRestarted: () => changed() }) : undefined
   const names = new Map<string, string>()
   /** One renamed copy per kind registration and name, so a caller comparing kinds by identity sees one per rename. */
@@ -332,11 +336,13 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
     stale: key => stale.has(key),
     reload: key => {
       if (!bodies.has(key)) return
+      scrolls.capture(key)
       stale.add(key)
       if (import.meta.env.NOTRECODE_HOT) carry?.forget(key)
       changed()
     },
     carry,
+    restoreScrolls: scrolls.restore,
     version: () => version,
     subscribe: listener => {
       listeners.add(listener)

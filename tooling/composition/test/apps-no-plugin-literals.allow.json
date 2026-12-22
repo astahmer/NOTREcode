@@ -1,7 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write apps-no-plugin-literals",
   "offenders": {
-    "apps/cli/src/command-table.ts": 21,
+    "apps/cli/src/command-table.ts": 20,
     "apps/cli/src/commands/completions.ts": 3,
     "apps/cli/src/commands/ops.ts": 4,
     "apps/cli/src/commands/serve-replace.ts": 1,

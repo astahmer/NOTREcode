@@ -1273,6 +1273,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     const made = body.component.pipe(
       Component.provide([Layer.succeed(IslandParams, IslandParams.of(text)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance, live }))]),
     )
+    // A swapped body mounts from a new component object; the new instance restores the scroll offsets its reload captured.
+    const init = made.init
+    Object.defineProperty(made, 'init', {
+      value: (props: {}) => {
+        const first = init(props)
+        registry.restoreScrolls()
+        return first
+      },
+    })
     const tracked =
       import.meta.env.NOTRECODE_HOT && registry.carry !== undefined ? registry.carry.track({ key, instance, component: body.component, made }) : made
     known.set(cacheKey, tracked)
@@ -1443,7 +1452,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * A panel's body keyed by its id: switching tabs in one group must not hand one instance's DOM (and its input
      * handlers) to another, or typing in the second instance updates the first.
      */
-    const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).children(panelBody(panel))
+    const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).attr('data-wb-swap-key', panel.kind).children(panelBody(panel))
 
     /**
      * A right click's menu: it opens at the pointer (`menuPoint`), as a desktop context menu does; the context-menu key's
@@ -2990,7 +2999,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         const key = slotItemKey(item)
         return hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, loading: slot.loading })
       }
-      const draw = (item: (typeof items)[number]) => h.div.key(item.id).class(styles.slot).attr('data-wb-slot-item', item.id).children(body(item))
+      const draw = (item: (typeof items)[number]) => {
+        const key = slotItemKey(item)
+        return h.div.key(item.id).class(styles.slot).attr('data-wb-slot-item', item.id).attr('data-wb-swap-key', key).children(body(item))
+      }
       const fold = slot.fold
       if (fold === undefined) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(items.map(draw))
       // An item placed in the menu is folded on every width (`SlotItem.placement`, else the slot's default). A pinned one
@@ -3004,7 +3016,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const inBar = (item: (typeof items)[number]) => placed(item) === 'bar' && (item.pinned === true ? !spilled(item) : budgeted.indexOf(item) < budget)
       // Moved to the menu, a pinned item stays mounted out of sight and out of the tab order: its work goes on (presence
       // keeps renewing this page's watch) and its state survives the move back, while the menu draws it for the reader.
-      const marker = (item: (typeof items)[number]) => h.div.key(item.id).attr('data-wb-slot-spilled', item.id).attr('hidden', '').children(body(item))
+      const marker = (item: (typeof items)[number]) =>
+        h.div.key(item.id).attr('data-wb-slot-spilled', item.id).attr('data-wb-swap-key', slotItemKey(item)).attr('hidden', '').children(body(item))
       if (fold.part === 'folded')
         return h.div
           .class(styles.slot)

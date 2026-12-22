@@ -4,7 +4,6 @@
     "apps/cli/src/commands/repl.ts": 2,
     "apps/cli/src/commands/serve.ts": 1,
     "apps/cli/src/commands/setup-web.ts": 1,
-    "apps/cli/src/commands/setup.ts": 2,
     "apps/cli/src/exposed/manifest.ts": 2,
     "apps/cli/src/login-link.ts": 1,
     "apps/cli/src/profile.ts": 2,

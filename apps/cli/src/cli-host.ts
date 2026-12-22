@@ -141,5 +141,12 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
     }))
   }).pipe(provided)
 
-  return { home, withRuntime, serverToken, sharedServer, daemonBuild, buildKey, sharedServerMode, asksOtherBoot, serverSlots }
+  const openSetupPage: CliHostShape['openSetupPage'] = options =>
+    Effect.gen(function* () {
+      const { setupWeb } = yield* Effect.promise(() => import('./commands/setup-web.ts'))
+
+      return yield* setupWeb({ port: options.port })
+    }).pipe(provided, Effect.mapError(cliErrors.renderError))
+
+  return { home, withRuntime, serverToken, sharedServer, daemonBuild, buildKey, sharedServerMode, asksOtherBoot, serverSlots, openSetupPage }
 }

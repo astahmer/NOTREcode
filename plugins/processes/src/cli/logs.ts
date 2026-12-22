@@ -1,25 +1,23 @@
-import { redactText } from '@notrecode/runtime-contracts/text'
-import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
-import { cliErrors } from '../errors.ts'
-import { Output } from '../output.ts'
-import { sharedServerSlots } from '../shared-server/attach.ts'
-import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
-import { TextKit } from '@notrecode/runtime-contracts/text'
+import { type CliHostSlot, cliHost, defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
+import { redactText, TextKit } from '@notrecode/runtime-contracts/text'
+import { Effect, FileSystem, Option, Ref, Schema } from 'effect'
 
 /**
  * `notre logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
  * the harness itself writes (`<home>/servers/<build>-<envKey>/server.log`, capped to its last 1 MiB at every start), so
- * that is what it reads; a process's output is the processes plugin's `notre processes logs <name>`. Every line goes
- * through the memory plugin's `redactText` before it is printed: a log is where a token ends up by accident, and the
- * terminal is not the place to learn it.
+ * that is what it reads; a process's output is this plugin's `notre processes logs <name>`. Every line goes through the
+ * memory plugin's `redactText` before it is printed: a log is where a token ends up by accident, and the terminal is not
+ * the place to learn it.
  *
- * CLI-local rather than an operation: the file belongs to this machine's CLI slot, not to a kernel plugin.
+ * The row is this plugin's, because reading a log is what `notre processes logs` does; which slots exist and where this
+ * installation keeps them is the CLI's own knowledge, so the command reads them through `CliHost` (`home`, `serverSlots`)
+ * and boots no profile: `notre logs` answers before any server runs.
  */
 
 /** Lines a plain `notre logs` prints when `--lines` is omitted: a screenful of a long-running daemon. */
 const defaultLines = 200
 
-/** How often `-f` reads what was appended. Overridable so a test drives it with `TestClock` instead of waiting. */
+/** How often `-f` reads what was appended. The test clock drives it, so no case waits on the wall clock. */
 const defaultIntervalMs = 500
 
 /** Tokenized: a level line is logfmt (`level=warn`), so a line without one counts as `info`. */
@@ -33,31 +31,14 @@ const levelOf = (line: string): number => {
   return found?.[2] === undefined ? 1 : rankOf(found[2])
 }
 
-/** The installation home, resolved without importing the runtime: `NOTRECODE_HOME`, else `$HOME/.notrecode`. */
-const homeOf = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
-  if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
-  const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
-
-  return home === undefined || home === '' ? undefined : path.join(home, '.notrecode')
-})
-
-/** The slot `notre logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
-const slotsOf = Effect.fn('slots of')(function* (home: string) {
-  const slots = yield* sharedServerSlots.allSlots(home)
-
-  return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)
-})
-
-/** One slot's files and the record a started daemon left. */
-type Slot = { readonly paths: SlotPaths; readonly server: ServerFile }
+/** The slots of this home, newest start first: the one a terminal would attach to is the one `notre logs` reads. */
+const newestFirst = (slots: ReadonlyArray<CliHostSlot>) => slots.toSorted((left, right) => right.startedAt - left.startedAt)
 
 /** The slots that left a log this run does not read: `notre logs` reads the newest start, and says so when it skips one. */
-const unreadLogs = Effect.fn('unread logs')(function* (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) {
+const unreadLogs = Effect.fn('unread logs')(function* (options: { readonly slots: ReadonlyArray<CliHostSlot>; readonly read: CliHostSlot }) {
   const fs = yield* FileSystem.FileSystem
-  const candidates = options.slots.filter(slot => slot.paths.directory !== options.read.paths.directory)
-  const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.paths.log), { concurrency: 4 })
+  const candidates = options.slots.filter(slot => slot.directory !== options.read.directory)
+  const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.log), { concurrency: 4 })
 
   return candidates.filter((_slot, index) => exists[index] === true)
 })
@@ -89,10 +70,10 @@ const tailOf = (options: { readonly text: string; readonly lines: number }) => {
 const countLines = (text: string): number => text.split('\n').filter(line => line !== '').length
 
 /** What this read shows, before the rows: how many lines, which filter kept them, and which daemon wrote them. */
-const summaryLine = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined; readonly slot: Slot }) =>
+const summaryLine = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined; readonly slot: CliHostSlot }) =>
   options.level === undefined
-    ? `${TextKit.plural({ count: options.total, one: 'line' })} · ${options.slot.server.build} pid ${options.slot.server.pid}`
-    : `${options.kept} of ${TextKit.plural({ count: options.total, one: 'line' })} at or above ${options.level} · ${options.slot.server.build} pid ${options.slot.server.pid}`
+    ? `${TextKit.plural({ count: options.total, one: 'line' })} · ${options.slot.build} pid ${options.slot.pid}`
+    : `${options.kept} of ${TextKit.plural({ count: options.total, one: 'line' })} at or above ${options.level} · ${options.slot.build} pid ${options.slot.pid}`
 
 /** Nothing to print: name the flag or the command that fills the view instead of leaving a blank screen. */
 const emptyHint = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined }): string | undefined => {
@@ -132,36 +113,36 @@ export interface LogsOptions {
   readonly follow: boolean
   /** `warn` or `error`: drops the lines below it. */
   readonly level?: string | undefined
-  readonly intervalMs?: number | undefined
 }
 
 /** `notre logs`: the shared server's redacted tail. */
 const logs = Effect.fn('cli logs')(function* (options: LogsOptions) {
   const fs = yield* FileSystem.FileSystem
   const out = yield* Output
+  const host = yield* cliHost
   const lines = options.lines ?? defaultLines
-  const home = yield* homeOf
+  const home = yield* host.home
   if (home === undefined)
-    return yield* cliErrors.failure(
+    return yield* failure(
       'No installation home: neither NOTRECODE_HOME nor HOME is set.',
       'Set NOTRECODE_HOME to the directory `notre` keeps its state in, then run `notre logs` again.',
       'missing_required',
     )
-  const slots = yield* slotsOf(home)
+  const slots = newestFirst(yield* host.serverSlots)
   const slot = slots[0]
   if (slot === undefined) return yield* noServer(home)
-  const exists = yield* fs.exists(slot.paths.log)
+  const exists = yield* fs.exists(slot.log)
   if (!exists)
     return yield* Effect.gen(function* () {
-      yield* out.line(`No log for ${home}’s shared server (${slot.server.build}, pid ${slot.server.pid}) yet.`)
+      yield* out.line(`No log for ${home}’s shared server (${slot.build}, pid ${slot.pid}) yet.`)
       yield* out.status('hint: it writes its log on the next start: run `notre server restart`, or `notre server status` to see the slots of this home.')
     })
   const text = yield* fs
-    .readFileString(slot.paths.log)
+    .readFileString(slot.log)
     .pipe(
       Effect.mapError(() =>
-        cliErrors.failure(
-          `Could not read ${slot.paths.log}.`,
+        failure(
+          `Could not read ${slot.log}.`,
           'Run `notre server status` to see this home’s slots, or check the file’s permissions; the daemon writes it on its next start.',
           'invalid_value',
         ),
@@ -172,7 +153,7 @@ const logs = Effect.fn('cli logs')(function* (options: LogsOptions) {
   const total = countLines(tail)
   // The counts and the file come first, so a reader knows what the rows below are before reading them.
   yield* out.status(summaryLine({ total, kept: kept.length, level: options.level, slot }))
-  yield* out.status(`[${slot.paths.log}]`)
+  yield* out.status(`[${slot.log}]`)
   for (const line of kept) yield* out.line(line)
   const empty = emptyHint({ total, kept: kept.length, level: options.level })
   if (empty !== undefined) yield* out.status(empty)
@@ -183,8 +164,22 @@ const logs = Effect.fn('cli logs')(function* (options: LogsOptions) {
     )
   if (!options.follow) return
   // Follow from where the printed tail ended, so no line is printed twice.
-  return yield* followFile({ file: slot.paths.log, offset: text.length, level: options.level, intervalMs: options.intervalMs ?? defaultIntervalMs })
+  return yield* followFile({ file: slot.log, offset: text.length, level: options.level, intervalMs: defaultIntervalMs })
 })
 
-/** The logs command, grouped so the module has one export. */
-export const logsCommand = { logs }
+/**
+ * `notre logs`: this home's shared server log, redacted. `boot: 'none'` because the file is on this machine and needs no
+ * profile: the command reads this installation through `CliHost` alone, so it answers before a server has ever run.
+ */
+export const logsCommand = defineCliCommand({
+  args: Schema.Struct({}),
+  flags: Schema.Struct({
+    lines: Schema.optionalKey(Schema.Int.annotate({ description: 'Lines from the end (default 200).' })),
+    follow: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Keep printing what the log appends until the server stops.' })),
+    level: Schema.optionalKey(Schema.String.annotate({ description: 'Minimum level: warn drops info, error keeps only errors.' })),
+  }),
+  // `-f` is the spelling every reader of a log already types, and the parity baseline of `notre logs` records it.
+  flagAliases: { follow: ['f'] },
+  prepare: () => Effect.succeed({ boot: 'none' as const, value: undefined }),
+  run: ({ flags }) => logs({ lines: flags.lines, follow: flags.follow ?? false, level: flags.level }),
+})

@@ -5,23 +5,18 @@ import { CompositionImports, type SourceFile } from '../../../tooling/compositio
 import { CompositionWorkspace } from '../../../tooling/composition/workspace.ts'
 
 /**
- * The files this process runs before any plugin is loaded: the entry (`main.ts`), the last-known-good path it falls back
- * to (`lkg/`), and the command that has to work when nothing else does (`setup`). A library from `packages/` is theirs to
- * name; a plugin's runtime code is not, because the distribution decides which plugins a build has — a bootstrap file
- * that writes one plugin's specifier ships the plugin no matter what the build ships, and cannot run in a build without
- * it. Each group fails on its own, so the line that couples one of them says which.
+ * The files this process runs before any plugin is loaded: the entry (`main.ts`) and the last-known-good path it falls
+ * back to (`lkg/`). A library from `packages/` is theirs to name; a plugin's runtime code is not, because the distribution
+ * decides which plugins a build has — a bootstrap file that writes one plugin's specifier ships the plugin no matter what
+ * the build ships, and cannot run in a build without it. Each group fails on its own, so the line that couples one of them
+ * says which.
+ *
+ * `notre setup` used to be the third one, the command that has to work when nothing else does. It is a contributed row now
+ * (`contributed-loaders.gen.ts`), so the property holds one level up: a build that leaves the plugin manager out has no
+ * row for `notre setup` at all, instead of a bootstrap file naming its module.
  */
 const entry = ['apps/cli/src/main.ts'] as const
 const lastKnownGood = 'apps/cli/src/lkg'
-const setup = ['apps/cli/src/commands/setup.ts'] as const
-
-/**
- * The one plugin module `notre setup` names, reviewed: the guided walk itself is the plugin manager's
- * (`@notrecode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` run one engine instead of two copies
- * of the prompts. Everything else a bootstrap file imports stays a library's or a plugin's contract, and this list is
- * where a second one would have to be argued.
- */
-const reviewedSetupImports: ReadonlyArray<string> = ['@notrecode/plugin-manager/cli/setup-walk']
 
 /** One repository-relative source, read as the shared import scan wants it. */
 const read = (root: string, name: string): Effect.Effect<SourceFile, unknown, FileSystem.FileSystem | Path.Path> =>
@@ -88,19 +83,6 @@ describe('the bootstrap imports no plugin', () => {
     Effect.gen(function* () {
       const root = yield* checkout
       assert.deepStrictEqual(yield* crossings(root, directory(root, lastKnownGood)), [])
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('`notre setup` names a library, a contract or its one reviewed walk module, never a plugin entry', () =>
-    Effect.gen(function* () {
-      const root = yield* checkout
-      const found = yield* crossings(root, named(root, setup))
-      assert.deepStrictEqual(
-        found.filter(
-          crossing => !reviewedSetupImports.some(specifier => crossing.startsWith('apps/cli/src/commands/setup.ts') && crossing.includes(specifier)),
-        ),
-        [],
-      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

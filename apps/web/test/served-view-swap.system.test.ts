@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { chromium, type Locator, type Page } from '@playwright/test'
+import { chromium, type Browser, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
 import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notrecode/web-testing'
@@ -23,6 +23,7 @@ const threadList = '@notrecode/threads/ui/thread-list'
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ build: Schema.String, shell: Schema.String, stylesheet: Schema.NullOr(Schema.String), views: Schema.Record(Schema.String, Schema.String) }),
 )
+const CreatedThread = Schema.Struct({ id: Schema.String })
 
 const seen = (locator: Locator, what: string) =>
   Effect.tryPromise(() => locator.waitFor({ state: 'visible', timeout: 90_000 })).pipe(
@@ -158,16 +159,14 @@ interface Opened {
   readonly url: string
 }
 
-/**
- * Serves `own` from a scratch home, opens the page with a draft in the composer and a marker on its window, then serves
- * `next` through `notre serve --restart`: what the page does next is the test's.
- */
-const servedThenRestarted = (options: {
+/** Serves `own` from a scratch home: a page opened on it and `swapTo` serve the next build. */
+const startOn = (options: {
   readonly root: string
   readonly own: string
-  readonly next: string
   /** Default on: a build the page cannot swap reloads it on reconnect; off leaves the Reload to continue bar. */
   readonly reloadOnUpdate?: boolean
+  /** Threads created in the scratch project before the page opens, so the thread list scrolls. */
+  readonly seedThreads?: number
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -183,27 +182,62 @@ const servedThenRestarted = (options: {
     const env = { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served }
     const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env, args: ['--no-hot'] })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
-    const browser = yield* Effect.acquireRelease(
-      Effect.promise(() => chromium.launch()),
-      instance => Effect.promise(() => instance.close()),
-    )
-    const page = yield* Effect.promise(() => browser.newPage({ viewport: { width: 1280, height: 800 } }))
-    yield* Effect.promise(() => page.goto(serve.url))
+    if (options.seedThreads !== undefined) {
+      const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+      yield* Effect.promise(async () => {
+        for (let index = 1; index <= (options.seedThreads ?? 0); index += 1) {
+          const response = await fetch(`${serve.url}/invoke/threads.create`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ title: `Thread ${index} for scroll`, project }),
+          })
+          if (!response.ok) throw new Error(`threads.create answered ${response.status}: ${await response.text()}`)
+          const created = Schema.decodeUnknownSync(CreatedThread)(await response.json())
+          const message = await fetch(`${serve.url}/invoke/messages.send`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ thread: created.id, parts: [{ _tag: 'Text', text: 'scroll seed' }] }),
+          })
+          if (!message.ok) throw new Error(`messages.send answered ${message.status}: ${await message.text()}`)
+        }
+      })
+    }
+
+    return { home, project, served, serve, env }
+  })
+
+/** Opens the page on the served build, with a draft in the composer and a marker on its window. */
+const openPage = (options: { readonly browser: Browser; readonly url: string }) =>
+  Effect.gen(function* () {
+    const page = yield* Effect.promise(() => options.browser.newPage({ viewport: { width: 1280, height: 800 } }))
+    yield* Effect.promise(() => page.goto(options.url))
     yield* seen(composer(page), 'the composer')
     yield* seen(page.getByText('All threads').first(), 'the thread list')
     yield* Effect.promise(() => composer(page).fill('a draft typed before the update'))
     yield* Effect.promise(() => page.evaluate(() => void (globalThis.window.__swapMarker = 1)))
     let loads = 0
     page.on('load', () => (loads += 1))
-    const url = page.url()
+
+    return { page, loads: () => loads, url: page.url() } satisfies Opened
+  })
+
+/** Serves `next` through `notre serve --restart`: what the page does next is the test's. */
+const swapTo = (options: Effect.Success<ReturnType<typeof startOn>> & { readonly next: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
     // The old server read its build into memory at boot; the new one reads what the directory holds now.
-    yield* fs.remove(served, { recursive: true })
-    yield* fs.copy(options.next, served)
+    yield* fs.remove(options.served, { recursive: true })
+    yield* fs.copy(options.next, options.served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
-    const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--no-hot', '--json'], env })
+    const restarted = yield* runNotre({
+      bundle: cliEntry,
+      home: options.home,
+      cwd: options.project,
+      args: ['serve', '--restart', '--no-hot', '--json'],
+      env: options.env,
+    })
 
     assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
-    return { page, loads: () => loads, url } satisfies Opened
   })
 
 /** What every outcome keeps: the same document, its window, its address and its draft. */
@@ -213,6 +247,13 @@ const keptThePage = (opened: Opened) =>
     assert.strictEqual(yield* Effect.promise(() => opened.page.evaluate(() => globalThis.window.__swapMarker)), 1, 'the window kept its state')
     assert.strictEqual(opened.page.url(), opened.url, 'the address is unchanged')
     assert.include(yield* Effect.promise(() => composer(opened.page).innerText()), 'a draft typed before the update', 'the draft is kept')
+  })
+
+/** Dismisses the update card so the next restart has to show its own. */
+const dismissUpdate = (opened: Opened) =>
+  Effect.promise(async () => {
+    await opened.page.locator('#connection-notice [data-connection-later]').click()
+    await opened.page.locator('#connection-notice[data-status="update"]').waitFor({ state: 'detached', timeout: 30_000 })
   })
 
 declare global {
@@ -236,9 +277,22 @@ describe('web: a new build swaps the views it can, in place', () => {
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-shell'), id: 'shellchg', shell: true })
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-broken'), id: 'brokenvw', broken: true })
           yield* sharedBuild({ from: own, to: path.join(scratch, 'build-shared'), id: 'sharedch' })
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch()),
+            instance => Effect.promise(() => instance.close()),
+          )
 
-          // Only the thread list changed: it draws from the new build, and nothing else moved.
-          const swapped = yield* servedThenRestarted({ root: path.join(scratch, 'view'), own, next: path.join(scratch, 'build-view') })
+          // The view swap and the shell reload share one server, page and browser: the shell case comes after the
+          // view swap, whose page is already on a shell the new one replaces.
+          const main = yield* startOn({ root: path.join(scratch, 'main'), own, seedThreads: 40 })
+          const swapped = yield* openPage({ browser, url: main.serve.url })
+          yield* seen(swapped.page.locator('#thread-list [data-thread]').first(), 'the thread list rows')
+          const list = swapped.page.locator('#thread-list')
+          yield* Effect.promise(() => list.evaluate(element => (element.scrollTop = 120)))
+          const scrolled = yield* Effect.promise(() => list.evaluate(element => element.scrollTop))
+          assert.isAbove(scrolled, 0, 'the thread list scrolls before the swap')
+          // Only the thread list changed: it draws from the new build, keeps its own scroll, and nothing else moved.
+          yield* swapTo({ ...main, next: path.join(scratch, 'build-view') })
           yield* seen(swapped.page.getByText('Every thread').first(), 'the thread list from the new build')
           yield* keptThePage(swapped)
           assert.strictEqual(
@@ -246,38 +300,48 @@ describe('web: a new build swaps the views it can, in place', () => {
             0,
             'no prompt for a view swap',
           )
+          yield* Effect.promise(() =>
+            swapped.page.waitForFunction(expected => document.querySelector<HTMLElement>('#thread-list')?.scrollTop === expected, scrolled, {
+              timeout: 30_000,
+            }),
+          )
+          assert.closeTo(
+            yield* Effect.promise(() => list.evaluate(element => element.scrollTop)),
+            scrolled,
+            1,
+            'the swapped view keeps the scroll of its own container',
+          )
 
           // The shell changed: under the default setting the reconnect reloads once onto the new build, keeping the draft.
-          const shell = yield* servedThenRestarted({ root: path.join(scratch, 'shell'), own, next: path.join(scratch, 'build-shell') })
-          yield* seen(shell.page.getByText('Every thread').first(), 'the thread list from the reloaded build')
-          assert.strictEqual(shell.loads(), 1, 'the page reloaded once onto the new shell')
-          assert.strictEqual(shell.page.url(), shell.url, 'the address is unchanged')
-          assert.include(yield* Effect.promise(() => composer(shell.page).innerText()), 'a draft typed before the update', 'the draft is kept')
+          const reloaded = swapped.page.waitForEvent('load', { timeout: 180_000 })
+          yield* swapTo({ ...main, next: path.join(scratch, 'build-shell') })
+          yield* Effect.promise(() => reloaded)
+          yield* seen(swapped.page.getByText('Every thread').first(), 'the thread list from the reloaded build')
+          assert.strictEqual(swapped.loads(), 1, 'the page reloaded once onto the new shell')
+          assert.strictEqual(swapped.page.url(), swapped.url, 'the address is unchanged')
+          assert.include(yield* Effect.promise(() => composer(swapped.page).innerText()), 'a draft typed before the update', 'the draft is kept')
+
+          // The two outcomes that keep the page's own build share one server and one page: with reload-on-update off
+          // each next build restarts the server, and the page stays on the build it booted with.
+          const prompt = yield* startOn({ root: path.join(scratch, 'prompt'), own, reloadOnUpdate: false })
+          const sharedPage = yield* openPage({ browser, url: prompt.serve.url })
 
           // The changed view cannot load from the new build: the drawn one stays, and the bar offers the reload.
-          const broken = yield* servedThenRestarted({
-            root: path.join(scratch, 'broken'),
-            own,
-            next: path.join(scratch, 'build-broken'),
-            reloadOnUpdate: false,
-          })
-          yield* seen(broken.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
-          yield* keptThePage(broken)
-          assert.isAbove(yield* Effect.promise(() => broken.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
+          yield* swapTo({ ...prompt, next: path.join(scratch, 'build-broken') })
+          yield* seen(sharedPage.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
+          yield* keptThePage(sharedPage)
+          assert.isAbove(yield* Effect.promise(() => sharedPage.page.getByText('All threads').count()), 0, 'the old thread list stays, never a blank panel')
+          yield* dismissUpdate(sharedPage)
 
           // A chunk the drawn thread list and another, undrawn view share changed: no swap, so no view ever holds a second
           // copy of it; the bar offers the reload, the drawn view stays old, and no table of the new build was even read.
-          const shared = yield* servedThenRestarted({
-            root: path.join(scratch, 'shared'),
-            own,
-            next: path.join(scratch, 'build-shared'),
-            reloadOnUpdate: false,
-          })
-          yield* seen(shared.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
-          yield* keptThePage(shared)
-          assert.isAbove(yield* Effect.promise(() => shared.page.getByText('All threads').count()), 0, 'the drawn view keeps the page’s own build')
+          yield* Effect.promise(() => sharedPage.page.evaluate(() => performance.clearResourceTimings()))
+          yield* swapTo({ ...prompt, next: path.join(scratch, 'build-shared') })
+          yield* seen(sharedPage.page.locator('#connection-notice[data-status="update"]', { hasText: 'Reload to continue' }), 'the Reload to update bar')
+          yield* keptThePage(sharedPage)
+          assert.isAbove(yield* Effect.promise(() => sharedPage.page.getByText('All threads').count()), 0, 'the drawn view keeps the page’s own build')
           const adopted = yield* Effect.promise(() =>
-            shared.page.evaluate(() =>
+            sharedPage.page.evaluate(() =>
               performance
                 .getEntriesByType('resource')
                 .filter(entry => entry.name.includes('?build='))
@@ -286,7 +350,7 @@ describe('web: a new build swaps the views it can, in place', () => {
           )
           assert.deepStrictEqual(adopted, [], 'neither view table of the new build was loaded, so no view moved to it')
         }).pipe(Effect.scoped),
-      // One `vite build` of the web app, four servers from source, each restarted once, and four browsers.
+      // One `vite build` of the web app, two starts from source, four restarts and one browser.
       780_000,
     )
   })

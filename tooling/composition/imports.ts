@@ -221,7 +221,7 @@ const crossingsIn = (options: { readonly files: ReadonlyArray<SourceFile>; reado
 const isAllowed = (crossing: RuntimeCrossing, allow: ReadonlyArray<AllowedRuntimeImport>): boolean =>
   allow.some(entry => entry.file === crossing.from && (entry.specifier === undefined || entry.specifier === crossing.specifier))
 
-/** `apps/cli/src/commands/setup.ts:2 imports @notrecode/plugin-manager/cli/setup-walk (a plugin's runtime code)`. */
+/** `apps/cli/src/commands/repl.ts:3 imports @notrecode/cli-repl/loop (a plugin's runtime code)`. */
 const describe = (crossing: RuntimeCrossing): string =>
   `${crossing.from}:${crossing.line} imports ${crossing.specifier} (${crossing.plugin} runtime code${crossing.dynamic ? ', dynamically' : ''})`
 

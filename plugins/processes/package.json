@@ -16,6 +16,7 @@
     "./ui/process-rows": "./src/ui/process-rows.ts",
     "./ui/preview": "./src/ui/preview.ts",
     "./supervisor/daemon": "./src/supervisor/daemon.ts",
+    "./cli/logs": "./src/cli/logs.ts",
     "./cli/processes": "./src/cli/processes.ts",
     "./tui/processes": "./src/tui/processes.ts",
     "./limits": "./src/limits.ts"
@@ -73,6 +74,20 @@
         ],
         "json": "{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent",
         "repl": false
+      },
+      {
+        "path": [
+          "logs"
+        ],
+        "summary": "Diagnostic logs: this home’s shared server log (redacted); -f follows, --level drops lines below one. A process’s output: notre processes logs <name>.",
+        "module": "./cli/logs",
+        "export": "logsCommand",
+        "operations": [],
+        "capabilities": [],
+        "json": "not JSON: it prints the log lines themselves",
+        "remote": {
+          "localOnly": "reads this machine's shared server log"
+        }
       }
     ],
     "cliGroups": [

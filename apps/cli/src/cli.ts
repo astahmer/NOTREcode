@@ -377,33 +377,6 @@ const plugins = (generated: Generated) =>
     ),
   )
 
-const setup = Command.make(
-  'setup',
-  {
-    yes: Flag.Boolean('yes').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Run every pending step with its defaults, without asking; steps that read other tools' data or widen access are left."),
-    ),
-    skip: Flag.String('skip').pipe(Flag.atLeast(0), Flag.withDescription('Skip a step (`<plugin>/<id>`, repeatable); `notre setup --json` lists them.')),
-    unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
-    web: Flag.Boolean('web').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Open the web UI's setup page (<server>/?setup) with a one-use login link; starts `notre serve` when this home runs none."),
-    ),
-    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('With --web, when it starts `notre serve`: the port to bind (default server.port).')),
-  },
-  config =>
-    config.web
-      ? run(
-          () => import('./commands/setup-web.ts'),
-          module => module.setupWeb({ port: Option.getOrUndefined(config.port) }),
-        )
-      : run(
-          () => import('./commands/setup.ts'),
-          module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
-        ),
-).pipe(described('setup'))
-
 const yesTrustFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Trust without asking (scripts, CI).'))
 
 const trust = (generated: Generated) =>
@@ -415,29 +388,6 @@ const trust = (generated: Generated) =>
   ).pipe(described('trust'), generatedCommands.withGenerated(generated, 'trust', []))
 
 const repeated = (name: string, description: string) => Flag.String(name).pipe(Flag.atLeast(0), Flag.withDescription(description))
-
-const logs = Command.make(
-  'logs',
-  {
-    lines: Flag.optional(Flag.Int('lines')).pipe(Flag.withDescription('Lines from the end (default 200).')),
-    follow: Flag.Boolean('follow').pipe(
-      Flag.withAlias('f'),
-      Flag.withDefault(false),
-      Flag.withDescription('Keep printing what the log appends until the server stops.'),
-    ),
-    level: Flag.optional(Flag.String('level')).pipe(Flag.withDescription('Minimum level: warn drops info, error keeps only errors.')),
-  },
-  config =>
-    run(
-      () => import('./commands/logs.ts'),
-      module =>
-        module.logsCommand.logs({
-          lines: Option.getOrUndefined(config.lines),
-          follow: config.follow,
-          level: Option.getOrUndefined(config.level),
-        }),
-    ),
-).pipe(described('logs'))
 
 const toolsSelection = {
   operations: repeated('operations', 'Only these operation ids (repeatable): `notre tools --operations a --operations b`.'),
@@ -977,9 +927,7 @@ const builders = [
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],
   ['server', (generated: Generated) => server(generated)],
   ['plugins', (generated: Generated) => plugins(generated)],
-  ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
-  ['logs', () => logs],
   ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],

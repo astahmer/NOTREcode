@@ -40,7 +40,6 @@ const coreModules: ReadonlyArray<CoreModule> = [
   { module: 'commands/serve.ts', reason: 'runs the served server for this installation, which is the CLI starting itself' },
   { module: 'commands/serve-install.ts', reason: 'installs the served server as a user service: installation lifecycle, not a plugin capability' },
   { module: 'commands/serve-restart.ts', reason: 'restarts the served server: installation lifecycle, not a plugin capability' },
-  { module: 'commands/setup.ts', reason: 'provisions the home directory and the account the whole installation reads' },
   { module: 'commands/setup-web.ts', reason: 'opens the setup page of this installation’s own server, starting it when none runs' },
   { module: 'commands/lkg.ts', reason: 'moves the installation between build generations, which no single plugin owns' },
   { module: 'commands/upgrade.ts', reason: 'upgrades the installation itself, which no single plugin owns' },
