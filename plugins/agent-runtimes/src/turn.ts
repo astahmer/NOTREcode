@@ -591,7 +591,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const storedQuestions = yield* Ref.make<ReadonlyArray<{ readonly id: string }>>([])
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
               Effect.provideService(QuestionStored, question =>
-                Ref.update(storedQuestions, rows => [...rows, { id: question.id }]).pipe(Effect.andThen(Deferred.succeed(stored, undefined))),
+                Ref.updateAndGet(storedQuestions, rows => [...rows, { id: question.id }]).pipe(
+                  Effect.flatMap(rows => (rows.length < specs.length ? Effect.void : Deferred.succeed(stored, undefined))),
+                ),
               ),
               Effect.provideService(AskedOnRunCard, true),
               Effect.provideService(AskedForCall, callId),
@@ -611,7 +613,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.flatMap(answered => Deferred.succeed(answer, answered)),
               Effect.forkChild,
             )
-            // Park only once the question is stored: the card reads it as soon as the run waits, and reads it once.
+            // Park only once every question of the ask is stored: the card reads them as soon as the run waits, and reads them
+            // once. Parked on the first, a card decided at once gave the later ones an empty answer instead of `withdrawn`.
             yield* Effect.raceFirst(Fiber.await(asking), Deferred.await(stored))
             const request = {
               tool: cliQuestionTool,
