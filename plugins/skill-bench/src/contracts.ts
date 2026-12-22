@@ -197,6 +197,12 @@ const Plan = {
   ),
   dry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Replay each task’s script instead of a model: proves the pipeline at zero tokens.' })),
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
+  parallel: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Play agents on different subscription accounts at the same time; runs on one account still take turns. Every player plays on every agent, so no side gets a faster lane. Default false.',
+    }),
+  ),
 }
 
 export const MatchEstimate = Schema.Struct({
@@ -488,7 +494,8 @@ export const LiveMatch = Schema.Struct({
     done: Schema.Array(
       Schema.Struct({ task: Schema.String, player: LivePlayer, agent: Schema.String, attempt: Count, pass: Schema.Boolean, score: Schema.Number }),
     ),
-    running: Schema.NullOr(Schema.Struct({ task: Schema.String, player: LivePlayer, agent: Schema.String, attempt: Count })),
+    /** The runs in play: one, or one per account when the match plays in parallel. */
+    running: Schema.Array(Schema.Struct({ task: Schema.String, player: LivePlayer, agent: Schema.String, attempt: Count })),
   }),
   pairs: Schema.Struct({
     total: Count,

@@ -134,6 +134,12 @@ const Plan = {
       description: 'How long one turn may run before it is stopped and scored 0. Default 900.',
     }),
   ),
+  parallel: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Play runs on different subscription accounts at the same time; runs on one account, and runs without one, still take turns. Finishes sooner, but runs then share the machine, so their wall times compare less well. Default false.',
+    }),
+  ),
   keep: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
@@ -392,11 +398,11 @@ const EvalProgressRun = Schema.Struct({
   score: Schema.Number,
 })
 
-/** An eval in play: how many runs it holds, those graded so far, and the one running now. */
+/** An eval in play: how many runs it holds, those graded so far, and those running now (one, or one per lane in parallel). */
 export const EvalProgress = Schema.Struct({
   total: Count,
   done: Schema.Array(EvalProgressRun),
-  running: Schema.NullOr(Schema.Struct({ task: Schema.String, config: Schema.String, attempt: Count })),
+  running: Schema.Array(Schema.Struct({ task: Schema.String, config: Schema.String, attempt: Count })),
 })
 export type EvalProgress = typeof EvalProgress.Type
 

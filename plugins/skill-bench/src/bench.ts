@@ -338,6 +338,7 @@ export const makeBench = (services: BenchServices) => {
         ...(input.dry === undefined ? {} : { dry: input.dry }),
         ...(chair === undefined ? {} : { judge: chair }),
         ...(input.timeoutSeconds === undefined ? {} : { timeoutSeconds: input.timeoutSeconds }),
+        ...(input.parallel === undefined ? {} : { parallel: input.parallel }),
       }
       const estimate = yield* kernel.invoke(evalsEstimate, evalPlan).pipe(Effect.mapError(fromEval))
 
@@ -427,7 +428,7 @@ export const makeBench = (services: BenchServices) => {
       players: prepared.entrants.map(entrant => playerId(entrant.player)),
       agents: prepared.lineup.map(agent => agent.label),
       phase: 'playing',
-      runs: { total: shown.runs, done: [], running: null },
+      runs: { total: shown.runs, done: [], running: [] },
       pairs: { total: 0, done: [] },
       matchId: null,
       winner: null,
@@ -451,10 +452,9 @@ export const makeBench = (services: BenchServices) => {
                     score: each.score,
                   })),
                 ),
-                running:
-                  progress.running === null
-                    ? null
-                    : (placed(progress.running).map(each => ({ task: each.task, player: each.player, agent: each.agent, attempt: each.attempt }))[0] ?? null),
+                running: progress.running.flatMap(row =>
+                  placed(row).map(each => ({ task: each.task, player: each.player, agent: each.agent, attempt: each.attempt })),
+                ),
               },
             })),
       ),
@@ -515,7 +515,7 @@ export const makeBench = (services: BenchServices) => {
         done: ran.results.flatMap(row =>
           placed(row).map(each => ({ task: each.task, player: each.player, agent: each.agent, attempt: each.attempt, pass: each.pass, score: each.score })),
         ),
-        running: null,
+        running: [],
       },
       pairs: { total: bouts.reduce((total, bout) => total + bout.paired.length, 0), done: [] },
     }))

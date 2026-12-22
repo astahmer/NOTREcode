@@ -174,7 +174,7 @@ describe('skill bench', () => {
               'the board plays the runs, then judges, then ends',
             )
             assert.isTrue(
-              seen.some(live => live?.runs.running !== null && live?.phase === 'playing'),
+              seen.some(live => live?.phase === 'playing' && live.runs.running.length === 1),
               'the board shows the run in play',
             )
             assert.deepStrictEqual(last?.runs.done.map(run => run.player).toSorted(), [0, 0, 1, 1], 'every graded run lands on its side')

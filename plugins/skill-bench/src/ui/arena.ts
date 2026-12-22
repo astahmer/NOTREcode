@@ -81,6 +81,7 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   AskedEstimate: {},
   Estimated: { estimate: MatchEstimate },
   ToggledAccept: {},
+  ToggledParallel: {},
   AskedPlay: {},
   Played: { match: Match },
   FormFailed: { message: Schema.String },
@@ -1655,14 +1656,14 @@ const liveScoreOf = (live: LiveValue, index: number) => {
   return { mean: own, ahead: own !== null && live.players.every((_, other) => other === index || own > (mean(other) ?? -1)), done }
 }
 
-/** One player's lane: a slot per run it plays, each graded run in its colour with its score, the one in play pulsing. */
+/** One player's lane: a slot per run it plays, each graded run in its colour with its score, those in play pulsing. */
 const liveTiles = ArenaDef.fragment((h, model: ArenaModel, input: { readonly live: LiveValue; readonly index: number }) => {
   const { live, index } = input
   const colour = colourOf(index)
   const { done } = liveScoreOf(live, index)
-  const running = live.runs.running?.player === index ? live.runs.running : null
-  const slots = Math.max(Math.ceil(live.runs.total / live.players.length), done.length + (running === null ? 0 : 1))
-  const waiting = slots - done.length - (running === null ? 0 : 1)
+  const running = live.runs.running.filter(run => run.player === index)
+  const slots = Math.max(Math.ceil(live.runs.total / live.players.length), done.length + running.length)
+  const waiting = slots - done.length - running.length
   return h.div
     .attr('data-arena-live-lane', letterOf(index))
     .attr('role', 'img')
@@ -1685,14 +1686,14 @@ const liveTiles = ArenaDef.fragment((h, model: ArenaModel, input: { readonly liv
           )
           .children(run.score.toFixed(1)),
       ),
-      running === null
-        ? []
-        : h.span
-            .key('running')
-            .attr('data-live-run', 'running')
-            .attr('data-tip', `${running.task} #${running.attempt}${running.agent === '' ? '' : ` on ${running.agent}`}: playing now`)
-            .class(styles.liveTileOn)
-            .style({ borderColor: colour, backgroundColor: tint(colour, 18) }),
+      ...running.map(run =>
+        h.span
+          .key(`running-${run.agent}:${run.task}#${run.attempt}`)
+          .attr('data-live-run', 'running')
+          .attr('data-tip', `${run.task} #${run.attempt}${run.agent === '' ? '' : ` on ${run.agent}`}: playing now`)
+          .class(styles.liveTileOn)
+          .style({ borderColor: colour, backgroundColor: tint(colour, 18) }),
+      ),
       ...Array.from({ length: Math.max(0, waiting) }, (_, at_) => h.span.key(`wait-${at_}`).attr('data-live-run', 'wait').class(styles.liveTileWait)),
     )
 })
@@ -1758,7 +1759,14 @@ const liveStatusOf = (live: LiveValue) => {
   const judged = live.pairs.done.length
   switch (live.phase) {
     case 'playing':
-      return { word: 'Live', eyebrow: `Run ${Math.min(graded + 1, live.runs.total)} of ${live.runs.total}`, dot: pending }
+      return {
+        word: 'Live',
+        eyebrow:
+          live.runs.running.length > 1
+            ? `${live.runs.running.length} playing · ${graded} of ${live.runs.total} graded`
+            : `Run ${Math.min(graded + 1, live.runs.total)} of ${live.runs.total}`,
+        dot: pending,
+      }
     case 'judging':
       return { word: 'Judging', eyebrow: `Pair ${Math.min(judged + 1, live.pairs.total)} of ${live.pairs.total}`, dot: pending }
     case 'done':
@@ -2410,7 +2418,7 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
           .children(
             form.more.length === 0
               ? 'More skills for the same job? Add them: all play the same tasks, then are ranked.'
-              : `${form.more.length + 2} sides play the same tasks, taking turns; then all ${((form.more.length + 2) * (form.more.length + 1)) / 2} duels between them are ${form.judged ? 'judged' : 'scored'} and ranked.`,
+              : `${form.more.length + 2} sides play the same tasks; then all ${((form.more.length + 2) * (form.more.length + 1)) / 2} duels between them are ${form.judged ? 'judged' : 'scored'} and ranked.`,
           ),
         form.more.length + 2 >= NewMatch.maxPlayers
           ? []
@@ -2422,6 +2430,16 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
               .children('+ Add skill'),
       ),
       routePicker(h, model, 'agent'),
+      NewMatch.lanes(form) < 2
+        ? []
+        : h.label.class(panelClasses.check).children(
+            h.input
+              .attr('type', 'checkbox')
+              .attr('data-arena-parallel', '')
+              .checked(form.parallel)
+              .on('change', () => ArenaMessage.ToggledParallel()),
+            'Play different accounts at the same time',
+          ),
       // The judge's own section: whether there is one, where it runs, and the family warning, under one divider.
       h.div
         .attr('data-arena-judge-section', '')
@@ -2809,6 +2827,7 @@ export const ArenaNoDeps = ArenaDef.make({
       const left = list.filter((_, at) => at !== index)
       return $.evolve(edited(role === 'agent' ? { ...$.model.form, agents: left } : { ...$.model.form, judges: left }))
     },
+    ToggledParallel: $ => $.evolve(edited({ ...$.model.form, parallel: !$.model.form.parallel })),
     ToggledJudge: $ => $.evolve(edited({ ...$.model.form, judged: !$.model.form.judged })),
     ChoseRepeats: ($, { repeats }) => $.evolve(edited({ ...$.model.form, repeats })),
     TypedCap: ($, { value }) => $.evolve(edited({ ...$.model.form, capDollars: value })),

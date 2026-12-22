@@ -529,7 +529,9 @@ The owner asked to bench several skills that do the same job at the same time.
 | Each duel is stored as an ordinary match that carries the same ranking | DECIDED | The match card, the list and the Elo board read a contest without a special case. |
 | Rank by share of points over all duels, then by mean score; name a winner only when it beat every other player beyond chance | DECIDED | A leader with one undecided duel is a leader, not a winner, and the summary names the open duel. |
 | At most eight seats (players times agents) | DECIDED | The limit `evals.run` puts on the configurations of one run. |
-| The runs of a contest take turns | DECIDED | See [deferred](../31-deferred.md#agent-roles-and-evals): parallel turns on one subscription account can race its token refresh. |
+| Runs take turns unless `parallel` is set; then one lane per login plays at the same time (owner, 2026-12-22) | DECIDED | Two CLI turns on one login can race its token refresh and sign it out, so a lane is keyed by the credential file, not the account id. Off by default: runs that share the machine have less comparable times. |
+| A run without an account joins the lanes of every `evals.accounts` login, since it signs them all in | DECIDED | It could otherwise use a login another lane is playing on. |
+| The judge answers one call at a time, and never on a login a run is using | DECIDED | Its budget stays exact, each run is charged only its own calls, and the wait is left out of the run's time. |
 
 ### Open
 

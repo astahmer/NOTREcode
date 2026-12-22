@@ -144,7 +144,7 @@ const playing: LiveMatch = {
       { task: 'notes', player: 1, agent: '', attempt: 1, pass: false, score: 0.3 },
       { task: 'notes', player: 0, agent: '', attempt: 2, pass: true, score: 0.7 },
     ],
-    running: { task: 'notes', player: 1, agent: '', attempt: 2 },
+    running: [{ task: 'notes', player: 1, agent: '', attempt: 2 }],
   },
   pairs: { total: 0, done: [] },
   matchId: null,
@@ -702,9 +702,14 @@ describe('Skill arena on Effect UI', () => {
         runs: {
           total: 4,
           done: [...playing.runs.done, { task: 'notes', player: 1, agent: '', attempt: 2, pass: true, score: 0.5 }],
-          running: null,
+          running: [],
         },
         pairs: { total: 2, done: [{ a: 0, b: 1, task: 'notes', agent: '', attempt: 1, winner: 'a', aScore: 0.9, bScore: 0.3 }] },
+      }
+      const parallel: LiveMatch = {
+        ...playing,
+        agents: ['one', 'two'],
+        runs: { ...playing.runs, running: ['one', 'two'].map(agent => ({ task: 'notes', player: 1, agent, attempt: 2 })) },
       }
       const done: LiveMatch = {
         ...judging,
@@ -738,6 +743,11 @@ describe('Skill arena on Effect UI', () => {
         .toHaveCount(2)
         .expect(Locator.attr('data-arena-rope'))
         .toBeAbsent()
+        .subscription('live', ArenaMessage.LiveSeen({ live: parallel }))
+        .expect(Locator.attr('data-arena-live-round', ''))
+        .toHaveText('2 playing · 3 of 6 graded')
+        .expect(Locator.attr('data-live-run', 'running'))
+        .toHaveCount(2)
         .subscription('live', ArenaMessage.LiveSeen({ live: judging }))
         .expect(Locator.attr('data-arena-live-round', ''))
         .toHaveText('Pair 2 of 2')
@@ -769,7 +779,7 @@ describe('Skill arena on Effect UI', () => {
         runs: {
           total: 3,
           done: players.map((_, player) => ({ task: 'notes', player, agent: '', attempt: 1, pass: true, score: 0.9 - player / 10 })),
-          running: null,
+          running: [],
         },
         pairs: {
           total: 3,

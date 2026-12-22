@@ -127,7 +127,8 @@ export const cliCall = (input: {
         const handle = yield* input.spawner.spawn(
           ChildProcess.make(command, args, {
             cwd,
-            env: { ...env, NO_COLOR: '1' },
+            // The scratch root as HOME: Codex would otherwise list the person's own skills to the judge.
+            env: { HOME: root, ...env, NO_COLOR: '1' },
             extendEnv: true,
             stdin: Stream.encodeText(Stream.make(prompt)),
             stdout: 'pipe',

@@ -44,6 +44,14 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 A run starts `notre` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `-p <prompt> --output-format stream-json --yes`, and `usage.report` for the turn's thread.
 
+Every run and every subscription judge call gets an empty `$HOME`: Codex and OpenCode load `~/.agents/skills`, so a
+baseline would otherwise see the skills you installed.
+
+`parallel: true` plays runs on different subscription accounts at the same time. Runs on one login take turns, even
+under two account ids, and so do runs without an account; one that signs in every `accounts` login waits for them all.
+Runs then share the machine, so their times compare less well. The judge answers one call at a time, and waits for a
+run on its own account to end.
+
 ## Configurations
 
 A configuration names a `model`, and may add a `preset`, an `agent` (`codex`, `opencode`, `claude-code`: the official CLI

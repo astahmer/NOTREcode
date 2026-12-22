@@ -19,6 +19,7 @@ import {
 } from './contracts.ts'
 import { judgeGuessMicros, makeJudge } from './judge.ts'
 import { cliCall, modelCall } from './judge-call.ts'
+import { type JudgeSeat, lanesOf, shareJudge } from './lanes.ts'
 import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
 import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
@@ -155,6 +156,8 @@ const missedOf = (options: RunOutcome) => {
 interface Place {
   readonly cwd: string
   readonly home: string
+  /** The run's own, empty `$HOME`. */
+  readonly user: string
   readonly script: string | undefined
 }
 
@@ -485,6 +488,15 @@ export const makeRunner = (services: RunnerServices) => {
     return account
   }
 
+  /** The accounts a run signs in: only its configuration's own, so its CLI cannot lease another; else all of `evals.accounts`. */
+  const signedInBy = (config: EvalConfig, accounts: ReadonlyArray<EvalAccount>): ReadonlyArray<EvalAccount> => {
+    const own = configAccountOf(config, accounts)
+    return own === null || typeof own === 'string' ? (options.accounts ?? []) : [own]
+  }
+
+  /** A login by its file, links followed: two account ids on one credential file are one login. */
+  const loginOf = (credentials: string) => fs.realPath(credentials).pipe(Effect.orElseSucceed(() => credentials))
+
   /** The agent a configuration's turns run with: its own, else its account's CLI, else the default (undefined). */
   const agentOf = (config: EvalConfig, accounts: ReadonlyArray<EvalAccount>) => {
     if (config.agent !== undefined) return config.agent
@@ -535,7 +547,9 @@ export const makeRunner = (services: RunnerServices) => {
         cwd: place.cwd,
         // The run's workspace is its project: an inherited one (the server's unit, an agent turn's shell) would have the
         // agent under test write into the person's own project, and leave the workspace its scorers read empty.
-        env: { NOTRECODE_HOME: place.home, NOTRECODE_PROJECT: place.cwd, NOTRECODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
+        // An empty HOME for the same reason: Codex and OpenCode load `~/.agents/skills`, so a baseline without a skill
+        // would still see the ones the person installed.
+        env: { HOME: place.user, NOTRECODE_HOME: place.home, NOTRECODE_PROJECT: place.cwd, NOTRECODE_SCRIPTED_MODEL: place.script, NO_COLOR: '1' },
         extendEnv: true,
         stdout: 'pipe',
         stderr: 'pipe',
@@ -683,7 +697,7 @@ export const makeRunner = (services: RunnerServices) => {
     readonly accounts: ReadonlyArray<EvalAccount>
     readonly dry: boolean
     readonly budgetMicros: number
-    readonly judge: { readonly model: string | null; readonly judge: Judge; readonly spent: Effect.Effect<number> }
+    readonly judge: { readonly model: string | null } & JudgeSeat
     readonly timeoutSeconds: number
     readonly keep: boolean
   }) =>
@@ -694,7 +708,9 @@ export const makeRunner = (services: RunnerServices) => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: `eval-${input.evalId}-`, directory: options.scratchRoot })
         const home = path.join(root, 'home')
         const workspace = path.join(root, 'workspace')
+        const user = path.join(root, 'user')
         yield* fs.makeDirectory(home, { recursive: true })
+        yield* fs.makeDirectory(user, { recursive: true })
         yield* fs.makeDirectory(workspace, { recursive: true })
         for (const [file, content] of Object.entries(cell.task.files ?? {})) {
           yield* fs.makeDirectory(path.dirname(path.join(workspace, file)), { recursive: true })
@@ -702,7 +718,7 @@ export const makeRunner = (services: RunnerServices) => {
         }
         const script = input.dry ? path.join(root, 'script.json') : undefined
         if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script ?? []))
-        const place = { cwd: workspace, home, script }
+        const place = { cwd: workspace, home, user, script }
         // An installed skill sits where the run's skills plugin reads: the agent must find it by its description.
         if (cell.skill?.mode === 'installed')
           for (const [file, content] of Object.entries(cell.skill.files)) {
@@ -725,10 +741,7 @@ export const makeRunner = (services: RunnerServices) => {
           ),
         )
         const refused = yield* Effect.gen(function* () {
-          // A configuration on one subscription account signs in only that one, so its CLI cannot lease another.
-          const own = configAccountOf(cell.config, input.accounts)
-          const accounts = own === null || typeof own === 'string' ? (options.accounts ?? []) : [own]
-          for (const account of accounts) yield* signIn(account, path.join(root, 'profiles', account.id), place)
+          for (const account of signedInBy(cell.config, input.accounts)) yield* signIn(account, path.join(root, 'profiles', account.id), place)
           // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.
           yield* setup(
             [
@@ -797,13 +810,12 @@ export const makeRunner = (services: RunnerServices) => {
         const wantsReply = input.keep || cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
         const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
         const skillsLoaded = skillsLoadedOf(turn.lines)
-        const judgedBefore = yield* input.judge.spent
         // A turn that never ran left nothing to grade: scoring the untouched fixture would credit it and spend the judge.
         const scored = Option.isNone(summary)
           ? { lines: [], score: 0, pass: false }
           : yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge, skillsLoaded })
         const submission = input.keep && Option.isSome(summary) ? yield* submissionOf(workspace, cell.task, reply) : null
-        const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
+        const judgeCostMicros = yield* input.judge.spent
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.getOrUndefined(Option.map(summary, value => value.state))
         const cost = recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros })
@@ -817,6 +829,8 @@ export const makeRunner = (services: RunnerServices) => {
           costMicros: cost.costMicros,
           timeoutSeconds: input.timeoutSeconds,
         })
+        // Waiting for another lane's judge call is not the run's own time.
+        const waitedMillis = yield* input.judge.waitedMillis
         const ended = yield* Clock.currentTimeMillis
 
         const result: EvalResult = {
@@ -846,7 +860,7 @@ export const makeRunner = (services: RunnerServices) => {
           judgeModel: judgesOf(cell.task) > 0 ? input.judge.model : null,
           judgeCostMicros,
           toolCalls: turn.lines.filter(line => Option.isSome(decodeToolCall(line))).length,
-          millis: ended - started,
+          millis: ended - started - waitedMillis,
           budgetMicros: input.budgetMicros,
           stopped: turn.stopped,
         }
@@ -930,38 +944,61 @@ export const makeRunner = (services: RunnerServices) => {
             })),
           }
     const key = input.progressKey
-    yield* setProgress(key, () => ({ total: planned.cells.length, done: [], running: null }))
-    // One run at a time, so wall times compare and two runs never compete for the machine.
-    const results = yield* Effect.forEach(planned.cells, (cell, seq) =>
-      Effect.tap(
-        Effect.andThen(
-          setProgress(key, current => current && { ...current, running: { task: cell.task.id, config: cell.config.label, attempt: cell.attempt } }),
-          runOne({
-            evalId,
-            cell,
-            accounts: planned.accounts,
-            dry: input.dry === true,
-            budgetMicros: input.budgetMicros,
-            judge,
-            timeoutSeconds: input.timeoutSeconds ?? 900,
-            keep: input.keep === true,
-          }),
+    yield* setProgress(key, () => ({ total: planned.cells.length, done: [], running: [] }))
+    const shared = yield* shareJudge(judge)
+    const judgeAccount = input.judge === undefined ? null : judgeAccountOf(input.judge, planned.accounts)
+    const judgeLogin = judgeAccount === null || typeof judgeAccount === 'string' ? null : yield* loginOf(judgeAccount.credentials)
+    const queued = yield* Effect.forEach(planned.cells, (cell, seq) =>
+      Effect.map(
+        Effect.forEach(
+          signedInBy(cell.config, planned.accounts).flatMap(account => (account.kind === 'api' ? [] : [account.credentials])),
+          loginOf,
         ),
-        result =>
-          Effect.andThen(
-            services.store.record(result, seq),
-            setProgress(
-              key,
-              current =>
-                current && {
-                  ...current,
-                  running: null,
-                  done: [...current.done, { task: result.task, config: result.config, attempt: result.attempt, pass: result.pass, score: result.score }],
-                },
-            ),
-          ),
+        logins => ({ cell, seq, logins }),
       ),
+    )
+    // One run at a time unless asked, so wall times compare and two runs never compete for the machine.
+    const lanes = input.parallel === true ? lanesOf(queued, each => each.logins) : [{ logins: new Set<string>(), items: queued }]
+    yield* Effect.annotateCurrentSpan({ lanes: lanes.length })
+    const play = ({ cell, seq }: (typeof queued)[number], holdsTurn: boolean) =>
+      Effect.gen(function* () {
+        const place = { task: cell.task.id, config: cell.config.label, attempt: cell.attempt }
+        yield* setProgress(key, current => current && { ...current, running: [...current.running, place] })
+        const result = yield* runOne({
+          evalId,
+          cell,
+          accounts: planned.accounts,
+          dry: input.dry === true,
+          budgetMicros: input.budgetMicros,
+          judge: { model: judge.model, ...(yield* shared.seat(holdsTurn)) },
+          timeoutSeconds: input.timeoutSeconds ?? 900,
+          keep: input.keep === true,
+        })
+        yield* services.store.record(result, seq)
+        yield* setProgress(
+          key,
+          current =>
+            current && {
+              ...current,
+              running: current.running.filter(each => each.task !== place.task || each.config !== place.config || each.attempt !== place.attempt),
+              done: [...current.done, { ...place, pass: result.pass, score: result.score }],
+            },
+        )
+
+        return { seq, result }
+      })
+    const played = yield* Effect.forEach(
+      lanes,
+      lane => {
+        const holdsTurn = judgeLogin !== null && lane.logins.has(judgeLogin)
+        return Effect.forEach(lane.items, item => (holdsTurn ? shared.holding(play(item, true)) : play(item, false)))
+      },
+      { concurrency: 'unbounded' },
     ).pipe(Effect.ensuring(setProgress(key, () => undefined)))
+    const results = played
+      .flat()
+      .toSorted((x, y) => x.seq - y.seq)
+      .map(each => each.result)
 
     return { evalId, results, summary: summarize(results) }
   })

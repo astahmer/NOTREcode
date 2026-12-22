@@ -2,13 +2,23 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it, vi } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
-import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRoutes, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
+import {
+  evalsEstimate,
+  evalsHistory,
+  evalsNew,
+  evalsProgress,
+  evalsResults,
+  evalsRoutes,
+  evalsRun,
+  evalsTasks,
+  type EvalTask,
+} from '@notrecode/evals/contracts'
 import { evalsPlugin } from '@notrecode/evals'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -323,6 +333,8 @@ describe('evals', () => {
           scorers: [
             { type: 'file-equals', path: 'own.txt', content: '1\n' },
             { type: 'file-equals', path: 'other.txt', content: '0\n' },
+            // Codex and OpenCode read `~/.agents/skills`: the person's own skills must not reach a run.
+            { type: 'command', run: `case "$(cat user.txt)" in ${dirs.runs}/*) exit 0;; *) exit 1;; esac` },
           ],
           tokenGuess: { input: 1000, output: 100 },
           script: [
@@ -331,7 +343,9 @@ describe('evals', () => {
                 {
                   id: 'c1',
                   name: 'shell_run',
-                  params: { command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; true` },
+                  params: {
+                    command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; echo "$HOME" > user.txt; true`,
+                  },
                 },
               ],
             },
@@ -385,6 +399,88 @@ describe('evals', () => {
               ran.results.map(row => [row.task, row.pass, row.detail]),
               [['alone', true, '']],
             )
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'plays two accounts at the same time when asked, and never two runs on one login, even under two account ids',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.dirname(dirs.runs)
+        const login = (name: string) => Effect.as(fs.writeFileString(path.join(root, name), '{"claude":true}\n'), path.join(root, name))
+        const [first, second] = [yield* login('first.json'), yield* login('second.json')]
+        // Each run blocks on the pipe until the other opens its end: both finish only when they overlap.
+        const pipe = path.join(root, 'pipe')
+        const meet: EvalTask = {
+          ...untouched,
+          id: 'meet',
+          scorers: [
+            {
+              type: 'command',
+              run: `mkfifo ${pipe} 2>/dev/null; if mkdir ${pipe}.claim 2>/dev/null; then cat ${pipe} >/dev/null; else echo x > ${pipe}; fi`,
+              timeoutSeconds: 90,
+            },
+          ],
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            evals: {
+              scratchRoot: dirs.runs,
+              tasks: [meet, untouched],
+              accounts: [
+                { id: 'one', kind: 'claude', credentials: first },
+                { id: 'two', kind: 'claude', credentials: second },
+                { id: 'one-again', kind: 'claude', credentials: first },
+              ],
+            },
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const play = (key: string, task: string, accounts: ReadonlyArray<string>) =>
+              Effect.gen(function* () {
+                const following = yield* Deferred.make<void>()
+                const watched = yield* kernel.stream(evalsProgress, { key }).pipe(
+                  Stream.tap(() => Deferred.succeed(following, undefined)),
+                  Stream.dropWhile(progress => progress === null),
+                  Stream.takeUntil(progress => progress === null),
+                  Stream.runCollect,
+                  Effect.forkChild,
+                )
+                yield* Deferred.await(following)
+                const ran = yield* kernel.invoke(evalsRun, {
+                  tasks: [task],
+                  configs: accounts.map(account => ({ label: account, account })),
+                  dry: true,
+                  parallel: true,
+                  budgetMicros: 1,
+                  acceptTotalMicros: 0,
+                  progressKey: key,
+                })
+                const most = Math.max(...[...(yield* Fiber.join(watched))].map(progress => progress?.running.length ?? 0))
+
+                return { rows: ran.results.map(row => [row.config, row.pass, row.detail]), most }
+              })
+            assert.deepStrictEqual(yield* play('apart', 'meet', ['one', 'two']), {
+              rows: [
+                ['one', true, ''],
+                ['two', true, ''],
+              ],
+              most: 2,
+            })
+            assert.deepStrictEqual(yield* play('same', 'untouched', ['one', 'one-again']), {
+              rows: [
+                ['one', true, ''],
+                ['one-again', true, ''],
+              ],
+              most: 1,
+            })
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

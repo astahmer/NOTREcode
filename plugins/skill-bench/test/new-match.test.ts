@@ -42,6 +42,16 @@ describe('NewMatch.plan', () => {
     })
   })
 
+  it('plays accounts in parallel only when asked and when two of them play, and the browser keeps the choice', () => {
+    const second = { via: 'subscription' as const, account: 'codex-main', model: '' }
+    const two = { ...filled, agents: [...filled.agents, second], parallel: true }
+    expect(NewMatch.plan(two)).toMatchObject({ parallel: true })
+    expect(NewMatch.plan({ ...two, parallel: false })).not.toHaveProperty('parallel')
+    const oneAccount = { ...two, agents: [...filled.agents, { ...second, account: 'claude-main', model: 'opus' }] }
+    expect(NewMatch.plan(oneAccount)).not.toHaveProperty('parallel')
+    expect(NewMatch.lineupOf(two).parallel).toBe(true)
+  })
+
   it('plays a contest of further skills, and refuses an empty, a repeated or one skill too many', () => {
     const plan = NewMatch.plan({ ...filled, more: ['/skills/notes-v2', 'changelog'] })
     expect(plan).toMatchObject({ b: 'none', more: [{ dir: '/skills/notes-v2' }, { skill: 'changelog' }] })

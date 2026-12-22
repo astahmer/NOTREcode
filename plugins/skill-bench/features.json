@@ -56,7 +56,7 @@
     {
       "id": "contest",
       "title": "Rank several skills that do the same job, on the same tasks, in one contest",
-      "summary": "skillbench.run takes up to four more players beside A and B. Each player runs every task once, every two players are judged blind in both orders, and each duel is stored as an ordinary match that carries the contest's ranking: share of points, mean score, duels won, and a winner only when one player beat every other beyond chance. skillbench.estimate counts the runs, the duels and the judge calls first. The New match form adds and removes skills, the live board gives each player a row, and the panel shows the ranking with a button per duel.",
+      "summary": "skillbench.run takes up to four more players beside A and B. Each player runs every task once, every two players are judged blind in both orders, and each duel is stored as an ordinary match that carries the contest's ranking: share of points, mean score, duels won, and a winner only when one player beat every other beyond chance. skillbench.estimate counts the runs, the duels and the judge calls first. With parallel, agents on different subscription accounts play at the same time while runs on one account take turns. The New match form adds and removes skills, the live board gives each player a row, and the panel shows the ranking with a button per duel.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {

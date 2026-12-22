@@ -51,8 +51,13 @@ notre skill-bench estimate --a '{"skill":"release-notes"}' --b '{"skill":"change
 
 5. **Contest**: `more` adds one to four players (three to six in all). Each plays every task once, every two of them are
    judged against each other, and each duel is stored as its own match with the ranking of the whole contest. A winner
-   is named only when it beat every other player beyond chance; otherwise the summary names the duel still open. The
-   runs take turns, so a contest lasts about as long as its runs added up. In the panel, press **Add skill**.
+   is named only when it beat every other player beyond chance; otherwise the summary names the duel still open. In
+   the panel, press **Add skill**.
+6. **Parallel** (`parallel`, off by default): agents on different subscription accounts play at the same time, and runs
+   on one account still take turns. Every player plays on every agent, so no side gets a faster lane. Runs then share
+   the machine, so their times compare less well. A judge on an account that also plays waits for that account's run:
+   give the judge an account of its own to finish sooner. In the panel, tick **Play different accounts at the same
+   time**, offered once two accounts play.
 
 ## Is the difference real
 
