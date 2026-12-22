@@ -397,7 +397,9 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
           name: 'limits',
           run: () =>
             Effect.gen(function* () {
-              const reading = yield* sampler.current
+              // The process table is the whole read: a limit counts processes, so the machine's disk, memory, load and
+              // network probes would be four processes and their output spent on an answer they never reach.
+              const reading = yield* sampler.processes
               const limits = yield* configuredLimits
 
               return { limits: surplusOf({ rows: processRows(reading), limits }) }
@@ -414,7 +416,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   `${caller.kind} ${caller.id} may not end processes`,
                   'Ask the person at this machine to end them from the Host panel or `notre host end-surplus --yes`.',
                 )
-              const reading = yield* sampler.fresh
+              // Ownership is re-read from the process table alone: ending a process needs no disk, memory or network probe.
+              const reading = yield* sampler.processes
               const limits = yield* configuredLimits
               const statuses = surplusOf({ rows: processRows(reading), limits }).filter(
                 status => input.command === undefined || status.command === input.command,

@@ -21,11 +21,15 @@ interface ProbeFailure {
 const probeOutputLimit = 4 * 1024 * 1024
 const probeTimeout = Duration.seconds(5)
 
-/** One reading: the rows with their CPU over the last interval, their owners, and the machine's counters. */
-export interface Reading {
+/** One process table: the rows with their CPU over the last reading, and who owns each. */
+export interface ProcessReading {
   readonly at: number
   readonly rows: ReadonlyArray<PsRow>
   readonly owners: ReadonlyMap<number, ProcessOwner>
+}
+
+/** One full reading: the process table, the machine's counters, and the history the dashboard draws. */
+export interface Reading extends ProcessReading {
   readonly metrics: HostMetrics
 }
 
@@ -107,6 +111,31 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
   const latest = yield* Ref.make<Reading | undefined>(undefined)
   const lock = yield* Semaphore.make(1)
 
+  /**
+   * One `ps` and one attribution: what every process-shaped operation reads. The full reading below adds the machine's
+   * counters; `host.limits` and `host.endSurplus` answer from this alone, so a spawn-limit read costs one probe instead
+   * of the five a full sample spends (and never the process table's bytes twice).
+   */
+  const processesOf = (input: { readonly psText: string | undefined; readonly probes: ReadonlySet<number> }) =>
+    Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis
+      const before = yield* Ref.get(previous)
+      const elapsedMs = before === undefined ? 0 : at - before.at
+      // CPU over the last interval: htop's delta when the previous reading is recent, else what ps says.
+      const parsed = HostParse.ps(input.psText ?? '')
+      const rows = parsed.map(row => {
+        const earlier = before?.cpuTimes.get(row.pid)
+        if (earlier === undefined || elapsedMs < 200 || elapsedMs > 60_000) return row
+        const cpuPercent = Math.max(0, ((row.cpuTimeMs - earlier) / elapsedMs) * 100)
+        return { pid: row.pid, ppid: row.ppid, cpuPercent, memoryBytes: row.memoryBytes, cpuTimeMs: row.cpuTimeMs, command: row.command }
+      })
+      const supervised = yield* options.supervised
+      const harnesses = yield* options.harnesses
+      const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes: input.probes, harnesses })
+
+      return { at, before, elapsedMs, rows, owners, cpuTimes: new Map(parsed.map(row => [row.pid, row.cpuTimeMs])) }
+    })
+
   const take = Effect.gen(function* () {
     const failures: Array<ProbeFailure> = []
     // The probes this reading runs, so the server's own sampling counts as the server in the reading it takes.
@@ -124,21 +153,8 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       ],
       { concurrency: 'unbounded' },
     )
-    const at = yield* Clock.currentTimeMillis
-    const before = yield* Ref.get(previous)
-    const elapsedMs = before === undefined ? 0 : at - before.at
-
-    // CPU over the last interval: htop's delta when the previous reading is recent, else what ps says.
-    const parsed = HostParse.ps(psText ?? '')
-    const rows = parsed.map(row => {
-      const earlier = before?.cpuTimes.get(row.pid)
-      if (earlier === undefined || elapsedMs < 200 || elapsedMs > 60_000) return row
-      const cpuPercent = Math.max(0, ((row.cpuTimeMs - earlier) / elapsedMs) * 100)
-      return { pid: row.pid, ppid: row.ppid, cpuPercent, memoryBytes: row.memoryBytes, cpuTimeMs: row.cpuTimeMs, command: row.command }
-    })
-    const supervised = yield* options.supervised
-    const harnesses = yield* options.harnesses
-    const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes, harnesses })
+    const process = yield* processesOf({ psText, probes })
+    const { at, before, elapsedMs, rows, owners } = process
 
     const darwinLines = linux ? [] : (machineText ?? '').split('\n')
     const cores = linux ? (machineText ?? '').split('\n').filter(line => /^cpu\d+\s/u.test(line)).length : Number(darwinLines[0])
@@ -193,7 +209,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       notrecodeMemoryBytes: notrecode.reduce((sum, entry) => sum + entry.memoryBytes, 0),
     }
     const points = yield* Ref.updateAndGet(history, points => [...points, sample].slice(-options.historySize))
-    yield* Ref.set(previous, { at, cpuTimes: new Map(parsed.map(row => [row.pid, row.cpuTimeMs])), procStat, traffic })
+    yield* Ref.set(previous, { at, cpuTimes: process.cpuTimes, procStat, traffic })
 
     const reading: Reading = {
       at,
@@ -231,13 +247,24 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
   /** A fresh reading regardless of the interval: what a kill checks ownership against. */
   const fresh = lock.withPermits(1)(take)
 
-  return { current, fresh }
+  /** The process table alone, always fresh: the reads that answer about processes and nothing else (`host.limits`). */
+  const processes = lock.withPermits(1)(
+    Effect.gen(function* () {
+      const probes = new Set<number>()
+      const psText = yield* attempt([], run(probes, 'processes', 'ps', psArgs))
+      const read = yield* processesOf({ psText, probes })
+
+      return { at: read.at, rows: read.rows, owners: read.owners } satisfies ProcessReading
+    }),
+  )
+
+  return { current, fresh, processes }
 })
 
 const commandLimit = 300
 
 /** The process rows a reading holds, as `host.processes` answers them. */
-export const processRows = (reading: Reading): ReadonlyArray<HostProcess> =>
+export const processRows = (reading: ProcessReading): ReadonlyArray<HostProcess> =>
   reading.rows.map(row => {
     const owner = reading.owners.get(row.pid)
     return {

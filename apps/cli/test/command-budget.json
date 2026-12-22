@@ -205,6 +205,14 @@
       "spawns": 0,
       "bytes": 0
     },
+    "delegation thread-background-jobs": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation thread-subagents": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "delegation turn-children": {
       "spawns": 0,
       "bytes": 0
@@ -226,12 +234,12 @@
       "bytes": 0
     },
     "fork preview": {
-      "spawns": 6,
-      "bytes": 4644
+      "spawns": 3,
+      "bytes": 4321
     },
     "fork status": {
-      "spawns": 6,
-      "bytes": 4644
+      "spawns": 3,
+      "bytes": 4321
     },
     "goals show": {
       "spawns": 0,
@@ -549,6 +557,14 @@
       "spawns": 0,
       "bytes": 0
     },
+    "skills history": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "guards list": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "threads archive-holds": {
       "spawns": 0,
       "bytes": 0
@@ -737,9 +753,17 @@
       "spawns": 0,
       "bytes": 0
     },
+    "delegation unresolved": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "branch-map": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "host limits": {
-      "spawns": 2,
-      "bytes": 17505
+      "spawns": 1,
+      "bytes": 254083
     },
     "models fallbacks get": {
       "spawns": 0,
@@ -798,11 +822,9 @@
     "assist list": "local action (the sessions are credential files under this installation’s own home, so there is nothing for a server to answer): it names no operation, so the fixture counts nothing",
     "worker cache clear": "local action (a worker home is a directory on the machine that serves that worker, which no other installation can see or empty): it names no operation, so the fixture counts nothing",
     "disk": "the first read of the disk snapshot starts a background walk of the home, which spends after the read answers",
-    "branch-map": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards eval": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards get": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards review": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
-    "guards list": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "repl": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
@@ -894,8 +916,6 @@
     "compositions diff": "the fixture cannot answer from",
     "config resolve": "the fixture cannot answer key",
     "delegation running": "the fixture cannot answer threads",
-    "delegation thread-background-jobs": "the fixture cannot answer threadId",
-    "delegation thread-subagents": "the fixture cannot answer threadId",
     "disk headroom": "the fixture cannot answer needBytes",
     "disk preview": "the fixture cannot answer kind, ids",
     "docklayout get": "the fixture cannot answer device",
@@ -999,10 +1019,8 @@
     "workspaces landing": "the fixture cannot answer the workspaces.landing operation (not registered in this boot)",
     "workspaces paths": "the fixture cannot answer the workspaces.paths operation (not registered in this boot)",
     "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)",
-    "delegation unresolved": "the fixture cannot answer threadId",
     "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",
     "skills diff": "the fixture cannot answer name, commit",
-    "skills history": "the fixture cannot answer name",
     "comments list": "the fixture cannot answer the comments.list operation (not registered in this boot)",
     "invites audit": "the fixture cannot answer the invites.audit operation (not registered in this boot)",
     "invites list": "the fixture cannot answer the invites.list operation (not registered in this boot)",
@@ -1028,17 +1046,21 @@
       "dimensions": ["bytes"],
       "why": "it samples the whole process table, whose size is the machine's, not the read's"
     },
+    "host limits": {
+      "dimensions": ["bytes"],
+      "why": "it counts this machine's processes, so the size of the process table (and the bytes ps prints for it) is the machine's, not the read's"
+    },
     "setup": {
       "dimensions": ["spawns", "bytes"],
       "why": "it probes every plugin's onboarding, and a probe may or may not need a subprocess on this machine"
     },
     "fork preview": {
       "dimensions": ["bytes"],
-      "why": "it reads the live checkout it runs from (git status, log and diff against the remote), so its bytes follow that repository, not the command"
+      "why": "it reads the checkout the fixture points it at (git status, log and diff against that remote), so its bytes follow that repository and its jj version"
     },
     "fork status": {
       "dimensions": ["bytes"],
-      "why": "it reads the live checkout it runs from, so its bytes follow that repository, not the command"
+      "why": "it reads the checkout the fixture points it at, so its bytes follow that repository and its jj version, not the command"
     },
     "toolchain plan": {
       "dimensions": ["bytes"],

@@ -128,7 +128,13 @@ const fixture = Effect.gen(function* () {
   // The driver this test hands in opens the database, so the seam is exercised by every row the sweep records.
   // The shipped-off built-ins whose reads keep a budget are turned on here, as a person would.
   const builtin = Object.fromEntries(fixturePlugins.map(id => [id, { enabled: true }]))
-  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ storage: { driver: 'budget' }, plugins: { builtin } }))
+  // The fork reads answer about the checkout the plugin runs from: pointed at nothing, they read the tree this test is
+  // checked out in, so a row would measure the developer's remotes, upstream refs and vcs instead of the command.
+  const forkSync = { enabled: true, config: { checkout: project } }
+  yield* fs.writeFileString(
+    path.join(home, 'config.json'),
+    JSON.stringify({ storage: { driver: 'budget' }, plugins: { builtin: { ...builtin, 'fork-sync': forkSync } } }),
+  )
   const jj = (...args: ReadonlyArray<string>) =>
     Effect.flatMap(runChild({ command: 'jj', args: [...args], cwd: project, env: { JJ_CONFIG: config } }), run =>
       run.exitCode === 0 ? Effect.succeed(run.stdout) : Effect.die(new Error(`jj ${args.join(' ')}: ${run.stderr}`)),
