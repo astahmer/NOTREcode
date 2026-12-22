@@ -15,6 +15,7 @@
     "@effect/ui": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/evals": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

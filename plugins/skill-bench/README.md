@@ -23,6 +23,11 @@ The Skill arena panel shows a contest's ranking and its duels, and the latest ma
 the skill loaded, trigger recall and specificity), the verdict, the score-difference and win-rate intervals as gauges,
 each task's pair, the leaderboard and every match.
 
+A match in play shows live in the panel, whoever started it: the panel itself, an agent or `notre skill-bench run` in a
+shell. Every process on one home shares the board through the event bus, so an open app follows a match a shell plays
+(with `events.backend` set to `in-process`, it does not). A match that is stopped or killed ends its board and says so
+within 30 seconds.
+
 ## A match
 
 ```sh

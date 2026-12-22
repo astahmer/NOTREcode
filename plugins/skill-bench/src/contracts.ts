@@ -481,7 +481,8 @@ const LivePlayer = Count.annotate({ description: 'The player, by its index in `p
 
 /**
  * The match in play, or the last one played, as a live view draws it: every player's runs as they start and are graded,
- * then the judge's verdict on each pair, then the result. One per installation: a second match takes its place.
+ * then the judge's verdict on each pair, then the result. One per installation, whichever process plays it (the
+ * server, or a `notre` command in a shell): a second match takes its place.
  */
 export const LiveMatch = Schema.Struct({
   /** Which match this is: a new key is a new match. */
@@ -527,7 +528,7 @@ export const skillbenchLive = defineOperation({
   id: 'skillbench.live',
   kind: 'stream',
   description:
-    'Follows the skill match in play (or the last one played since the server started): at once, then each time a run starts or is graded, a pair is judged, or the match ends; `null` before any match. What the arena’s live board draws. Read-only.',
+    'Follows the skill match in play (or the last one played since the server started), whether the app or a `notre` command plays it: at once, then each time a run starts or is graded, a pair is judged, or the match ends; `null` before any match. What the arena’s live board draws. Read-only.',
   input: Schema.Struct({}),
   output: Schema.NullOr(LiveMatch),
   error: SkillBenchFailure,

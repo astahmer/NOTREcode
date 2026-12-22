@@ -12,11 +12,10 @@ import {
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { skillsGet } from '@notrecode/skills/contracts'
-import { Clock, Effect, Fiber, type FileSystem, Option, type Path, Random, Schema, Stream, SubscriptionRef } from 'effect'
+import { Clock, Effect, Fiber, type FileSystem, Option, type Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ContestRanking } from './contest.ts'
 import {
-  type LiveMatch,
   type Match,
   type PairVerdict,
   type Side,
@@ -29,6 +28,7 @@ import {
   type skillbenchMatches,
   type skillbenchRun,
 } from './contracts.ts'
+import type { LiveBoard, LiveUpdate } from './live.ts'
 import { lintSkill, outsideReferences } from './lint.ts'
 import { makePairwise, type PairwisePick, pairwiseGuessMicros, JudgeReason } from './pairwise.ts'
 import { Stats } from './stats.ts'
@@ -130,7 +130,7 @@ interface BenchServices {
   readonly path: Path.Path
   readonly store: ReturnType<typeof makeStore>
   /** The match in play, or the last one played, for skillbench.live. */
-  readonly live: SubscriptionRef.SubscriptionRef<LiveMatch | null>
+  readonly live: LiveBoard
 }
 
 /**
@@ -399,20 +399,15 @@ export const makeBench = (services: BenchServices) => {
     return prepared.estimate
   })
 
-  const run = Effect.fn('skillbench run')(function* (input: typeof skillbenchRun.input.Type) {
+  /** Plays a match its estimate allowed, telling the live board each step. */
+  const play = Effect.fn('skillbench play')(function* (
+    input: typeof skillbenchRun.input.Type,
+    prepared: Effect.Success<ReturnType<typeof prepare>>,
+    board: { readonly key: string; readonly update: LiveUpdate },
+  ) {
     const kernel = yield* Kernel
-    const prepared = yield* prepare(input)
-    const shown = prepared.estimate
-    if (shown.refusals.length > 0) return yield* new SkillBenchRefused({ message: shown.refusals.join('; '), hint: 'Fix each reason, then estimate again.' })
-    if (shown.totalMicros > input.acceptTotalMicros)
-      return yield* new SkillBenchRefused({
-        message: `the match is estimated at ${shown.totalMicros} µ$, over the ${input.acceptTotalMicros} µ$ accepted`,
-        hint: 'Show the estimate (`notre skill-bench estimate …`) and accept its total, or play fewer tasks or repeats.',
-      })
-
-    // The live board: each config label is one player on one agent, so a graded run lands in its player's lane.
-    const startedAt = yield* Clock.currentTimeMillis
-    const key = `live-${startedAt.toString(36)}-${(yield* Random.nextIntBetween(0, 36 ** 4)).toString(36)}`
+    const { key, update: setLive } = board
+    // Each config label is one player on one agent, so a graded run lands in its player's lane.
     const seatOf = new Map(
       prepared.lineup.flatMap(agent => prepared.entrants.map(({ key, index }) => [agent.config(key), { player: index, agent: agent.label }] as const)),
     )
@@ -420,20 +415,6 @@ export const makeBench = (services: BenchServices) => {
       const seat = seatOf.get(row.config)
       return seat === undefined ? [] : [{ ...row, ...seat }]
     }
-    const setLive = (change: (current: LiveMatch) => LiveMatch) =>
-      SubscriptionRef.update(services.live, current => (current === null || current.key !== key ? current : change(current)))
-    yield* SubscriptionRef.set(services.live, {
-      key,
-      startedAt,
-      players: prepared.entrants.map(entrant => playerId(entrant.player)),
-      agents: prepared.lineup.map(agent => agent.label),
-      phase: 'playing',
-      runs: { total: shown.runs, done: [], running: [] },
-      pairs: { total: 0, done: [] },
-      matchId: null,
-      winner: null,
-      summary: '',
-    })
     const follower = yield* kernel.stream(evalsProgress, { key }).pipe(
       Stream.runForEach(progress =>
         progress === null
@@ -462,13 +443,10 @@ export const makeBench = (services: BenchServices) => {
       Effect.ignore,
       Effect.forkChild,
     )
-    const failed = (message: string) => setLive(current => ({ ...current, phase: 'failed', summary: message }))
 
-    const ran = yield* kernel.invoke(evalsRun, { ...prepared.evalPlan, acceptTotalMicros: shown.evalMicros, progressKey: key }).pipe(
-      Effect.mapError(fromEval),
-      Effect.ensuring(Fiber.interrupt(follower)),
-      Effect.tapError(error => failed(error.message)),
-    )
+    const ran = yield* kernel
+      .invoke(evalsRun, { ...prepared.evalPlan, acceptTotalMicros: prepared.estimate.evalMicros, progressKey: key })
+      .pipe(Effect.mapError(fromEval), Effect.ensuring(Fiber.interrupt(follower)))
     const byCell = (label: string) => new Map(ran.results.filter(row => row.config === label).map(row => [`${row.task}#${row.attempt}`, row] as const))
     const tasks = new Map(prepared.chosen.map(task => [task.id, task] as const))
 
@@ -772,6 +750,31 @@ export const makeBench = (services: BenchServices) => {
     })
 
     return headline
+  })
+
+  const run = Effect.fn('skillbench run')(function* (input: typeof skillbenchRun.input.Type) {
+    const prepared = yield* prepare(input)
+    const shown = prepared.estimate
+    if (shown.refusals.length > 0) return yield* new SkillBenchRefused({ message: shown.refusals.join('; '), hint: 'Fix each reason, then estimate again.' })
+    if (shown.totalMicros > input.acceptTotalMicros)
+      return yield* new SkillBenchRefused({
+        message: `the match is estimated at ${shown.totalMicros} µ$, over the ${input.acceptTotalMicros} µ$ accepted`,
+        hint: 'Show the estimate (`notre skill-bench estimate …`) and accept its total, or play fewer tasks or repeats.',
+      })
+
+    return yield* services.live.during(
+      {
+        players: prepared.entrants.map(entrant => playerId(entrant.player)),
+        agents: prepared.lineup.map(agent => agent.label),
+        phase: 'playing',
+        runs: { total: shown.runs, done: [], running: [] },
+        pairs: { total: 0, done: [] },
+        matchId: null,
+        winner: null,
+        summary: '',
+      },
+      board => play(input, prepared, board),
+    )
   })
 
   const matches = Effect.fn('skillbench matches')(function* (input: typeof skillbenchMatches.input.Type) {

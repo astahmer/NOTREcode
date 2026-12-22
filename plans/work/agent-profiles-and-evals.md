@@ -533,10 +533,20 @@ The owner asked to bench several skills that do the same job at the same time.
 | A run without an account joins the lanes of every `evals.accounts` login, since it signs them all in | DECIDED | It could otherwise use a login another lane is playing on. |
 | The judge answers one call at a time, and never on a login a run is using | DECIDED | Its budget stays exact, each run is charged only its own calls, and the wait is left out of the run's time. |
 
+### The live board across processes (owner, 2026-12-22)
+
+The owner asked that a match started by the CLI shows live in the Skill arena.
+
+| Item | Status | Why |
+| --- | --- | --- |
+| The process that plays a match says each step on the event bus (`skill-bench.live`); every process's `skillbench.live` follows it | DECIDED | One path for a match of the server and of a shell. No new table: the finished match is stored already. |
+| Not `cli.server`, which would send the call to the running server | REJECTED | A match lasts twenty minutes or more, past the HTTP client's five-minute header timeout, and a server restart would end it. |
+| A match in play repeats its board every 5 s; after 30 s of silence it shows as failed | DECIDED | A server started mid-match catches up, and a killed command never leaves a board on "playing". A board that speaks again comes back. |
+
 ### Open
 
 1. Installed mode reaches the native agent loop only: a CLI agent (`claude-code`, `codex`) reads its own skills folder,
    not notrecode's, so `evals.estimate` refuses an installed skill with an `agent` rather than scoring it. Placing the
    folder where each CLI reads its skills would lift that.
 2. One real match has run (2026-12-21, `replicate-best` against `none`, three pairs, inline). No real match has used
-   trigger cases, and no real contest of three or more skills has run.
+   trigger cases. One real contest has run (2026-12-22, four players, inline): no skill beat every other beyond chance.

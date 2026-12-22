@@ -20,7 +20,7 @@ import {
   skillbenchMatches,
   skillbenchRun,
 } from '@notrecode/skill-bench/contracts'
-import { ConfigProvider, Effect, Exit, Fiber, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -165,9 +165,29 @@ describe('skill bench', () => {
               Stream.runCollect,
               Effect.forkChild,
             )
+            // The same match from a second runtime on this home, as the arena of a running server follows one a shell plays.
+            const following = yield* Deferred.make<void>()
+            const elsewhere = yield* session(
+              { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [notes, loads] }, turns: judgeTurns },
+              Effect.gen(function* () {
+                const server = yield* Kernel
+                return yield* server.stream(skillbenchLive, {}).pipe(
+                  Stream.tap(() => Deferred.succeed(following, undefined)),
+                  Stream.takeUntil(live => live?.phase === 'done' || live?.phase === 'failed'),
+                  Stream.runCollect,
+                )
+              }),
+            ).pipe(Effect.forkChild)
+            yield* Deferred.await(following)
             const lift = yield* kernel.invoke(skillbenchRun, { ...plan, acceptTotalMicros: shown.totalMicros })
             const seen = [...(yield* Fiber.join(watched))]
             const last = seen.at(-1)
+            const reached = yield* Fiber.join(elsewhere).pipe(Effect.timeoutOption('20 seconds'))
+            assert.deepStrictEqual(
+              Option.map(reached, boards => [...boards].at(-1)),
+              Option.some(last),
+              'a match played by one process ends on the board of every other',
+            )
             assert.deepStrictEqual(
               [...new Set(seen.flatMap(live => (live === null ? [] : [live.phase])))],
               ['playing', 'judging', 'done'],

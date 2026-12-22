@@ -9240,6 +9240,9 @@ importers:
       '@notrecode/evals':
         specifier: workspace:*
         version: link:../evals
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
