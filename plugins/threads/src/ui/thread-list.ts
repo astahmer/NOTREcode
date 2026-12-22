@@ -1851,9 +1851,6 @@ const styles = {
   summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   // A group's count beside its title: a quiet number, never a pill.
   groupCount: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
-  /** Earlier's Done sub-category header: lighter than a group's (normal weight, a step in), still `fg-subtle` for 4.5:1. */
-  subsectionHeader: css.class({ marginTop: 0.5, paddingLeft: 2 }),
-  subsectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', fontWeight: 'normal' }),
   /** A state group's title (Needs you, Running, Earlier): sentence case like every label, DESIGN.md "Principles" 3. */
   sectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', fontWeight: 'semibold' }),
   /** A group's fold mark: shown while the pointer is on the header, and always once the group is folded. */
@@ -5767,7 +5764,7 @@ const makeThreadList = (compact: boolean) =>
         return doneCollapsed() ? finished : [...finished, ...done]
       }
 
-      /** Earlier's Done sub-category header: a light grey label under the finished rows that folds the done ones. */
+      /** Earlier's Done sub-category header: drawn like Pinned and Earlier, under the finished rows; it folds the done ones. */
       const doneHeader = (count: number) => {
         const collapsed = doneCollapsed()
         return h.li
@@ -5777,11 +5774,11 @@ const makeThreadList = (compact: boolean) =>
             h.button
               .attr('type', 'button')
               .attr('id', 'section-earlier-done')
-              .class(classes(rowClass, styles.groupHeader, styles.subsectionHeader))
+              .class(classes(rowClass, styles.groupHeader, styles.sectionHeader))
               .attr('aria-expanded', collapsed ? 'false' : 'true')
               .on('click', ThreadListMessage.ToggledProject({ project: 'section:earlier-done' }))
               .children(
-                h.span.class(classes(styles.subsectionTitle, truncate)).children('Done'),
+                h.span.class(classes(styles.sectionTitle, truncate)).children('Done'),
                 h.span.class(styles.groupCount).attr('data-part', 'subsection-count').children(String(count)),
                 h.span.class(classes(iconMasks.chevron, styles.foldChevron, collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
               ),

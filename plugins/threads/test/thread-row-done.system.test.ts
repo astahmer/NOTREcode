@@ -41,7 +41,7 @@ const titleColourOf = (page: Page, threadId: string) =>
 describe('a done thread under Earlier', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'wears the check alone under a light grey Done sub-category, a finished one a ring, and its title is quieter',
+      'wears the check alone under a Done sub-category headed like Earlier, a finished one a ring, and its title is quieter',
       () =>
         Effect.gen(function* () {
           const { open } = yield* openSession('[]')
@@ -60,7 +60,7 @@ describe('a done thread under Earlier', () => {
           assert.strictEqual(ring, 'solid', 'a finished row wears a hollow ring')
           assert.notStrictEqual(yield* titleColourOf(page, done.id), yield* titleColourOf(page, finished.id), 'the titles differ')
 
-          // Earlier's Done sub-category (owner 2026-12-22): a light grey header between the finished rows and the done ones.
+          // Earlier's Done sub-category (owner 2026-12-22): a header drawn like Pinned and Earlier, between the finished rows and the done ones.
           const earlier = page.locator('#thread-list [data-section="earlier"]')
           const header = earlier.locator('[data-subsection="done"] > button')
           const row = (id: string) => earlier.locator(`[data-thread="${id}"]`).first()
@@ -68,9 +68,19 @@ describe('a done thread under Earlier', () => {
           assert.include(yield* Effect.promise(() => header.innerText()), 'Done', 'the sub-category is named Done')
           const [finishedTop, headerTop, doneTop] = [yield* top(row(finished.id)), yield* top(header), yield* top(row(done.id))]
           assert.isTrue(finishedTop < headerTop && headerTop < doneTop, 'finished rows, then the Done header, then the done rows')
-          const weightOf = (locator: typeof header) => Effect.promise(() => locator.evaluate(element => Number(getComputedStyle(element).fontWeight)))
-          const groupWeight = yield* weightOf(earlier.locator('#section-earlier > span').first())
-          assert.isBelow(yield* weightOf(header.locator('span').first()), groupWeight, 'the sub-category reads lighter than its group')
+          const lookOf = (locator: typeof header) =>
+            Effect.promise(() =>
+              locator.evaluate(element => {
+                const title = getComputedStyle(element.querySelector('span') ?? element)
+                return {
+                  weight: title.fontWeight,
+                  size: title.fontSize,
+                  colour: title.color,
+                  left: Math.round(element.querySelector('span')?.getBoundingClientRect().left ?? 0),
+                }
+              }),
+            )
+          assert.deepStrictEqual(yield* lookOf(header), yield* lookOf(page.locator('#section-earlier')), 'the Done header looks like the Earlier header')
           yield* Effect.promise(() => header.click())
           yield* Effect.promise(() => row(done.id).waitFor({ state: 'detached', timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => header.getAttribute('aria-expanded')), 'false', 'its header folds the done rows')
