@@ -442,6 +442,33 @@ describe('sharing: decided once', () => {
   )
 
   it.live(
+    'a people plugin a project switches on never decides for the home: the recorded answer is the same whichever project boots first (PR #82 review 3)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const trusted = { trust: { default: 'trusted' } }
+        yield* dirs.writeJson(dirs.installationFile, trusted)
+        // An older build ran this home: its database exists, no people row, no recorded answer.
+        yield* statusOf(dirs)
+        yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
+        yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { presence: { enabled: true } } } })
+        const switched = yield* statusOf(dirs)
+        assert.include(switched.loaded, 'presence', 'the project switches its own plugin on')
+        assert.deepStrictEqual(switched.sharing, { on: false, reason: 'solo' }, 'and shares nothing else of the home')
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: false })
+        yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
+        const read = yield* homeSharing({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+        assert.deepStrictEqual(read.sharing, { on: false, reason: 'solo' }, 'the CLI reads what the boot decides')
+        // The home's own switch still counts, booted from a project that switches it off.
+        yield* dirs.writeJson(dirs.installationFile, { ...trusted, plugins: { builtin: { presence: { enabled: true } } } })
+        yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { presence: { enabled: false } } } })
+        assert.deepStrictEqual((yield* statusOf(dirs)).sharing, { on: true, reason: 'plugin', detail: 'presence' })
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live(
     'the recorded answer belongs to the database it was decided against: another database is recognised on its own (finding 3)',
     () =>
       Effect.gen(function* () {

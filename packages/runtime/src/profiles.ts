@@ -372,8 +372,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // sharing is decided, so the answer is the restored database's. One still staged is not kept: the next start asks.
       yield* applyStagedRestore(merged.sqlite)
       const keep = !(yield* restorePending(merged.sqlite))
-      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep })
-      const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
+      const sharingOf = (each: NotrecodeConfig, ofHome: NotrecodeConfig) =>
+        resolveSharing({ catalog, config: each, installation: ofHome, home: paths.home, database: readonlyDatabase(each), keep })
+      const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged, installationConfig)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Root service layers a built-in entry provides through its own package (decisions' SQL ring, usage's SQL store).
       const providedLayers = yield* Effect.forEach(catalog, entry => {
@@ -783,7 +784,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               projectSources: report === null ? [] : projectSourcesOf(report),
             })
             const unshared = withOverrides(held.config, nextCandidates)
-            const nextSharing = yield* sharingOf(unshared).pipe(Effect.provideContext(platform))
+            const nextSharing = yield* sharingOf(unshared, read.freshInstallationOnly).pipe(Effect.provideContext(platform))
             const next: NotrecodeConfig = { ...unshared, sharing: nextSharing.on }
             const changed = [
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),

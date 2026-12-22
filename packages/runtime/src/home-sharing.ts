@@ -17,6 +17,7 @@ export const homeSharing = Effect.fn('home sharing')(function* (options: { reado
   const sharing = yield* resolveSharing({
     catalog,
     config,
+    installation: yield* loadConfig({ project: null }),
     home: paths.home,
     // Read-only: the boot keeps what the database said, never a CLI command that only asks.
     keep: false,

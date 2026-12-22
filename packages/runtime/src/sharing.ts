@@ -23,8 +23,9 @@ import { ConfigFile } from './config-file.ts'
  * 3. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
  * 4. the kept answer in `sharing-recognised.json`, for the database it was decided for;
  * 5. once: a row in a people table (an organization, a grant, an invitation, a share link or a comment), then, on a
- *    home whose database already exists (an older build ran it), a people built-in a config layer switches on, which
- *    shared the home before this build (D188). A boot keeps the answer.
+ *    home whose database already exists (an older build ran it), a people built-in the installation's own configuration
+ *    switches on, which shared the home before this build (D188). A project's switch does not count: the answer is the
+ *    home's, and must not depend on which project boots first. A boot keeps the answer.
  *
  * Otherwise the installation is solo.
  */
@@ -122,18 +123,18 @@ const keepRecognised = Effect.fn('sharing recognised write')(function* (home: st
   )
 })
 
-/** The switches a config layer (the installation, a profile, the project) sets for each built-in. */
+/** The switches the installation's own configuration (its file and default profile, no project) sets for each built-in. */
 interface Switches {
   readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean | undefined }>> }
 }
 
 /**
- * Signal 5, the switch half: a people built-in a config layer switches on. An older build counted that as sharing, so a
+ * Signal 5, the switch half: a people built-in the home switches on. An older build counted that as sharing, so a
  * home it ran that way shared without a `sharing` key or a people row (D95's "owner's live install"); this build reads it
  * once, at the upgrade, and keeps the answer. From then on enabling one plugin turns on that plugin alone (D181).
  */
-const sharingFromSwitches = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly config: Switches }): SharingState | null => {
-  const switched = options.catalog.find(entry => entry.people === true && options.config.plugins.builtin[entry.id]?.enabled === true)
+const sharingFromSwitches = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly installation: Switches }): SharingState | null => {
+  const switched = options.catalog.find(entry => entry.people === true && options.installation.plugins.builtin[entry.id]?.enabled === true)
   return switched === undefined ? null : { on: true, reason: 'plugin', detail: switched.id }
 }
 
@@ -173,7 +174,9 @@ const sharingFromData = Effect.fn('sharing data probe')(function* (options: {
 export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
   /** The entries whose `people` mark the switches an older build counted as sharing. */
   readonly catalog: ReadonlyArray<BuiltinPlugin>
-  readonly config: SharingConfig & Switches & { readonly sqlite: string }
+  readonly config: SharingConfig & { readonly sqlite: string }
+  /** The configuration without any project: its switches are the home's, as the kept answer is. */
+  readonly installation: Switches
   /** The installation home, where the kept answer lives. */
   readonly home: string
   /** A read-only connection to the configured database, opened only when neither the configuration nor a kept answer says. */
