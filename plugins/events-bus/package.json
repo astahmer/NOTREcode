@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./bus": "./src/bus.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
     "./testing": "./src/testing.ts"
@@ -18,5 +19,11 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"
+  },
+  "notrecode": {
+    "id": "events-bus",
+    "extends": [
+      "./bus"
+    ]
   }
 }

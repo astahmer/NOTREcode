@@ -1,4 +1,4 @@
-import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { Cause, Clock, Effect, Exit, Fiber, Random, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
 import { LiveMatch } from './contracts.ts'
 

@@ -1,4 +1,4 @@
-import { EventBus } from '@notrecode/events-bus'
+import { EventBus } from '@notrecode/events-bus/bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
