@@ -71,6 +71,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly idempotent?: boolean
   /**
+   * A write that, called again under the same correlation, finds what its first call left and goes on from it (a question
+   * still waiting for its answer). A durable caller that resumes after a crash runs its unfinished call again instead of
+   * reporting that nobody knows how it ended. A transport cannot use it: its repeat is a new correlation.
+   */
+  readonly reattaches?: boolean
+  /**
    * A call that lasts as long as what it carries out (a whole run's drive, a run body), not as long as a request: like a
    * stream or a subscription, latency statistics list it apart from the calls someone waits on.
    */
@@ -100,6 +106,9 @@ export interface OperationDef<I, O, E, K extends Kind> {
 
 // oxlint-disable-next-line typescript/no-explicit-any -- heterogeneous registry of operation contracts
 export type AnyOperation = OperationDef<any, any, any, Kind>
+
+/** Whether a call whose outcome was lost can simply run again: it reads, sets a whole value, or finds its first call. */
+export const repeatable = (operation: AnyOperation): boolean => operation.kind === 'query' || operation.idempotent === true || operation.reattaches === true
 
 export const defineOperation = <I, O, E = never, K extends Kind = Kind>(def: OperationDef<I, O, E, K>): OperationDef<I, O, E, K> => def
 

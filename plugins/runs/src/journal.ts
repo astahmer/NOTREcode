@@ -354,7 +354,7 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
-const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number })))
+const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number, failures: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -613,16 +613,21 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         }),
       ),
 
-    /** How many times earlier drives started this activity: a drive after a restart goes on from that attempt. */
+    /**
+     * What earlier drives left of this activity: how many times they started it (a drive after a restart goes on from that
+     * attempt), and whether the last start has no recorded end, so nobody knows how far its effect got.
+     */
     activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string }) =>
       query('activityStarts')(
         Effect.map(
           Effect.flatMap(
-            sql`SELECT COUNT(*) AS starts FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
-                AND json_extract(body, '$.status') = 'started' AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}`,
+            sql`SELECT COUNT(*) FILTER (WHERE json_extract(body, '$.status') = 'started') AS starts,
+                COUNT(*) FILTER (WHERE json_extract(body, '$.status') = 'failed') AS failures
+                FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
+                AND json_extract(body, '$.status') IN ('started', 'failed') AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}`,
             decodeStarts,
           ),
-          rows => rows[0].starts,
+          ([row]) => ({ starts: row.starts, cutOff: row.starts > row.failures }),
         ),
       ),
 

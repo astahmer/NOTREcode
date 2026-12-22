@@ -60,7 +60,8 @@ export interface RunScopeShape {
   readonly boundary: Effect.Effect<void, RunControl>
   /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
   readonly stopRequested: Effect.Effect<void>
-  readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<void, JournalError>
+  /** Journals the attempt and answers whether an earlier drive left this activity cut off (`ActivityContext.cutOff`). */
+  readonly started: (name: string, idempotencyKey: string, attempt: number) => Effect.Effect<boolean, JournalError>
   readonly failed: (name: string, idempotencyKey: string, error: string, attempt: number) => Effect.Effect<void, JournalError>
   readonly commit: (name: string, idempotencyKey: string, result: string, compensable: boolean) => Effect.Effect<void, JournalError | StaleEpoch>
   /** Compensate mode only: remembers the undo of a committed activity; the engine runs them newest first after the replay. */
@@ -159,8 +160,17 @@ export interface ActivityOptions<A, E = never, RC = never> {
   readonly replayCheck?: (committed: A) => Effect.Effect<typeof Schema.Json.Type, NamedFailure, RC>
 }
 
-/** The effect, or a function of the idempotency key for effects that need it (tool calls, payments, appends). */
-export type ActivityEffect<A, E, R> = Effect.Effect<A, E, R> | ((context: { readonly idempotencyKey: string }) => Effect.Effect<A, E, R>)
+interface ActivityContext {
+  readonly idempotencyKey: string
+  /**
+   * An earlier drive started this activity and its end was never journaled (a crash, a kill): its effect may have
+   * happened. An effect that cannot reconcile on the key reads this and reports it instead of running again.
+   */
+  readonly cutOff: boolean
+}
+
+/** The effect, or a function of its context for effects that reconcile (tool calls, payments, appends). */
+export type ActivityEffect<A, E, R> = Effect.Effect<A, E, R> | ((context: ActivityContext) => Effect.Effect<A, E, R>)
 
 /**
  * A journaled step of a run body. `name` is unique within the run. On replay a committed activity returns its
@@ -220,8 +230,7 @@ export const activity = <A, E, R, RC = never>(
     let attempt = 0
     const once = Effect.suspend(() => {
       const current = ++attempt
-      const run = Effect.isEffect(effect) ? effect : effect({ idempotencyKey })
-      const bounded =
+      const bounded = (run: Effect.Effect<A, E, R>) =>
         options.timeout === undefined
           ? run
           : Effect.timeoutOrElse(run, {
@@ -239,9 +248,8 @@ export const activity = <A, E, R, RC = never>(
               },
             })
       // Journaling an attempt is not a failure of the attempt: a journal error here is a defect, so `retry` only sees the effect's errors.
-      return Effect.andThen(
-        Effect.orDie(scope.started(name, idempotencyKey, current)),
-        bounded.pipe(
+      return Effect.flatMap(Effect.orDie(scope.started(name, idempotencyKey, current)), cutOff =>
+        bounded(Effect.isEffect(effect) ? effect : effect({ idempotencyKey, cutOff })).pipe(
           Effect.tapError(error => (isRunControl(error) ? Effect.void : Effect.orDie(scope.failed(name, idempotencyKey, describe(error), current)))),
         ),
       )

@@ -4,7 +4,7 @@ import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { WireError } from '@notrecode/kernel/errors'
 import { type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type AnyOperation, repeatable } from '@notrecode/kernel/operation'
 import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
@@ -199,6 +199,17 @@ const steeredAway = (started: boolean): ToolOutcome => ({
   },
   isError: true,
   ...(started ? { interrupted: true } : {}),
+})
+
+/** What a call becomes when its process ended while it ran: its effect may have happened, so the model checks and decides. */
+const cutOffCall = (tool: string): ToolOutcome => ({
+  _tag: 'Done',
+  output: {
+    status: 'interrupted',
+    error: `interrupted: the server stopped while ${tool} ran and its result was lost. It may already have happened, so it was not run again; check its effect first, then call it again only if it is missing.`,
+  },
+  isError: true,
+  interrupted: true,
 })
 
 /** True when someone other than the agent posted after `seenThrough`: the turn has input it has not answered. */
@@ -753,19 +764,27 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           operation !== undefined &&
           operation.kind === 'mutation' &&
           AgentPresets.refusal(agent, operation.id, call.input) === undefined
+        /** Runs the call, unless an earlier drive was cut off inside it and a second run could repeat its effect. */
+        const unlessCutOff = <E, R>(cutOff: boolean, run: Effect.Effect<ToolOutcome, E, R>) =>
+          cutOff && operation !== undefined && !repeatable(operation) ? Effect.succeed(cutOffCall(operation.id)) : run
         const first = yield* activity(
           name,
-          Effect.gen(function* () {
-            yield* slot.started
-            const tried: ToolOutcome = asksFirst
-              ? { _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` }
-              : yield* steerableTool(call, operation, { step, through })
-            yield* slot.ready(tried._tag === 'NeedsApproval')
-            const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
-            if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
+          ({ cutOff }) =>
+            Effect.gen(function* () {
+              yield* slot.started
+              // An envelope runs the call here too, so a cut-off attempt may have happened even when the agent asks first.
+              const tried = yield* unlessCutOff(
+                cutOff,
+                asksFirst
+                  ? Effect.succeed<ToolOutcome>({ _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` })
+                  : steerableTool(call, operation, { step, through }),
+              )
+              yield* slot.ready(tried._tag === 'NeedsApproval')
+              const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
+              if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
 
-            return outcome
-          }),
+              return outcome
+            }),
           { output: ToolOutcome },
         )
         yield* slot.ready(first._tag === 'NeedsApproval')
@@ -808,7 +827,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           } satisfies ToolOutcome
         // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
-        const second = yield* activity(`${name}:approved`, runTool(call, as, agent, mode).pipe(withApproval(grant)), { output: ToolOutcome })
+        const second = yield* activity(`${name}:approved`, ({ cutOff }) => unlessCutOff(cutOff, runTool(call, as, agent, mode).pipe(withApproval(grant))), {
+          output: ToolOutcome,
+        })
 
         return second._tag === 'Done'
           ? second

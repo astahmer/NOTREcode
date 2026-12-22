@@ -603,19 +603,16 @@ const makeEngine = (options: {
         Effect.suspend(() => (view().state === 'running' && !options.drivers.handingOver ? Effect.void : Effect.fail(new RunSuspended()))),
       )
       // The attempts earlier drives made of each activity: a drive after a restart numbers its own after them.
-      const earlierStarts = new Map<string, number>()
-      const attemptOf = (idempotencyKey: string, attempt: number) =>
+      const earlierStarts = new Map<string, { readonly starts: number; readonly cutOff: boolean }>()
+      const earlierOf = (idempotencyKey: string) =>
         Effect.suspend(() => {
           const known = earlierStarts.get(idempotencyKey)
-          if (known !== undefined) return Effect.succeed(known + attempt)
-          return Effect.map(journal.activityStarts({ runId, idempotencyKey }), starts => {
-            earlierStarts.set(idempotencyKey, starts)
-            return starts + attempt
-          })
+          if (known !== undefined) return Effect.succeed(known)
+          return Effect.tap(journal.activityStarts({ runId, idempotencyKey }), earlier => Effect.sync(() => earlierStarts.set(idempotencyKey, earlier)))
         })
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
-        Effect.flatMap(attemptOf(idempotencyKey, attempt), numbered =>
-          journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt: numbered }),
+        Effect.flatMap(earlierOf(idempotencyKey), earlier =>
+          Effect.as(journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt: earlier.starts + attempt }), earlier.cutOff),
         )
       const stopRequested =
         mode !== 'forward'
@@ -665,7 +662,7 @@ const makeEngine = (options: {
         boundary,
         stopRequested,
         started: (name, idempotencyKey, attempt) => activityEvent(name, idempotencyKey, 'started', null, attempt),
-        failed: (name, idempotencyKey, error, attempt) => activityEvent(name, idempotencyKey, 'failed', error, attempt),
+        failed: (name, idempotencyKey, error, attempt) => Effect.asVoid(activityEvent(name, idempotencyKey, 'failed', error, attempt)),
         commit: (name, idempotencyKey, result, compensable) => journal.commitActivity({ runId, epoch, name, idempotencyKey, result, compensable }),
         registerCompensation: (name, compensation) =>
           Effect.sync(() => {
