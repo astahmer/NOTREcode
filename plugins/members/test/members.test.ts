@@ -22,7 +22,7 @@ import {
   threadsShare,
   threadsUnshare,
 } from '../src/contracts.ts'
-import { alice, as, bob, carol, createThread, database, dave, membersKernel, open, root, send } from './harness.ts'
+import { alice, bob, carol, createThread, crowdLists, database, dave, membersKernel, open, root, send } from './harness.ts'
 
 /** `root` creates `acme`; alice is a member, bob a viewer. */
 const acme = Effect.gen(function* () {
@@ -43,14 +43,6 @@ const leftAt = (kernel: KernelShape, who: Invocation) =>
 
     return cursor
   }).pipe(Effect.scoped)
-
-/** More people than the members plugin remembers the sent threads of (128), each reading the thread list once. */
-const crowdLists = (kernel: KernelShape) =>
-  Effect.forEach(
-    Array.from({ length: 130 }, (_, index) => as(`visitor-${index}`)),
-    who => kernel.invoke(threadsList, {}).pipe(withInvocation(who)),
-    { discard: true },
-  )
 
 /** A membership refusal's reason, or the kernel error's tag. */
 const why = (error: MembersFailure | InvokeError) => (error._tag === 'MembersFailure' ? error.reason : error._tag)
