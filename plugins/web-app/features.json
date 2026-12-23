@@ -24,6 +24,11 @@
           "test": "a build read ahead is not read again by the first request, and one that is not there yet is still found"
         },
         {
+          "kind": "unit",
+          "file": "plugins/web-app/test/route.test.ts",
+          "test": "a file a binary carries goes out in the smallest coding the client takes: brotli, else gzip, else as it is"
+        },
+        {
           "kind": "system",
           "file": "plugins/web-app/test/served-ui.system.test.ts",
           "test": "a browser signs in from a login link and a remote `threads new` appears live, labelled, at 1280 and 390 px"

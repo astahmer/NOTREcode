@@ -21,13 +21,13 @@ const run = (options: { readonly command: string; readonly args: ReadonlyArray<s
     }),
   )
 
-/** What the probe prints: the embedded map's paths, its gzip magic, and the `index.html` it decompressed itself. */
+/** What the probe prints: the embedded map's paths, the coding of each file, and the `index.html` it decompressed itself. */
 const ProbeResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('none') }),
   Schema.Struct({
     kind: Schema.Literal('some'),
     paths: Schema.Array(Schema.String),
-    gzip: Schema.Array(Schema.Array(Schema.Int)),
+    codings: Schema.Array(Schema.String),
     index: Schema.String,
   }),
 ])
@@ -51,8 +51,8 @@ const program = Effect.gen(function* () {
   const html =
     index === undefined
       ? ''
-      : yield* Effect.promise(() => new Response(new Blob([index.gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
-  return { kind: 'some', paths: entries.map(([path]) => path), gzip: entries.map(([, asset]) => Array.from(asset.gz.slice(0, 2))), index: html.slice(0, 64) }
+      : yield* Effect.promise(() => new Response(new Blob([index.bytes]).stream().pipeThrough(new DecompressionStream('brotli'))).text())
+  return { kind: 'some', paths: entries.map(([path]) => path), codings: [...new Set(entries.map(([, asset]) => asset.coding))], index: html.slice(0, 64) }
 })
 
 Effect.runPromise(program).then(
@@ -116,7 +116,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
 
           const withWeb = yield* run({ command: 'node', args: [buildScript, '--no-binaries', '--out-dir', path.join(work, 'dist')], cwd: work })
           assert.strictEqual(withWeb.exitCode, 0, withWeb.stderr)
-          const logged = /^web assets\t(\d+) files\t(\d+) KiB gz$/mu.exec(withWeb.stdout)
+          const logged = /^web assets\t(\d+) files\t(\d+) KiB br$/mu.exec(withWeb.stdout)
           assert.isNotNull(logged, withWeb.stdout)
           assert.isAbove(Number(logged[1]), 50, 'the map holds every file of the UI, not one')
 
@@ -147,7 +147,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           // The dist is built once here and read once, so the probe embeds exactly what the last build wrote.
           const prepared = yield* prepareWebAssets({ root: project })
           assert.isAbove(prepared.files, 50)
-          assert.isAbove(prepared.gzipBytes, 0)
+          assert.isAbove(prepared.compressedBytes, 0)
           const dist = path.join(project, 'apps', 'web', 'dist')
           const expected = yield* servedPaths(dist)
           assert.include(expected, '/index.html')
@@ -177,7 +177,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           assert.isFalse(yield* fs.exists(fallback), `the probe bundle can read ${fallback}; the test would prove nothing`)
 
           const loader = yield* fs.stat(probeFile)
-          assert.isBelow(Number(loader.size), prepared.gzipBytes, 'the UI sits in the chunk that starts the server, so every start loads it')
+          assert.isBelow(Number(loader.size), prepared.compressedBytes, 'the UI sits in the chunk that starts the server, so every start loads it')
 
           const probe = yield* run({ command: 'node', args: [probeFile], cwd: away })
           assert.strictEqual(probe.exitCode, 0, probe.stderr)
@@ -185,11 +185,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           if (result.kind === 'none') return assert.fail('loadWebAssets found no map in a bundle that inlined one')
           assert.deepStrictEqual(result.paths, expected, 'the embedded map does not hold every file of the UI')
           assert.match(result.index, /^<!doctype html>/u, 'the embedded /index.html is not the built page')
-          assert.deepStrictEqual(
-            result.gzip.filter(magic => magic.join(',') !== '31,139'),
-            [],
-            'an embedded asset is not gzip',
-          )
+          assert.deepStrictEqual(result.codings, ['br'], 'a binary carries every file in brotli')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // Two Vite builds, two rolldown builds, a probe bundle and its node run: all real processes.
