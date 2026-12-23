@@ -13,6 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import {
   CopyMessage,
   HistoryReserve,
+  LaterReserve,
   MentionCards,
   RevealQuote,
   RunPageCommand,
@@ -73,6 +74,7 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   threadId: 't1',
   items,
   earlier: false,
+  later: null,
   above: 0,
   drawn: 1,
   expanded: [],
@@ -87,6 +89,7 @@ const opened = (panel: string, seed: Partial<TimelineFacts> = {}) =>
     const s = yield* HtmlScene.make(Timeline, { panel })
 
     s.expectMount(MentionCards({}))
+    s.expectMount(LaterReserve({ scroller: seed.scope ? `thread-scroll--${seed.scope}` : 'thread-scroll' }))
     // The answer's closed `ts` fence is coloured by the one highlighter (`@notrecode/web-plugin/highlight`).
     if (seed.items === undefined) s.expectMount(CodeHighlight({ code: 'export const add = (a: number, b: number) => a + b', language: 'ts' }))
     return s
@@ -220,8 +223,10 @@ describe('the timeline draws the rows the thread view publishes', () => {
 
   it.effect('nearing the top reads the page before, with no press', () =>
     Effect.gen(function* () {
-      const s = yield* opened('t-reach', { earlier: true })
+      const s = yield* opened('t-reach', { earlier: true, above: 40 })
       s.expectMount(HistoryReserve({ scroller: 'thread-scroll' }))
+      // The draw itself says how much is above: the space has a height before the mount that measures it runs.
+      s.expect(Locator.attr('data-part', 'timeline-history-reserve')).toHaveAttribute('style', '--messages-above:40')
       s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier())
     }),
   )

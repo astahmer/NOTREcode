@@ -632,10 +632,13 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     ReadTurnScope: (message): ThreadPanelStep => ({ model: model.turnScope === message.scope ? model : { ...model, turnScope: message.scope }, commands: [] }),
     ScrolledToTurn: (): ThreadPanelStep => ({ model, commands: [] }),
     SavedTurnScope: (): ThreadPanelStep => ({ model, commands: [] }),
-    Scrolled: (message): ThreadPanelStep => ({
-      model: message.threadId === model.threadView.threadId ? { ...model, reading: message.place } : model,
-      commands: [],
-    }),
+    Scrolled: (message): ThreadPanelStep => {
+      if (message.threadId !== model.threadView.threadId) return { model, commands: [] }
+      const next = { ...model, reading: message.place }
+      return isFollowing(message.place) && !isFollowing(model.reading)
+        ? threadViewStepped(next, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReachedNewest()))
+        : { model: next, commands: [] }
+    },
     OpenedPanel: (message): ThreadPanelStep => ({
       model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } },
       commands: [],
