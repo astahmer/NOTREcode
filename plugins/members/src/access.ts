@@ -1196,7 +1196,7 @@ export const makeAccess = (options: AccessOptions) => {
             // A page's rows are followed by a watch that sends no snapshot of them (`limit: 0`): what it takes back starts here.
             if (filteredCaller(invocation)) {
               const sent = resumes.sentTo(subjectOf(invocation))
-              for (const thread of threads) sent.add(thread.id)
+              for (const thread of threads) sent.give(thread.id)
             }
 
             return { ...output, threads }
@@ -1316,24 +1316,30 @@ export const makeAccess = (options: AccessOptions) => {
               yield* invalidate
               const access = Option.getOrUndefined(yield* Effect.option(Effect.map(current, snapshot => resumes.accessOf(snapshot))))
 
+              // What this caller was sent, by any of its lists and watches: kept while this stream is open.
+              const sent = yield* resumes.watchedBy(subject)
               const { since, ...fresh } = input
               const place = since === undefined ? undefined : Option.getOrUndefined(WatchResumes.decode(since))
               // The history carries what changed in the threads, not who may read them: under another access, or when what
               // this caller holds is not known here, only a snapshot is right.
-              const resumed = place !== undefined && place.access === access && resumes.knows(subject) ? { ...fresh, since: place.at } : fresh
+              const resumed = place !== undefined && place.access === access && place.held === sent.id ? { ...fresh, since: place.at } : fresh
               const stamped = <Event extends Exclude<ThreadsEvent, { readonly _tag: 'Gone' }>>(event: Event): Event => {
                 const at = event.resumeCursor ?? event.cursor
-                return access === undefined || at === undefined ? event : { ...event, resumeCursor: WatchResumes.encode({ access, at }) }
+                return access === undefined || at === undefined ? event : { ...event, resumeCursor: WatchResumes.encode({ access, held: sent.id, at }) }
               }
 
-              // What this caller was sent, by any of its lists and watches, but for what this stream took back.
-              const sent = resumes.sentTo(subject)
-              const taken = new Set<string>()
+              // What this stream took back, by the giving it took back: a thread given again since is held again.
+              const taken = new Map<string, number | undefined>()
+              const take = (thread: string) => taken.set(thread, sent.lastGiven(thread))
+              const holds = (thread: string) => {
+                const given = sent.lastGiven(thread)
+                return given !== undefined && taken.get(thread) !== given
+              }
               // A whole snapshot replaces what the caller held; a bounded one leaves it the pages it read.
               const whole = input.limit === undefined && input.project === undefined
-              if (whole && resumed === fresh) for (const id of sent) taken.add(id)
+              if (whole && resumed === fresh) for (const [id, given] of sent.all()) taken.set(id, given)
               const give = (thread: string) => {
-                sent.add(thread)
+                sent.give(thread)
                 taken.delete(thread)
               }
               const readable = (thread: Thread) =>
@@ -1346,14 +1352,14 @@ export const makeAccess = (options: AccessOptions) => {
                     if (event._tag === 'Snapshot') {
                       const threads = yield* Effect.filter(event.threads, readable)
                       taken.clear()
-                      if (whole) for (const id of sent) taken.add(id)
+                      if (whole) for (const [id, given] of sent.all()) taken.set(id, given)
                       for (const thread of threads) give(thread.id)
                       return [stamped({ ...event, threads })]
                     }
                     if (event._tag === 'Gone') return [event]
                     if (event._tag === 'Bookmark') return [stamped(event)]
                     if (event._tag === 'Removed') {
-                      taken.add(event.thread)
+                      take(event.thread)
                       return [stamped(event)]
                     }
                     if (yield* readable(event.thread)) {
@@ -1362,8 +1368,8 @@ export const makeAccess = (options: AccessOptions) => {
                     }
 
                     // Never sent: its id stays unsaid, and the place moves on with the next event this caller may see.
-                    if (!sent.has(event.thread.id) || taken.has(event.thread.id)) return []
-                    taken.add(event.thread.id)
+                    if (!holds(event.thread.id)) return []
+                    take(event.thread.id)
                     const { thread, _tag: _upserted, ...position } = event
                     return [stamped({ _tag: 'Removed' as const, thread: thread.id, ...position })]
                   }),
@@ -1376,13 +1382,14 @@ export const makeAccess = (options: AccessOptions) => {
                   Effect.gen(function* () {
                     yield* invalidate
                     const snapshot = yield* current
-                    const held = [...sent].filter(id => !taken.has(id))
-                    const lost = yield* Effect.filter(held, id =>
+                    const held = sent.all().filter(([id]) => holds(id))
+                    const lost = yield* Effect.filter(held, ([id]) =>
                       Effect.map(factsOf(id), facts => facts !== undefined && !readableFacts({ facts, snapshot, invocation, operation: threadsGet.id })),
                     )
 
-                    for (const id of lost) taken.add(id)
-                    return lost.map(thread => ({ _tag: 'Removed' as const, thread }))
+                    // By the giving read above: a page that gave it again meanwhile leaves it held.
+                    for (const [id, given] of lost) taken.set(id, given)
+                    return lost.map(([thread]) => ({ _tag: 'Removed' as const, thread }))
                   }).pipe(Effect.orElseSucceed(() => [])),
                 ),
                 Stream.flatMap(removed => Stream.fromIterable(removed)),

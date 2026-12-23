@@ -22,7 +22,7 @@ import {
   threadsShare,
   threadsUnshare,
 } from '../src/contracts.ts'
-import { alice, bob, carol, createThread, database, dave, membersKernel, open, root, send } from './harness.ts'
+import { alice, as, bob, carol, createThread, database, dave, membersKernel, open, root, send } from './harness.ts'
 
 /** `root` creates `acme`; alice is a member, bob a viewer. */
 const acme = Effect.gen(function* () {
@@ -43,6 +43,14 @@ const leftAt = (kernel: KernelShape, who: Invocation) =>
 
     return cursor
   }).pipe(Effect.scoped)
+
+/** More people than the members plugin remembers the sent threads of (128), each reading the thread list once. */
+const crowdLists = (kernel: KernelShape) =>
+  Effect.forEach(
+    Array.from({ length: 130 }, (_, index) => as(`visitor-${index}`)),
+    who => kernel.invoke(threadsList, {}).pipe(withInvocation(who)),
+    { discard: true },
+  )
 
 /** A membership refusal's reason, or the kernel error's tag. */
 const why = (error: MembersFailure | InvokeError) => (error._tag === 'MembersFailure' ? error.reason : error._tag)
@@ -150,6 +158,54 @@ describe('members', () => {
       assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
       assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))).threads, 1)
       yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: forget the person unheard of for longest though their watch is open. The page bob reads next is then
+  // noted where that watch does not look, so no `Removed` ever comes and the last `take` waits until the test times out.
+  it.effect('a thread made private leaves an open list after more people than are remembered read theirs', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      // Made before the watch opens, so bob gets this row from the page alone, never as an upsert.
+      const thread = yield* createThread(kernel, alice)
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      yield* crowdLists(kernel)
+      assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))).threads, 1)
+      yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: resume whoever is known now, though forgotten since the cursor. One page read makes bob known again,
+  // for that page's rows alone: a row from before would never be taken back. The first event is then the `Upserted`.
+  it.effect('a member forgotten while away lists again, also after reading a page', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const cursor = yield* leftAt(kernel, bob)
+      yield* crowdLists(kernel)
+      yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))
+      const made = yield* createThread(kernel, alice, 'While away')
+      const next = yield* (yield* open(kernel.stream(threadsWatch, { since: cursor }), bob)).take
+      assert.deepStrictEqual(next._tag === 'Snapshot' ? next.threads.map(thread => thread.id) : next._tag, [made.id])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: keep a thread this watch took back as taken when a later page gives it again, and the second loss is
+  // never said: the last `take` waits until the test times out.
+  it.effect('a thread taken back, shared again and read from a page is taken back again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))
+      yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
+      yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
+      assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))).threads, 1)
+      yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'bob' }).pipe(withInvocation(alice))
       assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
