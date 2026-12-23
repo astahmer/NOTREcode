@@ -30,7 +30,7 @@
     "packages/kernel/src/when-loaded.ts": 1497,
     "packages/runtime-contracts/src/exposure-presentation.ts": 1103,
     "packages/runtime-contracts/src/exposure.ts": 1101,
-    "packages/runtime-contracts/src/text.ts": 1350,
+    "packages/runtime-contracts/src/text.ts": 1243,
     "packages/runtime-contracts/src/ui.ts": 1334,
     "packages/runtime-contracts/src/wall-clock.ts": 1264,
     "packages/storage/src/index.ts": 1096,

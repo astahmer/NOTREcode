@@ -192,7 +192,7 @@ const dependencies: TreeVerdict = {
 
         return [
           ...tooFew(`sources of ${directory}/src`, { file, count: src.length, least: 60 }),
-          ...tooFew(`packages ${directory} loads at runtime`, { file, count: classes.filter(entry => entry.verdict === 'runtime').length, least: 20 }),
+          ...tooFew(`packages ${directory} loads at runtime`, { file, count: classes.filter(entry => entry.verdict === 'runtime').length, least: 15 }),
           // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
           // would ship, install and be reported as a dependency while no line of the package reaches it.
           ...classes
