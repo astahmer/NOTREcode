@@ -2,9 +2,9 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, type Schema } from 'effect'
-import { ProgramCheck } from './check.ts'
 import { openCards } from './closed.ts'
 import { replyPartKind, type ScopeState } from './contracts.ts'
+import { programCheck } from './lazy-check.ts'
 import type { makeStore } from './store.ts'
 
 /** The send with `added` after its own parts. Every other field is named, so the other prepare steps still see theirs. */
@@ -60,9 +60,10 @@ export const attachUnsent =
       const states = yield* store.unanswered(input.thread)
       if (states.size === 0) return input
       const open = yield* openCards(input.thread)
+      const checker = yield* programCheck
       const lines = open.flatMap(({ key, program }) => {
         const scope = states.get(key)
-        const line = scope === undefined ? null : lineOf(ProgramCheck.summary(program).title, scope)
+        const line = scope === undefined ? null : lineOf(checker.summary(program).title, scope)
         return line === null ? [] : [{ key, line }]
       })
       if (lines.length === 0) return input
