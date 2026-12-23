@@ -235,7 +235,9 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
     send;
 22. the kept draft: another device reads it and another person cannot, a stale write changes nothing, a repeated write id is
     one write, a stored message empties it only with its own words (`kept-draft.test.ts`), the joins (`kept-merge.test.ts`)
-    and the field's side on a test clock (`kept-draft-field.test.ts`).
+    and the field's side on a test clock (`kept-draft-field.test.ts`); on a real server, a desktop and a phone of one person
+    share it and a send empties both (`kept-draft.system.test.ts`), and `notre drafts kept` and `keep` are recorded in
+    `artifacts/kept-draft.txt` (`kept-draft-cli.system.test.ts`).
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../plugins/drafts/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
