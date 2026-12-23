@@ -14,7 +14,7 @@ still asks for.
 **Where compression lives.** In the WebSocket layer alone: the Node host negotiates `permessage-deflate` with every peer
 that offers it (`packages/transport/src/node-server.ts`). The application-level codec this bench once led to
 (`frameCompression`, off by default) never had a caller and was removed on 2026-12-23. The shape half (`page-previews`)
-stays a `CANDIDATE`.
+landed as `view: 'page'` on `messages.list` and `messages.watch` ([threads](../../../plugins/threads/README.md#design)).
 
 ```sh
 node verification/bench/payload/transcripts.ts                     # build the fixture once (8.9 MB, cached, gitignored)
@@ -216,8 +216,8 @@ is the one this bench was built to argue for:
 1. `page-previews` — the newest 100 messages as headers plus 160-character previews, bodies fetched by
    `messages.list`/`messages.get` when a row is expanded (23 kB, decode at the paint floor). Lands as `messages.watch`'s
    `tail` plus a previews header; the page half **is landed** ([`verification/bench/thread-open`](../thread-open/README.md): 2 000
-   messages 7 844 277 B → 314 259 B, time to first data 100.4 → 10.1 ms), the previews half is still a `CANDIDATE` in
-   [`plans/03-harness.md`](../../../plans/03-harness.md).
+   messages 7 844 277 B → 314 259 B, time to first data 100.4 → 10.1 ms), the previews half is
+   `view: 'page'`, which keeps the first line of what a row folds and whole prose, so it saves less than this row's bound.
 2. `previews` — if every message must be in the first frame: 2.29 MB and 5.4–9.4 ms of decode, with bodies on demand.
 3. `json + deflate-raw` — the smallest change that touches only the transport (`perMessageDeflate: true` on the Node
    host, or a `CompressionStream` before `writer.write` with a protocol v3 flag): 13 % of today's bytes, +110 to +210 ms

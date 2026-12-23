@@ -63,6 +63,7 @@ export const resultsNoticeItem = {
   id: 'delegation.results',
   title: 'Subagent results',
   group: true,
+  brief: true,
   source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
 } satisfies UiContribution
 

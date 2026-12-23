@@ -78,6 +78,8 @@ export const RunControlCall = Schema.Struct({
   /** The operation id and the arguments as the timeline holds them, for the card's preview (a redacted call holds the marker). */
   operation: Schema.optionalKey(Schema.String),
   input: Schema.optionalKey(Schema.Json),
+  /** How many bytes of the arguments are still being read: the card says so, and never shows a part as the whole call. */
+  cut: Schema.optionalKey(Schema.Number),
 })
 export type RunControlCall = typeof RunControlCall.Type
 

@@ -76,6 +76,17 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  // A long page carries the first bytes of a call and reads the rest: nobody approves a command whose end they cannot see.
+  it.effect('a call held in part says how much of it is not shown, until the rest is read', () =>
+    Effect.gen(function* () {
+      const call = { tool: 'Example run', summary: 'script', operation: 'example.run', input: { script: 'echo one' } }
+      const s = yield* opened('rc-cut', { ...parked, call: { ...call, cut: 2_048 } })
+      s.expect(Locator.attr('id', 'approval-rest')).toHaveText('Only part of this call is shown: 2.0 KiB more is being read.')
+      s.subscription('facts', RunControlMessage.Received({ facts: { ...parked, call } }))
+      s.expect(Locator.attr('id', 'approval-rest')).toBeAbsent()
+    }),
+  )
+
   // Orca's deny with words (owner, 2026-12-16): the field under the answers goes with Reject, and Reject says so.
   it.effect('a reason typed under the answers goes with Reject, and Enter in the field rejects with it', () =>
     Effect.gen(function* () {

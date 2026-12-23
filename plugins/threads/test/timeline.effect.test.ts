@@ -1601,3 +1601,69 @@ describe('the running line names the call a long turn is in', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+describe('a row whose message the page holds in part', () => {
+  const mail = {
+    _tag: 'User',
+    key: 'm1',
+    messageId: 'm1',
+    author: 'reviewer',
+    authorName: undefined,
+    steer: undefined,
+    files: [],
+    quotes: [],
+    at: 1,
+  } as const
+  const report: Item = { ...mail, text: 'First line', cut: 4_000, lines: 40 }
+  const whole: Item = { ...mail, text: 'First line\nThe rest of the report' }
+
+  it.effect('Copy reads the message first, says it is busy, and copies every word once it is whole', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-cut-copy', { items: [report] })
+      s.click(Locator.attr('data-copy', 'm1')).emitted(TimelineEvents.NeededWhole({ messageId: 'm1' }))
+      s.expect(Locator.attr('data-copy', 'm1')).toHaveAttribute('aria-busy', 'true')
+      // Facts that still hold the first line copy nothing.
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: [report], drawn: 2 }) }))
+      s.expect(Locator.attr('data-copy', 'm1')).toHaveAttribute('aria-busy', 'true')
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: [whole] }) }))
+      s.expectHas(CopyMessage.make({ key: 'm1', text: 'First line\nThe rest of the report', image: '', message: '' })).resolve(
+        CopyMessage,
+        TimelineMessage.CopyAnswered({ key: 'm1', copied: true }),
+      )
+      s.expect(Locator.attr('data-copy', 'm1')).toHaveAttribute('aria-label', 'Copied')
+    }),
+  )
+
+  it.effect('an opened tool row says how much is still being read, never its first line as the whole', () =>
+    Effect.gen(function* () {
+      const row = {
+        _tag: 'Tool',
+        key: 'call-1',
+        callId: 'call-1',
+        tool: 'example.read',
+        input: { path: 'notes.txt' },
+        status: 'done',
+        at: 0,
+      } as const
+      const s = yield* opened('t-cut-tool', { items: [{ ...row, result: { output: 'hel…', isError: false }, cut: 2_048 }], expanded: ['call-1'] })
+      s.expect(Locator.attr('data-part', 'loading-rest')).toHaveText('Loading 2.0 KiB…')
+      s.expect(Locator.attr('data-part', 'tool-body')).toHaveText('Loading 2.0 KiB…')
+      s.subscription(
+        'facts',
+        TimelineMessage.Received({ facts: facts({ items: [{ ...row, result: { output: 'hello', isError: false } }], expanded: ['call-1'] }) }),
+      )
+      s.expect(Locator.attr('data-part', 'loading-rest')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'tool-body')).toHaveText(/hello/u)
+    }),
+  )
+
+  it.effect('an opened thought keeps its first line above the size of the rest', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-cut-thought', {
+        items: [{ _tag: 'Thought', key: 'thought:m1:0', text: 'Compare both parsers…', cut: 2_048, open: true }],
+      })
+      s.expect(Locator.text('Compare both parsers…')).toExist()
+      s.expect(Locator.attr('data-part', 'loading-rest')).toHaveText('Loading 2.0 KiB…')
+    }),
+  )
+})
