@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type InvokeError } from '@notrecode/kernel/errors'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsTitles, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -32,6 +33,16 @@ const acme = Effect.gen(function* () {
 
   return kernel
 })
+
+/** Watches the thread list as `who` until its snapshot, then leaves: the place a reconnect sends back. */
+const leftAt = (kernel: KernelShape, who: Invocation) =>
+  Effect.gen(function* () {
+    const first = yield* (yield* open(kernel.stream(threadsWatch, {}), who)).take
+    const cursor = threadsWatch.resume?.cursor(first)
+    if (first._tag !== 'Snapshot' || cursor === undefined) return assert.fail('expected a snapshot with a cursor')
+
+    return cursor
+  }).pipe(Effect.scoped)
 
 /** A membership refusal's reason, or the kernel error's tag. */
 const why = (error: MembersFailure | InvokeError) => (error._tag === 'MembersFailure' ? error.reason : error._tag)
@@ -66,6 +77,80 @@ describe('members', () => {
       const next = yield* (yield* open(kernel.stream(threadsWatch, { since: first.cursor }), root)).take
       assert.deepInclude(next, { _tag: 'Upserted' })
       assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : undefined, made.id)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: drop `since` for every caller but an owner again, and the first event is a `Snapshot`.
+  it.effect('a member resumes the thread watch from its cursor, without a snapshot, and never hears of a thread it cannot read', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel({ defaultVisibility: 'private' })
+      yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'member' }).pipe(withInvocation(root))
+      const cursor = yield* leftAt(kernel, alice)
+      const hidden = yield* createThread(kernel, dave, 'Not for alice')
+      const made = yield* createThread(kernel, alice, 'While away')
+      const back = yield* open(kernel.stream(threadsWatch, { since: cursor }), alice)
+      const next = yield* back.take
+      assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : next._tag, made.id)
+      assert.notInclude(JSON.stringify(next), hidden.id)
+      // The place the resumed watch names resumes in turn.
+      const again = threadsWatch.resume?.cursor(next)
+      yield* kernel.invoke(threadsRename, { thread: made.id, title: 'Renamed while away' }).pipe(withInvocation(alice))
+      const later = yield* (yield* open(kernel.stream(threadsWatch, { since: again ?? '' }), alice)).take
+      assert.strictEqual(later._tag === 'Upserted' ? later.thread.title : later._tag, 'Renamed while away')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: resume without comparing the access, and bob keeps a row he may no longer read: the thread history
+  // holds no change for an unshare, so nothing would ever take it back.
+  it.effect('a member whose access changed while away gets a snapshot under the new rules, not the changes since', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const kept = yield* createThread(kernel, alice, 'Kept')
+      const lost = yield* createThread(kernel, alice, 'Made private')
+      const cursor = yield* leftAt(kernel, bob)
+      yield* kernel.invoke(threadsUnshare, { thread: lost.id }).pipe(withInvocation(alice))
+      const next = yield* (yield* open(kernel.stream(threadsWatch, { since: cursor }), bob)).take
+      assert.deepStrictEqual(next._tag === 'Snapshot' ? next.threads.map(thread => thread.id) : next._tag, [kept.id])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('with no organization anyone resumes the thread watch; the first organization, made while away, lists again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const cursor = yield* leftAt(kernel, bob)
+      const made = yield* createThread(kernel, alice, 'While away')
+      const next = yield* (yield* open(kernel.stream(threadsWatch, { since: cursor }), bob)).take
+      assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : next._tag, made.id)
+      yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+      const outside = yield* (yield* open(kernel.stream(threadsWatch, { since: threadsWatch.resume?.cursor(next) ?? '' }), bob)).take
+      assert.deepInclude(outside, { _tag: 'Snapshot', threads: [] })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a cursor this process stamped for nobody it knows lists again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'member' }).pipe(withInvocation(root))
+      const cursor = yield* leftAt(kernel, bob)
+      // dave was sent nothing here, so what dave holds is unknown.
+      assert.strictEqual((yield* (yield* open(kernel.stream(threadsWatch, { since: cursor }), dave)).take)._tag, 'Snapshot')
+      assert.strictEqual((yield* (yield* open(kernel.stream(threadsWatch, { since: 'elsewhere:3' }), bob)).take)._tag, 'Snapshot')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // The web list reads its rows with `threads.list` and follows them with `limit: 0`. Planted fault: remember only what
+  // the watch itself sent, and the unshared row stays on bob's screen.
+  it.effect('a thread made private leaves a list whose rows came from threads.list', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))).threads, 1)
+      yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
