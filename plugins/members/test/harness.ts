@@ -13,7 +13,8 @@ import { type MembersPluginOptions, makeMembersPlugin } from '../src/plugin.ts'
 /** A fresh SQLite file per test. */
 export const database = temporaryDatabase('members.db')
 
-const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
+/** A person with that id. */
+export const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 
 /** `root` owns the installation (the configured local participant); the others reach it with server tokens. */
 export const root = as('root')
