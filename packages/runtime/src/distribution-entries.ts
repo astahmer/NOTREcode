@@ -3,6 +3,7 @@ import distributionFile from '../distribution.json' with { type: 'json' }
 import { builtin } from './builtin.ts'
 import { distributionProfile } from './config.ts'
 import type { BuiltinPlugin } from './builtins.ts'
+import { distributionDirectories } from './distribution-directories.ts'
 import { bundledDistribution, type BundledEntryModule, type EntryModule } from './distribution-bundle.ts'
 import { buildPluginIndex, type PluginIndex, type PluginIndexProfile, type PluginIndexSource } from './plugin-index.ts'
 import { loadPluginIndex } from './plugin-index-cache.ts'
@@ -11,8 +12,8 @@ import { loadPluginEffect } from './plugin-load.ts'
 /**
  * The built-in entries the distribution's plugin packages carry (`./builtin`), found through the plugin index
  * (tooling/composition/README.md, how a surface composes) instead of a table the runtime imports: a release build embeds the
- * entry chunks (`distribution-bundle.ts`), a source run indexes the checkout's `plugins/` and imports each entry module
- * by file URL. The runtime names no plugin package, so it depends on none.
+ * entry chunks (`distribution-bundle.ts`), a source run indexes the checkout's `plugins/`, or the plugin packages
+ * installed beside this one, and imports each entry module by file URL. The runtime names no plugin package, so it depends on none.
  */
 
 const Distribution = Schema.Struct({ packages: Schema.Array(Schema.String) })
@@ -26,18 +27,13 @@ const distributionPackages = Schema.decodeUnknownSync(Distribution)(distribution
 export const distributedBuiltinIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
 
 /**
- * The plugin packages of the checkout this module runs from: `plugins/` beside `packages/`. A directory, not a URL: a
- * DOM test environment (happy-dom) hands out a URL that Node's file URL reader refuses.
+ * The sources a source run indexes: the folders that hold the plugin packages the distribution ships. A directory, not a
+ * URL: a DOM test environment (happy-dom) hands out a URL that Node's file URL reader refuses.
  */
-const checkoutPlugins = Effect.fn('distribution checkout plugins')(function* () {
-  const path = yield* Path.Path
+const distributionSources = Effect.fn('distribution sources')(function* () {
+  const directories = yield* distributionDirectories(import.meta.dirname)
 
-  return path.join(import.meta.dirname, '..', '..', '..', 'plugins')
-})
-
-/** The source a source run indexes: the checkout's plugin packages the distribution ships. */
-const distributionSource = Effect.fn('distribution source')(function* () {
-  return { kind: 'distribution', directory: yield* checkoutPlugins(), packages: distributionPackages } satisfies PluginIndexSource
+  return directories.map((directory): PluginIndexSource => ({ kind: 'distribution', directory, packages: distributionPackages }))
 })
 
 /** Every id the distribution names counts as enabled here: the catalogue declares every entry, on or off. */
@@ -77,7 +73,7 @@ export const distributionEntryFiles = Effect.fn('distribution entry files')(func
   readonly ids: ReadonlyArray<string>
 }) {
   const profile = catalogueProfile(options.ids)
-  const sources = [yield* distributionSource()]
+  const sources = yield* distributionSources()
   const index: PluginIndex =
     options.home === undefined
       ? yield* buildPluginIndex({ profile, sources })
