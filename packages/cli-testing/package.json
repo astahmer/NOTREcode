@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/boot.ts",
+    "./boot-module": "./src/boot-module.ts",
     "./registry": "./src/registry.ts",
     "./scratch": "./src/scratch.ts",
     "./recording": "./src/recording.ts",
