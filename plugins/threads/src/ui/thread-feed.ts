@@ -71,6 +71,9 @@ const acceptChange = (feed: ThreadFeedState, change: { readonly thread: string; 
 const withoutRemoved = (feed: ThreadFeedState, threads: ReadonlyArray<Thread>, asked = 0): ReadonlyArray<Thread> =>
   threads.filter(thread => (feed.left[thread.id]?.removal ?? 0) <= asked)
 
+/** Whether the server removed this thread and has not sent it again since. */
+const hasLeft = (feed: ThreadFeedState, thread: string) => feed.left[thread] !== undefined
+
 /**
  * The rows of a page read at `since`, as the feed has them: a thread removed after the page was read stays out, so a page
  * that answers after an archive never draws the archived row again, and one changed after it keeps the row it changed to.
@@ -127,4 +130,5 @@ export class ThreadFeed {
   static readonly withoutRemoved = withoutRemoved
   static readonly relisted = relisted
   static readonly holds = holds
+  static readonly hasLeft = hasLeft
 }

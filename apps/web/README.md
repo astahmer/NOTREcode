@@ -141,7 +141,9 @@ There is no client database and no second cache in a view: the store is the tran
    `notrecode-answers-v1` per person and server, so a reload reads unchanged catalogs from the device.
 5. **Lists resume.** `threads.watch` sends a cursor `<generation>:<revision>`, one counter per scope and never one for the
    server. A reconnect sends it back as `since` and gets what changed; past 1,024 retained changes, or after the access
-   rules of a member changed, the answer is `Gone` and that scope alone is listed again.
+   rules of a member changed, the answer is `Gone` and that scope alone is listed again. The thread list compares the
+   feed's first snapshot with the page it read (`ThreadFeed.holds`) and reads again when that page is older, so a thread
+   made while the connection was down is not missed; every later snapshot reads again.
 6. **Threads open by delta.** A tab that comes back keeps its page and asks `messages.watch` for what followed; a tool
    payload over 2 kB is read when its row is opened. A covered tab follows no `agent.events` and reads on from its cursor
    when it is shown (`plugins/threads/src/ui/resumed-events.ts`).
