@@ -1,0 +1,6 @@
+{
+  "test/backup-failed-rename.test.ts": ["installation.backup"],
+  "test/backup-traversal.test.ts": ["installation.restorePreview"],
+  "test/backup.test.ts": ["health.list","installation.backup","installation.restore","installation.restorePreview","runs.list","runs.recover","runs.watch","threads.create","threads.list"],
+  "test/plugin.test.ts": ["health.list","installation.backup","installation.recentBackup","installation.restore","installation.restorePreview","runs.watch","threads.list"]
+}

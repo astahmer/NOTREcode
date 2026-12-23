@@ -1,0 +1,4 @@
+{
+  "test/cross-process.test.ts": ["devices.list","members.add","members.list","members.remove","messages.watch","orgs.create","shares.list","threads.create","threads.get","web.participantRevoke"],
+  "test/project-rules-cli.test.ts": ["devices.list","health.list","members.add","orgs.create","orgs.projects.add","orgs.rules.list","orgs.rules.remove","orgs.rules.set","runs.recover","runs.watch","shares.list","threads.access","threads.create","threads.get","threads.keepPrivate","threads.list","tools.exposed","tools.list","ui.contributions"]
+}

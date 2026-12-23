@@ -1,0 +1,3 @@
+{
+  "test/self-improve-cli.test.ts": ["health.list","improve.retro","improve.retros","improve.review","improve.signals","runs.get","runs.recover","runs.reject","runs.watch","threads.list","tools.exposed","tools.list","ui.contributions"]
+}

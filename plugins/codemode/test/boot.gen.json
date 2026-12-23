@@ -1,0 +1,3 @@
+{
+  "test/tool-mode.test.ts": ["agent.context.inject","agent.run","agentPresets.resolve","artifacts.put","goals.get","health.list","health.report","instructions.resolve","integrations.watch","memory.digest","messages.list","messages.send","models.invoke","models.limits","models.list","models.unserved","notifications.deliver","notify.publish","notify.route","presence.get","reviews.mode","reviews.open","runs.body","runs.drive","runs.get","runs.kinds","runs.list","runs.recover","runs.start","runs.watch","threads.create","threads.get","threads.tree","usage.record","workspaces.revision"]
+}

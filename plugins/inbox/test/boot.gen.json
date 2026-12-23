@@ -1,0 +1,3 @@
+{
+  "test/health-inbox-cli.test.ts": ["health.list","health.report","inbox.list","notifications.deliver","notify.publish","notify.route","runs.recover","runs.watch"]
+}

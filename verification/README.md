@@ -119,15 +119,23 @@ A unit test's boot composes the package's own plugin, plus every plugin that def
 operation the test file reaches (`packages/runtime/src/test-boot.ts`). Two generated files say which:
 
 - `<package>/test/boot.gen.json` holds the operations each test file reaches. `node --run test:boot -- plugins/<id>`
-  writes it. A package without one fails and names that command, unless `tooling/test-boot/whole-set.json` lists it with
-  its reason: a test about the whole set, or a package still waiting for its recording. The list can only shrink.
+  writes it and keeps what an earlier recording saw, because a turn still running when its test ends does not get
+  equally far each time; add `--fresh` to start a row over. A package without one fails and names that command, unless
+  `tooling/test-boot/whole-set.json` lists it with its reason: a test about the whole set.
+  `tooling/test-boot/also.json` names the plugins a test needs without calling them, such as one that acts on its own.
+  Both lists can only shrink.
 - `packages/runtime/src/test-boot-index.gen.json` holds who takes part in each operation. `node --run regen` writes it,
   so a guard you add to a recorded operation boots in those tests with no new recording.
 
 A test that reaches an operation with a participant left out fails, and the message names the operation, the plugin and
-the command that records it. What it cannot see is a left-out plugin that acts on its own, without taking part in a call
-the test makes: main-check's run after every push boots everything (`NOTRECODE_TEST_BOOT=full`), so that is red on main
-the same day. Set it yourself when a test fails only in a narrow boot.
+the command that records it. Two things it cannot see: a left-out plugin that acts on its own, without taking part in a
+call the test makes, and an answer that lists what is loaded (`tools.list`, `plugins.list`), which is shorter in a narrow
+boot. main-check's run after every push boots everything (`NOTRECODE_TEST_BOOT=full`), so either is red on main the same
+day. Set it yourself when a test fails only in a narrow boot.
+
+A CLI test reads the generated command table, as the shipped CLI does, instead of booting every plugin in each new home to
+write one. After adding or renaming an exposed operation, run `node --run regen`, or its command is unknown there too.
+The full run on main writes the table from a boot, so both paths are tested.
 
 ### A web test opens a browser only for what a browser decides
 
