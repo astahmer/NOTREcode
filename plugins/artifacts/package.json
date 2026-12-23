@@ -13,6 +13,7 @@
     "./local-source": "./src/local-source.ts",
     "./node": "./src/node.ts",
     "./options": "./src/options.ts",
+    "./s3-store": "./src/s3-store.ts",
     "./sniff": "./src/sniff.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/deliverables": "./src/ui/deliverables.ts",

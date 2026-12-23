@@ -1,6 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { adapterFailures, artifactStoreConformance } from '@notrecode/conformance/adapters'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Effect, Exit, Layer, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
@@ -51,30 +50,6 @@ const storeOf = (server: { readonly endpoint: string }, secretAccessKey: string,
   ).pipe(Effect.map(context => Context.get(context, ArtifactStore)))
 
 describe('S3 artifact store', () => {
-  it.live(
-    'the 6-case artifact store suite passes against a real S3-compatible server it starts',
-    () =>
-      Effect.gen(function* () {
-        const server = yield* s3Server(credentials)
-        const report = yield* artifactStoreConformance({
-          implementations: [{ name: 's3', make: storeOf(server, credentials.secretAccessKey) }],
-        })
-        assert.deepStrictEqual(adapterFailures(report), [], `${report.suite} implementations diverge`)
-        assert.strictEqual(report.cases.length, 6)
-        assert.isAbove(server.objects.size, 0, 'the suite wrote through the wire')
-        assert.isTrue(
-          server.requests.every(request => request.payloadHash.length === 64),
-          'every request signed a payload hash',
-        )
-        assert.isTrue(
-          server.requests.every(request => request.path.startsWith('/artifacts/test/')),
-          'the bucket and the prefix the settings name are in every path',
-        )
-      }).pipe(Effect.scoped, Effect.provide(services)),
-    // A real loopback socket, several HTTP round trips per case and a WebCrypto signature each; the margin is for loaded CI.
-    15_000,
-  )
-
   it.live(
     'a wrong secret is refused by the server and surfaces as a BlobStoreFailure without leaking it',
     () =>

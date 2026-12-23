@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/artifacts-test": "workspace:*",
     "@notrecode/cli": "workspace:*",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

@@ -137,11 +137,11 @@
     "@effect/vitest": "catalog:",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/ui-scenes": "workspace:*",
-    "happy-dom": "catalog:",
     "@notrecode/runs-test": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
+    "happy-dom": "catalog:",
     "vitest": "catalog:"
   },
   "notrecode": {
