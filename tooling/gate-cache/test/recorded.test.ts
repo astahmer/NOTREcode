@@ -31,7 +31,10 @@ const files = {
   'tooling/unrelated.ts': 'x',
 }
 
-/** The scratch tree, and one run of its check through `runRecorded`: whether it was skipped. */
+/**
+ * The scratch tree, and one run of its check through `runRecorded`: whether it was skipped. `stale` asks the same without
+ * starting the check: whether it would run now. It answers red, so it records nothing.
+ */
 const gate = (overrides: Record<string, string> = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -60,6 +63,7 @@ const gate = (overrides: Record<string, string> = {}) =>
         ),
       )
     const run = Effect.map(GateCache.runRecorded({ scope: { ...scope, gate: 'probe' }, always, run: passes }), result => result.cached)
+    const stale = Effect.map(GateCache.runRecorded({ scope: { ...scope, gate: 'probe' }, always, run: () => Effect.succeed(false) }), result => !result.cached)
     let computed = 0
     const value = GateCache.value({
       scope: { ...scope, gate: 'probe value' },
@@ -68,7 +72,7 @@ const gate = (overrides: Record<string, string> = {}) =>
       compute: env => Effect.map(passes(env), () => (computed += 1)),
     })
 
-    return { run, value, write, remove: (file: string) => fs.remove(path.join(root, file), { recursive: true }) }
+    return { run, stale, value, write, remove: (file: string) => fs.remove(path.join(root, file), { recursive: true }) }
   })
 
 describe('a key of recorded reads', () => {
@@ -90,23 +94,23 @@ describe('a key of recorded reads', () => {
     ['a new folder beside the listed ones', 'plugins/b/readme.md', 'new'],
     ['a new package manifest', 'plugins/a/package.json', '{"name":"a"}'],
   ] as const
-  for (const [what, file, text] of changes)
-    it.live(`reruns on ${what}`, () =>
-      Effect.gen(function* () {
-        const { run, write } = yield* gate()
-        assert.isFalse(yield* run)
-        yield* write(file, text)
-        assert.isFalse(yield* run)
-        assert.isTrue(yield* run)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    )
-
-  it.live('reruns when a file it only asked for is deleted', () =>
+  it.live('reruns on each change of what it read, listed or asked for, and is known again once that is undone', () =>
     Effect.gen(function* () {
-      const { run, remove } = yield* gate()
+      const { run, stale, write, remove } = yield* gate()
       assert.isFalse(yield* run)
+      for (const [what, file, text] of changes) {
+        yield* write(file, text)
+        assert.isTrue(yield* stale, `reruns on ${what}`)
+        const before = Object.entries(files).find(([name]) => name === file)?.[1]
+        yield* before === undefined ? remove('plugins/b') : write(file, before)
+        assert.isFalse(yield* stale, `${what}, undone`)
+      }
       yield* remove('docs/linked.md')
+      assert.isTrue(yield* stale, 'reruns when a file it only asked for is deleted')
+      // The second record is made over the first, with every change in the tree.
+      for (const [, file, text] of changes) yield* write(file, text)
       assert.isFalse(yield* run)
+      assert.isTrue(yield* run)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -125,19 +129,19 @@ describe('a key of recorded reads', () => {
 
   it.live('never records a red run', () =>
     Effect.gen(function* () {
-      const { run } = yield* gate({ 'child.mjs': 'process.exit(1)\n' })
+      const { run, stale } = yield* gate({ 'child.mjs': 'process.exit(1)\n' })
       assert.isFalse(yield* run)
-      assert.isFalse(yield* run)
+      assert.isTrue(yield* stale)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live('keeps the declared globs when a process it started was not watched', () =>
     Effect.gen(function* () {
-      const { run, write } = yield* gate({ 'child.mjs': "import { execFileSync } from 'node:child_process'\nexecFileSync('true')\n" })
+      const { run, stale, write } = yield* gate({ 'child.mjs': "import { execFileSync } from 'node:child_process'\nexecFileSync('true')\n" })
       assert.isFalse(yield* run)
       assert.isTrue(yield* run)
       yield* write('tooling/unrelated.ts', 'changed')
-      assert.isFalse(yield* run, 'nobody knows what the other program read')
+      assert.isTrue(yield* stale, 'nobody knows what the other program read')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
