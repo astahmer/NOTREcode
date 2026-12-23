@@ -283,7 +283,7 @@ export const ShellModel = Schema.Struct({
    */
   knownKinds: KnownKinds,
   /**
-   * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
+   * Whether the plugins' UI has loaded: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the
    * shell's controls (a person's eye, a script) can tell a settled menu from one still filling.
    */
