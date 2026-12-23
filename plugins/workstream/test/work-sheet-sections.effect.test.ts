@@ -17,7 +17,8 @@ const key = `${root}:tm000003`
 const text = 'Minimap in the editor'
 
 const board = {
-  projects: [{ root, name: 'notrecode', error: null }],
+  projects: [{ root, name: 'notrecode', repository: null, error: null }],
+  threads: [],
   rows: [
     {
       id: 'tm000003',

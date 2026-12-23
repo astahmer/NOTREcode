@@ -28,9 +28,13 @@ const placed = (places: Readonly<Record<string, Place>>): void => {
 const nothingPlaced = (): void => globalThis.localStorage.removeItem(PanelPlacesStore.key)
 
 /** A kind declaring `opensIn`, registered for the test and removed after. */
-const withKind = <T>(opensIn: Place | undefined, run: (id: string) => T): T => {
+const withKind = <T>(
+  opensIn: Place | undefined,
+  run: (id: string) => T,
+  extra: { readonly params?: ReadonlyArray<string>; readonly narrowedBy?: ReadonlyArray<string> } = {},
+): T => {
   const id = `test.lastplace.${WallClock.randomFloat().toString(36).slice(2)}`
-  const base = { id, title: 'Last place', plugin: 'test', body: () => Promise.reject(new Error('Listing a panel must not load its body')) }
+  const base = { ...extra, id, title: 'Last place', plugin: 'test', body: () => Promise.reject(new Error('Listing a panel must not load its body')) }
   const remove = registry.registerKind(opensIn === undefined ? base : { ...base, opensIn })
   try {
     return run(id)
@@ -84,6 +88,20 @@ describe('the last place a panel kind was opened', () => {
       assert.deepStrictEqual(PanelPlacesStore.read(), {})
       assert.deepStrictEqual(opened(ran('panel.open', reset.model, { kind })).to, { _tag: 'Dock', side: 'right', index: 0 })
     })
+  })
+
+  it('opened on one thing, a view never takes the sidebar the person keeps the whole view in', () => {
+    nothingPlaced()
+    withKind(
+      'main',
+      kind => {
+        placed({ [kind]: 'left' })
+        assert.notDeepEqual(opened(ran('panel.open', bootModel(), { kind, params: { thread: 't1' } })).to, { _tag: 'Dock', side: 'left', index: 0 })
+        assert.deepStrictEqual(opened(ran('panel.open', bootModel(), { kind })).to, { _tag: 'Dock', side: 'left', index: 0 })
+        assert.deepStrictEqual(PanelPlacesStore.read(), { [kind]: 'left' }, 'the place stays remembered')
+      },
+      { params: ['thread'], narrowedBy: ['thread'] },
+    )
   })
 
   it("keeps each kind's own place: one kind's move never drags another", () => {

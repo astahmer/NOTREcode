@@ -695,6 +695,12 @@ export const UiContribution = Schema.Union([
      */
     instanceKey: Schema.optionalKey(PanelParam),
     /**
+     * The params that only narrow a view of many things to what an opener pointed at (Workstreams on one thread). An open
+     * naming none of them, from the palette or the rail's icon, means the whole view: a panel left narrowed drops them. An
+     * open naming one is about that thing, so it never takes a sidebar's place as the view's own.
+     */
+    narrowedBy: Schema.optionalKey(Schema.Array(PanelParam)),
+    /**
      * `true`: opening an instance that is already open merges the opener's params over its own and counts the reopen in
      * its `reopened` param, so its body mounts again even when nothing else changed (a browser told to load an address,
      * or to reload the one it shows). Default: an open naming params replaces the open panel's, one naming none focuses it.
@@ -736,6 +742,10 @@ export const UiContribution = Schema.Union([
         ? undefined
         : `instanceKey ${kind.instanceKey} is not one of the panel's params; declare it in params`,
     ),
+    Schema.makeFilter(kind => {
+      const missing = (kind.narrowedBy ?? []).filter(param => !(kind.params ?? []).includes(param))
+      return missing.length === 0 ? undefined : `narrowedBy ${missing.join(', ')} is not one of the panel's params; declare it in params`
+    }),
     Schema.makeFilter(kind => {
       const missing = (kind.needs ?? []).filter(param => !(kind.params ?? []).includes(param))
       return missing.length === 0 ? undefined : `needs ${missing.join(', ')} is not one of the panel's params; declare it in params`

@@ -1,4 +1,5 @@
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { GitRemote } from '@notrecode/runtime-contracts/git-remote'
 import { Effect } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { GitCommandFailed, JjCommandFailed, Workspace, WorkspaceMissingDirectory, WorkspaceNotFound, WorkspaceStorageFailure } from './contracts.ts'
@@ -102,18 +103,6 @@ export type ForgeTarget =
   | { readonly forge: 'github'; readonly apiBase: string | undefined; readonly owner: string; readonly repo: string }
   | { readonly forge: 'gitlab'; readonly apiBase: string; readonly project: string }
 
-/** The host and project path of a remote URL, in every form jj and git accept: scp-like, `ssh://` and `https://`. */
-const parseRemote = (url: string): { readonly host: string; readonly path: string } | undefined => {
-  const rest = url.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
-  const match = /^(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+)$/u.exec(rest)
-  const host = match?.[1]?.toLowerCase() ?? ''
-  const path = (match?.[2] ?? '')
-    .replace(/^\/+/u, '')
-    .replace(/\.git$/u, '')
-    .replace(/\/+$/u, '')
-  return host.length > 0 && path.length > 0 ? { host, path } : undefined
-}
-
 /**
  * Which forge a remote publishes to. Pure and total over the URL: an installation that publishes to `github.com` or
  * `gitlab.com` needs no setting, and a self-hosted GitLab is the one the `workspace.pullRequests.apiBase` origin names.
@@ -122,7 +111,7 @@ export const ForgeSelection = {
   /** The forge of one remote, or the refusal that names the setting when the host is neither public forge nor named. */
   of: (input: { readonly remote: string | undefined; readonly apiBase: string | undefined }): Effect.Effect<ForgeTarget, PullRequestRefused> =>
     Effect.suspend(() => {
-      const remote = input.remote === undefined ? undefined : parseRemote(input.remote)
+      const remote = input.remote === undefined ? undefined : GitRemote.parse(input.remote)
       if (remote === undefined)
         return Effect.fail(
           refused(

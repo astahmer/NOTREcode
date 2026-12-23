@@ -142,6 +142,21 @@ describe('WorkstreamFilters', () => {
     assert.isNull(rows.find(row => row.id === 'tm000004')?.command)
   })
 
+  it('calls a project by its repository, apart from a second clone, and finds it by that name', () => {
+    const named = WorkstreamFilters.nameProjects([
+      { root: '/dev/checkout', repository: 'acme/NOTREcode' },
+      { root: '/dev/site', repository: null },
+      { root: '/dev/fork', repository: 'other/NOTREcode' },
+    ])
+    assert.deepStrictEqual(
+      named.map(project => project.name),
+      ['NOTREcode (checkout)', 'site', 'NOTREcode (fork)'],
+    )
+    const one = WorkstreamFilters.nameProjects([{ root: '/dev/checkout', repository: 'acme/NOTREcode' }])
+    for (const project of ['NOTREcode', 'acme/notrecode']) assert.strictEqual(WorkstreamFilters.byRoot({ project }, one).project, '/dev/checkout')
+    assert.strictEqual(WorkstreamFilters.byRoot({ project: 'checkout' }, one).project, 'checkout', 'a folder name is left to the filter')
+  })
+
   it('limits after filtering, never before', () => {
     const limited = compute({ kind: 'ask', limit: 2 })
     assert.deepStrictEqual(ids(limited.rows), ['ak000001', 'ak000002'])

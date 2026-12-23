@@ -323,6 +323,8 @@ const pureCalls = [
 // so neither it nor its button style can load later. 41 969 → 42 889 B gz measured on emi (Linux), nearly all of it
 // `button-classes.ts`, which the bundler keeps whole; the hints' Schemas were cut out first (`retry-button.ts`). m1
 // (macOS) measures 42 999 B for the same button; ~100 B over that for the lander's next host.
+// 2026-12-24, limit unchanged: a rail click shows a narrowed view whole again (+83 B), paid for by the rules of a key press
+// moving into the key table, which loads on demand (`KeyPress`, −202 B): 43 096 → 42 977 B gz measured on the M4.
 export const layoutBudgets = { eagerGzipBytes: 43_100 } as const
 
 const gzipBytes = (text: string) =>

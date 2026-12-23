@@ -36,6 +36,7 @@ import {
   workstreamHistory,
   workstreamItemsMove,
 } from '../contracts.ts'
+import { WorkstreamFilters } from '../filters.ts'
 
 /**
  * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, plugins/workstream/README.md): every
@@ -99,9 +100,10 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Loaded: { board: BoardView, now: Schema.Int },
   /**
    * The panel's own params (`thread`, `item`): what the thread's card opened it on; `project`: the project the page's
-   * bubbles chose when it opened (VP21), or the one its filter last picked; `instance` is its layout panel id.
+   * bubbles chose when it opened (VP21), or the one its filter last picked; `instance` is its layout panel id. `asked`:
+   * someone just opened it, so a thread the address bar still names from an earlier open is not what they asked for.
    */
-  Opened: { thread: Schema.String, item: Schema.String, project: Schema.String, instance: Schema.String },
+  Opened: { thread: Schema.String, item: Schema.String, project: Schema.String, instance: Schema.String, asked: Schema.optionalKey(Schema.Boolean) },
   Failed: { message: Schema.String },
   ReadUrl: { values: WorkUrlValues },
   Picked: { patch: Schema.Record(Schema.String, Schema.String) },
@@ -189,6 +191,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('work-island/Rea
             item: params['item'] ?? '',
             project: params['project'] ?? '',
             instance: Option.match(instance, { onNone: () => '', onSome: each => each.id }),
+            asked: Option.match(instance, { onNone: () => false, onSome: each => each.asked?.() ?? false }),
           }),
         )
     }),
@@ -405,23 +408,30 @@ const keyOf = (row: Pick<BoardRow, 'key'>) => row.key
 /** A DOM id of this panel instance's own (`work-filters-p3`): two open Workstreams panels never share one. */
 const domId = (model: Pick<WorkModel, 'instance'>, name: string) => (model.instance === '' ? name : `${name}-${model.instance}`)
 
+/** What the board calls a project: its repository's name (`NOTREcode`), else its folder's. */
+const projectName = (projects: BoardView['projects'], root: string) => projects.find(project => project.root === root)?.name ?? nameOf(root)
+
 const nameOf = (root: string) =>
   root
     .split('/')
     .filter(part => part !== '')
     .at(-1) ?? root
 
+type WorkFilters = Pick<WorkUrl, 'q' | 'stage' | 'project' | 'kind' | 'needs' | 'thread'>
+
 /** The rows the URL's filters keep, in the order the board answered. */
-const visible = (rows: ReadonlyArray<BoardRow>, filters: Pick<WorkUrl, 'q' | 'stage' | 'project' | 'kind' | 'needs' | 'thread'>): ReadonlyArray<BoardRow> => {
+const visible = (board: Pick<BoardView, 'rows' | 'threads'> | null, filters: WorkFilters): ReadonlyArray<BoardRow> => {
+  if (board === null) return []
+  const nodes = new Set(filters.thread === '' ? [] : board.threads.find(thread => thread.id === filters.thread)?.nodes)
   // `^ask00003` is how a plan line and an agent write an ask's id: the caret is the anchor, not part of the id.
   const query = filters.q.trim().toLowerCase().replace(/^\^/u, '')
-  return rows.filter(
+  return board.rows.filter(
     row =>
       (filters.stage === 'all' || row.stage === filters.stage) &&
       (filters.project === '' || row.project === filters.project) &&
       (filters.kind === 'all' || row.kind === filters.kind) &&
       (filters.needs === '' || row.attention !== null) &&
-      (filters.thread === '' || row.threads.some(thread => thread.id === filters.thread)) &&
+      (filters.thread === '' || WorkstreamFilters.worksOn(nodes, row)) &&
       (query === '' ||
         row.id.toLowerCase() === query ||
         row.text.toLowerCase().includes(query) ||
@@ -582,13 +592,13 @@ const changelogAreas = (entries: BoardView['changelog']) => {
 const dayCount = (day: ReturnType<typeof changelogDays>[number]) =>
   day.projects.reduce((sum, group) => sum + changelogAreas(group.entries).reduce((lines, area) => lines + area.lines.length, 0), 0)
 
-const changelogMarkdown = (entries: BoardView['changelog'], project: string) =>
-  changelogDays(entries, project)
+const changelogMarkdown = (board: Pick<BoardView, 'changelog' | 'projects'>, project: string) =>
+  changelogDays(board.changelog, project)
     .map(week =>
       [
         `## ${dayTitle(week.day)}`,
         ...week.projects.flatMap(group => [
-          ...(week.projects.length > 1 ? ['', `### ${nameOf(group.root)}`, ''] : ['']),
+          ...(week.projects.length > 1 ? ['', `### ${projectName(board.projects, group.root)}`, ''] : ['']),
           ...changelogAreas(group.entries).flatMap(({ area, lines }, index) => {
             const heading = `${index + 1}. **${area.replaceAll(/[*\\]/gu, '\\$&')}`
             return lines.length === 1
@@ -2853,7 +2863,7 @@ const changelogView = WorkDef.fragment((h, model: WorkModel) => {
               .children(dayTitle(week.day), h.span.class(styles.dayCount).children(` · ${String(dayCount(week))}`)),
             ...week.projects.map(group =>
               h.div.key(group.root).children(
-                (!linesOnly || week.projects.length > 1) && h.h3.class(styles.projectHead).children(nameOf(group.root)),
+                (!linesOnly || week.projects.length > 1) && h.h3.class(styles.projectHead).children(projectName(model.board?.projects ?? [], group.root)),
                 linesOnly
                   ? h.ol
                       .attr('data-work-entry-lines', group.root)
@@ -3182,7 +3192,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const facts = sheetFacts(row)
   const keyFacts = facts.filter(fact => stripKeys.has(fact.key))
   const details = facts.filter(fact => !stripKeys.has(fact.key))
-  const shown = visible(model.board?.rows ?? [], model)
+  const shown = visible(model.board, model)
   const previous = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: -1 })
   const next = steppedFrom({ rows: shown, view: model, from: keyOf(row), step: 1 })
   const related = relatedOf(model.board?.rows ?? [], row)
@@ -3517,6 +3527,41 @@ const filtersSet = (model: Pick<WorkModel, 'stage' | 'kind' | 'needs' | 'project
 /** The filters Reset clears: every one the Filters sheet holds, and the query. */
 const clearedFilters = { q: '', stage: 'all', kind: 'all', needs: '', thread: '', project: '' }
 
+const threadTitle = (board: BoardView | null, id: string) => board?.threads.find(thread => thread.id === id)?.title
+
+const quoted = (text: string) => `“${TextKit.clip({ text, max: 60 })}”`
+
+/**
+ * Why the filters leave nothing: the ones that alone empty the project, or every one set when only their mix does. The
+ * way out keeps the project, unless the project itself holds no work.
+ */
+const nothingLeft = (board: BoardView, model: WorkFilters) => {
+  const whole: WorkFilters = { q: '', stage: 'all', kind: 'all', needs: '', thread: '', project: model.project }
+  const project = model.project === '' ? (board.projects.length === 1 ? board.projects[0]?.root : undefined) : model.project
+  const name = project === undefined ? undefined : projectName(board.projects, project)
+  if (visible(board, whole).length === 0) return { title: `No work in ${name ?? 'this project'} yet`, label: 'Show all work', patch: clearedFilters }
+  const query = model.q.trim()
+  const thread = threadTitle(board, model.thread)
+  const set = [
+    { on: model.thread !== '', filters: { ...whole, thread: model.thread }, words: thread === undefined ? 'this thread' : `the thread ${quoted(thread)}` },
+    { on: query !== '', filters: { ...whole, q: query }, words: quoted(query) },
+    { on: model.stage !== 'all', filters: { ...whole, stage: model.stage }, words: model.stage === 'all' ? '' : `the stage ${stageWords[model.stage]}` },
+    {
+      on: model.kind !== 'all',
+      filters: { ...whole, kind: model.kind },
+      words: `the kind ${kindOptions.find(option => option.value === model.kind)?.label ?? ''}`,
+    },
+    { on: model.needs !== '', filters: { ...whole, needs: model.needs }, words: 'Needs you' },
+  ].filter(filter => filter.on)
+  const alone = set.filter(filter => visible(board, filter.filters).length === 0)
+  const words = (alone.length > 0 ? alone : set).map(filter => filter.words)
+  return {
+    title: `No work matches ${words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`}`,
+    label: name === undefined ? 'Show all work' : `Show all work in ${name}`,
+    patch: { ...clearedFilters, project: model.project },
+  }
+}
+
 const viewIcons = { list: iconMasks.listChecks, board: iconMasks.kanban, changelog: iconMasks.history } as const
 
 const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
@@ -3671,7 +3716,10 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
             label: 'Project',
             value: model.project,
             wide: model.filtersOpen,
-            options: [{ value: '', label: 'Every project' }, ...projects.map(project => ({ value: project.root, label: project.name }))],
+            options: [
+              { value: '', label: 'Every project' },
+              ...projects.map(project => ({ value: project.root, label: project.name, title: project.repository ?? project.root })),
+            ],
           },
           onEmit: ({ value }) => WorkMessage.Picked({ patch: { project: value } }),
         })
@@ -3684,7 +3732,7 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
           .attr('data-tip', 'Show every thread')
           .class(buttonClasses.secondarySm)
           .on('click', WorkMessage.Picked({ patch: { thread: '' } }))
-          .children(`Thread: ${board?.rows.flatMap(row => row.threads).find(thread => thread.id === model.thread)?.title ?? 'this thread'} ×`),
+          .children(`Thread: ${threadTitle(board, model.thread) ?? 'this thread'} ×`),
   ]
   return h.div
     .attr('data-work-toolbar', '')
@@ -3796,14 +3844,11 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       title: 'No work items or asks yet',
       text: 'A checklist line with an id in a work file under plans/ shows here.',
     })
-  const rows = visible(model.board.rows, model)
-  if (rows.length === 0)
-    return PanelParts.empty(h, {
-      marker: 'data-work-filtered',
-      icon: panelIcons.search,
-      title: 'No work matches the filters',
-      action: { label: 'Clear filters', onPress: WorkMessage.Picked({ patch: { q: '', stage: 'all', kind: 'all', needs: '', thread: '', project: '' } }) },
-    })
+  const rows = visible(model.board, model)
+  if (rows.length === 0) {
+    const { title, label, patch } = nothingLeft(model.board, model)
+    return PanelParts.empty(h, { marker: 'data-work-filtered', icon: panelIcons.search, title, action: { label, onPress: WorkMessage.Picked({ patch }) } })
+  }
   const selected = model.board.rows.find(row => keyOf(row) === model.item)
   const shared = majoritySource(model.board.rows)
   return h.div
@@ -3869,7 +3914,7 @@ const focusRow = (key: string) => HtmlCommand.focus(rowRef(key), () => WorkMessa
  * (past the cap) or is folded, the group's Show N more or Show, so the keyboard never lands on nothing.
  */
 const focusBack = (model: WorkModel, back: string) => {
-  const rows = visible(model.board?.rows ?? [], model)
+  const rows = visible(model.board, model)
   if (drawnOrder(rows, { ...model, item: '' }).some(row => keyOf(row) === back)) return focusRow(back)
   const stage = rows.find(row => keyOf(row) === back)?.stage
   return stage === undefined ? focusRow(back) : HtmlCommand.focus(groupRestRef(stage), () => WorkMessage.Focused())
@@ -3885,7 +3930,7 @@ const laneMeasured = (stage: BoardStage, top: number, rect: Option.Option<{ read
  */
 const laneMeasures = (model: WorkModel) => {
   if (model.view !== 'board') return []
-  const rows = visible(model.board?.rows ?? [], model)
+  const rows = visible(model.board, model)
   return BoardStage.literals
     .filter(stage => rows.some(row => row.stage === stage))
     .map(stage => {
@@ -3899,7 +3944,7 @@ const laneMeasures = (model: WorkModel) => {
  * tall, plus one to find the first card past it; none once its measured cards already reach past its end.
  */
 const cardMeasures = (model: WorkModel, stage: BoardStage, end: number) => {
-  const inStage = stageRows(visible(model.board?.rows ?? [], model), stage)
+  const inStage = stageRows(visible(model.board, model), stage)
   const heights = measuredHeights(inStage, model.cards)
   const reached = heights.reduce((offset, height) => offset + height + cardGap, 0)
   if (heights.length >= inStage.length || reached >= end) return []
@@ -3968,12 +4013,14 @@ export const WorkNoDeps = WorkDef.make({
       const next = $.evolve({ ...values, ...follow.fields }).run(...follow.commands)
       return windowMoved ? next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window })) : next
     },
-    Opened: ($, { thread, item, project, instance }) => {
-      if (thread === '' && item === '' && project === '') return $.evolve({ instance })
+    Opened: ($, { thread, item, project, instance, asked }) => {
+      // Opened without a thread, the panel is not the thread's any more, nor on the item that thread's card opened.
+      const left = asked === true && thread === '' && $.model.thread !== ''
+      if (thread === '' && item === '' && project === '' && !left) return $.evolve({ instance })
       const values = {
         ...workUrlValues($.model),
-        thread: thread === '' ? $.model.thread : thread,
-        item: item === '' ? $.model.item : item,
+        thread: thread === '' && !left ? $.model.thread : thread,
+        item: item === '' && !left ? $.model.item : item,
         project: project === '' ? $.model.project : project,
       }
       const follow = followHistory({ ...$.model, ...values })
@@ -3995,9 +4042,13 @@ export const WorkNoDeps = WorkDef.make({
       if (Option.isNone(decoded)) return $
       const values = decoded.value
       const follow = followHistory({ ...$.model, ...values })
-      // The panel keeps its own project in its params too, so a reload or a reopen shows the one picked here, not the
-      // project it was opened on (VP21: each panel keeps its own).
-      const kept = values.project === $.model.project ? $ : $.emit(IslandEvents.ParamsChanged({ params: { project: values.project } }))
+      // The panel keeps its own project and thread in its params too, so a reload or a reopen shows the ones picked here,
+      // not what it was opened on (VP21: each panel keeps its own).
+      const moved = {
+        ...(values.project === $.model.project ? {} : { project: values.project }),
+        ...(values.thread === $.model.thread ? {} : { thread: values.thread }),
+      }
+      const kept = Object.keys(moved).length === 0 ? $ : $.emit(IslandEvents.PanelMoved({ params: moved }))
       const next = kept
         .evolve({ ...values, laneMenu: '', rowMenu: '', ...follow.fields })
         .run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }), ...follow.commands)
@@ -4064,7 +4115,7 @@ export const WorkNoDeps = WorkDef.make({
         )
       }
       const caret = steppedFrom({
-        rows: visible($.model.board?.rows ?? [], $.model),
+        rows: visible($.model.board, $.model),
         view: $.model,
         from: row === '' ? ($.model.caret === '' ? $.model.item : $.model.caret) : row,
         step: key === 'j' || key === 'ArrowDown' ? 1 : -1,
@@ -4148,7 +4199,7 @@ export const WorkNoDeps = WorkDef.make({
     MoveFailed: ($, { message }) => $.evolve({ board: $.model.unmoved ?? $.model.board, unmoved: null, error: message }),
   },
   view: (h, model) => {
-    const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)
+    const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board, model)
     // The subtitle names the plan most of the panel's rows share, so a filter never rewrites it (council round 13).
     const shared = model.view === 'changelog' ? null : majoritySource(model.board?.rows ?? [])
     // The phone header's menu is drawn at the page's own level, not beside its button: a popup mounted inside the
@@ -4189,7 +4240,10 @@ export const WorkNoDeps = WorkDef.make({
                 ? [
                     Button(h, {
                       props: { type: 'button' },
-                      onPress: WorkMessage.ClickedCopy({ text: changelogMarkdown(model.board?.changelog ?? [], model.project), what: 'changelog' }),
+                      onPress: WorkMessage.ClickedCopy({
+                        text: changelogMarkdown(model.board ?? { changelog: [], projects: [] }, model.project),
+                        what: 'changelog',
+                      }),
                     })
                       .attr('data-work-action', 'copy-changelog')
                       .class(buttonClasses.secondarySm)
