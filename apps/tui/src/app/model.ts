@@ -9,6 +9,7 @@ import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@notrecode/threads/contracts'
+import { ThreadFeed, type ThreadFeedState } from '@notrecode/threads/thread-feed'
 import type { PendingDialog } from '@notrecode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
@@ -197,6 +198,8 @@ export interface Model {
   readonly pairing: { readonly id: string; readonly expiresAt: number } | null
   readonly me: string
   readonly threads: ReadonlyArray<Thread>
+  /** What the watch removed and has not sent again: a search answers apart from it, so its hits are checked against this. */
+  readonly feed: ThreadFeedState
   /**
    * The archived rows the sidebar's filter asked for (`threads.list { includeArchived: true }`): the watch above lists
    * live threads only, so restore needs a read of its own.
@@ -342,6 +345,7 @@ const initialModel = (options: {
   pairing: null,
   me: '',
   threads: [],
+  feed: ThreadFeed.empty,
   archivedThreads: [],
   sidebar: { index: 0, searching: false, query: emptyField, hits: [], archived: false, purging: null },
   panes: { intent: 'auto' },
@@ -407,7 +411,7 @@ export type Msg =
   | { readonly _tag: 'Connected'; readonly me: string }
   | { readonly _tag: 'ConnectFailed'; readonly message: string }
   | { readonly _tag: 'Threads'; readonly event: ThreadsEvent }
-  | { readonly _tag: 'SearchHits'; readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit> }
+  | { readonly _tag: 'SearchHits'; readonly query: string; readonly asked: number; readonly hits: ReadonlyArray<ThreadSearchHit> }
   | { readonly _tag: 'Messages'; readonly thread: string; readonly event: MessagesEvent }
   /** A page of messages older than the snapshot's, read through `messages.list`. */
   | { readonly _tag: 'MessagesOlder'; readonly thread: string; readonly messages: ReadonlyArray<Message>; readonly earlier: number | null }
@@ -530,7 +534,8 @@ export type Msg =
 /** What `update` asks the runtime to do. Each runs one or more kernel operations and answers with messages. */
 export type Command =
   | { readonly _tag: 'Connect' }
-  | { readonly _tag: 'SearchThreads'; readonly query: string }
+  /** `asked`: the feed's `removals` when the search was issued; its answer says it back. */
+  | { readonly _tag: 'SearchThreads'; readonly query: string; readonly asked: number }
   | { readonly _tag: 'CreateThread'; readonly title: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'SendAndRun'; readonly thread: string; readonly text: string; readonly agent: string | null; readonly model: string | null }
   | { readonly _tag: 'Steer'; readonly runId: string; readonly text: string; readonly mode: SteerMode }

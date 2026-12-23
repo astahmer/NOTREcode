@@ -3,4 +3,4 @@
  * model (its fields are `unknown` to the new code): the loop carries the durable slice into `TuiModel.initial` instead,
  * unless the candidate brings a `migrate`.
  */
-export const MODEL_VERSION = 4
+export const MODEL_VERSION = 5
