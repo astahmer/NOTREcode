@@ -40,6 +40,11 @@
           "test": "two runtimes on one SQLite home with events.backend sqlite see each other"
         },
         {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/attach.test.ts",
+          "test": "a client that asks for the steps gets no text and no tool input, and the cursors it can resume from"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/agent-loop/artifacts/desktop-02-conversation.png",
           "phone": "plugins/agent-loop/artifacts/phone-02-conversation.png"
