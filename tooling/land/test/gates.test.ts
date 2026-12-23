@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FanInGraph } from '../../fan-in/graph.ts'
 import { generated } from '../../regen/generated.ts'
 import { parseRequest } from '../../test-remote/route.ts'
@@ -21,6 +22,23 @@ const fixtures = Effect.gen(function* () {
       Schema.decodeUnknownEffect(Schema.fromJsonString(testReportSchema))(text),
     )
   return { passing: yield* read('report-passing.json'), failing: yield* read('report-failing.json') }
+})
+
+/** A git repository in a scratch folder that tracks these files: a land counts the system files git tracks. */
+const checkout = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const root = yield* fs.makeTempDirectoryScoped()
+  const git = (args: ReadonlyArray<string>) =>
+    Effect.map(spawner.exitCode(ChildProcess.make('git', args, { cwd: root, stdin: 'ignore' })), code => assert.strictEqual(Number(code), 0))
+  yield* git(['init', '-q'])
+  yield* Effect.forEach(files, file =>
+    Effect.andThen(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), fs.writeFileString(path.join(root, file), '')),
+  )
+  yield* git(['add', '--all'])
+
+  return root
 })
 
 describe('gates', () => {
@@ -180,23 +198,24 @@ describe('gates', () => {
 
   it.effect('reads the stack in its checkout: a deleted system file is not sent, a typed one is', () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+      // A repository of its own, so the count is exact. Git still tracks the deleted file, as in a stack that removes one.
+      const system = ['typed', 'changed', 'gone', 'other'].map(name => `a/test/${name}.system.test.ts`)
+      const cwd = yield* checkout([...system, 'a/gates.ts'])
+      yield* fs.remove(path.join(cwd, 'a/test/gone.system.test.ts'))
       const plan = yield* Gates.heavyPlanFor({
-        cwd: path.resolve(import.meta.dirname, '../../..'),
-        files: ['./tooling/land/test/land.system.test.ts'],
-        changedFiles: ['tooling/land/test/gone.system.test.ts', 'tooling/land/test/land-select.system.test.ts', 'tooling/land/gates.ts'],
+        cwd,
+        files: ['./a/test/typed.system.test.ts'],
+        changedFiles: ['a/test/gone.system.test.ts', 'a/test/changed.system.test.ts', 'a/gates.ts'],
         acceptFlaky: false,
         selection: planSelection({ localHeavy: false, workersConfigured: true }),
         budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) },
         regen: false,
       })
-      assert.deepStrictEqual(plan.gates[0]?.command.slice(4), [
-        'system',
-        'tooling/land/test/land-select.system.test.ts',
-        'tooling/land/test/land.system.test.ts',
-      ])
-      assert.match(plan.note, /[1-9]\d* system file\(s\) are left to the system run on main/u, 'the checkout was not listed')
-    }).pipe(Effect.provide(NodeServices.layer)),
+      assert.deepStrictEqual(plan.gates[0]?.command.slice(4), ['system', 'a/test/changed.system.test.ts', 'a/test/typed.system.test.ts'])
+      assert.include(plan.note, '(1 system file(s) are left to the system run on main)')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('calls a file that passes alone FLAKY_UNDER_LOAD and keeps one that still fails red', () =>
@@ -214,18 +233,27 @@ describe('gates', () => {
     'runs vitest for real and parses its report',
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const cwd = path.resolve(import.meta.dirname, '../../..')
-        const run = yield* Gates.runVitest({
-          cwd,
-          label: 'fixture file',
-          args: ['run', 'tooling/obvious/test/hints.test.ts', '--project', 'unit', '--project', 'system'],
-          timeout: '120 seconds',
-        })
-        assert.deepStrictEqual(run.failedFiles, [])
-        assert.isAbove(run.report.numTotalTests, 0)
-        assert.strictEqual(run.report.success, true)
-      }).pipe(Effect.provide(NodeServices.layer)),
+        // Two files and no config: the whole project's config is most of a start, and the report is the same.
+        const root = yield* Effect.flatMap(fs.makeTempDirectoryScoped(), fs.realPath)
+        yield* fs.writeFileString(path.join(root, 'green.test.js'), "test('holds', () => { expect(1).toBe(1) })\n")
+        yield* fs.writeFileString(path.join(root, 'red.test.js'), "test('breaks', () => { expect(1).toBe(2) })\n")
+        const run = (files: ReadonlyArray<string>) =>
+          Gates.runVitest({
+            cwd: path.resolve(import.meta.dirname, '../../..'),
+            label: 'fixture files',
+            args: ['run', ...files, '--root', root, '--globals'],
+            timeout: '120 seconds',
+          })
+        const [green, both] = yield* Effect.all([run(['green.test.js']), run([])], { concurrency: 2 })
+        assert.deepStrictEqual(green.failedFiles, [])
+        assert.strictEqual(green.report.numTotalTests, 1)
+        assert.strictEqual(green.report.success, true)
+        assert.deepStrictEqual(both.failedFiles, [path.join(root, 'red.test.js')])
+        assert.strictEqual(both.report.numTotalTests, 2)
+        assert.strictEqual(both.report.success, false)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )
 })
