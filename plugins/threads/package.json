@@ -39,6 +39,7 @@
     "./web/message-copy": "./src/ui/message-copy.ts",
     "./web/menu-presses": "./src/ui/menu-presses.ts",
     "./web/recent-threads": "./src/ui/recent-threads.ts",
+    "./web/resumed-events": "./src/ui/resumed-events.ts",
     "./web/start-memory": "./src/ui/start-memory.ts",
     "./web/new-thread-route": "./src/ui/new-thread-route.ts",
     "./find-in-thread": "./src/ui/find-in-thread.ts",

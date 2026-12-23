@@ -82,6 +82,9 @@ const visiblePanels = (layout: Layout): ReadonlyArray<Panel> => {
   })
 }
 
+/** Whether a panel of the layout is covered: another tab of its group shows, or its dock is collapsed. A panel outside the layout is not. */
+const panelCovered = (layout: Layout, id: string): boolean => layout.panels[id] !== undefined && !visiblePanels(layout).some(panel => panel.id === id)
+
 const visibleKinds = (layout: Layout): ReadonlyArray<string> => [...new Set(visiblePanels(layout).map(panel => panel.kind))].sort()
 
 /**
@@ -135,6 +138,7 @@ export class ShellRead {
   static readonly focusedPanel = focusedPanel
   static readonly threadPanelsOf = threadPanelsOf
   static readonly currentThread = currentThread
+  static readonly panelCovered = panelCovered
   static readonly currentThreadId = currentThreadId
   static readonly inCurrent = inCurrent
   static readonly openThreadIdsOf = openThreadIdsOf

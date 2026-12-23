@@ -65,9 +65,10 @@ const views: AgentReads = {
     ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
   deliver: (client, input) => client.invoke(agentSteerDeliver, input),
-  // The offset is where this reader begins, not another read: the thread's other readers share its request.
+  // The offset is where this reader begins, not another read: the thread's other readers share its request, and a reader
+  // without one wants what happens from now on, which the request in flight brings.
   events: (client, { after, ...input }, options) =>
-    client.stream(agentEvents, input, { ...options, follow: after === undefined ? {} : { after: String(after) } }).pipe(
+    client.stream(agentEvents, input, { ...options, follow: after === undefined ? { late: true } : { after: String(after) } }).pipe(
       Stream.map(agentReading),
       Stream.filter(reading => reading !== undefined),
     ),

@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Layout } from '@notrecode/docklayout'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 
 /**
@@ -11,5 +12,23 @@ describe('what the shell reads from its model', () => {
     assert.strictEqual(ShellRead.contextColumnPlace({ open: null, width: null, cards: {} }), 'column')
     assert.strictEqual(ShellRead.contextColumnPlace({ open: true, width: null, cards: { 'host-open.where': { open: false, attention: null } } }), 'column')
     assert.strictEqual(ShellRead.contextColumnPlace({ open: false, width: null, cards: {} }), 'folded')
+  })
+
+  // Planted fault: answer true for a panel the layout does not hold and a view outside it never streams.
+  it('a tab is covered while another tab of its group shows, and only then', () => {
+    const thread = (id: string) => ({ id, kind: 'thread', params: { threadId: `thr-${id}` } })
+    const layout: Layout = {
+      root: { _tag: 'Leaf', group: 'g1' },
+      groups: { g1: { id: 'g1', panels: ['p1', 'p2'], active: 'p1' } },
+      panels: { p1: thread('p1'), p2: thread('p2') },
+      floating: [],
+      active: 'g1',
+      maximized: null,
+      seq: 1,
+    }
+    assert.isFalse(ShellRead.panelCovered(layout, 'p1'))
+    assert.isTrue(ShellRead.panelCovered(layout, 'p2'))
+    assert.isFalse(ShellRead.panelCovered({ ...layout, groups: { g1: { id: 'g1', panels: ['p1', 'p2'], active: 'p2' } } }, 'p2'))
+    assert.isFalse(ShellRead.panelCovered(layout, 'p3'), 'a panel the layout does not hold')
   })
 })

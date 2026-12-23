@@ -27,11 +27,15 @@ export const threadStarts = {
 
       return Effect.asVoid(Deferred.succeed(start, after))
     }),
-  /** The thread's page reads from its offset now: a reader that mounts later joins it from that moment on. */
-  opened: (threadId: string): Effect.Effect<void> =>
+  /**
+   * The thread's page reads from its offset now: a reader that mounts later joins it from that moment on. Answers whether
+   * this read is the thread's first, which the readers that waited ask for too.
+   */
+  opened: (threadId: string): Effect.Effect<boolean> =>
     Effect.sync(() => {
       const start = starts.get(threadId)
-      if (start !== undefined && Deferred.isDoneUnsafe(start)) starts.delete(threadId)
+
+      return start !== undefined && Deferred.isDoneUnsafe(start) && starts.delete(threadId)
     }),
   /** How a reader beside the thread's page follows its events (`client.stream(agentEvents, { threadId }, options)`). */
   reading: (threadId: string): Effect.Effect<StreamOptions> =>

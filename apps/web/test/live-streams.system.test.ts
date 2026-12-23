@@ -6,13 +6,10 @@ import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * A thread's live streams across tabs (plans/17 WB5), read on the wire. `agent.events` has no replay: a stream that
- * restarts loses the chunks sent in between, so the page keeps each thread's streams when another tab joins
- * (`StreamOptions.linger` in `packages/transport/src/client.ts`).
- *
- * Opening another tab neither cancels nor repeats the thread's own `agent.events` and `messages.watch` requests, and a
- * thread opened on a warm page has exactly one `agent.events` request, whoever reads it. Only the page's first thread
- * may have two: the context column's code loads after its first event, and a late reader opens its own.
+ * A thread's live streams across tabs (plans/17 WB5), read on the wire. Opening another tab neither cancels nor repeats
+ * the thread's own `messages.watch` request. Its `agent.events` is one request whoever reads it and however late, the
+ * page's first thread included (`StreamOptions.follow`); a covered tab lets it go after the grace
+ * (`StreamOptions.linger` in `packages/transport/src/client.ts`) and never asks for it again while it is covered.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 
@@ -57,7 +54,7 @@ const cancelled = (sent: ReadonlyArray<string>, ids: ReadonlyArray<string>) =>
 describe('live streams across tabs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      "opening a thread tab keeps the other tab's agent.events and messages.watch subscriptions",
+      "opening a thread tab keeps the other tab's messages.watch subscription and repeats no agent.events",
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openLiveSession(twoTurns)
@@ -72,9 +69,10 @@ describe('live streams across tabs', () => {
           const threadId = yield* shownThread(page)
           assert.notStrictEqual(threadId, '')
           assert.notStrictEqual(threadId, cold, 'the second message opened its own thread')
+          assert.strictEqual(requestsOf(sent, 'agent.events', cold).length, 1, 'a reader whose code loads after the first event joins the same request')
           const events = requestsOf(sent, 'agent.events', threadId)
           const messages = requestsOf(sent, 'messages.watch', threadId, timeline)
-          assert.strictEqual(events.length, 1, 'every reader of a thread on a warm page shares one agent.events request')
+          assert.strictEqual(events.length, 1, 'every reader of a thread shares one agent.events request')
           assert.isAtLeast(messages.length, 1, 'the thread tab subscribed to messages.watch')
 
           // Another thread tab joins the collection; then the palette's tools.list is a later frame on the same socket.
@@ -88,9 +86,8 @@ describe('live streams across tabs', () => {
             await page.locator('#palette [data-value^="tool:"]').first().waitFor({ timeout: bound })
           })
           yield* paths.shoot(page, 'desktop-live-streams-01-two-tabs.png')
-          assert.deepStrictEqual(cancelled(sent, events), [], 'the tab kept its agent.events stream')
           assert.deepStrictEqual(cancelled(sent, messages), [], 'the tab kept its messages.watch stream')
-          assert.deepStrictEqual(requestsOf(sent, 'agent.events', threadId), events, 'agent.events was not requested again')
+          assert.deepStrictEqual(requestsOf(sent, 'agent.events', threadId), events, 'a covered tab asks for no agent.events')
           assert.deepStrictEqual(requestsOf(sent, 'messages.watch', threadId, timeline), messages, 'messages.watch was not requested again')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())

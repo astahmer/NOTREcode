@@ -232,7 +232,10 @@ export interface AgentReads {
     client: TransportClient,
     input: { readonly runId: string; readonly messageId: string },
   ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }, unknown>
-  /** A thread's live turn progress (`agent.events`), from `after` when given, without the lag notices the panel draws nothing for; a log that began again is said. */
+  /**
+   * A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for; a log that began
+   * again is said. `after` is the `cursor` of the last event the reader drew: everything since is delivered first.
+   */
   events(
     client: TransportClient,
     input: { readonly threadId?: string; readonly runId?: string; readonly after?: number },
