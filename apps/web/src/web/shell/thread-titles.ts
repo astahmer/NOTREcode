@@ -60,9 +60,13 @@ const guessed = (titles: Titles, event: ThreadGuessEvent): Titles => {
   const guesses = ThreadGuesses.pendingAfter(titles.guesses, event)
   if (event.step !== 'held') return { ...titles, guesses }
   const unlisted = guess._tag === 'Renamed' && isUnlisted(titles, guess.threadId)
+  // A row newer than the archive was restored since. Otherwise the thread has left, before the server's removal says so:
+  // a rename still in flight must not read as one of a thread older than the page.
+  const archived = guess._tag === 'Archived' && !titles.listed.some(each => each.id === guess.threadId && each.updatedAt >= event.at)
   return {
     ...titles,
     guesses,
+    feed: archived ? ThreadFeed.archivedHere(titles.feed, [guess.threadId]) : titles.feed,
     listed: unlisted
       ? [...titles.listed, { id: guess.threadId, title: guess.title, updatedAt: event.at }]
       : ThreadGuesses.settled(titles.listed, { id: event.id, guess, at: event.at }),

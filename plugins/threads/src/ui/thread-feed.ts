@@ -18,10 +18,12 @@ export const ThreadFeedState = Schema.Struct({
    */
   removals: Schema.Number,
   /**
-   * Per thread removed and not sent again since: which removal took it, and whether a revision dates it (archived or
-   * deleted) or not (access taken away, which an archive after it does not give back).
+   * Per thread removed and not sent again since: which removal took it, and what orders a page against it. `dated`: the
+   * server's own archive or purge, by its revision. `undated`: access taken away (which an archive after it does not give
+   * back) or a purge confirmed on this page, by `asked` alone. `here`: an archive confirmed on this page whose event is
+   * still on its way, by `asked`, except for a row the page already holds as archived.
    */
-  left: Schema.Record(Schema.String, Schema.Struct({ removal: Schema.Number, dated: Schema.Boolean })),
+  left: Schema.Record(Schema.String, Schema.Struct({ removal: Schema.Number, by: Schema.Literals(['dated', 'undated', 'here']) })),
 })
 export type ThreadFeedState = typeof ThreadFeedState.Type
 
@@ -42,11 +44,18 @@ const restored = (feed: ThreadFeedState, thread: string): ThreadFeedState =>
   feed.left[thread] === undefined ? feed : { ...feed, left: Record.remove(feed.left, thread) }
 
 /** The feed after one more removal, which took this thread. */
-const departed = (feed: ThreadFeedState, thread: string, dated: boolean): ThreadFeedState => {
+const departed = (feed: ThreadFeedState, thread: string, by: 'dated' | 'undated' | 'here'): ThreadFeedState => {
   const removals = feed.removals + 1
 
-  return { ...feed, removals, left: { ...feed.left, [thread]: { removal: removals, dated: dated && feed.left[thread]?.dated !== false } } }
+  return { ...feed, removals, left: { ...feed.left, [thread]: { removal: removals, by: feed.left[thread]?.by === 'undated' ? 'undated' : by } } }
 }
+
+/** The feed once the server took an archive of these threads pressed on this page, before its own event says so. */
+const archivedHere = (feed: ThreadFeedState, threads: ReadonlyArray<string>): ThreadFeedState =>
+  threads.reduce((current, thread) => (current.left[thread] === undefined ? departed(current, thread, 'here') : current), feed)
+
+/** The feed once the server purged this thread on this page: no read asked for before holds it, as archived neither. */
+const purgedHere = (feed: ThreadFeedState, thread: string): ThreadFeedState => departed(feed, thread, 'undated')
 
 interface FeedChange {
   readonly thread: string
@@ -58,7 +67,7 @@ interface FeedChange {
 const applied = (feed: ThreadFeedState, change: FeedChange, revision: number): ThreadFeedState => {
   const seen = { ...feed, seen: { ...feed.seen, [change.thread]: { revision, removed: change.removed } } }
 
-  return change.removed ? departed(seen, change.thread, true) : restored(seen, change.thread)
+  return change.removed ? departed(seen, change.thread, 'dated') : restored(seen, change.thread)
 }
 
 const isNewest = (feed: ThreadFeedState, thread: string, revision: number) => revision > (feed.seen[thread]?.revision ?? -1)
@@ -69,7 +78,7 @@ const isNewest = (feed: ThreadFeedState, thread: string, revision: number) => re
  */
 const acceptChange = (feed: ThreadFeedState, change: FeedChange) => {
   const at = parse(change.cursor)
-  if (at === undefined) return change.removed ? departed(feed, change.thread, false) : restored(feed, change.thread)
+  if (at === undefined) return change.removed ? departed(feed, change.thread, 'undated') : restored(feed, change.thread)
   const current = inGeneration(feed, at.generation)
 
   return at.revision > current.floor && isNewest(current, change.thread, at.revision) ? applied(current, change, at.revision) : undefined
@@ -111,7 +120,9 @@ const pageRows = (
   if (at === undefined) return { feed, threads: withoutRemoved(feed, page.threads, page.asked) }
   const read = page.threads.filter(thread => {
     const left = feed.left[thread.id]
-    return left === undefined || left.dated || left.removal <= (page.asked ?? 0)
+    if (left === undefined || left.by === 'dated' || left.removal <= (page.asked ?? 0)) return true
+
+    return left.by === 'here' && thread.archivedAt !== null
   })
   if (at.generation !== feed.generation) return { feed: inGeneration(feed, at.generation), threads: read }
   const newer = (thread: Thread) => (feed.seen[thread.id]?.revision ?? -1) > at.revision
@@ -149,6 +160,8 @@ export class ThreadFeed {
   static readonly empty: ThreadFeedState = { generation: '', floor: 0, seen: {}, removals: 0, left: {} }
   static readonly accept = acceptChange
   static readonly overtaken = overtakenChange
+  static readonly archivedHere = archivedHere
+  static readonly purgedHere = purgedHere
   static readonly page = pageRows
   static readonly withoutRemoved = withoutRemoved
   static readonly relisted = relisted

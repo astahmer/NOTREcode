@@ -70,3 +70,33 @@ describe('the thread feed, for a page asked for before a removal', () => {
     assert.deepStrictEqual(pageIds(back, {}), ['a', 'b'])
   })
 })
+
+describe('the thread feed, for an archive or a purge confirmed on this page', () => {
+  const archivedRow = { ...thread('a'), archivedAt: 9 }
+  const shows = (feed: ThreadFeedState, row: Thread, page: { readonly since?: string; readonly asked?: number }) =>
+    ThreadFeed.page(feed, { threads: [row], ...page }, []).threads.length === 1
+
+  // Planted faults: let the cursor decide before the archive's own event dates it, and a page read before the archive
+  // draws the row again; hold back a row read as archived, and a list that shows archived threads loses it.
+  it('holds an archive against a page asked for before it, unless the page read it as archived', () => {
+    const here = ThreadFeed.archivedHere(ThreadFeed.empty, ['a'])
+    assert.isFalse(shows(here, thread('a'), { since: 'g:4' }), 'read before the archive')
+    assert.isTrue(shows(here, archivedRow, { since: 'g:6' }), 'read after it')
+    assert.isTrue(shows(here, thread('a'), { since: 'g:7', asked: 1 }), 'asked for after it: restored since')
+    assert.isFalse(shows(here, thread('a'), {}), 'nothing says when it was read')
+  })
+
+  // Planted fault: keep the page's own record once the server dated the archive, and its revision no longer orders pages.
+  it('gives way to the server’s own archive, and never replaces a removal already told', () => {
+    const told = removed(ThreadFeed.archivedHere(ThreadFeed.empty, ['a']), 'g:5')
+    assert.isTrue(shows(told, thread('a'), { since: 'g:6' }))
+    assert.isFalse(shows(told, thread('a'), { since: 'g:4' }))
+    assert.strictEqual(ThreadFeed.archivedHere(told, ['a']), told)
+  })
+
+  // Planted fault: record a purge as an archive, and a page read before it draws the purged row, which was archived.
+  it('holds a purge against every page asked for before it', () => {
+    const purged = ThreadFeed.purgedHere(removed(ThreadFeed.empty, 'g:5'), 'a')
+    assert.isFalse(shows(purged, archivedRow, { since: 'g:6', asked: 1 }))
+  })
+})

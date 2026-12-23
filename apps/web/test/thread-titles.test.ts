@@ -208,6 +208,21 @@ describe('the shell thread titles', () => {
       }),
     )
 
+    // Fault: telling the feed nothing of an archive the server took: the rename still in flight then reads as one of a
+    // thread older than the page, and its title is back until the feed's own removal arrives.
+    it.effect('a thread archived here while its rename is in flight stays out of the titles', () =>
+      Effect.gen(function* () {
+        const { client, seen } = yield* renaming
+        yield* Queue.take(seen)
+        yield* runThreadAct({ client, threadId: 'b', act: { _tag: 'Rename', title: 'Ship it' } }).pipe(Effect.forkScoped)
+        assert.deepStrictEqual(yield* Queue.take(seen), ['Alpha', 'Ship it'])
+        yield* ThreadGuesses.during({ guess: { _tag: 'Archived', threadId: 'b' }, write: Effect.succeed(40), at: at => at })
+        assert.deepStrictEqual(yield* Queue.take(seen), ['Alpha'])
+        yield* ThreadGuesses.during({ guess: { _tag: 'Renamed', threadId: 'a', title: 'Second' }, write: Effect.never }).pipe(Effect.forkScoped)
+        assert.deepStrictEqual(yield* Queue.take(seen), ['Second'])
+      }),
+    )
+
     // Fault: closing the thread's tab at the press: a refused archive would have closed it for nothing.
     it.effect('an archive in flight hides the title and closes no tab', () =>
       Effect.gen(function* () {
