@@ -2,14 +2,14 @@ import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-pro
 import { HeavyRuns, Host } from '@notrecode/host'
 import { processesLimits } from '@notrecode/processes/contracts'
 import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
-import { contribute, contributeEach } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Config, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostMonitorFailure,
@@ -25,6 +25,8 @@ import {
   hostStatus,
   type HostTarget,
   hostTargets,
+  hostWatch,
+  type HostWatchInput,
   KillRefused,
   peersHostMetrics,
   peersHostProcesses,
@@ -38,12 +40,14 @@ import { processRows, makeSampler } from './sampler.ts'
 import { HostStatusFeed } from './status-feed.ts'
 import { makeStatusSampler } from './status-sampler.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
+import { HostWatchFeed } from './watch-feed.ts'
 
 /**
  * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
  * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process notrecode owns.
  * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`;
- * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations. The one background read is a
+ * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations, and
+ * `host.watch` follows one through them while a Host panel is open. The one background read is a
  * `ps` every 30 seconds that logs the parent chain of a `tsc` past 4 GiB.
  */
 export interface HostMonitorOptions {
@@ -97,6 +101,77 @@ const resourceName = (resource: string) => resource.slice(resource.lastIndexOf('
 const ThreadTitle = Schema.Struct({ title: Schema.String })
 const decodeTitle = Schema.decodeUnknownOption(ThreadTitle)
 
+/** The spawn limits, read through the processes plugin when it is loaded; nothing when it is not (the guard is off). */
+const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>, never, Kernel> = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const answer = yield* kernel.invoke(processesLimits, {}).pipe(Effect.option)
+
+  return Option.isSome(answer) ? answer.value.limits : []
+})
+
+/** `host.watch`'s pace when the caller names none. */
+const watchEveryMs = 2000
+
+/**
+ * One machine followed through its own reads, so whatever guards or extends `host.metrics` and `host.processes` covers
+ * the feed too; the sampler makes the two of one tick the same reading. Nothing is sampled once the follower leaves.
+ */
+const watchMachine = ({ everyMs = watchEveryMs, since, ...table }: HostWatchInput) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const machine = {
+        ...(table.host === undefined ? {} : { host: table.host }),
+        ...(table.worker === undefined ? {} : { worker: table.worker }),
+      }
+      const local = table.host === undefined && table.worker === undefined
+      // `host.limits` runs its own `ps`: a tick pays for it only while a limit is configured.
+      const limits = Effect.gen(function* () {
+        if (!local || (yield* configuredLimits).length === 0) return []
+
+        // The limits count processes, so they fail when the process table is unread; the metrics already say why.
+        return (yield* kernel.invoke(hostLimits, {}).pipe(Effect.orElseSucceed(() => ({ limits: [] })))).limits
+      })
+      const read = Effect.all(
+        {
+          metrics: kernel.invoke(hostMetrics, machine),
+          listed: kernel.invoke(hostProcesses, table),
+          limits,
+        },
+        { concurrency: 'unbounded' },
+      )
+      // Another machine's clock may be off: the wait never passes one interval.
+      const wait = since === undefined ? 0 : Math.min(everyMs, Math.max(0, since + everyMs - (yield* Clock.currentTimeMillis)))
+
+      return Stream.fromEffect(Effect.sleep(Duration.millis(wait))).pipe(
+        Stream.flatMap(() => Stream.tick(Duration.millis(everyMs))),
+        Stream.mapEffect(() => read),
+        Stream.mapAccum(
+          () => HostWatchFeed.start(since),
+          (sent, reading) => {
+            const [now, element] = HostWatchFeed.next(sent, reading)
+            return [now, [element]]
+          },
+        ),
+      )
+    }),
+  )
+
+/**
+ * The feed hands out nothing its reads would refuse (landing lead's decision, 2026-12-24): a client granted `host.watch`
+ * but not one of the three reads is refused the feed too. A caller without a grant is this machine's own.
+ */
+const servedItsReads = Effect.gen(function* () {
+  const grant = yield* CallerGrant
+  const missing = [hostMetrics, hostProcesses, hostLimits].filter(read => grant?.has(read.id) === false).map(read => read.id)
+
+  return missing.length === 0
+    ? Verdict.allow
+    : Verdict.deny(
+        `this client is not served ${missing.join(', ')}, which host.watch carries. Pair it with \`@tools\` as well as \`@admin\` to follow the feed.`,
+      )
+})
+
 const invalidHost = (host: string) =>
   new HostMonitorFailure({
     message: `${host} is not a paired host`,
@@ -110,6 +185,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
     operations: [
       hostMetrics,
       hostStatus,
+      hostWatch,
       hostProcesses,
       hostTargets,
       hostKill,
@@ -228,14 +304,6 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
       const surplusRefuse = (reason: SurplusRefused['reason'], message: string, hint: string) => new SurplusRefused({ reason, message, hint })
       const defaultScope = options.processScope ?? 'notrecode'
 
-      // Read through the processes plugin when it is loaded; nothing when it is not (the guard is off).
-      const configuredLimits: Effect.Effect<ReadonlyArray<ResolvedCommandLimit>, never, Kernel> = Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const answer = yield* kernel.invoke(processesLimits, {}).pipe(Effect.option)
-
-        return Option.isSome(answer) ? answer.value.limits : []
-      })
-
       /** SIGTERM one process; a structured failure so kill and end-surplus can each phrase their own refusal. */
       const killProcess = (row: HostProcess): Effect.Effect<void, { readonly message: string; readonly hint: string }> =>
         Effect.scoped(
@@ -322,6 +390,8 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               Stream.changesWith(HostStatusFeed.sameShown),
             ),
         }),
+        contribute(hostWatch).admit({ name: 'served-its-reads', guard: () => servedItsReads }),
+        contribute(hostWatch).impl({ name: 'sample', run: watchMachine }),
         contribute(hostProcesses).impl({
           name: 'sample',
           run: input =>

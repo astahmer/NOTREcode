@@ -206,6 +206,49 @@ export const hostProcesses = defineOperation({
   error: HostMonitorFailure,
 })
 
+/** What following a machine takes: the table's own ask, the pace, and where the caller's history ends. */
+export const HostWatchInput = Schema.Struct({
+  ...HostProcessesInput.fields,
+  everyMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 500, maximum: 60_000 }))).annotate({
+    description: 'Milliseconds between two readings. Default 2000.',
+  }),
+  since: Schema.optionalKey(Schema.Int).annotate({
+    description:
+      'The `at` of the last history point the caller holds: only newer points are sent, and the first reading comes `everyMs` after it. Omitted: a reading at once, with the whole history.',
+  }),
+})
+export type HostWatchInput = typeof HostWatchInput.Type
+
+/** One reading as the feed sends it: whole except its two long lists, which carry what the feed has not sent yet. */
+export const HostWatchReading = Schema.Struct({
+  /** `history` holds only the points newer than the last one sent. */
+  metrics: HostMetrics,
+  /** How many points the machine keeps: a follower drops its older ones. */
+  kept: Schema.Int,
+  scope: ProcessScope,
+  /** How many processes matched before `limit`. */
+  matched: Schema.Int,
+  /** The table's rows in order, by pid. */
+  pids: Schema.Array(Schema.Int),
+  /** The rows of `pids` that are new or read differently since the previous reading. */
+  changed: Schema.Array(HostProcess),
+  /** This machine's spawn limits; empty when none are configured or another machine is followed. */
+  limits: Schema.Array(HostLimitStatus),
+})
+export type HostWatchReading = typeof HostWatchReading.Type
+
+export const hostWatch = defineOperation({
+  id: 'host.watch',
+  kind: 'stream',
+  // Admin, not `ui`: it lists the machine's processes. A client also needs the reads the feed carries (`servedItsReads`).
+  exposure: ['admin'],
+  description:
+    'Follows one machine for the Host panel: host.metrics, host.processes and host.limits as one reading every `everyMs`, sending only the new history points and the process rows that changed. `host` follows a paired installation, `worker` a fleet worker. Read-only.',
+  input: HostWatchInput,
+  output: HostWatchReading,
+  error: HostMonitorFailure,
+})
+
 export const hostKill = defineOperation({
   id: 'host.kill',
   kind: 'mutation',

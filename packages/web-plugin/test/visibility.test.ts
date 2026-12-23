@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Ref, Stream } from 'effect'
+import { Duration, Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { PageVisibility } from '../src/visibility.ts'
 
@@ -49,25 +49,24 @@ describe('page visibility', () => {
     }),
   )
 
-  it.effect('PageVisibility.activeTick slows once the page goes untouched and is fast again at the next input', () =>
+  // Planted fault: leave the slow feed open after an input and the panel stays 10 s behind someone who is back at it.
+  it.effect('PageVisibility.followInUse opens a slower feed once the page goes untouched, and the fast one at the next input', () =>
     Effect.gen(function* () {
-      const ticks = yield* Ref.make(0)
-      const running = yield* PageVisibility.activeTick({ every: '2 seconds', idleEvery: '10 seconds', idleAfter: '30 seconds' }).pipe(
-        Stream.runForEach(() => Ref.update(ticks, count => count + 1)),
-        Effect.forkChild,
-      )
-      const advance = (seconds: number) => Effect.forEach(Array.from({ length: seconds }), () => TestClock.adjust('1 second'), { discard: true })
-      yield* advance(30)
-      assert.strictEqual(yield* Ref.get(ticks), 15, 'every 2 s while just used')
-      yield* advance(60)
-      assert.strictEqual(yield* Ref.get(ticks), 21, 'every 10 s once untouched')
-      yield* advance(3)
-      window.dispatchEvent(new Event('keydown'))
-      yield* advance(1)
-      yield* Effect.yieldNow
-      assert.strictEqual(yield* Ref.get(ticks), 22, 'an input ends the slow wait at once')
-      yield* advance(4)
-      assert.strictEqual(yield* Ref.get(ticks), 24, 'and the pace is 2 s again')
+      const paces = yield* Ref.make<ReadonlyArray<number>>([])
+      const running = yield* PageVisibility.followInUse({ every: '2 seconds', idleEvery: '10 seconds', idleAfter: '30 seconds' }, every =>
+        Stream.concat(Stream.fromEffectDrain(Ref.update(paces, all => [...all, Duration.toMillis(every)])), Stream.never),
+      ).pipe(Stream.runDrain, Effect.forkChild)
+      const advance = (seconds: number) =>
+        Effect.forEach(Array.from({ length: seconds }), () => TestClock.adjust('1 second'), { discard: true }).pipe(Effect.andThen(settled))
+      const press = Effect.sync(() => window.dispatchEvent(new Event('keydown'))).pipe(Effect.andThen(settled))
+      yield* advance(20)
+      yield* press
+      yield* advance(29)
+      assert.deepStrictEqual(yield* Ref.get(paces), [2000], 'an input at 20 s keeps the fast feed past 30 s, without opening it again')
+      yield* advance(2)
+      assert.deepStrictEqual(yield* Ref.get(paces), [2000, 10_000], 'slower once untouched for 30 s')
+      yield* press
+      assert.deepStrictEqual(yield* Ref.get(paces), [2000, 10_000, 2000], 'an input brings the fast feed back at once')
       yield* Fiber.interrupt(running)
     }),
   )

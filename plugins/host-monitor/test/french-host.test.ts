@@ -2,10 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
-import { Effect, FileSystem, Path, Record } from 'effect'
+import { Effect, FileSystem, Path, Record, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { KillRefused, SurplusRefused } from '../src/contracts.ts'
-import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, makeHostMonitorPlugin } from '../src/index.ts'
+import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostWatch, makeHostMonitorPlugin } from '../src/index.ts'
 import { makeSampler } from '../src/sampler.ts'
 
 /**
@@ -172,6 +172,11 @@ describe('an answer this version cannot read', () => {
 
       const limits = yield* kernel.invoke(hostLimits, {}).pipe(Effect.flip)
       assert.include(String('message' in limits ? limits.message : limits), 'could not be read')
+
+      // Planted fault: let the limits' failure through `host.watch` and the open page loses the machine's other readings.
+      const [followed] = yield* kernel.stream(hostWatch, { everyMs: 500, scope: 'all' }).pipe(Stream.take(1), Stream.runCollect)
+      assert.deepStrictEqual(followed?.limits, [])
+      assert.include(followed?.metrics.unavailable.find(entry => entry.probe === 'processes')?.reason, 'cannot read')
 
       const killed = yield* kernel.invoke(hostKill, { pid: 361, confirm: true }).pipe(Effect.flip)
       assert.strictEqual(killed instanceof KillRefused ? killed.reason : killed._tag, 'failed')

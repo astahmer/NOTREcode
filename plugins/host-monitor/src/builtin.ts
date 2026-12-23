@@ -43,6 +43,7 @@ export const hostMonitorBuiltin = {
       operations: [
         'host.metrics',
         'host.status',
+        'host.watch',
         'host.processes',
         'host.targets',
         'host.kill',

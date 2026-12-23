@@ -12,7 +12,7 @@ import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/pane
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Duration, Effect, Queue, Ref, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostLimitStatus,
@@ -29,25 +29,28 @@ import {
   ProcessSort,
   HostTarget,
   hostTargets,
+  hostWatch,
 } from '../contracts.ts'
+import { HostWatchFeed, type WholeReading } from '../watch-feed.ts'
 import { HostFormat } from './format.ts'
 
 /**
  * The Host panel (owner round 28 item 6; `plugins/host-monitor/README.md`). Stats' and btop's summary on
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
- * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. It polls every two
- * seconds while open, drawn and in use (every ten once untouched for 30 s) and not paused; the history is the server's, so a reopened panel keeps its charts.
+ * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. While open, drawn
+ * and not paused it follows `host.watch`, which pushes a reading every two seconds (every ten once the page went untouched
+ * for 30 s); the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
  * (read through `peers.call`) and the fleet workers (read through the fleet coordinator). The pick is in the URL, so a
  * link opens the machine it names.
  */
 
-const pollEvery = '2 seconds'
-/** The pace once nobody has touched the page for `idleAfter`: the charts still move, at a fifth of the reads. */
-const idlePollEvery = '10 seconds'
-const idleAfter = '30 seconds'
+/** The feed's pace, and its slower one once nobody has touched the page for `idleAfter`: the charts still move, at a fifth of the readings. */
+const pace = { every: '2 seconds', idleEvery: '10 seconds', idleAfter: '30 seconds' } as const
+/** A feed of this machine that failed is followed again after this wait; another machine's waits for Retry. */
+const followAgainAfter = '10 seconds'
 const rowLimit = 200
 /** Owners listed under "NOTREcode on this machine"; the table's filter reaches the rest. */
 const ownerRows = 20
@@ -105,24 +108,23 @@ const processesAsk = (input: ViewInput) => {
   return { ...scoped, ...machineOf(input.host) }
 }
 
-/**
- * One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment.
- * `limits: false` leaves the spawn limits out (answered as none), for a poll that already read none configured.
- */
-const read = (client: KernelClient['Service'], input: ViewInput & { readonly limits: boolean }) =>
+const loadedOf = ({ metrics, listed, limits }: WholeReading) =>
+  HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope, limits })
+
+/** One reading at once: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
+const read = (client: KernelClient['Service'], input: ViewInput) =>
   Effect.all(
     [
       client.invoke(hostMetrics, machineOf(input.host)),
       client.invoke(hostProcesses, processesAsk(input)),
       // The limits count processes, so they fail when the process table is unread; the metrics already say why, and the
       // rest of the page still shows.
-      input.host === null && input.limits ? client.invoke(hostLimits, {}).pipe(Effect.orElseSucceed(() => ({ limits: [] }))) : Effect.succeed({ limits: [] }),
+      input.host === null ? client.invoke(hostLimits, {}).pipe(Effect.orElseSucceed(() => ({ limits: [] }))) : Effect.succeed({ limits: [] }),
     ],
     { concurrency: 'unbounded' },
   ).pipe(
     Effect.match({
-      onSuccess: ([metrics, listed, limits]) =>
-        HostMessage.Loaded({ metrics, processes: listed.processes, matched: listed.matched, scope: listed.scope, limits: limits.limits }),
+      onSuccess: ([metrics, listed, { limits }]) => loadedOf({ metrics, listed, limits }),
       onFailure: error => HostMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -136,7 +138,7 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: ViewInput) => read(client, { ...input, limits: true })
+      return (input: ViewInput) => read(client, input)
     }),
   )
 }
@@ -215,7 +217,7 @@ const HostModel = Schema.Struct({
   sort: ProcessSort,
   query: Schema.String,
   paused: Schema.Boolean,
-  /** False while the panel waits behind a tab or is folded away: its view stays, its poll stops. */
+  /** False while the panel waits behind a tab or is folded away: its view stays, its feed ends. */
   drawn: Schema.Boolean,
   /** The pid whose End is being asked about on its row; 0 when none. */
   confirming: Schema.Int,
@@ -988,16 +990,45 @@ const pickerView = HostDef.fragment((h, model: HostModel) => {
 })
 
 /**
- * The open panel's readings: every 2 s while someone uses the page, every 10 s once nobody has for 30 s, none while the
- * page is hidden. The spawn limits are read again only while some are configured; opening the panel or any action reads them.
+ * The open panel's readings, pushed by the machine it shows. The feed picks up where the panel's own history ends, so a
+ * new pace or a tab shown again gets the points it missed and never the whole history twice. A credential that may read
+ * the machine but is not served the feed asks for the same readings at the same pace.
  */
-export const pollReadings = (model: HostModel) =>
-  PageVisibility.activeTick({ every: pollEvery, idleEvery: idlePollEvery, idleAfter }).pipe(
-    Stream.mapEffect(() =>
-      KernelClient.use(client =>
-        read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query, limits: model.limits.length > 0 }),
-      ),
-    ),
+export const followReadings = (model: HostModel) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const held = yield* Ref.make(HostWatchFeed.hold(model.metrics?.history ?? []))
+      const input = { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query }
+      const asking = (every: Duration.Duration) =>
+        Stream.tick(every).pipe(
+          Stream.drop(1),
+          Stream.mapEffect(() => read(client, input)),
+        )
+      const follow = (every: Duration.Duration) =>
+        Stream.unwrap(
+          Effect.map(Ref.get(held), ({ history }) => {
+            const last = history.at(-1)
+            return client.stream(hostWatch, { ...processesAsk(input), everyMs: Duration.toMillis(every), ...(last === undefined ? {} : { since: last.at }) })
+          }),
+        ).pipe(
+          Stream.mapEffect(reading =>
+            Ref.modify(held, current => {
+              const [next, whole] = HostWatchFeed.whole(current, reading)
+              return [loadedOf(whole), next]
+            }),
+          ),
+          Stream.catch(error =>
+            error._tag === 'OperationDenied' && error.by !== 'transport/session'
+              ? asking(every)
+              : Stream.make(HostMessage.Failed({ message: describeError(error) })),
+          ),
+          Stream.concat(Stream.fromEffectDrain(Effect.sleep(followAgainAfter))),
+          Stream.forever,
+        )
+
+      return PageVisibility.followInUse(pace, follow)
+    }),
   )
 
 /** Whether the panel is on screen: a panel behind a tab or folded away has no box, so it stops intersecting. */
@@ -1087,10 +1118,10 @@ export const HostNoDeps = HostDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
-    // A paired host or a worker that did not answer waits for Retry instead of asking every tick.
-    model.paused || !model.drawn || (model.target !== '' && model.error !== '')
+    // The feed starts from the opening read's history. A paired host or a worker that did not answer waits for Retry.
+    model.paused || !model.drawn || (model.metrics === null && model.error === '') || (model.target !== '' && model.error !== '')
       ? false
-      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () => pollReadings(model)),
+      : Subscription.make('readings', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () => followReadings(model)),
   ],
   view: (h, model) => {
     const target = targetOf(model)

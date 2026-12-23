@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -10,7 +10,7 @@ import { processesPlugin } from '@notrecode/processes'
 import { Effect, Exit, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
-import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
+import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, hostWatch, makeHostMonitorPlugin } from '../src/index.ts'
 
 /** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
 const selfPid = globalThis.process.pid
@@ -168,6 +168,67 @@ describe('host-monitor', () => {
       const [reading] = first
       assert.deepStrictEqual(Object.keys(reading ?? {}).sort(), ['cpuPercent', 'disk', 'host', 'load', 'memory'])
       assert.isAbove(reading?.host.cores ?? 0, 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: send `metrics.history` whole in each element and the second one repeats the first one's points.
+  it.live('host.watch sends a whole reading at once, then only the points and rows that are new', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const [first, second] = yield* kernel.stream(hostWatch, { everyMs: 500, scope: 'notrecode' }).pipe(Stream.take(2), Stream.runCollect)
+      assert.isDefined(first)
+      assert.isDefined(second)
+      if (first === undefined || second === undefined) return
+      assert.deepStrictEqual(
+        first.changed.map(row => row.pid),
+        [...first.pids],
+        'the first table is whole',
+      )
+      assert.include(first.pids, selfPid)
+      const seen = first.metrics.history.at(-1)?.at ?? 0
+      assert.isAbove(second.metrics.history.length, 0)
+      assert.isTrue(
+        second.metrics.history.every(point => point.at > seen),
+        'no point twice',
+      )
+      assert.isAbove(second.kept, second.metrics.history.length, 'the machine keeps the earlier points too')
+      assert.isTrue(second.changed.every(row => second.pids.includes(row.pid)))
+      assert.deepStrictEqual([...first.limits], [], 'no spawn limit is configured')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Planted fault: drop the guard and a client that is refused the process list reads it through the feed.
+  it.live('host.watch is refused to a client that is not served one of its reads, and served to one that is', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const reads = [hostMetrics.id, hostProcesses.id, hostLimits.id]
+      const followed = (granted: ReadonlyArray<string>) =>
+        kernel
+          .stream(hostWatch, { scope: 'notrecode' })
+          .pipe(
+            Stream.take(1),
+            Stream.runCollect,
+            Effect.match({ onSuccess: readings => `${readings.length} reading`, onFailure: refusalOf }),
+            Effect.provideService(CallerGrant, new Set([hostWatch.id, ...granted])),
+          )
+      assert.strictEqual(yield* followed([]), 'OperationDenied', '@admin without @tools')
+      for (const missing of reads) assert.strictEqual(yield* followed(reads.filter(id => id !== missing)), 'OperationDenied', `without ${missing}`)
+      assert.strictEqual(yield* followed(reads), '1 reading', '@admin with @tools')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('host.watch follows a fleet worker through the same reads, and fails with the worker’s name when it does not answer', () =>
+    Effect.gen(function* () {
+      const asks = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
+      const [reading] = yield* kernel.stream(hostWatch, { worker: 'build-box', scope: 'all', limit: 2 }).pipe(Stream.take(1), Stream.runCollect)
+      assert.lengthOf(reading?.pids ?? [], 2)
+      assert.deepStrictEqual((yield* Ref.get(asks)).toSorted(), [
+        'build-box {"_tag":"Metrics"}',
+        'build-box {"_tag":"Processes","input":{"scope":"all","limit":2}}',
+      ])
+      const gone = yield* kernel.stream(hostWatch, { worker: 'wsl-box' }).pipe(Stream.runDrain, Effect.flip)
+      assert.strictEqual(gone.message, 'wsl-box did not answer: not connected')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
