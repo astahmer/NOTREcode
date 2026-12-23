@@ -71,7 +71,7 @@ describe('a thread view following its background jobs', () => {
         assert.isDefined(background)
         const messages = yield* background.stream.pipe(Stream.take(1), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.strictEqual(yield* Ref.get(reads), 2)
-        assert.deepStrictEqual(messages[0], { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 2 })
+        assert.deepStrictEqual(messages[0], { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 2, working: false })
       }),
     )
 

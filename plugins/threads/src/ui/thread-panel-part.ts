@@ -756,15 +756,16 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
   }
 }
 
-/** The panel's id prefixes each key, so two panels' keys stay apart in one shell instance. */
+/** The panel's id prefixes each key, so two panels' keys stay apart in one shell instance; `onScreen` is false for a tab another one covers. */
 const subscriptions = <M>(
   model: ThreadPanelModel,
   wrap: (message: ThreadPanelMessage) => M,
   panel: string,
   livePanels: ReadonlyArray<string> = [panel],
+  onScreen = true,
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
-  ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
+  ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel, onScreen),
   ...(model.threadView.threadId === ''
     ? // The first words typed on a new thread fetch what its first send draws, so the turn never waits on its code.
       model.threadView.draft === ''

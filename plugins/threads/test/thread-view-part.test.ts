@@ -497,10 +497,12 @@ describe('thread view messages', () => {
       assert.isNull(live.agentFrom)
       assert.lengthOf(watch(live), 1)
     }
-    // A thread that was opened, not created here, is watched live from the start and stays so.
+    // A thread that was opened, not created here, is watched live from the start: its events move no watch.
     const opened = threadViewInitial('t1', 'Fix login')
+    assert.isNull(opened.agentFrom)
     assert.lengthOf(watch(opened), 1)
-    assert.isNull(send(opened, ThreadViewMessage.ReceivedAgentEvent({ event: { ...step, threadId: 't1' }, cursor: 7 })).model.agentFrom)
+    const heard = send(opened, ThreadViewMessage.ReceivedAgentEvent({ event: { ...step, threadId: 't1' }, cursor: 7 })).model
+    assert.deepStrictEqual(watch(heard), watch(opened))
   })
 
   it('an event log that began again makes the page read the thread again and forget the turn it showed', () => {
@@ -973,6 +975,57 @@ describe('thread switch', () => {
     assert.strictEqual(wider.shown, timelinePage * 2)
     assert.strictEqual(openThread(wider, 't2', 't2', undefined).shown, timelinePage)
     assert.deepStrictEqual(send(wider, { _tag: 'ShowedEarlier' }).commands, [], 'no command: the model alone changes')
+  })
+})
+
+describe('a thread tab off screen', () => {
+  const keysOf = (model: ThreadViewModel, onScreen: boolean) =>
+    ThreadViewPart.subscriptions(model, message => message, '', onScreen).map(subscription => subscription.key.split(':')[0])
+  const delta = (cursor: number) => ThreadViewMessage.ReceivedAgentEvent({ event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 }, cursor })
+
+  // Planted fault: leave `agent` in the list whatever `onScreen` says and a covered tab streams every delta again.
+  it('follows no live deltas, and still its messages, its run and its background', () => {
+    const busy = { ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'r1' }
+    assert.include(keysOf(busy, true), 'agent')
+    const covered = keysOf(busy, false)
+    assert.notInclude(covered, 'agent')
+    for (const key of ['messages', 'run', 'background']) assert.include(covered, key)
+  })
+
+  // Planted fault: ignore `working` and a turn another page started in a covered tab never shows as running.
+  it('hears from the thread facts that a turn began, and follows its run', () => {
+    const idle = threadViewInitial('t1', 'Fix login')
+    const facts = (model: ThreadViewModel, working: boolean) => send(model, ThreadViewMessage.ReceivedBackgroundJobs({ thread: 't1', jobs: 0, working }))
+    assert.deepStrictEqual(facts(idle, false).commands, [])
+    const asked = facts(idle, true)
+    assert.deepStrictEqual(
+      asked.commands.map(command => command.name),
+      ['FindTurn'],
+    )
+    const found = send(asked.model, ThreadViewMessage.FoundTurn({ thread: 't1', runId: 'r2', active: true }))
+    assert.isTrue(found.model.busy)
+    assert.strictEqual(found.model.runId, 'r2')
+    assert.deepStrictEqual(found.out, { _tag: 'StartedRun', runId: 'r2' })
+    assert.include(keysOf(found.model, false), 'run', 'its end comes from the run')
+    assert.deepStrictEqual(facts(found.model, true).commands, [], 'a view that follows a turn asks nothing')
+  })
+
+  // Planted fault: drop the `runId` check and facts read just before the end start the finished turn again.
+  it('a turn that already ended here, or one of another thread, starts nothing', () => {
+    const ended = { ...threadViewInitial('t1', 'Fix login'), runId: 'r1' }
+    for (const found of [
+      { thread: 't1', runId: 'r1', active: true },
+      { thread: 't1', runId: 'r2', active: false },
+      { thread: 't2', runId: 'r2', active: true },
+    ])
+      assert.deepStrictEqual(send(ended, ThreadViewMessage.FoundTurn(found)).model, ended)
+  })
+
+  // Planted fault: keep the cursor across an open and the next thread asks for everything after another thread's event.
+  it('keeps the last live event it drew, to read on from, until another thread opens', () => {
+    const model = send(threadViewInitial('t1', 'Fix login'), delta(41)).model
+    assert.strictEqual(model.agentFrom, 41)
+    assert.isNull(openThread(model, 't2', 't2', undefined).agentFrom)
   })
 })
 

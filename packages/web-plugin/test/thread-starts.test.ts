@@ -15,12 +15,13 @@ describe('where a new thread begins', () => {
     Effect.gen(function* () {
       threadStarts.begin('new')
       const chip = yield* Effect.forkChild(threadStarts.reading('new'), { startImmediately: true })
-      yield* threadStarts.opened('new')
+      assert.isFalse(yield* threadStarts.opened('new'))
       assert.isUndefined(chip.pollUnsafe(), 'no offset yet: the chip waits, whatever the page shows')
       yield* threadStarts.settle('new', 41)
       assert.deepStrictEqual(yield* Fiber.join(chip), { follow: { late: false, after: '41' } })
       assert.deepStrictEqual(yield* threadStarts.reading('new'), { follow: { late: true, after: '41' } }, 'the page has not opened its read yet')
-      yield* threadStarts.opened('new')
+      assert.isTrue(yield* threadStarts.opened('new'), 'the thread’s first read')
+      assert.isFalse(yield* threadStarts.opened('new'), 'a page back on the thread reads on from what it drew')
       assert.deepStrictEqual(yield* threadStarts.reading('new'), live, 'a later reader joins the page’s read')
     }),
   )

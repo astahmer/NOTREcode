@@ -8,6 +8,7 @@ import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { Effect, Schema, Stream } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
@@ -102,7 +103,7 @@ export class LoadThreadWork extends Command.Service<LoadThreadWork>()('thread-wo
  * five seconds, so a thread that never pauses is still read.
  */
 export const threadWorkChanges = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '5 seconds'),
     Stream.map(() => ThreadWorkBannerMessage.Refresh()),

@@ -856,6 +856,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           message => ShellMessage.GotThreadsMessage({ key: panel, message }),
           panel,
           Object.entries(model.threads).flatMap(([id, tab]) => (tab.threadView.threadId === '' ? [] : [id])),
+          !ShellRead.panelCovered(model.panels.layout, panel),
         ),
       ),
       ...ThemePart.subscriptions(model.theme, message => ShellMessage.GotThemeMessage({ message })),
