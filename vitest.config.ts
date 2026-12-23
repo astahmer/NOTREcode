@@ -47,6 +47,8 @@ const shared = {
   sequence: { setupFiles: 'list' as const },
   setupFiles: [
     ...((process.env['NOTRECODE_YIELD_TO_GATE'] ?? '') === '' ? [] : ['./tooling/vitest/yield-to-gate.ts']),
+    // Before what loads modules: the other setup files and the test then arrive a graph at a time.
+    './tooling/vitest/graph-fetch.ts',
     './tooling/vitest/reset-url.ts',
     './tooling/vitest/database-template.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
