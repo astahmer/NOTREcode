@@ -1,0 +1,106 @@
+{
+  "apps/cli/test/composer-commands-terminal.test.ts": {
+    "plugins": ["checkpoints", "handoff", "inbox", "usage"],
+    "why": "lists the commands these plugins put in the composer"
+  },
+  "apps/cli/test/compositions-output.test.ts": {
+    "plugins": ["reviews"],
+    "why": "moves a contribution of reviews"
+  },
+  "apps/cli/test/compositions.test.ts": {
+    "plugins": ["artifacts", "inbox", "reviews", "tools"],
+    "why": "moves contributions of reviews and inbox, looks for one of artifacts, and wires a hook to shell.run"
+  },
+  "apps/cli/test/long-lived-reload.test.ts": {
+    "plugins": ["inbox"],
+    "why": "switches inbox off in a running boot"
+  },
+  "apps/cli/test/notices.test.ts": {
+    "plugins": ["triggers"],
+    "why": "reads the notice triggers raises for an untrusted project"
+  },
+  "apps/cli/test/operations-list.test.ts": {
+    "plugins": ["threads"],
+    "why": "finds the operations of threads in the registry, without calling them"
+  },
+  "apps/cli/test/packs.test.ts": {
+    "plugins": ["external-hooks", "prompt-stash", "skills", "triggers"],
+    "why": "installs a pack whose parts these plugins take"
+  },
+  "apps/cli/test/setup-subscription-report.test.ts": {
+    "plugins": ["agent-runtimes", "ai-accounts"],
+    "why": "reads the setup step ai-accounts adds about agent-runtimes"
+  },
+  "apps/cli/test/setup.test.ts": {
+    "plugins": ["ai-accounts", "sessions"],
+    "why": "lists the setup steps these plugins add"
+  },
+  "apps/cli/test/status-plugins-off.test.ts": {
+    "plugins": ["inbox", "models"],
+    "why": "compares the status items of these plugins with both switched off"
+  },
+  "apps/cli/test/tools-command.test.ts": {
+    "plugins": ["threads"],
+    "why": "finds the operations of threads in the registry, without calling them"
+  },
+  "apps/cli/test/tools-ops.test.ts": {
+    "plugins": ["threads"],
+    "why": "finds the operations of threads in the registry, without calling them"
+  },
+  "apps/tui/test/operations.test.ts": {
+    "plugins": ["health", "inbox", "integration-queue", "plans", "thread-notify", "workstream-github"],
+    "why": "asks the registry for every operation the terminal UI calls, without calling them"
+  },
+  "apps/tui/test/screen-pr.test.ts": {
+    "plugins": ["branch-map", "host-open"],
+    "why": "draws the thread's context panel, whose lines these plugins add"
+  },
+  "apps/tui/test/screen-problems.test.ts": {
+    "plugins": ["host-open"],
+    "why": "draws the thread's context panel, whose Where line this plugin adds"
+  },
+  "apps/tui/test/slash-contributed.test.ts": {
+    "plugins": ["checkpoints", "handoff", "inbox", "usage"],
+    "why": "lists the commands these plugins put in the composer"
+  },
+  "packages/runtime/test/config.test.ts": {
+    "plugins": ["inbox", "plans", "reviews"],
+    "why": "lists what still loads after integration-queue is switched off"
+  },
+  "packages/runtime/test/invites-builtin.test.ts": {
+    "plugins": ["invites"],
+    "why": "reads what the invites entry declares"
+  },
+  "packages/runtime/test/live-config.test.ts": {
+    "plugins": ["integration-queue"],
+    "why": "changes the setting of integration-queue in a running boot"
+  },
+  "packages/runtime/test/owner-operator-exposure.test.ts": {
+    "plugins": ["ui-host"],
+    "why": "reads how the operations of ui-host are exposed, without calling them"
+  },
+  "packages/runtime/test/serve-handoff-host.test.ts": {
+    "plugins": ["ui-host", "web-app"],
+    "why": "requests the page these plugins serve over HTTP"
+  },
+  "packages/runtime/test/web-serve.test.ts": {
+    "plugins": ["decisions", "triggers", "ui-host", "web-app"],
+    "why": "requests the pages ui-host and web-app serve over HTTP, and lists the activity kinds decisions adds"
+  },
+  "packages/runtime/test/web-sign-in.test.ts": {
+    "plugins": ["web-auth"],
+    "why": "requests the sign-in page web-auth serves over HTTP"
+  },
+  "plugins/config/test/config.test.ts": {
+    "plugins": ["inbox"],
+    "why": "reads the settings inbox declares"
+  },
+  "plugins/plugin-manager/test/pack-repository.test.ts": {
+    "plugins": ["skills"],
+    "why": "installs a pack whose skills the skills plugin finds"
+  },
+  "plugins/plugin-manager/test/user-presets.test.ts": {
+    "plugins": ["web-tools"],
+    "why": "switches web-tools through a preset"
+  }
+}
