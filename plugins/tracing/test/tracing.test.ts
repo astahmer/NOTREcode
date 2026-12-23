@@ -75,6 +75,7 @@ describe('tracingPlugin', () => {
         'operation.id': 'chat.invoke',
         'participant.id': 'agent:builder',
         'participant.kind': 'agent',
+        channel: 'background',
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
         'scope.project': 'notrecode',

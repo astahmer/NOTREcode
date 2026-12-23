@@ -51,6 +51,11 @@ const OperationStats = Schema.Struct({
   failureRate: Schema.Number,
   /** Calls per caller kind (`agent`, `human`, `service`, …): who drives the operation. */
   callers: Schema.Record(Schema.String, Count),
+  /**
+   * Calls per channel they came in through (`web`, `cli`, `mcp`…, `background` for work a server does on its own), busiest
+   * first. Kept 30 days and counted since the store records it, so an older window's channels add up to fewer than `calls`.
+   */
+  channels: Schema.Record(Schema.String, Count),
   /** Who calls it, by name, the first by the ranking asked for: 3, or 20 when `operation` names one. Empty before `callersSince`. */
   topCallers: Schema.Array(OperationCaller),
   /** Failures per error the calls ended with, most frequent first. */
@@ -119,7 +124,7 @@ export const analyticsOperations = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'What this installation does most, over a period (`last: "24h"`): one row per operation with calls, failures, failure rate and the errors behind it, who calls it by name and from which work (`topCallers`), total, p50, p95 and slowest duration, answer size (stored spans only, about the last hour) and the plugin that serves it; plus the slowest single calls. Rank with `sort`: calls, failures, time or slowest; `operation` opens one operation. Use it instead of querying the database when something is called too often, fails or is slow. Never reads a payload. Needs the tracing plugin with its store.',
+    'What this installation does most, over a period (`last: "24h"`): one row per operation with calls, failures, failure rate and the errors behind it, who calls it by name and from which work (`topCallers`), through which channel (`channels`: web, cli, mcp, background…), total, p50, p95 and slowest duration, answer size (stored spans only, about the last hour) and the plugin that serves it; plus the slowest single calls. Rank with `sort`: calls, failures, time or slowest; `operation` opens one operation. Use it instead of querying the database when something is called too often, fails or is slow. Never reads a payload. Needs the tracing plugin with its store.',
   input: AnalyticsQuery,
   output: AnalyticsAnswer,
   error: TraceStoreError,
@@ -207,6 +212,8 @@ const SlowRow = Schema.Struct({
   thread: Schema.NullOr(Schema.String),
 })
 
+const ChannelRow = Schema.Struct({ operationId: Schema.String, channel: Schema.String, calls: Schema.Number })
+
 const ErrorRow = Schema.Struct({ operationId: Schema.String, errorTag: Schema.String, failures: Schema.Number })
 
 /** What a caller weighs in the ranking asked for, so the first caller is the one behind the operation's place. */
@@ -247,7 +254,7 @@ const countedSinceOf = (sql: SqlClient.SqlClient) =>
 
 /**
  * `analytics.operations`: the trace store read as statistics. Calls, failures and callers come from the hourly totals,
- * which outlive the spans; named callers, total time and the slowest calls from the hourly rows per caller; p50 and p95 from
+ * which outlive the spans; channels from the hourly rows per channel; named callers, total time and the slowest calls from the hourly rows per caller; p50 and p95 from
  * the hourly duration buckets, or from the spans when they still hold every call; sizes only from the spans still stored. The live generation names the plugin behind each one and the operations
  * nothing called. `sql` is the store's own client, captured by the plugin's setup.
  */
@@ -356,6 +363,15 @@ export const operationAnalytics =
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY operation_id, bucket`,
     })
+    // Busiest first, so a row's record lists its channels in that order.
+    const channelsOf = SqlSchema.findAll({
+      Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
+      Result: ChannelRow,
+      execute: query => sql`SELECT operation_id AS "operationId", channel, SUM(calls) AS calls FROM trace_channels
+        WHERE operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+          AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+        GROUP BY operation_id, channel ORDER BY calls DESC, channel ASC`,
+    })
     const seen = SqlSchema.findAll({
       Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number) }),
       Result: SeenRow,
@@ -408,15 +424,19 @@ export const operationAnalytics =
 
       const rows = yield* servedBy(totalled, input.limit ?? 20)
       const operations = rows.map(entry => entry.row.operationId)
-      const [bucketRows, callerRows, errorRows] =
+      const [bucketRows, callerRows, errorRows, channelRows] =
         operations.length === 0
-          ? [[], [], []]
-          : yield* Effect.all([durations({ ...window, operations }), callersOf({ ...window, operations }), errorsOf({ ...window, operations })]).pipe(
-              Effect.mapError(storeError),
-            )
+          ? [[], [], [], []]
+          : yield* Effect.all([
+              durations({ ...window, operations }),
+              callersOf({ ...window, operations }),
+              errorsOf({ ...window, operations }),
+              channelsOf({ ...window, operations }),
+            ]).pipe(Effect.mapError(storeError))
       const bucketsOf = Map.groupBy(bucketRows, row => row.operationId)
       const callersByOperation = Map.groupBy(callerRows, row => row.operationId)
       const errorsByOperation = Map.groupBy(errorRows, row => row.operationId)
+      const channelsByOperation = Map.groupBy(channelRows, row => row.operationId)
       const ranksOf = (row: typeof TotalsRow.Type) => {
         const summarized = bucketRanks((bucketsOf.get(row.operationId) ?? []).map((bucket): readonly [number, number] => [bucket.bucket, bucket.calls]))
         return summarized.timed > row.timed ? summarized : row
@@ -445,6 +465,7 @@ export const operationAnalytics =
             failures: row.failures,
             failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
             callers: row.callers,
+            channels: Object.fromEntries((channelsByOperation.get(row.operationId) ?? []).map(entry => [entry.channel, entry.calls])),
             topCallers: topCallersOf(row.operationId),
             errors: Object.fromEntries((errorsByOperation.get(row.operationId) ?? []).map(error => [error.errorTag, error.failures])),
             totalMs: toMs(row.totalUs),
