@@ -285,6 +285,7 @@
     "threads.replay",
     "threads.request",
     "threads.requests",
+    "threads.ruleShared",
     "threads.setProject",
     "threads.share",
     "threads.side.ask",
