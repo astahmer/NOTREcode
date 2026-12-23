@@ -19,6 +19,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:",

@@ -530,6 +530,9 @@ export const runsWatch = defineOperation({
   }),
   output: RunEvent,
   error: RunError,
+  // A page whose connection dropped continues after the last event it got: from its input alone, a `fromNow` watch would
+  // skip the end of a run that finished meanwhile, and its thread would read working until a reload.
+  resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
 })
 
 /** How a durable wait ended, journaled under its key so a replay returns it instead of waiting again. */
