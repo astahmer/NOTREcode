@@ -42,6 +42,7 @@ import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { turnRowId } from '@notrecode/web-plugin/turn-list'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -2746,7 +2747,7 @@ export const Timeline = TimelineDef.make({
           return [
             h.div
               .key(item.key)
-              .attr('id', id(`msg-${item.messageId}`))
+              .attr('id', item.seq === undefined ? undefined : id(turnRowId(item.seq)))
               .class(classes(mail === null ? styles.turnUser : styles.turnMail, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)

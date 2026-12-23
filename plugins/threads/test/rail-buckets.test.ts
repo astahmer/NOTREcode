@@ -12,7 +12,6 @@ const minute = 60_000
 /** `count` turns `gap` apart, oldest at `start`. */
 const turnsOf = (count: number, gap: number, start = Date.UTC(2026, 11, 21, 18)): ReadonlyArray<TurnSummary> =>
   Array.from({ length: count }, (_, index) => ({
-    id: `m${String(index)}`,
     seq: index * 2 + 1,
     at: start + index * gap,
     label: `Question ${String(index + 1)}`,
