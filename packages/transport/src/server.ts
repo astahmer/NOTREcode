@@ -463,6 +463,12 @@ const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
     ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (notre upgrade, or @notrecode/sdk to the server's version).`
     : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (notre upgrade on that installation), or connect with an older client.`
 
+const sameContracts = (held: ContractFingerprints | undefined, current: ContractFingerprints | undefined): boolean => {
+  if (held === undefined || current === undefined) return held === current
+  const ids = Object.keys(current)
+  return ids.length === Object.keys(held).length && ids.every(id => held[id] === current[id])
+}
+
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */
 const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dispatch): Effect.fn.Return<ContractFingerprints> {
   const exposure = dispatch.exposure
@@ -677,9 +683,17 @@ const serveConnection = (options: {
         ),
     })
     if (tracking !== undefined) yield* Effect.addFinalizer(() => Effect.sync(() => tracking.close()))
+    // A new generation seldom changes a contract, and the client keeps the fingerprints it holds when a frame names none.
+    let told = welcomeContracts
     yield* options.kernel.generations.pipe(
       Stream.filter(generation => generation.id > welcome.id),
-      Stream.runForEach(generation => Effect.flatMap(contracts, current => send({ _tag: 'Generation', generation, contracts: current }))),
+      Stream.runForEach(generation =>
+        Effect.flatMap(contracts, current => {
+          const unchanged = sameContracts(told, current)
+          told = current
+          return send({ _tag: 'Generation', generation, contracts: unchanged ? undefined : current })
+        }),
+      ),
       Effect.forkScoped,
     )
 
