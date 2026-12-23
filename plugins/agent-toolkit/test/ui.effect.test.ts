@@ -5,7 +5,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
 import { ToolkitFilter } from '../src/filter.ts'
-import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps, ToolkitThreads, toolkitUrl } from '../src/ui/toolkit.ts'
+import ToolkitIsland, { Describe, LoadThreads, RelistThreads, Toolkit, ToolkitMessage, ToolkitNoDeps, ToolkitThreads, toolkitUrl } from '../src/ui/toolkit.ts'
 import { toolkitPanel } from '../src/ui-metadata.ts'
 
 /**
@@ -180,12 +180,32 @@ describe('Agent toolkit panel', () => {
         .expect(Locator.attr('data-toolkit-error'))
         .toHaveText(/notre plugins enable agent-loop/u)
         .click(Locator.attr('data-toolkit-retry'))
-        .expectExact(Describe.make({ threadId: 't1' }))
+        .expectExact(Describe.make({ threadId: 't1' }), RelistThreads.make({ threadId: 't1' }))
+        .resolve(RelistThreads, ToolkitMessage.RelistedThreads({ threads }))
         .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
         .expect(Locator.attr('data-toolkit-error'))
         .toBeAbsent()
         .expect(Locator.attr('data-toolkit-tool'))
         .toHaveCount(4)
+    }),
+  )
+
+  // Planted fault: answer a relist with `LoadedThreads`. The picker then jumps back to the thread the panel opened on.
+  it.effect('Refresh reads the thread list again and stays on the picked thread', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ToolkitNoDeps, {})
+      s.resolve(toolkitUrl.reading, toolkitUrl.defaults)
+        .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+      s.send(ToolkitMessage.PickedThread({ threadId: 't2' })).resolve(Describe, ToolkitMessage.Loaded({ threadId: 't2', report }))
+      s.send(ToolkitMessage.ClickedRefresh())
+        .resolve(RelistThreads, ToolkitMessage.RelistedThreads({ threads: [{ id: 't3', title: 'Started since' }, ...threads] }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't2', report }))
+      assert.strictEqual(s.model.threadId, 't2')
+      assert.deepStrictEqual(
+        s.model.threads.map(thread => thread.title),
+        ['Started since', 'Lead roadmap', 'Web UX'],
+      )
     }),
   )
 

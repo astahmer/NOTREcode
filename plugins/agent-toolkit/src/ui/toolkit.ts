@@ -43,6 +43,8 @@ export const ToolkitMessage = UiSchema.TaggedEnum({
   /** This panel's URL state, as it opened or as Back and Forward left it. */
   ReadUrl: { tab: Tab, q: Schema.String, offer: Offer },
   LoadedThreads: { threads: Schema.Array(Thread), pick: Schema.String },
+  /** The list a Refresh read again: the picker keeps the thread it is on. */
+  RelistedThreads: { threads: Schema.Array(Thread) },
   Loaded: { threadId: Schema.String, report: ToolkitReport },
   Failed: { message: Schema.String },
   PickedThread: { threadId: Schema.String },
@@ -71,7 +73,21 @@ const threadLimit = 50
 const pickOf = (options: { readonly threads: ReadonlyArray<{ readonly id: string }>; readonly asked: string }): string =>
   options.threads.some(thread => thread.id === options.asked) ? options.asked : ''
 
-/** The threads the picker offers, newest first, and the one to open on: the panel's own, else Defaults. */
+/** The threads the picker offers, newest first, with `kept` always among them (`''`: none to keep). */
+const offered = Effect.fn('offered threads read')(function* (client: KernelClient['Service'], kept: string) {
+  const page = yield* client.invoke(threadsList, { limit: threadLimit })
+  const listed = page.threads.map(thread => ({ id: thread.id, title: thread.title }))
+  if (kept === '' || listed.some(thread => thread.id === kept)) return listed
+  // A thread older than the first page is still the one the panel is on: read it and offer it first.
+  const older = yield* client.invoke(threadsGet, { thread: kept }).pipe(
+    Effect.map(thread => [{ id: thread.id, title: thread.title }]),
+    Effect.orElseSucceed(() => []),
+  )
+
+  return [...older, ...listed]
+})
+
+/** The threads the picker offers and the one to open on: the panel's own, else Defaults. */
 export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/LoadThreads', { args: {}, success: ToolkitMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -79,22 +95,29 @@ export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/L
       const asked = (yield* IslandParams).threadId ?? ''
 
       return () =>
-        Effect.gen(function* () {
-          const page = yield* client.invoke(threadsList, { limit: threadLimit })
-          const listed = page.threads.map(thread => ({ id: thread.id, title: thread.title }))
-          // A thread older than the first page is still the one the panel was opened on: read it and offer it first.
-          const extra =
-            asked === '' || listed.some(thread => thread.id === asked)
-              ? []
-              : yield* client.invoke(threadsGet, { thread: asked }).pipe(
-                  Effect.map(thread => [{ id: thread.id, title: thread.title }]),
-                  Effect.orElseSucceed(() => []),
-                )
+        offered(client, asked).pipe(
+          Effect.map(threads => ToolkitMessage.LoadedThreads({ threads, pick: pickOf({ threads, asked }) })),
+          Effect.catch(error => Effect.succeed(ToolkitMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
 
-          const threads = [...extra, ...listed]
-          const pick = pickOf({ threads, asked })
-          return ToolkitMessage.LoadedThreads({ threads, pick })
-        }).pipe(Effect.catch(error => Effect.succeed(ToolkitMessage.Failed({ message: describeError(error) }))))
+/** The picker's threads read again by a Refresh, the one it is on kept: this panel stays open while threads come and go. */
+export class RelistThreads extends Command.Service<RelistThreads>()('agent-toolkit/RelistThreads', {
+  args: { threadId: Schema.String },
+  success: ToolkitMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }: { readonly threadId: string }) =>
+        offered(client, threadId).pipe(
+          Effect.map(threads => ToolkitMessage.RelistedThreads({ threads })),
+          Effect.catch(error => Effect.succeed(ToolkitMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }
@@ -844,6 +867,7 @@ export const ToolkitNoDeps = ToolkitDef.make({
   update: {
     LoadedThreads: ($, { threads, pick }) =>
       $.evolve({ threads: [...threads], threadsLoaded: true, threadId: pick, busy: true }).run(Describe.make({ threadId: pick })),
+    RelistedThreads: ($, { threads }) => $.evolve({ threads: [...threads], threadsLoaded: true }),
     // An answer for a thread the picker has left is dropped: the newer pick's read is on its way.
     Loaded: ($, { threadId, report }) => (threadId === $.model.threadId ? $.evolve({ report, busy: false, error: '' }) : $),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, threadsLoaded: true }),
@@ -853,7 +877,8 @@ export const ToolkitNoDeps = ToolkitDef.make({
     PickedOffer: ($, { offer }) => $.evolve({ offer }).run(toolkitUrl.save({ offer }, 'push')),
     PickedTab: ($, { tab }) => $.evolve({ tab }).run(toolkitUrl.save({ tab }, 'push')),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(toolkitUrl.save({ q: value })),
-    ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
+    ClickedRefresh: $ =>
+      $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId }), RelistThreads.make({ threadId: $.model.threadId })),
     OpenedPlugin: ($, { plugin }) => $.emit(IslandEvents.OpenPanel({ kind: 'discover', params: { plugin } })),
     OpenedSettings: ($, { section }) => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section } })),
     OpenedSkill: ($, { file }) => $.emit(IslandEvents.OpenPanel({ kind: 'files', params: { path: file } })),
@@ -927,7 +952,7 @@ export const ToolkitNoDeps = ToolkitDef.make({
 })
 
 /** The Agent toolkit on Effect UI: its two reads go through the page's own connection. */
-export const Toolkit = ToolkitNoDeps.pipe(Component.provide([LoadThreads.layer, Describe.layer], { local: true }))
+export const Toolkit = ToolkitNoDeps.pipe(Component.provide([LoadThreads.layer, RelistThreads.layer, Describe.layer], { local: true }))
 
 export default {
   component: Toolkit,
