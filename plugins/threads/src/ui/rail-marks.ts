@@ -1,4 +1,5 @@
 import { TurnScope } from './turn-scope.ts'
+import { turnRowId } from '@notrecode/web-plugin/turn-list'
 import { Schema } from 'effect'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import type { TurnSummary } from '../contracts.ts'
@@ -10,10 +11,9 @@ import { RailTurns } from './rail-buckets.ts'
  */
 
 export const RailMark = Schema.Struct({
-  /** The oldest turn of the mark, as a row id (`msg-<id>`, scoped to its panel): what a press lands on. */
+  /** The oldest turn of the mark, as a row id (`turnRowId`, scoped to its panel): what a press lands on. */
   elementId: Schema.String,
-  /** The same turn as `messages.list` names it: what the panel reads around when the page does not hold it. */
-  messageId: Schema.String,
+  /** The same turn's place in the thread: what the panel reads around when the page does not hold it. */
   seq: Schema.Number,
   /** The mark's own identity and the day it starts on (`2026-12-22`). */
   key: Schema.String,
@@ -62,8 +62,7 @@ export const railMarksOf = (input: {
   const last = kept.at(-1)
   const turns = input.failedLatest && last !== undefined ? [...kept.slice(0, -1), { ...last, failed: true }] : kept
   return RailTurns.groupsOf(turns).map(group => ({
-    elementId: scopedId(`msg-${group.first.id}`),
-    messageId: group.first.id,
+    elementId: scopedId(turnRowId(group.first.seq)),
     seq: group.first.seq,
     key: group.key,
     day: group.day,

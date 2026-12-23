@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import type { Html } from '@effect/ui/html'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
-import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
+import { type TurnRef, turnList, turnRowId } from '@notrecode/web-plugin/turn-list'
 import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
 import type { TurnSummary } from '@notrecode/threads/contracts'
 import { RailTurns } from './rail-buckets.ts'
@@ -196,7 +196,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotRunControlMessage: { message: RunControlMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
   /** A rail mark was pressed: that turn's message, scrolled to — read around first when the page has not loaded it. */
-  PressedTurn: { messageId: Schema.String, seq: Schema.Number },
+  PressedTurn: { seq: Schema.Number },
   PickedTurnScope: { panel: Schema.String, scope: TurnScope },
   ReadTurnScope: { scope: TurnScope },
   SavedTurnScope: {},
@@ -261,10 +261,6 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   ClosedStatus: {},
 })
 
-/**
- * Scrolls one of the timeline's messages into view: the rail's binding. The message's element id is the timeline's own
- * (`msg-<id>`, scoped per tab), so the command needs nothing but that id.
- */
 /**
  * Runs one queued message's change (`QueueChange`) through `agent.queue.*` (`queue-change-run.ts`): the queue
  * contract and the code that calls it load with the first change, as they do with the first queue.
@@ -628,7 +624,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     },
     // A rail mark: the thread view lands on that turn, reading the messages around it when the page has not loaded it.
     PressedTurn: (message): ThreadPanelStep =>
-      threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn({ messageId: message.messageId, seq: message.seq }))),
+      threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn({ seq: message.seq }))),
     PickedTurnScope: (message): ThreadPanelStep => ({
       model: { ...model, turnScope: message.scope },
       commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
@@ -2424,7 +2420,7 @@ const bottomStatus = (model: ThreadPanelModel): string => {
  * so the composer's statistics popover and a jump list name a turn exactly as the rail does.
  */
 const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =>
-  turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: RailTurns.kindOf(turn) }))
+  turns.map(turn => ({ elementId: scopedId(turnRowId(turn.seq)), title: turn.label, preview: turn.preview, kind: RailTurns.kindOf(turn) }))
 
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
@@ -2450,7 +2446,7 @@ const railView = <M, RS>(
           onEmit: event =>
             inputs.wrap(
               event._tag === 'Pressed'
-                ? ThreadPanelMessage.PressedTurn({ messageId: event.messageId, seq: event.seq })
+                ? ThreadPanelMessage.PressedTurn({ seq: event.seq })
                 : ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }),
             ),
         }),

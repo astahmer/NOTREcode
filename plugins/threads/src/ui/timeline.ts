@@ -118,6 +118,8 @@ export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('User', {
     key: Schema.String,
     messageId: Schema.String,
+    /** Its place in the thread, which names its turn (`threads.turns`); absent until the server gave it one. */
+    seq: Schema.optionalKey(Schema.Number),
     author: Schema.UndefinedOr(Schema.String),
     /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
     authorName: Schema.UndefinedOr(AuthorName),
@@ -594,6 +596,7 @@ const postedRows = (input: PostedInput) => {
           _tag: 'User',
           key,
           messageId: message.id,
+          seq: message.seq,
           author,
           authorName,
           text,

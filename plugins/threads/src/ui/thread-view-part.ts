@@ -748,7 +748,6 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedTurnPage: {
     threadId: Schema.String,
     opened: Schema.Number,
-    messageId: Schema.String,
     /** The seq of the pressed turn: the page before the window is read from it. */
     cursor: Schema.Number,
     messages: Schema.Array(ThreadMessageSchema),
@@ -757,7 +756,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The newest page, read again: `Back to the newest message` while the window sits on an older page. */
   ReceivedTail: { threadId: Schema.String, opened: Schema.Number, messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
   /** A turn pressed on the rail: its row scrolled to and washed, or the page around it read first. */
-  OpenedTurn: { messageId: Schema.String, seq: Schema.Number },
+  OpenedTurn: { seq: Schema.Number },
   /** `Back to the newest message` while an older page is loaded: the newest page is read again. */
   ReturnedToNewest: {},
   /**
@@ -1134,16 +1133,16 @@ class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
  * whole history in between). `opened` is the open that asked: an answer for a tab that moved on draws nothing.
  */
 class LoadTurnPage extends Command.Service<LoadTurnPage>()('LoadTurnPage', {
-  args: { threadId: Schema.String, opened: Schema.Number, messageId: Schema.String, seq: Schema.Number },
+  args: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, opened, messageId, seq }) =>
+      return ({ threadId, opened, seq }) =>
         client.invoke(messagesList, { thread: threadId, order: 'asc', cursor: seq - 1, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
-          Effect.map(page => ThreadViewMessage.ReceivedTurnPage({ threadId, opened, messageId, cursor: seq, messages: [...page.messages], next: page.next })),
+          Effect.map(page => ThreadViewMessage.ReceivedTurnPage({ threadId, opened, cursor: seq, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
     }),
@@ -3595,13 +3594,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
      */
     OpenedTurn: (message): ThreadViewStep => {
       if (model.threadId === '' || model.replay) return only(model)
-      if (model.messages.some(item => item.id === message.messageId))
-        return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } }))
-      return { model, commands: [LoadTurnPage.make({ threadId: model.threadId, opened: model.opened, messageId: message.messageId, seq: message.seq })] }
+      const loaded = model.messages.find(item => item.seq === message.seq)
+      if (loaded !== undefined) return seekMessage(only({ ...model, seek: { messageId: loaded.id, root: scopedId('thread-scroll'), wash: true } }))
+      return { model, commands: [LoadTurnPage.make({ threadId: model.threadId, opened: model.opened, seq: message.seq })] }
     },
     ReceivedTurnPage: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
-      if (message.messages.length === 0) return only(model)
+      // The page is read from the pressed turn's own seq, so its first message is that turn.
+      const [pressed] = message.messages
+      if (pressed === undefined) return only(model)
       // The page ends at the pressed turn: the messages after it are not loaded any more, so the watch stops appending
       // (`later`) and no row is drawn with a hole before it. `Back to the newest message` reads the newest page again.
       const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
@@ -3613,7 +3614,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         message.messages,
       )
       return seekMessage({
-        model: { ...page.model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } },
+        model: { ...page.model, seek: { messageId: pressed.id, root: scopedId('thread-scroll'), wash: true } },
         commands: page.commands,
       })
     },
