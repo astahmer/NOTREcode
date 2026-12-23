@@ -12,6 +12,7 @@ import { Effect, Exit, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { workstreamBoard, workstreamLink, workstreamThread, workstreamUnlink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
+import { WorkstreamRepo } from '../src/repo.ts'
 
 /**
  * A thread works on several workstreams, phases, plans and items at once (owner follow-up 2026-12-07): the links are
@@ -108,6 +109,34 @@ describe('workstream thread links', () => {
         const noThread = yield* Effect.exit(kernel.invoke(workstreamThread, {}))
         assert.match(JSON.stringify(noThread), /--thread/u)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('names a project by its repository, from a clone, a jj workspace and an added one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const config = ['[remote "fork"]', '\turl = https://github.com/other/fork.git', '[remote "origin"]', '\turl = git@github.com:acme/NOTREcode.git'].join(
+        '\n',
+      )
+      const clone = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(clone, '.git'))
+      yield* fs.writeFileString(path.join(clone, '.git', 'config'), config)
+      const jj = yield* fs.makeTempDirectoryScoped()
+      const store = path.join(jj, '.jj', 'repo', 'store')
+      yield* fs.makeDirectory(path.join(store, 'git'), { recursive: true })
+      yield* fs.writeFileString(path.join(store, 'git_target'), 'git')
+      yield* fs.writeFileString(path.join(store, 'git', 'config'), config)
+      const added = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(added, '.jj'))
+      yield* fs.writeFileString(path.join(added, '.jj', 'repo'), path.join(jj, '.jj', 'repo'))
+      const none = yield* fs.makeTempDirectoryScoped()
+      assert.deepStrictEqual(yield* Effect.forEach([clone, jj, added, none], WorkstreamRepo.repositoryOf), [
+        'acme/NOTREcode',
+        'acme/NOTREcode',
+        'acme/NOTREcode',
+        null,
+      ])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

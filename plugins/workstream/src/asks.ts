@@ -21,6 +21,8 @@ export interface CaptureAnnotation extends CaptureMessage {
 export interface CaptureResult {
   readonly proposed: ReadonlyArray<CaptureProposal>
   readonly skipped: number
+  /** The asks the work files already hold from these same messages: skipped as lines, still this thread's asks. */
+  readonly held: ReadonlyArray<WorkId>
 }
 
 interface CaptureProposal {
@@ -138,15 +140,18 @@ export const proposeCaptures = (input: {
   const cursor = input.cursor ?? 0
   const taken = new Set<string>(input.existing.map(ask => ask.id))
   const canonicals = input.existing.filter(ask => ask.state !== 'declined').map(ask => ({ id: ask.id, text: ask.text }))
-  const captured = new Set(input.existing.flatMap(ask => (ask.seen === null ? [] : [`${ask.seen}\u0000${normalize(ask.text)}`])))
+  const captured = new Map(input.existing.flatMap(ask => (ask.seen === null ? [] : [[`${ask.seen}\u0000${normalize(ask.text)}`, ask.id] as const])))
   const proposals: Array<CaptureProposal> = []
+  const held = new Set<WorkId>()
   let skipped = 0
   const capture = (seq: number, text: string, reason: string | null) => {
     for (const chunk of chunksOf(text)) {
       if (chunk.length < shortestAsk) continue
       const seen = `#${String(seq)}`
-      if (captured.has(`${seen}\u0000${normalize(chunk)}`)) {
+      const known = captured.get(`${seen}\u0000${normalize(chunk)}`)
+      if (known !== undefined) {
         skipped += 1
+        held.add(known)
         continue
       }
       proposals.push(proposalFor({ text: chunk, seen, reason, taken, canonicals }))
@@ -156,5 +161,5 @@ export const proposeCaptures = (input: {
     if (annotation.seq > cursor) capture(annotation.seq, annotation.text, annotation.reason ?? null)
   for (const message of [...input.messages].sort((left, right) => left.seq - right.seq))
     if (message.seq > cursor) capture(message.seq, message.text, message.reason ?? null)
-  return { proposed: proposals, skipped }
+  return { proposed: proposals, skipped, held: [...held] }
 }

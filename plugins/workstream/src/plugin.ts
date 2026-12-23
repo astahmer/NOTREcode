@@ -388,6 +388,7 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
 
 /** The answers of other plugins the board reads, decoded once; a plugin that is off reads as empty. */
 const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })) })
+const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
 const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
 const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
 /** One line of the fleet's `land-queue.txt` with its place: what `landing.queue` answers when the fleet view is set. */
@@ -396,6 +397,7 @@ const FleetQueue = Schema.Array(Schema.Struct({ bookmark: Schema.String, positio
 const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 
 const decodeThreadPage = Schema.decodeUnknownOption(ThreadPage)
+const decodeThreadTitles = Schema.decodeUnknownOption(ThreadTitles)
 const decodeProjectList = Schema.decodeUnknownOption(ProjectList)
 const decodeQueueList = Schema.decodeUnknownOption(QueueList)
 const decodeFleetQueue = Schema.decodeUnknownOption(FleetQueue)
@@ -1185,10 +1187,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
           const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
           const links = yield* store.all()
-          const linkedNodes = new Set(links.filter(link => link.threadId === input.threadId).map(link => link.nodeId))
           // A thread that works on nothing reads no repository: its card stays away for free.
-          if (input.threadId !== undefined && linkedNodes.size === 0)
-            return { projects: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
+          if (input.threadId !== undefined && !links.some(link => link.threadId === input.threadId))
+            return { projects: [], threads: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
           const named = yield* Effect.gen(function* () {
             if (input.threadId !== undefined) {
               const linkedIn = [...new Set(links.filter(link => link.threadId === input.threadId && link.root !== '').map(link => link.root))]
@@ -1214,13 +1215,23 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               },
             ),
           )
+          // A linked thread older than the page above keeps its real title too.
+          const untitled = [...new Set(links.map(link => link.threadId))].filter(id => !known.has(id))
+          const older = yield* Effect.forEach(Array.chunksOf(untitled, 100), threads =>
+            Effect.map(readOptional('threads.titles', { threads }), found => Option.flatMap(found, decodeThreadTitles)),
+          )
+          const titles = new Map([
+            ...[...known.values()].map(thread => [thread.id, thread.title] as const),
+            ...older.flatMap(found => (Option.isNone(found) ? [] : found.value.threads.map(thread => [thread.id, thread.title] as const))),
+          ])
+          const titleOf = (id: string) => titles.get(id) ?? 'Untitled thread'
           /** A project's thread links: the ones resolved in it, and older ones that name no repository. */
           const threadsIn = (project: string) => {
             const threads = new Map<string, Array<{ id: string; title: string; at?: number }>>()
             for (const link of links) {
               if (link.root !== '' && canonicalLinkRoots.get(link.root) !== project) continue
               const list = threads.get(link.nodeId) ?? []
-              list.push({ id: link.threadId, title: known.get(link.threadId)?.title ?? 'Untitled thread', at: link.linkedAt })
+              list.push({ id: link.threadId, title: titleOf(link.threadId), at: link.linkedAt })
               threads.set(link.nodeId, list)
             }
             return threads
@@ -1233,7 +1244,6 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             perTarget.set(entry.target, position)
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
-          const path = yield* Path.Path
           const sources = yield* Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog }), { concurrency: 4 })
           /** Every project's rows from what was read once, with the queue places known so far. */
           const projected = () =>
@@ -1280,16 +1290,24 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             // Rewritten only when a row gained a place: the projection is pure, so this is the same board plus the queue.
             if (added) boards = projected()
           }
-          const rows = boards
-            .flatMap(board => board.rows)
-            .filter(
-              row =>
-                input.threadId === undefined ||
-                linkedNodes.has(row.id) ||
-                (row.plan !== null && linkedNodes.has(row.plan.id)) ||
-                (row.workstream !== null && linkedNodes.has(row.workstream.id)),
-            )
-          const filtered = WorkstreamFilters.apply(rows, input)
+          const names = WorkstreamFilters.nameProjects(
+            yield* Effect.forEach(unique, each => Effect.map(WorkstreamRepo.repositoryOf(each.root), repository => ({ root: each.root, repository })), {
+              concurrency: 4,
+            }),
+          )
+          const linkedThreads = new Map<string, Set<string>>()
+          for (const [index, each] of unique.entries())
+            for (const [node, threads] of threadsIn(each.root))
+              for (const thread of threads) {
+                if (input.threadId !== undefined && thread.id !== input.threadId) continue
+                const nodes = linkedThreads.get(thread.id) ?? new Set<string>()
+                // A duplicate ask has no row: the thread works on the ask that stands for it.
+                nodes.add(`${each.root}:${boards[index]?.duplicates.get(node) ?? node}`)
+                linkedThreads.set(thread.id, nodes)
+              }
+          const ofThread = input.threadId === undefined ? undefined : (linkedThreads.get(input.threadId) ?? new Set<string>())
+          const rows = boards.flatMap(board => board.rows).filter(row => ofThread === undefined || WorkstreamFilters.worksOn(ofThread, row))
+          const filtered = WorkstreamFilters.apply(rows, WorkstreamFilters.byRoot(input, names))
           /**
            * The reverse link, derived and never stored: the open questions whose own link names an item
            * (`plugins/agent-loop/README.md`). Read as the Questions plugin's own query so
@@ -1304,7 +1322,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             row.kind === 'item' ? { ...row, waitingQuestions: waitingQuestionsOf({ id: row.id, questions: openQuestions }) } : row,
           )
           return {
-            projects: unique.map((each, index) => ({ root: each.root, name: path.basename(each.root), error: boards[index]?.error ?? null })),
+            projects: names.map((each, index) => ({ ...each, error: boards[index]?.error ?? null })),
+            threads: [...linkedThreads].map(([id, nodes]) => ({ id, title: titleOf(id), nodes: [...nodes] })),
             rows: waiting,
             groups: WorkstreamBoard.groups(waiting),
             changelog: !changelog ? [] : boards.flatMap(board => board.changelog).toSorted((left, right) => right.at - left.at),
@@ -1425,7 +1444,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const kernel = yield* Kernel
                 const read = yield* kernel
                   .invoke(workstreamBoard, { kind: 'ask', changelog: false, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) })
-                  .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], counts: WorkstreamBoard.counts([]), since: 0 })))
+                  .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], threads: [], counts: WorkstreamBoard.counts([]), since: 0 })))
                 const status = input.status ?? 'all'
                 const asks = askRowsOf(read.rows).filter(row => status === 'all' || row.status === status)
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]
@@ -1537,7 +1556,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const files = workFiles(yield* askSources(root))
                 const existing = files.flatMap(file => file.asks)
                 const result = proposeCaptures({ messages, annotations, existing, cursor: input.cursor })
-                if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, ...read }
+                if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, linked: [], ...read }
+                const thread = input.thread ?? (yield* CurrentInvocation).scope.thread
+                /** The thread these messages came from works on their asks, the new ones and the ones a file already held. */
+                const linkAsks = (written: ReadonlyArray<{ readonly id: string; readonly title: string; readonly path: string }>) =>
+                  Effect.gen(function* () {
+                    if (thread === undefined) return []
+                    const linkedAt = yield* Clock.currentTimeMillis
+                    const before = new Set((yield* store.list(thread)).map(node => node.id))
+                    const held = files.flatMap(each =>
+                      each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ({ id: ask.id, title: ask.text, path: each.path })),
+                    )
+                    const nodes = [...held, ...written].filter(node => !before.has(node.id)).map(node => ({ ...node, kind: 'ask' as const, linkedAt }))
+                    yield* store.link(thread, root, nodes)
+
+                    return nodes.map(node => node.id)
+                  })
                 const captured = input.path === undefined ? yield* capturedPath(root) : null
                 const target = input.path ?? captured ?? `${roots[0] ?? 'plans'}/work/asks.md`
                 const file = files.find(each => each.path === target)
@@ -1553,7 +1587,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const ids = new Set(files.flatMap(each => each.asks.map(ask => ask.id)))
                 const fresh = result.proposed.filter(proposal => !ids.has(proposal.id))
                 if (fresh.length === 0)
-                  return { applied: true, proposed: [...result.proposed], written: [], skipped: result.skipped + result.proposed.length, ...read }
+                  return {
+                    applied: true,
+                    proposed: [...result.proposed],
+                    written: [],
+                    skipped: result.skipped + result.proposed.length,
+                    linked: yield* linkAsks([]),
+                    ...read,
+                  }
                 const lines = fresh.map(proposal =>
                   WorkstreamMarkdown.renderAsk({
                     id: proposal.id,
@@ -1579,6 +1620,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   proposed: [...result.proposed],
                   written: fresh.map((proposal, index) => ({ id: proposal.id, path: target, line: firstLine + index })),
                   skipped: result.skipped + (result.proposed.length - fresh.length),
+                  linked: yield* linkAsks(fresh.map(proposal => ({ id: proposal.id, title: proposal.text, path: target }))),
                   ...read,
                 }
               }).pipe(askWriting)
@@ -2066,12 +2108,16 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           wrap: next => input =>
             Effect.gen(function* () {
               const output = yield* next(input)
-              if (!output.applied || output.written.length === 0) return output
+              if (!output.applied || (output.written.length === 0 && output.linked.length === 0)) return output
+              const thread = input.thread ?? (yield* CurrentInvocation).scope.thread ?? null
               const texts = new Map(output.proposed.map(proposal => [proposal.id, proposal.text] as const))
               yield* history.record({
                 root: (yield* projectOf(input.root)).root,
                 operation: workstreamAsksCapture.id,
-                changes: output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
+                changes: [
+                  ...output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
+                  ...output.linked.map(id => ({ item: id, field: 'thread', before: null, after: thread })),
+                ],
               })
 
               return output

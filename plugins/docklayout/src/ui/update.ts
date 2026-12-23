@@ -832,11 +832,24 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const was = before[panel.id]
       return was === undefined || !sameParams(was.params, panel.params)
     })
-    if (given.length === 0) return next
+    return given.length === 0 ? next : { ...next, model: remounted(next.model, given) }
+  }
+
+  /** The bodies of `panels` mount again on the params they hold now, as an opener's. */
+  const remounted = (model: LayoutModel, panels: ReadonlyArray<Panel>): LayoutModel => {
     const mounts = Object.fromEntries(
-      given.map(panel => [panel.id, { params: panel.params, now: panel.params, asked: true, turn: (opened.mounts[panel.id]?.turn ?? 0) + 1 }]),
+      panels.map(panel => [panel.id, { params: panel.params, now: panel.params, asked: true, turn: (model.mounts[panel.id]?.turn ?? 0) + 1 }]),
     )
-    return { ...next, model: { ...next.model, mounts: { ...next.model.mounts, ...mounts } } }
+    return { ...model, mounts: { ...model.mounts, ...mounts } }
+  }
+
+  /** The rail's icon means the whole view: a panel an opener narrowed to one thing (`PanelKind.narrowedBy`) drops that. */
+  const widened = (model: LayoutModel, id: string): LayoutModel => {
+    const panel = model.layout.panels[id]
+    const narrowing = panel === undefined ? [] : (registry.kind(panel.kind)?.narrowedBy ?? [])
+    if (panel === undefined || !narrowing.some(param => panel.params[param] !== undefined && panel.params[param] !== '')) return model
+    const whole = { ...panel, params: Record.filter(panel.params, (_, param) => !narrowing.includes(param)) }
+    return remounted({ ...model, layout: { ...model.layout, panels: { ...model.layout.panels, [id]: whole } } }, [whole])
   }
 
   const placeOpened = (opened: LayoutModel, asked: Opened): LayoutStep => {
@@ -1151,10 +1164,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const side = group === undefined ? undefined : Layouts.dockOf(model.layout, group.id)
         if (group === undefined || side === undefined) return step(model)
         const shown = group.active === message.panel && !Layouts.docksOf(model.layout)[side].collapsed
-        return commit(
-          { ...model, menu: null },
-          shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel: message.panel }),
-        )
+        if (shown) return commit({ ...model, menu: null }, Layouts.toggleDock(model.layout, { side, collapsed: true }))
+        const whole = widened(model, message.panel)
+        // From `model`: the commit compares layouts to keep the change.
+        return commit({ ...whole, layout: model.layout, menu: null }, Layouts.activatePanel(whole.layout, { panel: message.panel }))
       },
       CopiedTab: message => copiedTab({ ...model, menu: null }, message.panel),
       EditedRail: message => {

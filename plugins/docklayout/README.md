@@ -46,7 +46,7 @@ The first paint never waits: `init` draws `defaultDocument`, `LoadLayout` reads 
 
 ### Panel kinds and instances (`src/ui/body.ts`)
 
-A **kind** is registered with an id, title, optional icon (a mask class from the shell's icon set), `multiple: false` for singletons and `instanceKey(params)` to make `thread` instances unique per thread. An **instance** is a panel in the layout with its kind and `params`. Opening a singleton or an instance whose key is open focuses the open one.
+A **kind** is registered with an id, title, optional icon (a mask class from the shell's icon set), `multiple: false` for singletons and `instanceKey(params)` to make `thread` instances unique per thread. An **instance** is a panel in the layout with its kind and `params`. Opening a singleton or an instance whose key is open focuses the open one. `narrowedBy` names the params that only narrow a view to what an opener pointed at: the rail's icon and an open naming none of them show the whole view again.
 
 Two ways to draw a kind:
 
