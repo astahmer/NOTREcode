@@ -412,11 +412,6 @@ Lazy loading, all landed: catalogs `ff51475e`, shell remount `46b72800`, hover-c
 | HTTP wire          |                          731 kB |                         619 kB |
 | WebSocket received |                        2 059 kB |                         713 kB |
 
-Bytes on the wire (`net/minimal-bytes`, 2026-12-24): a folded page, live updates joined for 50 ms, brotli page files, the
-contract list only when it changed. An idle tab makes 54 calls in 5 minutes instead of 97, on a scratch home; the page of
-the 60 most recent real threads has a median of 18.5 kB deflated instead of 31.6 kB (calculated). Budgets and recordings:
-[web-traffic](../../verification/bench/web-traffic/README.md). What was left out: [31-deferred](../31-deferred.md#network-traffic-2026-12-23).
-
 Next, small and paying: the next writes onto the overlay (archive, rename, mark read).
 
 ## Left by the comparison with the localfirst.fm field (2026-12-24)
@@ -492,3 +487,11 @@ is removed before the lead has seen the result. The numbers are judgements of th
   NOTREcode, so a late first day there may be a restart. The steps for phones come from the Apple, WebKit and Chrome
   guides and were not tried on a real phone.
 - [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
+
+## Open items from the byte work (2026-12-24)
+
+- [ ] Picking a turn in the thread statistics' jump list goes to it also when its row is not loaded yet: `ScrollToTurn` does nothing for a row that is not on the page, while the turn rail loads it first ^n7bjmp11
+- [ ] Opening the app asks for the same reads once: a cold start still sends `threads.list` 3–4 times, `config.get` 4–6 times and `onboarding.status` twice (measured on the scratch recordings) ^n7bstart
+- [ ] Opening a long folded message at the end of a thread keeps the line you pressed in place: the thread is anchored at its bottom edge, so the text grows upward and the page shows the end of it (seen 2026-12-24 in the folded-thread screenshots) ^n7bfd2dd
+- [ ] Find in thread scrolls to the line it found: the bar centres the message or the tool row, so in a text taller than the page the marked words can stay out of view (`find-marks.ts` paints and never scrolls; the same before the folding) ^n7bfnd44
+- [ ] A jump to the first turn of a thread stays exactly where it lands: 13 px of loading mark and gap above the first row go away about 20 frames later and the turn moves up by them, on desktop and phone, also before the folding (measured on main 93e44996, 2026-12-24); `turn-rail.system.test.ts` fails on it only when the page is slow ^n7bdrft5
