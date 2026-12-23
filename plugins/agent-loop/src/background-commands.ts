@@ -6,7 +6,7 @@ import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { shellEndThreadJobs, shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import { AgentLoopFailure, turnRunKind } from './contracts.ts'
-import { postOnce } from './engine.ts'
+import { postOnce } from './post-once.ts'
 
 /** A background command, or another background task, as a sentence names it. */
 interface Named {

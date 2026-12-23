@@ -1,4 +1,5 @@
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus } from '@notrecode/events-bus'
+import { agentEventsTopic, publishAgentEvent } from './agent-events.ts'
 import { claimApprovalIssuer } from '@notrecode/kernel/approval-claim'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -8,7 +9,7 @@ import { agentTurnAdmits } from '@notrecode/runtime-contracts/turn-admission'
 import { Cause, Effect, Option, Schema, Semaphore } from 'effect'
 import { makeCacheWarmer } from './cache-warm.ts'
 import { agentContext } from './context-contracts.ts'
-import { AgentEvent, contextCompact, operations } from './contracts.ts'
+import { type AgentEvent, contextCompact, operations } from './contracts.ts'
 import { followInterrupts } from './interrupt-notice.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
 import { makePreExpiryCompactor } from './pre-expiry-compaction.ts'
@@ -47,17 +48,6 @@ import { turnSummaryDomain } from './contributions/turn-summary.ts'
 import { agentLoopTurnsDomain, Turns } from './contributions/turns.ts'
 import { threadsDomain } from './contributions/threads.ts'
 import { viewsDomain } from './contributions/views.ts'
-
-/** Partial turn updates on the event bus: every process sharing the bus backend sees them. */
-const agentEventsTopic = EventTopic.make({ name: 'agent.events', schema: AgentEvent })
-
-/**
- * How every runner publishes on `agent.events`. A chunk of streamed text may wait for the ones beside it (the bus's
- * `batchMs`): nobody reads one chunk by itself, and a turn streams hundreds. A step, a call, an approval or the end of
- * the turn is delivered at once, after the text before it.
- */
-export const publishAgentEvent = (bus: EventBusShape, event: AgentEvent) =>
-  bus.publish(agentEventsTopic, event, { batched: event._tag === 'TextDelta' || event._tag === 'ReasoningDelta' })
 
 /**
  * The domain modules under `contributions/`, one coherent group of the loop's contributions each: a new contribution

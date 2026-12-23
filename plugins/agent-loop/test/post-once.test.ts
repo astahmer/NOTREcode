@@ -9,7 +9,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { type Message, type MessagePart, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import { postOnce } from '../src/engine.ts'
+import { postOnce } from '../src/post-once.ts'
 
 const database = temporaryDatabase('post-once.db')
 const alice = human('alice')

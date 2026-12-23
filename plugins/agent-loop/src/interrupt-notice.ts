@@ -3,7 +3,7 @@ import { type RunEvent, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { type Interrupt, interruptPartKind } from '@notrecode/threads/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { type AgentEvent, turnRunKind } from './contracts.ts'
-import { postOnce } from './engine.ts'
+import { postOnce } from './post-once.ts'
 import { participantIdOf } from './settings.ts'
 
 /** The one field of a turn's stored input the notice needs: the agent it ran as. */

@@ -1,12 +1,8 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write plugin-contract-imports",
   "offenders": [
-    "plugins/agent-presets/src/contracts.ts → @notrecode/agent-loop/seams",
-    "plugins/agent-presets/src/policy.ts → @notrecode/agent-loop/seams",
-    "plugins/agent-runtimes/src/plugin.ts → @notrecode/agent-loop",
     "plugins/agent-runtimes/src/process.ts → @notrecode/inbox/osc",
     "plugins/agent-runtimes/src/remote-process.ts → @notrecode/inbox/osc",
-    "plugins/agent-runtimes/src/turn.ts → @notrecode/agent-loop",
     "plugins/agent-runtimes/src/turn.ts → @notrecode/inbox/osc",
     "plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts",
     "plugins/agents/src/ui/agents.ts → @notrecode/agent-presets",
@@ -23,8 +19,6 @@
     "plugins/carrier-lan/src/direct.ts → @notrecode/relay/carrier",
     "plugins/carrier-lan/src/plugin.ts → @notrecode/relay/carrier",
     "plugins/checkpoints/src/jj.ts → @notrecode/workspace/jj",
-    "plugins/cli-chat/src/cli/chat.ts → @notrecode/agent-loop/cli/placement",
-    "plugins/cli-headless/src/cli/headless.ts → @notrecode/agent-loop/cli/placement",
     "plugins/code-intel/src/contracts.ts → @notrecode/workspace/vcs-source-contracts",
     "plugins/code-intel/src/navigation.ts → @notrecode/workspace/vcs-source-contracts",
     "plugins/code-intel/src/plugin.ts → @notrecode/workspace/vcs-source-contracts",
@@ -51,7 +45,6 @@
     "plugins/compute-ssh/src/plugin.ts → @notrecode/compute/ssh",
     "plugins/config/src/ui/settings-form.ts → @notrecode/plugin-manager/plugin-versions",
     "plugins/external-hooks/src/block.ts → @notrecode/compositions/blocks",
-    "plugins/external-hooks/src/hooks.ts → @notrecode/agent-loop/seams",
     "plugins/federation/src/node.ts → @notrecode/threads",
     "plugins/federation/src/plugin.ts → @notrecode/threads/page-merge",
     "plugins/federation/src/remote-thread-fork.ts → @notrecode/threads/portable",
@@ -73,7 +66,6 @@
     "plugins/processes/src/processes.ts → @notrecode/inbox/osc",
     "plugins/processes/src/processes.ts → @notrecode/leftovers",
     "plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers",
-    "plugins/project-checks/src/plugin.ts → @notrecode/agent-loop/seams",
     "plugins/relay/src/plugin.ts → @notrecode/federation",
     "plugins/reviews/src/ui/review.ts → @notrecode/annotations/anchor",
     "plugins/reviews/src/ui/review.ts → @notrecode/workspace/vcs-source-contracts",
@@ -86,7 +78,6 @@
     "plugins/workstream-github/src/plugin.ts → @notrecode/workstream",
     "plugins/workstream-github/src/pull-request-refs.ts → @notrecode/backlog/trackers/github",
     "plugins/workstream-github/src/pull-request-refs.ts → @notrecode/workspace/vcs-source-contracts",
-    "plugins/workstream/src/plugin.ts → @notrecode/agent-loop/question-board",
     "plugins/tweet-context/src/builtin.ts → @notrecode/artifacts/node"
   ]
 }

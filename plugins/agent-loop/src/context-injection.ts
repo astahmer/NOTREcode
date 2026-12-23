@@ -5,7 +5,7 @@ import type { Message } from '@notrecode/threads/contracts'
 import { Context, Effect } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
 import { authorId, deltaOf, Identity, partKind } from './context-injection-delta.ts'
-import { postOnce } from './engine.ts'
+import { postOnce } from './post-once.ts'
 import { escapeHarnessTags } from './harness-tags.ts'
 
 const SnapshotRequest = Context.Reference<

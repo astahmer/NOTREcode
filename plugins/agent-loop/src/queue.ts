@@ -13,7 +13,7 @@ import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Result, Schedule, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain, turnRunKind } from './contracts.ts'
-import { postOnce } from './engine.ts'
+import { postOnce } from './post-once.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
 import { joinsTurn, turnClosedTo } from './own-turn.ts'
 import {

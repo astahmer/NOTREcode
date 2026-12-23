@@ -1,3 +1,4 @@
+import { publishAgentEvent } from '@notrecode/agent-loop/agent-events'
 import {
   type AgentInfo,
   AgentLoopFailure,
@@ -5,11 +6,12 @@ import {
   agentRun,
   agentsGet,
   agentsList,
+  liveGoalRounds,
   NothingToRun,
-  postOnce,
-  publishAgentEvent,
-} from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+  nothingToRunHint,
+  ThreadModelRoute,
+} from '@notrecode/agent-loop/contracts'
+import { postOnce } from '@notrecode/agent-loop/post-once'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import { EventBus } from '@notrecode/events-bus'
