@@ -334,6 +334,10 @@ After each gate the lander folds the rows its run recorded for unit files the ma
 read: a test file added since main-check's last full run stops running as unrecorded after its first gate. A file whose
 modules are known and whose reads are not still counts as unrecorded. Rows the map has stay main-check's.
 
+Before main-check installs a fresh map it logs the unit files that grew slow (`sizes:` lines in `main-check.log`,
+`tooling/test-select/size-report.ts`): a known file whose recorded time passes 7.5 s, and a file added since the last
+run that takes over 1 s, with the commit that added it. It refuses nothing.
+
 `--base` names the revision the change is read against; it defaults to `@-` in a jj workspace and `HEAD` in a git
 checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `0` answered, `1` the answer could not be
 read, `2` bad usage.

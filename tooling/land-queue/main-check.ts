@@ -1340,6 +1340,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
 
       const mapScript = [
         `O=${QueueConfRules.quote(mout)}; W=${QueueConfRules.quote(mwt)}; T=$LANDER_TEST_MAP; mkdir -p "$T" && [ -s "$O/dependencies.json" ]`,
+        `  && { [ ! -s "$T/results.json" ] || (cd "$W" && node tooling/test-select/size-report.ts --fresh "$O" --known "$T") || true; }`,
         `  && { [ ! -s "$T/dependencies.json" ] || ! grep -q -- --newer "$W/tooling/test-select/merge-record.ts" 2>/dev/null`,
         `    || (cd "$W" && node tooling/test-select/merge-record.ts --into "$O" --from "$T" --newer) || true; }`,
         `  && for f in dependencies.json results.json; do cp "$O/$f" "$T/$f.new" && mv "$T/$f.new" "$T/$f"; done`,
@@ -1354,7 +1355,7 @@ Fix or quarantine today (AGENTS.md toolchain 9). Log: ${path.join(outDir, input.
         yield* Console.log(`main-check ${sha.slice(0, 12)}: test map NOT installed on ${lander}`)
         continue
       }
-      for (const line of installed.stdout.split('\n').filter(text => /^(?:durations|coverage)[ :]/u.test(text)))
+      for (const line of installed.stdout.split('\n').filter(text => /^(?:durations|coverage|sizes)[ :]/u.test(text)))
         yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
       if (firstRun.reds.length === 0 && total.includes('failed')) {

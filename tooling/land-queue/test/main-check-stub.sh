@@ -231,6 +231,7 @@ case "\$1" in
     for a in "\$@"; do [ "\$prev" = --step ] && step=\$a; prev=\$a; done
     printf '%s\t<ws>/tooling/static-check.ts\tlint(no-unused-vars)\tVariable 'x' is declared but never used.\n' "\$step"
     exit 0 ;;
+  tooling/test-select/size-report.ts) echo "sizes: \$2 \$(cat "\$5/sha")"; exit 0 ;;
   --run) case "\$2" in lint) printf 'lint: 1 of 1 steps red: oxlint.\n'; exit 1 ;; *) exit 0 ;; esac ;;
 esac
 exit 0
@@ -362,8 +363,9 @@ cat >"$L/bin/pnpm" <<EOF
 [ -e "$T/moved" ] && exit 0
 : >"$T/moved"; git -C "$T/src" commit -q --allow-empty -m "moved during the install" && git -C "$T/src" push -q "$T/origin.git" main
 EOF
-advance skipped; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
+WAS=$(cat "$L/test-map/sha"); advance skipped; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
 check "main moved while the tree installed: the old commit starts no test, the newest one is checked" 'grep -q "main-check ${NEW:0:12}: skipped, main moved on to ${MOVED:0:12} before a test started" "$T/out3" && [ "$(cat "$STUB_UNIT_RUNS")" = "$MOVED" ] && grep -q "main-check ${MOVED:0:12}: 0 red" "$T/out3" && [ "$(cat "$MCD/last-sha")" = "$MOVED" ] && [ ! -e "$MARK" ]'
+check "the size report reads the map before the fresh one replaces it, and its lines are in the log" 'grep -q "^main-check ${MOVED:0:12}: sizes: --fresh $WAS\$" "$T/out3"'
 check "each host's own times are installed beside the test map" '[ -s "$L/test-map/host-durations.json" ]'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"
 mkdir -p "$MCD/.lock"; echo $$ >"$MCD/.lock/pid"
