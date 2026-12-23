@@ -46,7 +46,7 @@ describe('rolling reconnect', () => {
 
         // A replacement on the same loopback origin that speaks a version this client cannot: the reconnect is refused.
         const incompatibleScope = yield* Scope.make()
-        yield* serveKernel({ kernel, port, protocol: { min: 3, max: 3 } }).pipe(Scope.provide(incompatibleScope))
+        yield* serveKernel({ kernel, port, protocol: { min: 4, max: 4 } }).pipe(Scope.provide(incompatibleScope))
         yield* firstOf(client.status, status => status === 'closed')
 
         const reached = yield* Fiber.await(running)

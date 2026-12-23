@@ -37,7 +37,7 @@ import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { sqlIdempotencyStore } from '@notrecode/storage/idempotency-store'
 import { sqlObserverStart } from '@notrecode/storage/observer-start'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
-import { makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
+import { JoinWindow, makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
 import { settingsFrom } from '@notrecode/server-clients/settings'
 import {
@@ -45,7 +45,7 @@ import {
   Clock,
   Config,
   Context,
-  type Duration,
+  Duration,
   Effect,
   Exit,
   FileSystem,
@@ -630,6 +630,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(RuntimeConfig, config),
         ...providedLayers,
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
+        // The relay serves its devices' connections itself: they join updates as the listening server's do.
+        Layer.succeed(JoinWindow, Duration.millis(config.server.joinWindowMs)),
         Layer.succeed(TrustStore, trust),
         envSecrets,
         // An idempotency key answered before a restart still answers the first result instead of running the write again.
