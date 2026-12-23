@@ -168,6 +168,9 @@ const pick = (s: LoadedScene, threadId: string, value: string) => {
   s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value }))
 }
 
+/** The search hit whose thread is titled `title`: a hit carries no `data-thread`, only the list's rows do. */
+const hit = (title: string) => Locator.inside(Locator.attr('aria-label', 'Search results'), Locator.text(title, { exact: true }))
+
 /** Picks an entry of the filters popover (a preset, an order, a grouping, Select threads) as the menu reports it. */
 /** The View menu's Expand subagents turned off on this device, as before: a parent draws its subagents once its chevron opens. */
 const foldedSubagents = Effect.acquireRelease(
@@ -2504,6 +2507,25 @@ describe('the thread list rows', () => {
       s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'pin', message: 'Could not mark the thread: offline' }))
       s.expect(row('earlier')).toExist()
       s.expect(row('pinned')).toBeAbsent()
+    }),
+  )
+
+  // Access taken away (a `Removed` with no cursor) while the server searches. Planted fault: draw the hits as they come,
+  // and the thread is back in the results.
+  it.effect('scene: a thread taken away while a search runs stays out of its hits', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const hits = ['a', 'b'].map(id => ({ thread: thread(id, 2), snippet: 'plan', matches: 1 }))
+      s.type(Locator.attr('id', 'thread-search'), 'plan')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'a' } }))
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits }))
+      s.expect(hit('b')).toExist()
+      s.expect(hit('a')).toBeAbsent()
+      // Searched again after the removal: what it finds this person reads now. Planted fault: leave `asked` out of the
+      // search, and a thread shared again is never found.
+      s.type(Locator.attr('id', 'thread-search'), 'plans')
+      s.expectExact(SearchThreads.make({ query: 'plans', asked: 1 })).resolve(SearchThreads, ThreadListMessage.FoundHits({ hits, asked: 1 }))
+      s.expect(hit('a')).toExist()
     }),
   )
 
