@@ -9,7 +9,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsList, threadsTitles } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { connect, type TransportClient } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
@@ -24,7 +24,7 @@ import {
   questionsPending,
 } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
-import { answerRow, QuestionsMessage } from '../src/ui/questions.ts'
+import { answerRow, QuestionsMessage, readBoard } from '../src/ui/questions.ts'
 
 /**
  * S1b of plans/work/web-sync-engine.md: a pressed answer shows at once in every view that reads the question, the
@@ -69,10 +69,10 @@ const withPage = <A, E>(
       definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions({}) }),
       holding(release),
     ])
-    const server = yield* serve({ expose: [questionsAnswer.id, questionsBoard.id, questionsBatch.id, questionsPending.id], port: 0 }).pipe(
-      Effect.provideService(Kernel, kernel),
-      Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))),
-    )
+    const server = yield* serve({
+      expose: [questionsAnswer.id, questionsBoard.id, questionsBatch.id, questionsPending.id, threadsTitles.id, threadsList.id],
+      port: 0,
+    }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))))
     const client = yield* connect(server.wsUrl, { token: 'alice-token' })
     return yield* body({ kernel, client, release })
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)))
@@ -189,6 +189,36 @@ describe('a pressed answer, through the transport overlay', () => {
         const refused = yield* Fiber.join(answering)
         assert.strictEqual(refused._tag, 'AnswerFailed')
         assert.deepStrictEqual(yield* drawn(seen), ['open', 'open', 'waiting'], 'the refusal takes the guess back in every view')
+      }),
+    ),
+  )
+})
+
+describe("the board's thread titles", () => {
+  // Planted fault: name the rows from the first page of `threads.list` again. The answer then carries both threads.
+  it.live('are read for the threads its rows name, and no other', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const thread = yield* page.kernel.invoke(threadsCreate, { title: 'Ship it' }).pipe(withInvocation(alice))
+        yield* page.kernel.invoke(threadsCreate, { title: 'Nobody asked here' }).pipe(withInvocation(alice))
+        yield* asked(page.kernel, thread.id)
+
+        const across = yield* readBoard(page.client, '')
+        assert.strictEqual(across._tag, 'Loaded')
+        if (across._tag === 'Loaded') assert.deepStrictEqual(across.threads, [{ id: thread.id, title: 'Ship it' }])
+      }),
+    ),
+  )
+
+  // Planted fault: read only the rows' threads. A panel opened on a thread without a question then loses its tab's name.
+  it.live('hold the thread the panel is pinned to, asked in or not', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const quiet = yield* page.kernel.invoke(threadsCreate, { title: 'Nobody asked here' }).pipe(withInvocation(alice))
+
+        const pinned = yield* readBoard(page.client, quiet.id)
+        assert.strictEqual(pinned._tag, 'Loaded')
+        if (pinned._tag === 'Loaded') assert.deepStrictEqual(pinned.threads, [{ id: quiet.id, title: 'Nobody asked here' }])
       }),
     ),
   )

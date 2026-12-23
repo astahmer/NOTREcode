@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { threadsList } from '@notrecode/threads/contracts'
+import { threadsTitles } from '@notrecode/threads/contracts'
 import { threadsSeenMany } from '@notrecode/threads/seen'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
@@ -17,7 +17,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Duration, Effect, Record, Schema, Stream } from 'effect'
+import { Array, Duration, Effect, Record, Schema, Stream } from 'effect'
 import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
 import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard, questionsWatch } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
@@ -148,7 +148,33 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
 /** The `questions.board` input of a panel's scope: one thread's, or the person's own list. */
 const boardInput = (thread: string) => (thread === '' ? {} : { threadId: thread })
 
-/** One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name. */
+/** How many ids `threads.titles` takes in one call. */
+const titlesPerRead = 100
+
+/** The titles of the threads `board` names, and of the one the panel is pinned to: none when the read fails, and a row then names no thread. */
+const titlesOf = (client: KernelClient['Service'], board: typeof QuestionBoardSchema.Type, thread: string): Effect.Effect<ReadonlyArray<ThreadRef>> => {
+  const named = board.rows.flatMap(row => (row.threadId === null ? [] : [row.threadId]))
+  const threads = [...new Set(thread === '' ? named : [thread, ...named])].toSorted()
+  return Effect.forEach(Array.chunksOf(threads, titlesPerRead), chunk => client.invoke(threadsTitles, { threads: chunk }), { concurrency: 2 }).pipe(
+    Effect.map(pages => pages.flatMap(page => page.threads.map(each => ({ id: each.id, title: each.title })))),
+    Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
+  )
+}
+
+/**
+ * One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name.
+ * Only the threads the board names are read, on every write to a question: the first 200 of the whole list were, and a
+ * row asked in an older thread had no name.
+ */
+export const readBoard = (client: KernelClient['Service'], thread: string) =>
+  AnswerOverlay.drawnRead(client, questionsBoard, boardInput(thread)).pipe(
+    Effect.flatMap(board =>
+      titlesOf(client, board, thread).pipe(Effect.map(threads => QuestionsMessage.Loaded({ board, threads, now: WallClock.currentTimeMillis() }))),
+    ),
+    Effect.catch(error => Effect.succeed(QuestionsMessage.Failed({ message: describeError(error) }))),
+  )
+
+/** The board of one scope, read again on opening, on a scope change and after a write (`readBoard`). */
 export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/LoadBoard', {
   args: { thread: Schema.String },
   success: QuestionsMessage,
@@ -158,26 +184,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/Lo
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      const read = ({ thread }: { readonly thread: string }) => {
-        const input = boardInput(thread)
-        const threads = client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
-          Effect.map(page => page.threads.map(each => ({ id: each.id, title: each.title }))),
-          Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
-        )
-        return Effect.all([
-          AnswerOverlay.drawnRead(client, questionsBoard, input).pipe(
-            Effect.match({ onSuccess: board => ({ board, message: '' }), onFailure: error => ({ board: null, message: describeError(error) }) }),
-          ),
-          threads,
-        ]).pipe(
-          Effect.map(([answer, titles]) =>
-            answer.board === null
-              ? QuestionsMessage.Failed({ message: answer.message })
-              : QuestionsMessage.Loaded({ board: answer.board, threads: titles, now: WallClock.currentTimeMillis() }),
-          ),
-        )
-      }
-      return read
+      return ({ thread }: { readonly thread: string }) => readBoard(client, thread)
     }),
   )
 }
@@ -689,7 +696,7 @@ const answeredAtOf = (row: QuestionRow) => row.answeredAt ?? row.updatedAt ?? ro
 
 /** The Answered tab reads as a log: newest answer first, under Today, Yesterday, Previous 7 days, then each date. */
 const answeredDaysOf = (rows: ReadonlyArray<QuestionRow>, now: number) => {
-  const days = new Map<string, Array<QuestionRow>>()
+  const days = new Map<string, ReadonlyArray<QuestionRow>>()
   for (const row of rows.toSorted((left, right) => answeredAtOf(right) - answeredAtOf(left))) {
     const title = TextKit.dayGroup({ at: answeredAtOf(row), now })
     days.set(title, [...(days.get(title) ?? []), row])
