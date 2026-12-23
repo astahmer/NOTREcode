@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { AuthorName, Item } from '../src/ui/timeline.ts'
-import { MentionCards, Timeline } from '../src/ui/timeline-component.ts'
+import { LaterReserve, MentionCards, Timeline } from '../src/ui/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/ui/timeline-facts.ts'
 
 /**
@@ -34,6 +34,7 @@ const facts = (items: ReadonlyArray<Item>): TimelineFacts => ({
   threadId: 't1',
   items,
   earlier: false,
+  later: null,
   above: 0,
   drawn: items.length,
   expanded: [],
@@ -61,6 +62,7 @@ describe('the author line of a co-typed message (M41)', () => {
       )
       const s = yield* HtmlScene.make(Timeline, { panel: 't-coauthors' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
 
       const lineOf = (message: string) => Locator.inside(Locator.attr('data-message-id', message), Locator.attr('data-part', 'author'))
       const inLine = (message: string, part: string) => Locator.inside(lineOf(message), Locator.attr('data-part', part))

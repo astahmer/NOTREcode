@@ -23,6 +23,11 @@ export const TimelineFacts = Schema.Struct({
   above: Schema.Number,
   /** Messages the drawn rows stand for: the per-message height the reservation is estimated from. */
   drawn: Schema.Number,
+  /**
+   * The seq the rows stop at while newer messages are not loaded; null when they reach the newest one. Those the reader
+   * scrolled away from keep their height below the rows (`timeline-component.ts` `LaterReserve`).
+   */
+  later: Schema.NullOr(Schema.Number),
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   /**
@@ -35,7 +40,18 @@ export const TimelineFacts = Schema.Struct({
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
-const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, above: 0, drawn: 0, expanded: [], thumbs: {}, unreadable: {} }
+const emptyFacts: TimelineFacts = {
+  scope: '',
+  threadId: '',
+  items: [],
+  earlier: false,
+  above: 0,
+  drawn: 0,
+  later: null,
+  expanded: [],
+  thumbs: {},
+  unreadable: {},
+}
 
 const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.scope === right.scope &&
@@ -44,6 +60,7 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.earlier === right.earlier &&
   left.above === right.above &&
   left.drawn === right.drawn &&
+  left.later === right.later &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
   left.unreadable === right.unreadable
