@@ -1,5 +1,6 @@
 import { Effect, type Fiber, Layer, Option, Schema } from 'effect'
 import { Socket } from 'effect/socket'
+import { framesOf, separator } from './frames.ts'
 
 export interface StoredAnswer {
   readonly etag: string
@@ -162,8 +163,9 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
         if (type !== 'message') return socket.addEventListener(type, listener, listenerOptions)
         const onMessage = (event: Socket.WebSocketEvent) => {
           if (typeof event.data !== 'string') return listener(event)
-          const frame = answered(event.data)
-          listener(frame === event.data ? event : { type: 'message', data: frame })
+          // A message can hold several frames, and an answer to one of these reads can be any of them.
+          const message = framesOf(event.data).map(answered).join(separator)
+          listener(message === event.data ? event : { type: 'message', data: message })
         }
         listeners.set(listener, onMessage)
         socket.addEventListener(type, onMessage, listenerOptions)

@@ -138,16 +138,6 @@ const makeInstallation = Effect.fn('test installation')(function* (options: {
   }
 })
 
-/** Bounded: the subscriber delivers on its own fiber, so the test yields until the element it expects is there. */
-const takeOne = <A>(queue: Queue.Queue<A>) =>
-  Effect.gen(function* () {
-    for (let turn = 0; turn < 2_000; turn += 1) {
-      if ((yield* Queue.size(queue)) > 0) return yield* Queue.take(queue)
-      yield* Effect.yieldNow
-    }
-    return yield* Effect.die('no element arrived on the subscription')
-  })
-
 const refused = (reason: string) => new Unauthenticated({ reason })
 
 const alice: Authenticated = {
@@ -183,7 +173,7 @@ describe('a private remote stream rechecks its own authenticated session', () =>
           Effect.forkScoped,
         )
         yield* installation.publishPrivate(1)
-        const element = yield* takeOne(seen)
+        const element = yield* Queue.take(seen)
         assert.strictEqual(element.via, 'session', 'the private stream produces its first element for the same session, not the local default')
         assert.deepStrictEqual(
           { participant: element.participant, grant: element.grant, owner: element.owner },
@@ -205,7 +195,7 @@ describe('a private remote stream rechecks its own authenticated session', () =>
         )
         yield* Deferred.await(installation.sharedStarted)
         yield* installation.publishShared(1)
-        const element = yield* takeOne(seen)
+        const element = yield* Queue.take(seen)
         assert.strictEqual(element.via, 'none', 'a shared run belongs to no subscriber, so it carries no subscriber session')
         assert.strictEqual(yield* Ref.get(installation.sharedRuns), 1)
       }),
@@ -238,7 +228,7 @@ describe('a private remote stream rechecks its own authenticated session', () =>
         yield* watch(guestClient, guestSeen)
 
         yield* installation.publishPrivate(1)
-        const [first, second] = [yield* takeOne(aliceSeen), yield* takeOne(guestSeen)]
+        const [first, second] = [yield* Queue.take(aliceSeen), yield* Queue.take(guestSeen)]
         assert.strictEqual(first.participant, 'alice', 'the first connection sees its own identity on the private stream')
         assert.strictEqual(second.participant, 'guest', 'the second connection sees its own identity, not the first’s')
         assert.deepStrictEqual(second.grant, ['test.session.private'], 'a ceiling stays the whole grant: no widening to the exposure')
@@ -254,7 +244,7 @@ describe('a private remote stream rechecks its own authenticated session', () =>
 
         // A peer that still holds its credential keeps receiving: one revoked subscriber cuts one subscription.
         yield* installation.publishPrivate(2)
-        const kept = yield* takeOne(aliceSeen)
+        const kept = yield* Queue.take(aliceSeen)
         assert.deepStrictEqual({ seq: kept.seq, participant: kept.participant, via: kept.via }, { seq: 2, participant: 'alice', via: 'session' })
         assert.strictEqual(yield* Queue.size(ended), 0, 'the subscriber whose credential holds is still open')
         assert.strictEqual(yield* Queue.size(guestSeen), 0, 'the revoked subscriber received nothing after the element it had')
@@ -275,14 +265,14 @@ describe('a private remote stream rechecks its own authenticated session', () =>
           Stream.runForEach(value => Queue.offer(seen, value)),
           Effect.forkScoped,
         )
-        const resumed = yield* takeOne(seen)
+        const resumed = yield* Queue.take(seen)
         assert.strictEqual(resumed.seq, 3, 'the stream resumes after the cursor, replaying nothing')
         assert.strictEqual(resumed.via, 'session', 'the resumed read is produced for the same authenticated session')
         assert.strictEqual(resumed.participant, 'alice')
         assert.isTrue(resumed.owner, 'a resume never falls back to the local owner: the session says who this is')
 
         yield* installation.publishPrivate(4)
-        const next = yield* takeOne(seen)
+        const next = yield* Queue.take(seen)
         assert.deepStrictEqual({ seq: next.seq, via: next.via }, { seq: 4, via: 'session' })
 
         // A token this server knows nothing about never opens a connection, so it never opens a subscription either.

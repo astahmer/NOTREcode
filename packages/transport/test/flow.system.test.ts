@@ -79,7 +79,7 @@ describe('transport flow control', () => {
         Effect.gen(function* () {
           const installation = yield* start()
           const client = yield* connect(installation.server.wsUrl, { token: 'alice-token', streamWindow: window })
-          assert.strictEqual(yield* client.protocol, 2)
+          assert.strictEqual(yield* client.protocol, 3)
           const lags = yield* Queue.unbounded<StreamLag>()
           const release = yield* Deferred.make<void>()
           const consumer = yield* slowConsumer({
@@ -131,7 +131,7 @@ describe('transport flow control', () => {
         Effect.gen(function* () {
           const installation = yield* start()
           const client = yield* connect(installation.server.wsUrl, { token: 'alice-token', streamWindow: window })
-          assert.strictEqual(yield* client.protocol, 2)
+          assert.strictEqual(yield* client.protocol, 3)
           const release = yield* Deferred.make<void>()
           // The stalled listener takes one element and never asks for a second: it never earns that credit back.
           yield* client.stream(sharedFeed, {}).pipe(
@@ -169,7 +169,7 @@ describe('transport flow control', () => {
     )
 
     it.effect(
-      'mixed versions: a version-1 server and a version-2 client agree on 1; the client still bounds and resumes',
+      'mixed versions: a version-1 server and a newer client agree on 1; the client still bounds and resumes',
       () =>
         Effect.gen(function* () {
           const installation = yield* start({ protocol: { min: 1, max: 1 } })

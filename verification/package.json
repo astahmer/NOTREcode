@@ -21,6 +21,7 @@
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/sdk": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/web-tools": "workspace:*",
     "@playwright/test": "catalog:",

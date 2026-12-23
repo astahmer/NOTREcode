@@ -77,13 +77,16 @@ export const ProtocolRange = Schema.Struct({
 }).check(Schema.makeFilter(range => range.min <= range.max, { message: 'a protocol range whose min is at most its max' }))
 export type ProtocolRange = typeof ProtocolRange.Type
 
-export const supportedProtocol: ProtocolRange = { min: 1, max: 2 }
+export const supportedProtocol: ProtocolRange = { min: 1, max: 3 }
 
 /** The version a peer speaks when its frames carry no range: the frames before negotiation existed. */
 export const legacyProtocol: ProtocolRange = { min: 1, max: 1 }
 
 /** The first version with stream credits, `Lagged` and contract fingerprints. */
 export const flowControlVersion = 2
+
+/** The first version whose server may put several frames in one message, one per line (`frames.ts`). */
+export const joinedFramesVersion = 3
 
 /** The highest version both ranges contain, or `undefined` when they do not overlap. */
 export const negotiate = (server: ProtocolRange, client: ProtocolRange): number | undefined => {

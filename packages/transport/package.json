@@ -9,6 +9,7 @@
     "./client": "./src/client.ts",
     "./conditional-reads": "./src/conditional-reads.ts",
     "./contracts": "./src/contracts.ts",
+    "./frames": "./src/frames.ts",
     "./http-mount": "./src/http-mount.ts",
     "./node-server": "./src/node-server.ts",
     "./server": "./src/server-entry.ts",
