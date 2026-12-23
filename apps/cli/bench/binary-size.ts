@@ -55,7 +55,7 @@ interface Cell {
   readonly bytecode: boolean
   readonly binaryBytes: number
   readonly bundleBytes: number
-  readonly webGzipBytes: number
+  readonly webCompressedBytes: number
   readonly pluginUiBytes: number
 }
 
@@ -145,7 +145,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
       bytecode,
       binaryBytes,
       bundleBytes: 21,
-      webGzipBytes: 0,
+      webCompressedBytes: 0,
       pluginUiBytes: 0,
     })
     yield* Console.log(`empty bytecode=${bytecode}\t${mib(binaryBytes)} MiB`)
@@ -183,7 +183,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
           bytecode,
           binaryBytes,
           bundleBytes,
-          webGzipBytes: ui ? webAssets.gzipBytes : 0,
+          webCompressedBytes: ui ? webAssets.compressedBytes : 0,
           pluginUiBytes: ui ? uiAssets.bytes : 0,
         })
         yield* Console.log(`${label} bytecode=${bytecode}\t${mib(binaryBytes)} MiB\tbundle ${mib(bundleBytes)} MiB`)
@@ -209,7 +209,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
   )
   const rows = cells.map(
     cell =>
-      `| ${cell.name} | ${cell.binaryBytes.toLocaleString('en-US')} | ${mib(cell.binaryBytes)} | ${mib(cell.bundleBytes)} | ${mib(cell.webGzipBytes)} | ${mib(cell.pluginUiBytes)} |`,
+      `| ${cell.name} | ${cell.binaryBytes.toLocaleString('en-US')} | ${mib(cell.binaryBytes)} | ${mib(cell.bundleBytes)} | ${mib(cell.webCompressedBytes)} | ${mib(cell.pluginUiBytes)} |`,
   )
   yield* Console.log(
     ['', '| binary | bytes | MiB | JS bundle MiB | web gz MiB | plugin ui MiB |', '| --- | ---: | ---: | ---: | ---: | ---: |', ...rows].join('\n'),
