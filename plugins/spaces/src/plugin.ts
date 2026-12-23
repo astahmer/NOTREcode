@@ -10,7 +10,7 @@ import {
   draftsUpdate,
 } from '@notrecode/drafts/contracts'
 import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@notrecode/artifacts/contracts'
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'

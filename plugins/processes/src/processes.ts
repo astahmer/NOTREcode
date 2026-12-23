@@ -27,7 +27,8 @@ import {
   type TerminalSize,
 } from './contracts.ts'
 import { scanOsc } from '@notrecode/inbox/osc'
-import { leftoversDisown, leftoversOwn, ownerOf } from '@notrecode/leftovers'
+import { leftoversDisown, leftoversOwn } from '@notrecode/leftovers/contracts'
+import { ownerOf } from '@notrecode/leftovers/owner'
 import type { Attention } from './attention.ts'
 import type { SpawnGuard } from './guard.ts'
 import type { GuardAcquireResult } from './limits.ts'

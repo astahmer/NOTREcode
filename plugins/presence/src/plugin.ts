@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { Host } from '@notrecode/host'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'

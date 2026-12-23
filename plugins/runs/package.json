@@ -11,6 +11,8 @@
     "./authoring": "./src/authoring.ts",
     "./continued-elsewhere": "./src/continued-elsewhere.ts",
     "./contracts": "./src/contracts.ts",
+    "./approval-grants": "./src/approval-grants.ts",
+    "./rested": "./src/rested.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
     "./cli/runs": "./src/cli/runs.ts",
@@ -50,6 +52,7 @@
     "extends": [
       "./continued-elsewhere",
       "./run-control",
+      "./rested",
       "./run-states",
       "./web/run-control-part"
     ],

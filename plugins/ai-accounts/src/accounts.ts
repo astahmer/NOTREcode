@@ -1,7 +1,7 @@
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Secrets } from '@notrecode/models'
+import { Secrets } from '@notrecode/models/secrets'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, Redacted, type Result, Schedule, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'

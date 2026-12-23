@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./backend": "./src/backend.ts",
     "./ui/ask-chip": "./src/ui/ask-chip.ts",
     "./ui/thread-work-banner": "./src/ui/thread-work-banner.ts",
     "./ui/thread-work-chip": "./src/ui/thread-work-chip.ts",

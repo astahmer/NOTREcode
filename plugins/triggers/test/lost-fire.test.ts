@@ -6,7 +6,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type Fire, type SourceEvent, triggersCreate, triggersHistory, triggersList, triggerSource } from '../src/index.ts'
+import { type Fire, type SourceEvent, triggersCreate, triggersHistory, triggersList } from '../src/index.ts'
+import { triggerSource } from '../src/source.ts'
 import { as, boot, type Recorded, scratch, supervise } from './harness.ts'
 
 /**

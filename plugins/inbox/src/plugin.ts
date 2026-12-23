@@ -32,16 +32,16 @@ import {
   runsPause,
   runsRecover,
   runsReject,
-  runsRested,
   runsList,
   runsResume,
   runsRetry,
   runsStart,
   type RunState,
   type RunSummary,
-} from '@notrecode/runs'
+} from '@notrecode/runs/contracts'
+import { runsRested } from '@notrecode/runs/rested'
 import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { Array, Clock, Effect, Option, Queue, Ref, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'

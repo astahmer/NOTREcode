@@ -1,4 +1,5 @@
-import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
+import { KeyIdentities } from '@notrecode/federation/identity'
+import { loadInstallationIdentity } from '@notrecode/federation/store'
 import { allowPeerOperations, peersAsk } from '@notrecode/federation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'

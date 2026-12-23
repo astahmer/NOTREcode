@@ -1,4 +1,4 @@
-import { KeyIdentities, type KeyIdentity } from '@notrecode/federation'
+import { KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
 import { ResourceIds } from '@notrecode/federation/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

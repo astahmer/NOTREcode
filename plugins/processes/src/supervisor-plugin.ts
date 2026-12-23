@@ -1,6 +1,6 @@
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { makeOwners } from '@notrecode/leftovers'
+import { makeOwners } from '@notrecode/leftovers/owners'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { makeAttention } from './attention.ts'
 import { Process, processesShutdown, supervisorOperations } from './contracts.ts'

@@ -2,12 +2,11 @@ import { invoke } from '@notrecode/kernel/kernel-service'
 import { runsRecover } from './contracts.ts'
 
 export type { ApprovalDecision } from './approval.ts'
-export { type ApprovalGrantsShape, makeApprovalGrants } from './approval-grants.ts'
+export type { ApprovalGrantsShape } from './approval-grants.ts'
 export {
   ActivityTimedOut,
   JournalError,
   RunWaits,
-  RunDetail,
   RunEventBody,
   RunState,
   RunStates,

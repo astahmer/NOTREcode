@@ -1,4 +1,4 @@
-import { Secrets } from '@notrecode/models'
+import { Secrets } from '@notrecode/models/secrets'
 import { type ClientError, connect } from '@notrecode/transport/client'
 import type { WireError } from '@notrecode/kernel/errors'
 import { Effect, Layer, Option, Redacted, Schedule, Schema, type Scope } from 'effect'

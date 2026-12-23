@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@notrecode/storage'
-import { ClientInfo } from '@notrecode/transport'
+import { ClientInfo } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type HistorySession, ServerClientsStorageFailure, type SessionParticipant, SessionTransport, SessionVia } from './contracts.ts'

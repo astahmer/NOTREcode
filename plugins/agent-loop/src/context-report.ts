@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { modelsLimits } from '@notrecode/models'
+import { modelsLimits } from '@notrecode/models/contracts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import type { Message } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'

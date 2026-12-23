@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
-import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
+import type { AgentEvent } from '@notrecode/agent-loop/contracts'
+import { postOnce } from '@notrecode/agent-loop'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -8,7 +9,10 @@ import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/health/contracts'
-import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
+import { activity, awaitApproval, RunScope } from '@notrecode/runs/scope'
+import { approvalDigest } from '@notrecode/runs/authoring'
+import type { ApprovalGrantsShape } from '@notrecode/runs/approval-grants'
+import { runsRecord } from '@notrecode/runs/contracts'
 import {
   type MessagePart,
   type ModelChange,

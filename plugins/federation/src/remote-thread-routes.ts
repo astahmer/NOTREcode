@@ -3,7 +3,7 @@ import { type Contribution, contribute, contributeEach, type EachContribution } 
 import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs'
+import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import {
   ForeignThread,
   ForkSource,

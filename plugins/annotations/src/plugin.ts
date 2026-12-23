@@ -5,7 +5,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { MessageAttachmentFailed, messagesSend, Quotes } from '@notrecode/threads/contracts'
-import { EventBus } from '@notrecode/events-bus'
+import { EventBus } from '@notrecode/events-bus/bus'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
