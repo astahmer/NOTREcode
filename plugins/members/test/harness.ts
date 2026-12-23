@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
-import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Queue, Stream } from 'effect'
 import { type MembersPluginOptions, makeMembersPlugin } from '../src/plugin.ts'
 
@@ -14,7 +14,7 @@ import { type MembersPluginOptions, makeMembersPlugin } from '../src/plugin.ts'
 export const database = temporaryDatabase('members.db')
 
 /** A person with that id. */
-export const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
+const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 
 /** `root` owns the installation (the configured local participant); the others reach it with server tokens. */
 export const root = as('root')
@@ -52,6 +52,14 @@ export const createThread = (kernel: KernelShape, who: Invocation, title = 'Fix 
 
 export const send = (kernel: KernelShape, thread: string, who: Invocation, value = 'hello') =>
   kernel.invoke(messagesSend, { thread, parts: [text(value)] }).pipe(withInvocation(who))
+
+/** More people than the members plugin remembers the sent threads of (128), each reading the thread list once. */
+export const crowdLists = (kernel: KernelShape) =>
+  Effect.forEach(
+    Array.from({ length: 130 }, (_, index) => as(`visitor-${index}`)),
+    who => kernel.invoke(threadsList, {}).pipe(withInvocation(who)),
+    { discard: true },
+  )
 
 /** Opens a subscription that lives until the test scope closes; a stream failure fails the next `take`. */
 export const open = <A, E>(stream: Stream.Stream<A, E>, who: Invocation) =>
