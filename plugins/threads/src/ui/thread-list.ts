@@ -357,6 +357,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     refresh: Schema.optionalKey(Schema.Boolean),
     /** The `threads.watch` cursor the page was read at: a change the feed applied after it wins over the page's row. */
     since: Schema.optionalKey(Schema.String),
+    /** The feed's `withdrawals` when the page was asked for: a thread taken away after that stays out (`ThreadFeed`). */
+    asked: Schema.optionalKey(Schema.Number),
   },
   /** A next page still loading after `slowLoadMillis`: only then does the list say so. */
   SlowMore: { cursor: Schema.String },
@@ -378,6 +380,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
     facts: Schema.optionalKey(Schema.Array(Facts)),
+    /** As `ReceivedPage`'s. */
+    asked: Schema.optionalKey(Schema.Number),
   },
   ChildrenFailed: { parent: Schema.String, message: Schema.String },
   /** The active subagents and their ancestors read for the Active section: this read holds the key until it answers. */
@@ -656,6 +660,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     by: Schema.optionalKey(Schema.String),
     /** A background re-read of the first page: the rows and pages already shown stay where they are. */
     refresh: Schema.optionalKey(Schema.Boolean),
+    /** The feed's `withdrawals` now, once there is one: the answer carries it back. */
+    asked: Schema.optionalKey(Schema.Number),
   },
   success: ThreadListMessage,
   // The latest read answers: a page asked for before an archive must not land after it and draw the archived row again.
@@ -673,6 +679,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         projects,
         by,
         refresh,
+        asked,
       }: {
         readonly cursor?: string
         readonly append: boolean
@@ -681,6 +688,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly projects?: ReadonlyArray<string>
         readonly by?: string
         readonly refresh?: boolean
+        readonly asked?: number
       }) =>
         client
           .invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '', viewer.installation) }))
@@ -693,6 +701,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
                 empty: page.empty,
                 refresh: refresh === true,
                 ...(page.since === undefined ? {} : { since: page.since }),
+                ...(asked === undefined ? {} : { asked }),
               }),
             ),
             Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
@@ -709,7 +718,12 @@ const childPageMax = 200
  * its failed subagents behind "N finished" until that read answered (owner 2026-12-20: 12 to 30 s on :7340). A
  * server that cannot read facts leaves them to that read.
  */
-const readChildPage = (input: { readonly parent: string; readonly limit: number; readonly cursor?: string | undefined }) => {
+const readChildPage = (input: {
+  readonly parent: string
+  readonly limit: number
+  readonly cursor?: string | undefined
+  readonly asked?: number | undefined
+}) => {
   const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, childPageMax) }
   if (input.cursor !== undefined) request.cursor = input.cursor
   return KernelClient.use(client =>
@@ -727,7 +741,13 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
         Effect.orElseSucceed(() => []),
       )
 
-      return ThreadListMessage.ReceivedChildren({ parent: input.parent, threads: page.threads, next: page.next, facts })
+      return ThreadListMessage.ReceivedChildren({
+        parent: input.parent,
+        threads: page.threads,
+        next: page.next,
+        facts,
+        ...(input.asked === undefined ? {} : { asked: input.asked }),
+      })
     }),
   ).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))))
 }
@@ -763,14 +783,20 @@ export const readActiveSubagents = (ids: string) =>
   )
 
 export class LoadChildren extends Command.Service<LoadChildren>()('thread-list-island/LoadChildren', {
-  args: { parent: Schema.String, limit: Schema.Number, cursor: Schema.optionalKey(Schema.String) },
+  args: {
+    parent: Schema.String,
+    limit: Schema.Number,
+    cursor: Schema.optionalKey(Schema.String),
+    /** As `LoadThreadsPage`'s. */
+    asked: Schema.optionalKey(Schema.Number),
+  },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: { readonly parent: string; readonly limit: number; readonly cursor?: string }) =>
+      return (input: { readonly parent: string; readonly limit: number; readonly cursor?: string; readonly asked?: number }) =>
         readChildPage(input).pipe(Effect.provideService(KernelClient, client))
     }),
   )
@@ -949,13 +975,21 @@ interface PageRequest {
   project?: string
   projects?: ReadonlyArray<string>
   by?: string
+  asked?: number
 }
 
-/** What a page read asks besides its projects: the Show states and Started by's creators (`ListScope`). */
+/**
+ * What a page read asks besides its projects: the Show states and Started by's creators (`ListScope`), and where the list
+ * stands when it asks.
+ */
 interface PageScope {
   readonly filter: string
   readonly by: string
+  readonly feed: ThreadFeedState
 }
+
+/** What a read says of the threads taken away before it was asked for; nothing until one was. */
+const askedAt = (feed: ThreadFeedState) => (feed.withdrawals === 0 ? {} : { asked: feed.withdrawals })
 
 /** The project part of a request: the one picked project, else with none picked the bubbles' projects (`view`, `null`: every project). */
 const withProject = (request: PageRequest, project: string, view: ReadonlyArray<string> | null) => {
@@ -968,7 +1002,7 @@ const withProject = (request: PageRequest, project: string, view: ReadonlyArray<
 const withScope = (request: PageRequest, scope: PageScope) => {
   if (ListScope.showsArchived(scope.filter)) request.includeArchived = true
   if (scope.by !== '') request.by = scope.by
-  return request
+  return Object.assign(request, askedAt(scope.feed))
 }
 
 const pageRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) =>
@@ -3468,7 +3502,7 @@ const makeThreadList = (compact: boolean) =>
           // The tab's own title as the list mounts: a head that named it (`threads.list-head`) and is gone leaves no stale name.
           .emit(IslandEvents.TitleChanged({ title: '' }))
           .run(
-            LoadThreadsPage.make(pageRequest(ListUrl.read(), opening.project, opening.view)),
+            LoadThreadsPage.make(pageRequest({ ...ListUrl.read(), feed: ThreadFeed.empty }, opening.project, opening.view)),
             ReadClock.make(),
             ...(ListUrl.read().q.trim() === '' ? [] : [searchOf(ListUrl.read().q, ListUrl.read().by)]),
           )
@@ -3491,7 +3525,9 @@ const makeThreadList = (compact: boolean) =>
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => {
           const limit = childPageLimit($.model, parent)
-          return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
+          // Not in the key: a removal while the page is read must not start the read again.
+          const asked = askedAt($.model.feed)
+          return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit, ...asked })))
         }),
       // A read that runs holds this key, so a counts push during it neither cancels it nor asks its ids again: each
       // restart cancelled every `threads.get` it had sent before any answered. An id the server says is gone leaves the
@@ -3725,8 +3761,8 @@ const makeThreadList = (compact: boolean) =>
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
       Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model, $.model.project, $.model.layoutProjects))),
-      ReceivedPage: ($, { threads: read, next, append, empty, refresh, since }) => {
-        const page = ThreadFeed.page($.model.feed, { threads: read, since }, $.model.threads)
+      ReceivedPage: ($, { threads: read, next, append, empty, refresh, since, asked }) => {
+        const page = ThreadFeed.page($.model.feed, { threads: read, since, asked }, $.model.threads)
         const threads = page.threads
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
@@ -3822,7 +3858,7 @@ const makeThreadList = (compact: boolean) =>
         // `threads.list` and `threads.search` narrow to the creators picked, so every other pick reads its own first page.
         const again = searchAgain($.model, by)
         return $.evolve({ by, selected: [], ...again.fields }).run(
-          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by }, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by, feed: $.model.feed }, $.model.project, $.model.layoutProjects)),
           ...again.search,
         )
       },
@@ -3832,7 +3868,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const again = searchAgain($.model, '')
         return $.evolve({ by: '', filtersOpen: false, viewSubmenu: '', selected: [], ...again.fields }).run(
-          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: '' }, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: '', feed: $.model.feed }, $.model.project, $.model.layoutProjects)),
           ...again.search,
         )
       },
@@ -3856,7 +3892,7 @@ const makeThreadList = (compact: boolean) =>
           ...again.fields,
         })
         return crossesPage($.model, scope)
-          ? next.run(LoadThreadsPage.make(pageRequest(scope, scope.project, $.model.layoutProjects)), ...again.search)
+          ? next.run(LoadThreadsPage.make(pageRequest({ ...scope, feed: $.model.feed }, scope.project, $.model.layoutProjects)), ...again.search)
           : next.run(...again.search)
       },
       SavedCurrentView: $ => {
@@ -3984,7 +4020,7 @@ const makeThreadList = (compact: boolean) =>
         })
         // Back and Forward cross the same boundary the filter's own control does.
         const reloaded = crossesPage($.model, { filter, project, by })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by }, project, $.model.layoutProjects)))
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by, feed: $.model.feed }, project, $.model.layoutProjects)))
           : next
         return q.trim() === '' ? reloaded : reloaded.run(searchOf(q, by))
       },
@@ -4024,7 +4060,10 @@ const makeThreadList = (compact: boolean) =>
         const childrenDrawn = Record.remove($.model.childrenDrawn, threadId)
         const folded = $.evolve({ expandedParents, foldedParents, finishedShown, waitingShown, childrenDrawn })
         if (open || $.model.childPages[threadId] === undefined) return folded.run(remember)
-        return folded.run(remember, LoadChildren.make({ parent: threadId, limit: childPageLimit({ ...$.model, expandedParents, foldedParents }, threadId) }))
+        return folded.run(
+          remember,
+          LoadChildren.make({ parent: threadId, limit: childPageLimit({ ...$.model, expandedParents, foldedParents }, threadId), ...askedAt($.model.feed) }),
+        )
       },
       ToggledFinishedChildren: ($, { threadId }) =>
         $.evolve({
@@ -4040,14 +4079,17 @@ const makeThreadList = (compact: boolean) =>
         const shown = page.shown + $.model.subagentsMore
         const reads = page.next !== null && page.threads.length < shown
         const opened = $.evolve({ childPages: { ...$.model.childPages, [threadId]: { ...page, shown, loading: reads } } })
-        return reads && page.next !== null ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next })) : opened
+        return reads && page.next !== null
+          ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next, ...askedAt($.model.feed) }))
+          : opened
       },
-      ReceivedChildren: ($, { parent, threads, next, facts = [] }) => {
+      ReceivedChildren: ($, { parent, threads: read, next, facts = [], asked }) => {
         if (!opensChildren($.model, parent)) return $.evolve({})
+        const threads = ThreadFeed.withoutWithdrawn($.model.feed, read, asked)
         const page = $.model.childPages[parent]
         // The page's facts count as this facts version's read, so the list's own read does not ask for them again.
         const fresh = facts.filter(fact => $.model.factsAt[fact.thread] !== factsStale)
-        const read = {
+        const landed = {
           childPages: {
             ...$.model.childPages,
             [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
@@ -4055,7 +4097,7 @@ const makeThreadList = (compact: boolean) =>
           facts: { ...$.model.facts, ...Object.fromEntries(fresh.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])) },
           factsAt: { ...$.model.factsAt, ...Object.fromEntries(fresh.map(fact => [fact.thread, $.model.factsVersion])) },
         }
-        return $.evolve({ ...read, painted: paintedAfter({ ...$.model, ...read }) })
+        return $.evolve({ ...landed, painted: paintedAfter({ ...$.model, ...landed }) })
       },
       ReadingActiveSubagents: ($, { ids }) => $.evolve({ activeReading: ids }),
       LoadedActiveSubagents: ($, { threads, gone }) => {
@@ -4104,7 +4146,7 @@ const makeThreadList = (compact: boolean) =>
         const next = $.evolve({ filter: '', project: '', by: '', filtersOpen: false, viewSubmenu: '', selected: [], ...again.fields })
         const cleared = { filter: '', project: '', by: '' }
         return crossesPage($.model, cleared)
-          ? next.run(LoadThreadsPage.make(pageRequest(cleared, '', $.model.layoutProjects)), ...again.search)
+          ? next.run(LoadThreadsPage.make(pageRequest({ ...cleared, feed: $.model.feed }, '', $.model.layoutProjects)), ...again.search)
           : next.run(...again.search)
       },
       ChoseGroup: ($, { group }) => {
@@ -4309,7 +4351,7 @@ const makeThreadList = (compact: boolean) =>
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
         return crossesPage($.model, { ...$.model, filter })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, feed: $.model.feed }, $.model.project, $.model.layoutProjects)))
           : next
       },
       ToggledShow: ($, { state }) => {
@@ -4318,7 +4360,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         return crossesPage($.model, { ...$.model, filter })
-          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, feed: $.model.feed }, $.model.project, $.model.layoutProjects)))
           : next
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.

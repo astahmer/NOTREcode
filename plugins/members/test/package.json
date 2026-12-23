@@ -16,6 +16,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/web-plugin": "workspace:*"
+    "@notrecode/web-plugin": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }
