@@ -1,0 +1,7 @@
+ 8415 /nix/store/a2v4cjj3vsy455nxxgdi3hfq46qic0wq-nodejs-slim-24.21.0/bin/node /home/x/wt/_lander-system/plugins/agent-runtimes/src/keeper/keeper-main.ts
+40539 zsh -c . /home/x/.config/notrecode/lander.conf && export PATH=$LANDER_PATH:$PATH && rm -f /home/x/fleet/wt/_lander-system-out/remote.rc; trap 'cat /home/x/fleet/wt/_l
+43867 bash tooling/land-queue/deferred-system.sh --out /home/x/fleet/wt/_lander-system-out --owner 40523 --lock /tmp/land-git.lock plugins/agent-runtimes/test/claude-live
+44204 node /home/x/wt/_lander-system/node_modules/.bin/../.pnpm/vitest@5.1.2_@opentelemetry+api@1.9.1_@types+node@24.19.2_happy-dom@21.0.4_vite@8.4.4_@_51e0832d8d095b2931
+56463 /nix/store/a2v4cjj3vsy455nxxgdi3hfq46qic0wq-nodejs-slim-24.21.0/bin/node /home/x/wt/_lander-system/plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs -p --ou
+99993 /nix/store/a2v4cjj3vsy455nxxgdi3hfq46qic0wq-nodejs-slim-24.21.0/bin/node /home/x/wt/_lander-system/plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs -p --ou
+31316 node tooling/land-shard/shard-unit.ts /home/x/fleet/wt/_main-check /home/x

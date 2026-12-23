@@ -430,6 +430,7 @@
 11. Building our own distributed consensus; Kubernetes as a requirement.
 12. Using a subscription by extracting its OAuth token from a CLI's files or keychain and calling the provider API directly (ToS; golden rule 7). API keys stay `secret:ALIAS` references.
 13. Per-package `dist/` builds and turbo (2026-11-25, [20-build.md](20-build.md)): no startup gain over whole-program bundles (`notre --version` 1 295 vs 687 M instructions), lost code-split laziness, a build before every source run; turbo has nothing to cache without them.
+14. Dropping jj's undo steps older than 14 days on the shared repository (2026-12-25, orchestrator; the owner may overrule): rehearsed on a copy, it broke jj for every workspace, would stop jj for at least 16 minutes and did not shorten the waits ([numbers](../verification/bench/jj-history/README.md)). Fewer commands that take the lock did.
 
 ## Superseded
 
