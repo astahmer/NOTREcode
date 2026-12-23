@@ -116,7 +116,7 @@ const settled = <Row extends { readonly id: string; readonly title: string; read
 }
 
 /**
- * A rename, an archive or a mark shown in every view of the page at the press (plans/work/web-sync-engine.md): the thread
+ * A rename, an archive or a mark shown in every view of the page at the press (apps/web/README.md "How the page syncs"): the thread
  * lists and the shell's titles draw from the `threads.watch` feed, which the transport's `optimistic` overlay (one guess
  * per keyed read) does not reach. A guess lives here only while its write is in flight.
  */

@@ -18,7 +18,7 @@ import { threadsPlugin } from '../src/index.ts'
 import { openThread, Recording, type ThreadViewModel, ThreadViewPart } from '../src/ui/thread-view-part.ts'
 
 /**
- * S5 of plans/work/web-sync-engine.md, "thread open by delta": a thread tab that comes back to a thread it drew a moment
+ * apps/web/README.md "How the page syncs": a thread tab that comes back to a thread it drew a moment
  * ago keeps that page with its `seq` and asks `messages.watch` only for what came after it. Today every mount opens
  * `{ tail: 80 }`, so the seeded 500-message thread cost 232.6 kB per reopen on the scratch recording — a page the tab
  * already held — against a 5 kB target.

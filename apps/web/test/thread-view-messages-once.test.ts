@@ -4,8 +4,8 @@ import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } f
 
 /**
  * A thread's pages are read once, not on every render: the live server measured 1 513 `messages.list` calls and 693 MB in
- * five minutes, every view of one thread walking the same page again (plans/work/web-sync-engine.md, sync slice C's
- * biggest finding). The call site asks the client to keep its pages (`keep`) and drops them when that thread's own
+ * five minutes, every view of one thread walking the same page again (apps/web/README.md
+ * "How the page syncs"). The call site asks the client to keep its pages (`keep`) and drops them when that thread's own
  * message events land, so a render, a seek or a second view never reads a page the client already holds. The transport
  * half is proved in `packages/transport/test/client-coalesce.test.ts`.
  */

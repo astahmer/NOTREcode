@@ -127,9 +127,9 @@ export const kernelClientLayer = (options: {
         // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
         // 2026-12-04 #11).
         heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
-        // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
+        // A page load read `ui.contributions` eight times from its islands (apps/web/README.md "How the page syncs").
         catalogs: pageCatalogs,
-        // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
+        // The sync inspector and `notre sync status` read it (apps/web/README.md "How the page syncs").
         probe,
       }).pipe(
         Effect.tapErrorTag('Unauthenticated', () =>

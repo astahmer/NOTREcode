@@ -25,8 +25,10 @@ CI runs `verification/test/web-traffic-budget.system.test.ts` in the `system` jo
 read takes about 9 kB on `m1`, which has eight, and its ceiling holds a page to one read there.
 Per-operation ceilings are the baseline with headroom: calls `max(n + 1, ⌈1.25 n⌉)`, bytes `max(1.2 b, b + 2 kB)`
 rounded up to a kB; `unlisted` is 2 calls and 16 kB. The scratch home is the default one (scripted model, no seeded
-threads), so thread-list and thread-open bytes are far below a real home; the Targets table in
-`plans/work/web-sync-engine.md` keeps the seeded-home goals. When a slice lowers a number, re-record and lower its
+threads), so thread-list and thread-open bytes are far below a real home. The goals for a home with 200 threads and a
+500-message thread: catalogs on an unchanged reload ≤ 10 kB, a cold thread open ≤ 150 kB, a reopen ≤ 5 kB with no list
+call, archiving one thread ≤ 2 kB with no `threads.list`, a hidden tab with no periodic request, and `messages.list` p95
+≤ 100 kB on the server. When a slice lowers a number, re-record and lower its
 ceiling in the same revision.
 
 ## What the byte work saved (2026-12-24)

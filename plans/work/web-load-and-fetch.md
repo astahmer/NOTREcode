@@ -253,3 +253,7 @@ L1â€“L4 implemented, one revision each, and integrated on main (boot calls 55 â†
 default; `threads.watch` late followers now open their own stream, so remeasure with `verification/bench/web-boot`). Next: the
 handshake sending operation kinds (decision above), L5 (one thread feed), then same-tick batching for the reads asked
 twice one after the other, then L6.
+
+2026-12-23: L5 is covered by the page's sync layer ([apps/web](../../apps/web/README.md#how-the-page-syncs)): the views of a
+thread share one `agent.events` and one new-messages watch. L7's chunks are fetched on hover (`thread-prefetch.ts`); a
+prefetch of the messages is dropped by measure (plans/09 "Web page sync").
