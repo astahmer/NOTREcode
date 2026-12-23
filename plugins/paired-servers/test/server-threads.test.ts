@@ -57,10 +57,10 @@ const bWork = definePlugin({
           return { thread: input.thread ?? '', state: 'attended' as const, watching: 1, watchers: [], heartbeatMillis: 10_000, ttlMillis: 30_000 }
         }),
     }),
-    // B's whole feed: a reasoning delta, then a turn parked on an approval.
+    // B's whole feed: a text delta for a reader that did not ask for the steps alone, then a turn parked on an approval.
     contribute(agentEvents).impl({
       name: 'b',
-      run: () =>
+      run: input =>
         Stream.concat(
           Stream.make(
             { _tag: 'Delivery' as const, cursor: 1, event: { _tag: 'TextDelta' as const, runId: 'run_1', threadId: 'thread_b', step: 1, delta: 'hm' } },
@@ -69,7 +69,7 @@ const bWork = definePlugin({
               cursor: 2,
               event: { _tag: 'ApprovalNeeded' as const, runId: 'run_1', threadId: 'thread_b', step: 1, callId: 'c1', reason: 'Run ls /' },
             },
-          ),
+          ).pipe(Stream.filter(delivery => input.detail === undefined || delivery.event._tag !== 'TextDelta')),
           Stream.never,
         ),
     }),

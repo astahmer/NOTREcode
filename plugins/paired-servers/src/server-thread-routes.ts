@@ -1,4 +1,4 @@
-import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { hostWhere } from '@notrecode/host-open/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, StreamStopped } from '@notrecode/kernel/errors'
@@ -268,14 +268,11 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
    * presence would read that thread and its runs over the link at every composer poll.
    */
   const presenceThere = forward(presenceList, failure => new PresenceStorageFailure(failure))
-  /** A delta moves no list row and is most of a turn's traffic: the page gets the steps that change a row. */
-  const movesRow = (event: AgentEvent) => event._tag !== 'TextDelta' && event._tag !== 'ReasoningDelta'
-  /** One server's turn steps (QR#5); a server that is off or drops is asked again, so its rows move once it answers. */
+  /** One server's turn steps (QR#5), without the deltas: they move no list row and are most of a turn's traffic; a server that is off or drops is asked again, so its rows move once it answers. */
   const turnsThere = (server: WebServer) =>
-    eventsThere(server, {}).pipe(
+    eventsThere(server, { detail: 'steps' }).pipe(
       Stream.filter(isAgentProgress),
       Stream.map(delivery => delivery.event),
-      Stream.filter(movesRow),
       // A server that refuses (an older notrecode, no agent loop there) is not asked again every redial.
       Stream.catchTag('OperationDenied', () => Stream.empty),
       Stream.retry(Schedule.spaced(options.redial ?? '2 seconds')),
