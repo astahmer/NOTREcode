@@ -5,6 +5,7 @@ import {
   judgeCommand,
   judgeDoctor,
   judgePage,
+  judgeReads,
   judgeRecovery,
   matrixRows,
   renderReport,
@@ -41,6 +42,27 @@ describe('the any-plugin-off matrix', () => {
     expect(rows.find(row => row.id === 'all-off')?.off).toEqual(['threads', 'activity', 'config', 'web-auth'])
     // A live row boots the defaults and turns its plugin off through the running server (`plugins.disable`, make-before-break).
     expect(rows.at(-1)).toEqual({ id: 'live:web-auth', off: ['web-auth'], live: true })
+  })
+
+  it('draws twenty groups of eight, the same on every run and without a repeat inside one', () => {
+    const ids = Array.from({ length: 30 }, (_, index) => `plugin-${index}`)
+    const groups = matrixRows(ids).filter(row => row.id.startsWith('group:'))
+    expect(groups).toHaveLength(20)
+    expect(groups.every(row => row.raw === true && new Set(row.off).size === 8)).toBe(true)
+    expect(new Set(groups.map(row => row.off.toSorted().join(' '))).size).toBe(20)
+    expect(matrixRows(ids).filter(row => row.id.startsWith('group:'))).toEqual(groups)
+  })
+
+  it('holds a row to the reads the defaults answer', () => {
+    const reads = (status: number, body: string) => ({ answers: [{ id: 'inbox.list', status, body }], unresolved: [] })
+    const baseline = reads(200, '[]')
+    expect(judgeReads({ baseline, seen: baseline }).verdict).toBe('ok')
+    // The plugin that owned the read is off: the read is gone, not broken.
+    expect(judgeReads({ baseline, seen: { answers: [], unresolved: [] } }).verdict).toBe('ok')
+    expect(judgeReads({ baseline, seen: reads(400, 'Enable it: notre plugins enable runs') }).verdict).toBe('guided')
+    expect(judgeReads({ baseline, seen: reads(500, 'UnknownOperation runs.list') }).verdict).toBe('broken')
+    expect(judgeReads({ baseline: reads(500, 'x'), seen: reads(500, 'x') }).verdict).toBe('broken')
+    expect(judgeReads({ baseline, seen: { ...baseline, unresolved: ['runs.start'] } }).verdict).toBe('broken')
   })
 
   it('reads the dependents a refusal names, and none from any other sentence', () => {
@@ -107,11 +129,11 @@ describe('the any-plugin-off matrix', () => {
       row: { id: 'off:threads', off: ['threads'] },
       closure: ['threads', 'web-app'],
       refusals: [],
-      outcomes: { help: ok, doctor: ok, serve: ok, web: { verdict: 'broken', note: 'blank page (HTTP 200)' }, mcp: ok, tui: ok, recover: ok },
+      outcomes: { help: ok, doctor: ok, serve: ok, reads: ok, web: { verdict: 'broken', note: 'blank page (HTTP 200)' }, mcp: ok, tui: ok, recover: ok },
     }
     const report = renderReport([result])
     expect(report).toContain('1 configurations, 1 with a broken surface')
-    expect(report).toContain('| off:threads | 2 | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ |')
+    expect(report).toContain('| off:threads | 2 | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ |')
     expect(report).toContain('- web: blank page (HTTP 200)')
   })
 })

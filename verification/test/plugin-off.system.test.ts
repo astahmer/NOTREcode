@@ -6,8 +6,8 @@ import { fastRowIds, knownBroken, renderReport, rowBroken } from '../src/plugin-
 import { runMatrix } from '../src/plugin-off/run.ts'
 
 /**
- * The CI slice of the any-plugin-off matrix (owner golden rule, 2026-12-04; `plans/work/any-plugin-off.md`): five rows of
- * the periodic `plugins/any-off`, each a fresh installation booted through help, doctor, serve and its page, MCP and the
+ * The CI slice of the any-plugin-off matrix (owner golden rule, 2026-12-04; `plans/work/any-plugin-off.md`): six rows of
+ * the periodic `plugins/any-off`, each a fresh installation booted through help, doctor, serve, its reads and its page, MCP and the
  * TUI. A row breaks the build when a surface breaks that `knownBroken` does not list — and when a listed one starts
  * working, so a fix lands with its row removed from the list (the failing-first test of each slice).
  */
@@ -27,7 +27,7 @@ describe('any plugin off: the CI rows', () => {
         const expected = Object.fromEntries(fastRowIds.map(id => [id, knownBroken[id]]))
         expect(actual, renderReport(results)).toEqual(expected)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Justified: one shared CLI bundle build (up to five minutes when this file builds it), then five installations each
+    // Justified: one shared CLI bundle build (up to five minutes when this file builds it), then eight installations, six of them
     // booted six ways — help, doctor, serve, Chromium, MCP over stdio, a pty TUI — about 20 s a row, two at a time.
     600_000,
   )

@@ -10,9 +10,11 @@ import { Option, Schema } from 'effect'
 
 /**
  * The surfaces a row is driven through, in the order the report lists them. `recover` is the way back: `notre plugins enable`
- * on the row's first asked id must work, or every guided refusal above points at a command that cannot run.
+ * on the row's first asked id must work, or every guided refusal above points at a command that cannot run. `reads` is every
+ * query that takes no input, asked of the served row: one that answers on the defaults and fails here depends on a plugin
+ * the row turned off.
  */
-const surfaces = ['help', 'doctor', 'serve', 'web', 'mcp', 'tui', 'recover'] as const
+const surfaces = ['help', 'doctor', 'serve', 'reads', 'web', 'mcp', 'tui', 'recover'] as const
 export type Surface = (typeof surfaces)[number]
 
 /**
@@ -29,7 +31,7 @@ export interface Outcome {
 }
 
 export interface Row {
-  /** `baseline`, `off:<id>`, `off:<a>+<b>`, `raw:<id>`, `optional-off`, `all-off` or `live:<id>`. */
+  /** `baseline`, `off:<id>`, `off:<a>+<b>`, `raw:<id>`, `group:<n>`, `optional-off`, `all-off` or `live:<id>`. */
   readonly id: string
   /** The built-ins the person asked to turn off. */
   readonly off: ReadonlyArray<string>
@@ -52,8 +54,25 @@ export interface Row {
 const corePairIds = ['threads', 'agent-loop', 'web-app', 'web-auth', 'docklayout', 'workspace', 'config'] as const
 
 /**
+ * Twenty groups of eight, drawn with a fixed seed: the same on every run of the same distribution, so a red names a row
+ * that can be run again. They find what neither a single plugin nor a core pair shows.
+ */
+const groupsOf = (ids: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => {
+  let state = 20_261_223
+  const next = (below: number) => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff
+    return (state >>> 8) % below
+  }
+  const drawn = () => {
+    const left = [...ids]
+    return Array.from({ length: 8 }, () => left.splice(next(left.length), 1)).flat()
+  }
+  return ids.length <= 8 ? [] : Array.from({ length: 20 }, drawn)
+}
+
+/**
  * Every configuration of the full matrix: the defaults, each enabled built-in alone, the core pairs, each core plugin off
- * by hand with its dependents left on, every built-in but the core ones (by hand, so a core plugin that requires an optional one shows it), every built-in,
+ * by hand with its dependents left on, twenty groups of eight by hand, every built-in but the core ones (by hand, so a core plugin that requires an optional one shows it), every built-in,
  * and each enabled built-in turned off while the server runs.
  */
 export const matrixRows = (enabledIds: ReadonlyArray<string>): ReadonlyArray<Row> => {
@@ -61,17 +80,18 @@ export const matrixRows = (enabledIds: ReadonlyArray<string>): ReadonlyArray<Row
   const core: ReadonlyArray<string> = corePairIds.filter(id => enabledIds.includes(id))
   const pairs = core.flatMap((first, index) => core.slice(index + 1).map(second => ({ id: `off:${first}+${second}`, off: [first, second] })))
   const raw = core.map(id => ({ id: `raw:${id}`, off: [id], raw: true as const }))
+  const groups = groupsOf(enabledIds).map((off, index) => ({ id: `group:${index + 1}`, off, raw: true as const }))
   const optional = { id: 'optional-off', off: enabledIds.filter(id => !core.includes(id)), raw: true as const }
   const live = enabledIds.map(id => ({ id: `live:${id}`, off: [id], live: true as const }))
-  return [{ id: 'baseline', off: [] }, ...singles, ...pairs, ...raw, optional, { id: 'all-off', off: [...enabledIds] }, ...live]
+  return [{ id: 'baseline', off: [] }, ...singles, ...pairs, ...raw, ...groups, optional, { id: 'all-off', off: [...enabledIds] }, ...live]
 }
 
 /**
  * The rows CI runs on every push (`verification/test/plugin-off.system.test.ts`): the defaults, a leaf nothing requires,
- * a core plugin whose refusal names its dependents, the web sign-in, and every built-in off. The full matrix is the
+ * a core plugin whose refusal names its dependents, the web sign-in, one group of eight, and every built-in off. The full matrix is the
  * periodic check `plugins/any-off`.
  */
-export const fastRowIds = ['baseline', 'off:activity', 'off:web-auth', 'off:docklayout', 'all-off'] as const
+export const fastRowIds = ['baseline', 'off:activity', 'off:web-auth', 'off:docklayout', 'group:1', 'all-off'] as const
 
 /**
  * The surfaces of the CI rows measured broken today, each with the slice of `plans/work/any-plugin-off.md` that fixes it.
@@ -82,6 +102,7 @@ export const knownBroken = {
   'off:activity': [],
   'off:web-auth': [],
   'off:docklayout': [],
+  'group:1': [],
   'all-off': [],
 } satisfies Record<(typeof fastRowIds)[number], ReadonlyArray<Surface>>
 
@@ -193,6 +214,34 @@ export const judgeDoctor = (options: {
   return fresh.length === 0
     ? { verdict: 'ok', note: `exit ${options.run.exitCode}, fails: ${fails.join(', ') || 'none'}`, fails }
     : { verdict: 'broken', note: `doctor fails ${fresh.join(', ')}, which the defaults pass`, fails }
+}
+
+/** What the server answered to every query that takes no input, and the operations it lists but cannot run. */
+export interface Reads {
+  readonly answers: ReadonlyArray<{ readonly id: string; readonly status: number; readonly body: string }>
+  readonly unresolved: ReadonlyArray<string>
+}
+
+/**
+ * The row's reads against the defaults': a query the defaults answer must answer here too, or refuse with the plugin to
+ * turn on. A query that is gone is the turned-off plugin's own; one the defaults refuse as well says nothing.
+ */
+export const judgeReads = (options: { readonly baseline: Reads; readonly seen: Reads }): Outcome => {
+  const { baseline, seen } = options
+  const good = new Set(baseline.answers.filter(answer => answer.status === 200).map(answer => answer.id))
+  const known = new Set(baseline.unresolved)
+  const refused = seen.answers.filter(answer => good.has(answer.id) && answer.status !== 200)
+  const failed = refused.filter(answer => !answer.body.includes('notre plugins enable'))
+  const unresolved = seen.unresolved.filter(id => !known.has(id))
+  if (good.size === 0) return { verdict: 'broken', note: 'the defaults answered no read, so nothing was compared' }
+  if (failed.length + unresolved.length > 0)
+    return {
+      verdict: 'broken',
+      note: [...failed.map(answer => `${answer.id}: ${answer.status} ${answer.body}`), ...unresolved.map(id => `${id} cannot run`)].join('; ').slice(0, 600),
+    }
+  return refused.length > 0
+    ? { verdict: 'guided', note: `${refused.map(answer => answer.id).join(', ')} name the plugin to turn on` }
+    : { verdict: 'ok', note: `${seen.answers.length} reads` }
 }
 
 /** What the served page showed, as `probe.ts` reads it from the browser. */

@@ -11,9 +11,11 @@ import {
   judgeCommand,
   judgeDoctor,
   judgePage,
+  judgeReads,
   judgeRecovery,
   type Outcome,
   type PageReading,
+  type Reads,
   type Row,
   type RowResult,
   rowConfig,
@@ -34,6 +36,11 @@ export interface Binaries {
 const PluginRows = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String })))
 const Envelope = Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }))
 const Tools = Schema.fromJsonString(Schema.Struct({ id: Schema.Literal(2), result: Schema.Struct({ tools: Schema.Array(Schema.Unknown) }) }))
+const Operations = Schema.fromJsonString(
+  Schema.Struct({
+    operations: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, seam: Schema.Boolean, unresolved: Schema.NullOr(Schema.String) })),
+  }),
+)
 const Login = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
 interface Run {
@@ -227,6 +234,50 @@ const disableLive = Effect.fn('plugin-off disable live')(function* (options: { r
   return judgeCommand({ exitCode: 1, stdout: '', stderr: answer.text })
 })
 
+const noReads: Reads = { answers: [], unresolved: [] }
+
+/** One call to the running server with an empty input; no answer in 10 s reads as status 0. */
+const invoke = (options: { readonly url: string; readonly token: string; readonly id: string }) =>
+  HttpClient.execute(
+    HttpClientRequest.post(`${options.url}/invoke/${options.id}`).pipe(
+      HttpClientRequest.bearerToken(options.token),
+      HttpClientRequest.bodyText('{}', 'application/json'),
+    ),
+  ).pipe(
+    Effect.flatMap(response => Effect.map(response.text, body => ({ status: response.status, body: body.slice(0, 300) }))),
+    Effect.timeout('10 seconds'),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.catch(error => Effect.succeed({ status: 0, body: String(error).slice(0, 300) })),
+  )
+
+/** Asks the running server every query it lists with an empty input. A refused one is asked twice: a busy host is not a break. */
+const readAll = Effect.fn('plugin-off read all')(function* (options: { readonly url: string; readonly token: string }) {
+  const listed = yield* HttpClient.execute(
+    HttpClientRequest.post(`${options.url}/invoke/operations.list`).pipe(
+      HttpClientRequest.bearerToken(options.token),
+      HttpClientRequest.bodyText('{}', 'application/json'),
+    ),
+  ).pipe(
+    Effect.flatMap(response => response.text),
+    Effect.flatMap(Schema.decodeUnknownEffect(Operations)),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.option,
+  )
+  if (Option.isNone(listed)) return Option.none<Reads>()
+  const { operations } = listed.value
+  const answers = yield* Effect.forEach(
+    operations.filter(row => row.kind === 'query'),
+    ({ id }) =>
+      invoke({ ...options, id }).pipe(
+        Effect.flatMap(first => (first.status === 200 ? Effect.succeed(first) : invoke({ ...options, id }))),
+        Effect.map(answer => ({ id, ...answer })),
+      ),
+    { concurrency: 6 },
+  )
+
+  return Option.some<Reads>({ answers, unresolved: operations.filter(row => row.unresolved !== null && !row.seam).map(row => row.id) })
+})
+
 /** A terminal escape sequence (colour, cursor), built from its code so the source holds no control character. */
 const ansiEscape = new RegExp(`${String.fromCodePoint(27)}\\[[0-9;?>]*[a-zA-Z]`, 'gu')
 
@@ -368,6 +419,33 @@ export const baselineDoctorFails = Effect.fn('plugin-off baseline doctor fails')
   return doctorFails(run.stdout) ?? []
 })
 
+/**
+ * Listing processes (a read, the page's rail, the TUI) starts a detached supervisor that keeps writing under the home: stop
+ * it when the scope ends, or it outlives the row and the scratch removal races it.
+ */
+const stopSupervisorAfter = (options: { readonly binaries: Binaries; readonly install: Install }) =>
+  Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      if (!(yield* fs.exists(path.join(options.install.home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
+      yield* runCli({ ...options, args: ['processes', 'shutdown', '--yes'] })
+    }),
+  )
+
+/** What the defaults answer to every query without input: the queries a row is held to. */
+export const baselineReads = (options: { readonly binaries: Binaries; readonly root: string }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fresh = yield* install({ root: options.root, name: 'reads-baseline' })
+      yield* stopSupervisorAfter({ binaries: options.binaries, install: fresh })
+      const served = yield* serve({ binaries: options.binaries, install: fresh })
+      if (Option.isNone(served.url)) return noReads
+
+      return Option.getOrElse(yield* readAll({ url: served.url.value, token: served.token }), () => noReads)
+    }),
+  )
+
 /** One row, every surface, in its own installation. */
 export const probeRow = (options: {
   readonly binaries: Binaries
@@ -376,37 +454,38 @@ export const probeRow = (options: {
   readonly row: Row
   readonly graph: ReadonlyMap<string, ReadonlyArray<string>>
   readonly baselineFails: ReadonlyArray<string>
+  readonly baseline: Reads
 }): Effect.Effect<RowResult, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> =>
   Effect.gen(function* () {
     const closure = options.row.raw === true ? [...options.row.off] : closureOf(options.row.off, options.graph)
     const name = options.row.id.replaceAll(/[^a-z0-9-]+/gu, '_')
     const at = yield* install({ root: options.root, name, config: rowConfig(options.row.live === true ? [] : closure) })
     const binaries = options.binaries
-    // Listing processes (the page's rail, the TUI) starts a detached supervisor that keeps writing under the home: stop it
-    // when the row ends, or it outlives the row and the scratch removal races it.
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        if (!(yield* fs.exists(path.join(at.home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
-        yield* runCli({ binaries, install: at, args: ['processes', 'shutdown', '--yes'] })
-      }),
-    )
+    yield* stopSupervisorAfter({ binaries, install: at })
     const help = judgeCommand(yield* runCli({ binaries, install: at, args: ['--help'] }))
     const doctor = judgeDoctor({ run: yield* runCli({ binaries, install: at, args: ['doctor', '--json'] }), baselineFails: options.baselineFails })
     const web = yield* Effect.scoped(
       Effect.gen(function* () {
         const served = yield* serve({ binaries, install: at })
         const url = served.url
-        if (Option.isNone(url)) return { serve: served.outcome, web: { verdict: 'broken', note: 'no server to load' } satisfies Outcome }
+        const nothing: Outcome = { verdict: 'broken', note: 'no server to load' }
+        if (Option.isNone(url)) return { serve: served.outcome, web: nothing, reads: nothing }
         const [target] = options.row.off
         const changed =
           options.row.live === true && target !== undefined ? yield* disableLive({ url: url.value, token: served.token, id: target }) : served.outcome
+        const reads = yield* readAll({ url: url.value, token: served.token })
         const reading = yield* readPage({ browser: options.browser, target: Option.getOrElse(served.link, () => url.value) })
 
         const page = judgePage(reading)
         const linkNote = Option.isNone(served.link) ? ' (no login link: web.login is not served)' : ''
-        return { serve: changed, web: { ...page, note: `${page.note}${linkNote}` } }
+        return {
+          serve: changed,
+          reads: Option.match(reads, {
+            onNone: (): Outcome => ({ verdict: 'broken', note: 'operations.list gave no list' }),
+            onSome: seen => judgeReads({ baseline: options.baseline, seen }),
+          }),
+          web: { ...page, note: `${page.note}${linkNote}` },
+        }
       }),
     )
     const mcp = yield* mcpTools({ binaries, install: at })
@@ -422,7 +501,7 @@ export const probeRow = (options: {
       row: options.row,
       closure,
       refusals: options.row.off.map(id => ({ id, dependents: options.graph.get(id) ?? [] })),
-      outcomes: { help, doctor: { verdict: doctor.verdict, note: doctor.note }, serve: web.serve, web: web.web, mcp, tui, recover },
+      outcomes: { help, doctor: { verdict: doctor.verdict, note: doctor.note }, serve: web.serve, reads: web.reads, web: web.web, mcp, tui, recover },
     }
   }).pipe(
     Effect.catchCause(cause => {
@@ -431,7 +510,7 @@ export const probeRow = (options: {
         row: options.row,
         closure: options.row.raw === true ? [...options.row.off] : closureOf(options.row.off, options.graph),
         refusals: [],
-        outcomes: { help: failed, doctor: failed, serve: failed, web: failed, mcp: failed, tui: failed, recover: failed },
+        outcomes: { help: failed, doctor: failed, serve: failed, reads: failed, web: failed, mcp: failed, tui: failed, recover: failed },
       })
     }),
   )

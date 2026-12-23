@@ -2,7 +2,7 @@ import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { matrixRows, type Row, type RowResult } from './matrix.ts'
-import { baselineDoctorFails, type Binaries, dependentsGraph, enabledBuiltins, launchBrowser, probeRow } from './probe.ts'
+import { baselineDoctorFails, baselineReads, type Binaries, dependentsGraph, enabledBuiltins, launchBrowser, probeRow } from './probe.ts'
 
 /**
  * The `notre` bundle the matrix drives, built once into `directory` (`apps/cli/build.ts --no-binaries`): it carries the web
@@ -57,10 +57,12 @@ export const runMatrix = Effect.fn('plugin-off run matrix')(function* (options: 
     ids: rows.filter(row => row.id !== 'all-off' && row.raw !== true && row.live !== true).flatMap(row => row.off),
   })
   const baselineFails = yield* baselineDoctorFails(options)
+  const baseline = yield* baselineReads(options)
   const browser = yield* launchBrowser
   return yield* Effect.forEach(
     rows,
-    row => Effect.scoped(probeRow({ ...options, browser, row, graph, baselineFails })).pipe(Effect.tap(result => options.onRow?.(result) ?? Effect.void)),
+    row =>
+      Effect.scoped(probeRow({ ...options, browser, row, graph, baselineFails, baseline })).pipe(Effect.tap(result => options.onRow?.(result) ?? Effect.void)),
     { concurrency: options.concurrency ?? 2 },
   )
 })

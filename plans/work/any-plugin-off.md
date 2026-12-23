@@ -4,19 +4,20 @@ Golden rule 1 (AGENTS.md): any plugin, and any combination of plugins, can be di
 
 ## How it is measured
 
-The harness is `verification/src/plugin-off/` (data half `matrix.ts`, unit-tested by `verification/test/plugin-off.test.ts`; process half `probe.ts` and `run.ts`). Each row is a fresh scratch home whose installation `config.json` sets `plugins.builtin.<id>.enabled = false` for the row's set, booted from one built CLI bundle (`apps/cli/build.ts --no-binaries`, so `notre serve` serves the real web UI) with no provider key, the scripted model and no `~/.notrecode`. Seven surfaces per row:
+The harness is `verification/src/plugin-off/` (data half `matrix.ts`, unit-tested by `verification/test/plugin-off.test.ts`; process half `probe.ts` and `run.ts`). Each row is a fresh scratch home whose installation `config.json` sets `plugins.builtin.<id>.enabled = false` for the row's set, booted from one built CLI bundle (`apps/cli/build.ts --no-binaries`, so `notre serve` serves the real web UI) with no provider key, the scripted model and no `~/.notrecode`. Eight surfaces per row:
 
 1. `help` — `notre --help`.
 2. `doctor` — `notre doctor --json`; broken only for a fatal finding (`home`, `database`, `config`, `plugins`) the defaults pass.
 3. `serve` — `notre serve --port 0` prints its address.
-4. `web` — Chromium on that address (through an owner login link when `web.login` serves one): the shell connects and ⌘K opens the palette.
-5. `mcp` — `notre mcp serve` over stdio: `initialize`, then `tools/list` lists a tool.
-6. `tui` — `notre tui` in a pty reaches `● idle`.
-7. `recover` — `notre plugins enable <first id>` exits 0: the way back every refusal names must itself run.
+4. `reads` — every query the running server lists is asked with an empty input. One the defaults answer must answer here, or name the plugin to turn on; an operation listed but not runnable is a break (since 2026-12-24).
+5. `web` — Chromium on that address (through an owner login link when `web.login` serves one): the shell connects and ⌘K opens the palette.
+6. `mcp` — `notre mcp serve` over stdio: `initialize`, then `tools/list` lists a tool.
+7. `tui` — `notre tui` in a pty reaches `● idle`.
+8. `recover` — `notre plugins enable <first id>` exits 0: the way back every refusal names must itself run.
 
 A surface is `✓` (works), `→` (refuses, says why and names a command to copy) or `✗` (stack trace, blank page, hang, refusal with no next step, or a way back that does not run).
 
-Rows (96 with today's 65 enabled built-ins): the defaults; each enabled built-in off alone, with the closure a person reaches by following `notre plugins disable`'s refusals (`a, b require x`); every pair of the core seven (`threads`, `agent-loop`, `web-app`, `web-auth`, `docklayout`, `workspace`, `config`); each core one `raw:` (turned off by hand in `config.json`, its dependents left on, as an import or a hand edit does); `optional-off` (every built-in but the core seven, by hand); `all-off`.
+Rows (96 with today's 65 enabled built-ins): the defaults; each enabled built-in off alone, with the closure a person reaches by following `notre plugins disable`'s refusals (`a, b require x`); every pair of the core seven (`threads`, `agent-loop`, `web-app`, `web-auth`, `docklayout`, `workspace`, `config`); each core one `raw:` (turned off by hand in `config.json`, its dependents left on, as an import or a hand edit does); `group:1` to `group:20`, eight built-ins each drawn with a fixed seed and turned off by hand (since 2026-12-24); `optional-off` (every built-in but the core seven, by hand); `all-off`.
 
 Run it: `node verification/src/plugin-off/main.ts [--rows baseline,off:threads] [--concurrency 4] [--json out.json]`.
 
@@ -63,6 +64,10 @@ What the guided answers say (all name a command that runs):
 
 `12 configurations, 0 with a broken surface`: `baseline`, `off:activity`, `off:web-auth`, `off:docklayout`, `off:plugin-manager`, `raw:threads`, `optional-off`, `all-off`, `live:threads`, `live:processes`, `live:docklayout`, `live:web-app`. `recover` is `✓` on every row, `all-off` included. `off:docklayout` and `live:docklayout` now read `The web UI needs the docklayout plugin, which is turned off. Turn it back on: notre plugins enable docklayout`. The full matrix with every `live:` row is not rerun yet.
 
+### Groups of eight and reads (fleet, 2026-12-24, before they joined this matrix)
+
+A one-off test ran 70 singles and 20 groups of eight, each asked 82 reads, the page, MCP and four commands: **every one of the 90 booted**. It found one defect: with `threads` off, `notre threads list` answered `unknown command`; it now names `notre plugins enable threads`. The `reads` surface and `group:` rows replace that test; the full matrix with them is not run yet.
+
 ## Causes of the breaks
 
 1. **A hand-disabled built-in rejected the whole generation** (`raw:threads`, `optional-off`). `resolveBuiltins` (`packages/runtime/src/builtins.ts`) honoured an explicit `enabled: false` over a dependent's `requires.plugins`, but still loaded the dependent; its contributions then targeted operations nobody defines and the generation failed (`UnknownOperation messages.send, threads.purge, threads.create`). `serve`, `mcp`, `tui` and `doctor` all refused with that sentence, the page had no server, and `notre plugins enable threads` refused with it too: the only way back was editing `config.json`.
@@ -84,7 +89,16 @@ What the guided answers say (all name a command that runs):
 ## Checks
 
 - Unit: `verification/test/plugin-off.test.ts` (row derivation, refusal parsing, closure, verdicts, report).
-- CI, every push: `verification/test/plugin-off.system.test.ts` runs five rows (`baseline`, `off:activity`, `off:web-auth`, `off:docklayout`, `all-off`) in the `system` job. It fails on a break `knownBroken` does not list and on a listed break that went away, so each slice lands with its line removed.
+- CI, every push: `verification/test/plugin-off.system.test.ts` runs six rows (`baseline`, `off:activity`, `off:web-auth`, `off:docklayout`, `group:1`, `all-off`) in the `system` job. It fails on a break `knownBroken` does not list and on a listed break that went away, so each slice lands with its line removed.
 - Periodic: `plugins/any-off` (`verification/src/checks/plugin-off.ts`, `pnpm run verify:periodic`) runs all rows and writes the report under `verification/results/plugin-off/`; it fails while any row has a broken surface.
+
+## Open items from the composition audit (2026-12-24)
+
+Evidence and file lines: [the audit](../../verification/quality/composition-2026-12-24.md).
+
+- [ ] **NOT STARTED** `notre inbox list` with `threads` off says `unknown command "inbox"`: a built-in that is off only because one it requires is off should name the plugin to turn on, as one turned off directly does ^q7m2xk4d
+- [ ] **NOT STARTED** The server and project start sets are data on the built-in's own entry, not three lists of plugin names (`surfaces.ts`, `capabilities.ts`, `profile.ts`) ^w3h8vn5r
+- [ ] **NOT STARTED** `packages/runtime` stops importing 15 plugins: generated mounts move to the distribution, six plugins hand their part in ^c9t4pz6j
+- [ ] **NOT STARTED** A built-in moved out of the repository keeps its screens: lend plugin files `Button`, `Layer`, `inlineError`, `wall-clock` and `threads/contracts` first ^f5y1gs8b
 
 **Resume here:** S1–S5 landed; S6 has its live rows. Next: S6's `--server` client per row and an installed plugin per row, then the full matrix (with the `live:` rows) on a Linux host to refresh the results table.
