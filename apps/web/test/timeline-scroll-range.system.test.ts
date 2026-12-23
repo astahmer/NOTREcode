@@ -218,22 +218,22 @@ const rowsGrewLate = (page: Page) =>
     }),
   )
 
-/** Waits until the space of the pages not loaded is measured, a frame after the first rows are drawn. */
+/** Waits until the space of the pages not loaded is measured: its first height is a guess, the measured one is written on it. */
 const reserved = (page: Page) =>
   Effect.promise(() =>
-    page.waitForFunction(() => (document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect().height ?? 0) > 0, undefined, {
+    page.waitForFunction(() => (document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')?.style.height ?? '') !== '', undefined, {
       timeout: 5_000,
     }),
   )
 
 /**
- * Watches that space get its first height, from before the page draws it: the height it joins the page with, and how far
- * the rows on screen moved between the last frame without a height and the second frame with one.
+ * Watches that space from before the page draws it: the height it joins the page with, and how far the rows on screen
+ * moved between the last frame before it was measured and the second frame after.
  */
 const watchFirstSpace = (page: Page) =>
   Effect.promise(() =>
     page.addInitScript(() => {
-      const space = () => document.querySelector('[data-part="timeline-history-reserve"]')
+      const space = () => document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')
       const joined = new MutationObserver(() => {
         const reserve = space()
         if (reserve === null) return
@@ -255,7 +255,7 @@ const watchFirstSpace = (page: Page) =>
       let measured = 0
       const frame = () => {
         const reserve = space()
-        if (reserve !== null && reserve.getBoundingClientRect().height > 0) measured += 1
+        if (reserve !== null && reserve.style.height !== '') measured += 1
         else before = rows()
         if (measured < 2) return void requestAnimationFrame(frame)
         const after = rows()
@@ -270,20 +270,22 @@ const watchFirstSpace = (page: Page) =>
 const firstSpace = (page: Page) =>
   Effect.promise(async () => {
     await page.waitForFunction(() => document.documentElement.dataset.firstMove !== undefined, undefined, { timeout: 5_000 })
-    return page.evaluate(() => ({ height: document.documentElement.dataset.firstSpace, moved: document.documentElement.dataset.firstMove }))
+    return page.evaluate(() => ({ height: Number(document.documentElement.dataset.firstSpace), moved: document.documentElement.dataset.firstMove }))
   })
 
-/** Leaves the reader at a message in the middle of the newest page, as a reload keeps their place; answers its id. */
-const leaveInTheMiddle = (page: Page, thread: string) =>
+/** The id of a message in the middle of the newest page: read while that page is drawn, before a scroll lets go of it. */
+const middleOf = (page: Page) =>
+  Effect.promise(() => page.evaluate(() => [...document.querySelectorAll('#messages [data-message-id]')].at(-30)?.getAttribute('data-message-id') ?? ''))
+
+/** Leaves the reader at a message, as a reload keeps their place. */
+const leaveAt = (page: Page, thread: string, message: string) =>
   Effect.promise(() =>
     page.evaluate(
-      ({ threadId, offset }) => {
-        const messageId = [...document.querySelectorAll('#messages [data-message-id]')].at(-30)?.getAttribute('data-message-id') ?? null
+      ({ threadId, messageId, offset }) => {
         const place = { top: -1_000, messageId, offset }
         sessionStorage.setItem('notrecode.thread-reload-scroll', JSON.stringify({ threadId, place, savedAt: performance.timeOrigin + performance.now() }))
-        return messageId ?? ''
       },
-      { threadId: thread, offset: middleOffset },
+      { threadId: thread, messageId: message, offset: middleOffset },
     ),
   )
 
@@ -400,8 +402,11 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
             yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
 
             yield* reserved(page)
-            // No height of its own before it is measured, and the first one moves nothing at the newest message.
-            assert.deepStrictEqual(yield* firstSpace(page), { height: '0', moved: '0' }, 'the space above appears without moving the newest message')
+            // It is there with the first rows, as tall as several screens, and measuring it moves nothing at the newest message.
+            const space = yield* firstSpace(page)
+            assert.isAbove(space.height, 4 * viewport.height, 'the space above is there from the first draw')
+            assert.strictEqual(space.moved, '0', 'the space above is measured without moving the newest message')
+            const middle = yield* middleOf(page)
             const report = yield* dragThumbUp(page)
             assert.notStrictEqual(report, null, 'the timeline drew its scroll box')
             if (report === null) return
@@ -432,12 +437,12 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
 
             // A page that landed takes the reader out of the empty space with no scroll; a jump back into it still reads on.
-            const middle = yield* leaveInTheMiddle(page, imported.id)
+            yield* leaveAt(page, imported.id, middle)
             yield* Effect.promise(() => page.reload())
             yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
             yield* reserved(page)
             // Opened in the middle of the thread: the message under the reader's eye keeps its place too.
-            assert.deepStrictEqual(yield* firstSpace(page), { height: '0', moved: '0' }, 'the space above appears without moving the message being read')
+            assert.strictEqual((yield* firstSpace(page)).moved, '0', 'the space above is measured without moving the message being read')
             assert.closeTo(yield* offsetOf(page, middle), middleOffset, 1, 'the reader is back at their message')
             // Rows that take their height late: the space above follows them before any page lands.
             const grown = yield* rowsGrewLate(page)
@@ -452,7 +457,8 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
           const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
           yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
           yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
-          const middle = yield* leaveInTheMiddle(page, imported.id)
+          const middle = yield* middleOf(page)
+          yield* leaveAt(page, imported.id, middle)
           const release = yield* holdsMessages(page)
           yield* Effect.promise(async () => {
             await page.reload()

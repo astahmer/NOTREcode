@@ -532,6 +532,16 @@ describe('thread view messages', () => {
       [1, 2],
     )
     assert.isNull(read.later)
+    // The same for a reader far above the newest message, whose window stops before it.
+    const above = send({ ...shown, later: 5, latest: 40, trimmed: true }, ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model
+    const alone = send(above, received({ _tag: 'Delta', cursor: 1, message: message(1) })).model
+    assert.deepStrictEqual(alone.messages, shown.messages, 'one message of the new log joins no row of the old one')
+    const newest = send(above, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1), message(2)], cursor: 2 }))
+    assert.deepInclude(newest.model, { messages: [message(1), message(2)], later: null, latest: 0, trimmed: false, stale: false })
+    assert.include(
+      newest.commands.map(command => command.name),
+      'LandOnNewest',
+    )
     // The new log's events follow in the same watch: a turn that runs is the page's again.
     const followed = send(again, ThreadViewMessage.ReceivedAgentEvent({ event: { _tag: 'StepStarted', threadId: 't1', runId: 'r2', step: 1 }, cursor: 3 }))
     assert.deepInclude(followed.model, { busy: true, runId: 'r2', agentFrom: 3 })
