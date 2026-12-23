@@ -1,6 +1,6 @@
 import { Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
+import { type WebAsset, WebAssetCodec, type WebAssetCoding, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
 
 /**
  * `GET /` and `/assets/*` serve the web UI the server itself built, and `/ui/frame/*` a plugin's own frame. Signing a
@@ -107,14 +107,12 @@ const servePathOf = (request: HttpServerRequest.HttpServerRequest): string | nul
   return decoded
 }
 
-const acceptsGzip = (request: HttpServerRequest.HttpServerRequest): boolean => (request.headers['accept-encoding'] ?? '').includes('gzip')
-
-/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
-const gunzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAssetsFailure> =>
-  Effect.tryPromise({
-    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
-    catch: cause => corruptAsset(`the built file ${path} is not gzip: ${String(cause)}`),
-  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
+/** The codings of `Accept-Encoding` (`gzip, br;q=0.8`), without the ones it refuses with `q=0`. */
+const accepts = (request: HttpServerRequest.HttpServerRequest, coding: WebAssetCoding): boolean =>
+  (request.headers['accept-encoding'] ?? '').split(',').some(offer => {
+    const [name = '', ...parameters] = offer.split(';').map(part => part.trim().toLowerCase())
+    return name === coding && !parameters.some(parameter => /^q=0(?:\.0*)?$/u.test(parameter))
+  })
 
 interface Answer {
   readonly status: number
@@ -188,13 +186,15 @@ const markServed = (html: string): string => {
 }
 
 const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) {
-  const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
+  const html = new TextEncoder().encode(markServed(new TextDecoder().decode(yield* WebAssetCodec.decoded('/index.html', asset))))
+  // Never cached, so every open of the page downloads it: a few kilobytes that gzip cuts to a third in well under a millisecond.
+  const gzipped = accepts(request, 'gzip')
 
   return respond(request, {
     status: 200,
-    body: new TextEncoder().encode(html),
+    body: gzipped ? yield* WebAssetCodec.gzip('/index.html', html) : html,
     contentType: 'text/html; charset=utf-8',
-    headers: noStore,
+    headers: gzipped ? { ...noStore, 'content-encoding': 'gzip', vary: 'accept-encoding' } : { ...noStore, vary: 'accept-encoding' },
   })
 })
 
@@ -207,14 +207,20 @@ const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerReques
   // view tables, the manifest, the worker, the icons) keeps its name across builds, so the browser revalidates it and an
   // unchanged file costs a 304 instead of its bytes.
   const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-  // One weak validator for both encodings: the gzip and the decoded bytes are the same file.
+  // One weak validator for every coding: brotli, gzip and the decoded bytes are the same file.
   const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl, etag: asset.etag, vary: 'accept-encoding' }
   if (matchesEtag(request, asset.etag)) return HttpServerResponse.empty({ status: 304, headers: cachedHeaders })
-  const gzipped = acceptsGzip(request)
-  const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
-  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip' } : cachedHeaders
+  const send = (body: Uint8Array, coding?: WebAssetCoding) =>
+    respond(request, {
+      status: 200,
+      body,
+      contentType: contentTypeOf(path),
+      headers: coding === undefined ? cachedHeaders : { ...cachedHeaders, 'content-encoding': coding },
+    })
+  if (accepts(request, asset.coding)) return send(asset.bytes, asset.coding)
+  if (accepts(request, 'gzip')) return send(yield* asset.gzip, 'gzip')
 
-  return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
+  return send(yield* WebAssetCodec.decoded(path, asset))
 })
 
 const serve = Effect.fn('web-app serve')(function* (
