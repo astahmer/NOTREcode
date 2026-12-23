@@ -498,7 +498,7 @@
       "title": "Share new threads with a team, per project",
       "summary": "An admin or owner of the organization that owns a project sets a rule (orgs.rules.set, confirmed, at most commenter) that shares every new thread of that project with a team. The grant is written once when the thread is created or first attached to the project, only from rules set by then, so nothing is retroactive. threads.keepPrivate removes the rule's grants, makes the thread private and records the choice. threads.access says where each entry comes from (owner, direct grant, invitation, organization default, project rule). The composer, header and row read one text from audienceLabel; Settings › Members lists, adds and removes rules.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["orgs.rules.list", "orgs.rules.set", "orgs.rules.remove", "threads.keepPrivate", "threads.access"],
+      "operations": ["orgs.rules.list", "orgs.rules.set", "orgs.rules.remove", "threads.keepPrivate", "threads.access", "threads.ruleShared"],
       "proof": [
         {
           "kind": "unit",
@@ -514,6 +514,11 @@
           "kind": "unit",
           "file": "plugins/members/test/project-rules.test.ts",
           "test": "Keep private removes the rule’s grant, and the choice sticks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "one read names every thread a rule shared, for those who may read it, and forgets one kept private"
         },
         {
           "kind": "unit",

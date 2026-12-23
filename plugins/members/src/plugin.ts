@@ -51,9 +51,11 @@ import {
   type ThreadAccess,
   threadsAccess,
   threadsApprovalsSet,
+  threadsRuleShared,
   threadsShare,
   threadsUnshare,
 } from './contracts.ts'
+import { RuleShare } from './audience.ts'
 import { exposures } from './exposures.ts'
 import { audienceLimit, audienceUnsupported, MembershipAudience } from './notification-audience.ts'
 import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
@@ -1160,6 +1162,29 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             Effect.gen(function* () {
               const who = yield* caller
               return yield* threadAccess({ thread: input.thread, snapshot: yield* access.current, subject: who.subject.id })
+            }),
+        }),
+        contribute(threadsRuleShared).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const snapshot = yield* access.current
+              if (!Policy.enforced(snapshot)) return []
+              const who = yield* caller
+              const ruled = [...snapshot.threads].filter(([, setting]) => setting.grants.some(grant => grant.via === 'project-rule'))
+              const rows = yield* Effect.forEach(ruled, ([id]) =>
+                Effect.map(access.factsOf(id), facts => {
+                  if (facts === undefined) return []
+                  const decide = { snapshot, subject: who.subject.id, installationOwners, thread: facts, defaultVisibility }
+                  if (!Policy.threadRights(decide).includes('read')) return []
+                  const { grants, visibility } = Policy.settingOf({ snapshot, thread: facts, defaultVisibility })
+                  const teams = RuleShare.teams(accessEntries({ snapshot, facts, grants, visibility, ownerRights: [] }))
+                  return teams.length === 0 ? [] : [{ thread: facts.id, teams }]
+                }),
+              )
+
+              return rows.flat()
             }),
         }),
         contribute(threadsShare).impl({

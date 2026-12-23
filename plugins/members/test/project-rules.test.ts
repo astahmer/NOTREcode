@@ -15,6 +15,7 @@ import {
   orgsRulesSet,
   threadsAccess,
   threadsKeepPrivate,
+  threadsRuleShared,
   threadsShare,
 } from '../src/contracts.ts'
 import { alice, bob, carol, database, membersKernel, root, send } from './harness.ts'
@@ -129,6 +130,27 @@ describe('project rules', () => {
       const after = yield* kernel.invoke(threadsAccess, { thread: thread.id }).pipe(withInvocation(alice))
       assert.lengthOf(after.grants, 0)
       assert.isTrue(after.keptPrivate)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('one read names every thread a rule shared, for those who may read it, and forgets one kept private', () =>
+    Effect.gen(function* () {
+      const kernel = yield* teams
+      const shared = (who: typeof alice) => kernel.invoke(threadsRuleShared, {}).pipe(withInvocation(who))
+      yield* kernel.invoke(threadsCreate, { title: 'Before the rule', project: 'api' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* shared(alice), [])
+      yield* kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(root))
+      yield* TestClock.adjust(1_000)
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix login', project: 'api' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* shared(alice), [{ thread: thread.id, teams: ['Backend'] }])
+      assert.deepStrictEqual(yield* shared(bob), [{ thread: thread.id, teams: ['Backend'] }])
+      yield* kernel.invoke(orgsCreate, { id: 'other', name: 'Other' }).pipe(withInvocation(root))
+      const outsider = { ...bob, participant: { ...bob.participant, id: 'mallory' } }
+      yield* kernel.invoke(membersAdd, { org: 'other', participant: 'mallory', role: 'member' }).pipe(withInvocation(root))
+      assert.deepStrictEqual(yield* shared(outsider), [])
+
+      yield* kernel.invoke(threadsKeepPrivate, { thread: thread.id }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* shared(alice), [])
     }).pipe(Effect.provide(database)),
   )
 
