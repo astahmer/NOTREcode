@@ -8,7 +8,6 @@ import { messagesSend } from '@notrecode/threads/contracts'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ProgramCheck } from './check.ts'
 import { adviceOff, suggestComponents } from './component-advice.ts'
 import { watchClosed } from './closed.ts'
 import {
@@ -24,6 +23,7 @@ import {
 } from './contracts.ts'
 import { entries as exposures } from './exposures.ts'
 import { notreuiInstructions } from './instructions.ts'
+import { programCheck } from './lazy-check.ts'
 import { NotreUiOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
 import { attachUnsent } from './unsent.ts'
@@ -64,7 +64,7 @@ export const notreuiPlugin = (options: NotreUiOptions = {}) =>
         }),
         contributeUi({ plugin: 'notreui', entries: [...uiEntries] }),
         whenLoaded(exposeTools({ name: 'notreui', entries: exposures })),
-        contribute(notreuiCheck).impl({ name: 'lang', strength: 'default', run: input => Effect.sync(() => ProgramCheck.check(input.source)) }),
+        contribute(notreuiCheck).impl({ name: 'lang', strength: 'default', run: input => Effect.map(programCheck, checker => checker.check(input.source)) }),
         contribute(notreuiSuggest).impl({ name: 'judge', strength: 'default', run: input => (advises ? suggestComponents(input) : Effect.succeed(adviceOff)) }),
         contribute(notreuiStateGet).impl({ name: 'sqlite', strength: 'default', run: input => store.getState(input) }),
         contribute(notreuiStatePut).impl({ name: 'sqlite', strength: 'default', run: input => store.putState(input) }),
