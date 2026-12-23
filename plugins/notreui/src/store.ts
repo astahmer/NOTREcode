@@ -3,8 +3,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Clock, Effect, Record, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'
-import { ProgramCheck } from './check.ts'
 import { NotreUiConflict, NotreUiNotFound, NotreUiStorageFailure, type CardState, SavedCard, ScopeState } from './contracts.ts'
+import { programCheck } from './lazy-check.ts'
 
 /**
  * NOTREui's own SQLite tables, following `plugins/prompt-stash`: what outlives a page. Upstream (`rune-betterui`
@@ -221,35 +221,38 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
     )
 
   const save = (input: SaveCard): Effect.Effect<SavedCard, NotreUiStorageFailure | NotreUiNotFound> =>
-    inTransaction(
-      Effect.gen(function* () {
-        const summary = ProgramCheck.summary(input.source)
-        if (!summary.draws)
-          return yield* new NotreUiNotFound({
-            message: 'the program draws no catalog component, so there is no card to save',
-            hint: 'check it with notreui.check: it needs a `root = Card(…)` (or another catalog component) that evaluates',
-          })
-        const threadId = input.threadId ?? null
-        const vars = withoutSecrets({ vars: input.vars ?? {}, initials: {} }, input.secrets ?? []).vars
-        const title = input.title?.trim() === undefined || input.title.trim() === '' ? summary.title : input.title.trim()
-        const cards = yield* readSaved()
-        const existing = cards.find(card => card.source === input.source && card.threadId === threadId)
-        if (existing !== undefined) {
-          // Pinning the same program from the same thread again refreshes its snapshot and keeps its place and id.
-          yield* sql`UPDATE notreui_saved SET title = ${title}, vars = ${encodeVars(vars)} WHERE id = ${existing.id}`
-          return { ...existing, title, vars }
-        }
-        if (cards.length >= maxSaved)
-          return yield* new NotreUiStorageFailure({
-            message: `${String(cards.length)} saved cards are kept already, the most this installation keeps`,
-            hint: 'delete saved cards you no longer need from the Saved cards panel, or raise `notreui.maxSaved` in Settings › Plugins, then pin again',
-          })
-        const card: SavedCard = { id: `sv-${WallClock.randomId()}`, title, source: input.source, vars, threadId, createdAt: yield* Clock.currentTimeMillis }
-        yield* sql`INSERT INTO notreui_saved (id, title, source, vars, thread_id, created_at)
+    // The checker loads before the transaction opens: its first load reads files, and nothing else may write meanwhile.
+    Effect.flatMap(programCheck, checker =>
+      inTransaction(
+        Effect.gen(function* () {
+          const summary = checker.summary(input.source)
+          if (!summary.draws)
+            return yield* new NotreUiNotFound({
+              message: 'the program draws no catalog component, so there is no card to save',
+              hint: 'check it with notreui.check: it needs a `root = Card(…)` (or another catalog component) that evaluates',
+            })
+          const threadId = input.threadId ?? null
+          const vars = withoutSecrets({ vars: input.vars ?? {}, initials: {} }, input.secrets ?? []).vars
+          const title = input.title?.trim() === undefined || input.title.trim() === '' ? summary.title : input.title.trim()
+          const cards = yield* readSaved()
+          const existing = cards.find(card => card.source === input.source && card.threadId === threadId)
+          if (existing !== undefined) {
+            // Pinning the same program from the same thread again refreshes its snapshot and keeps its place and id.
+            yield* sql`UPDATE notreui_saved SET title = ${title}, vars = ${encodeVars(vars)} WHERE id = ${existing.id}`
+            return { ...existing, title, vars }
+          }
+          if (cards.length >= maxSaved)
+            return yield* new NotreUiStorageFailure({
+              message: `${String(cards.length)} saved cards are kept already, the most this installation keeps`,
+              hint: 'delete saved cards you no longer need from the Saved cards panel, or raise `notreui.maxSaved` in Settings › Plugins, then pin again',
+            })
+          const card: SavedCard = { id: `sv-${WallClock.randomId()}`, title, source: input.source, vars, threadId, createdAt: yield* Clock.currentTimeMillis }
+          yield* sql`INSERT INTO notreui_saved (id, title, source, vars, thread_id, created_at)
           VALUES (${card.id}, ${card.title}, ${card.source}, ${encodeVars(card.vars)}, ${card.threadId}, ${card.createdAt})`
 
-        return card
-      }),
+          return card
+        }),
+      ),
     )
 
   const remove = (input: { readonly id: string }): Effect.Effect<{ readonly removed: string }, NotreUiStorageFailure | NotreUiNotFound> =>
