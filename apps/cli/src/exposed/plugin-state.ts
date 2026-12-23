@@ -313,6 +313,17 @@ export const offOwnerOf = (
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /**
+ * Whether a default installation serves this line from `plugin` (`notre threads list` is the threads plugin's). A plugin
+ * that is off lists no generated verb, so a hand-written group of the same name (`notre threads show`) would call the verb
+ * unknown. Only that refusal reads the whole operations table.
+ */
+export const servesWhenOn = Effect.fn('serves when on')(function* (plugin: string, words: ReadonlyArray<string>) {
+  const [{ builtinOperations }, { exposedPlan }] = yield* Effect.promise(() => Promise.all([import('./builtin-operations.gen.ts'), import('./plan.ts')]))
+
+  return exposedPlan.paths(builtinOperations.filter(each => each.origin?.plugin === plugin)).some(path => path.length > 1 && spells(path, words))
+})
+
+/**
  * Whether a typed line belongs to a people built-in alone (`notre invites list`, `notre orgs list`): every most specific
  * placement that spells it is a people plugin's. Read from the generated placements, so a line another plugin also spells
  * (`notre threads list`: threads' group, where members exposes `threads.share`) reads no config and asks nothing of the

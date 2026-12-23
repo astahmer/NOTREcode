@@ -247,6 +247,29 @@ describe('a built-in plugin that is off', () => {
   )
 
   live(
+    'a generated verb below a hand-written group names the plugin that is off, and a misspelt one stays a typo',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ plugins: { builtin: { threads: { enabled: false } } } }))
+        // `threads show` is written by hand, `threads list` comes from the operation: with the plugin off the second was
+        // in no table and the group's parser answered `Unknown subcommand "list"`.
+        const refused = yield* notre(dirs, ['threads', 'list'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 2)
+        assert.include(refused.failure?.message ?? '', 'the threads plugin is built in and disabled', refused.output)
+        assert.include(refused.failure?.message ?? '', 'notre threads list is not a command')
+        assert.include(refused.failure?.hint ?? '', 'notre plugins enable threads')
+
+        const typo = yield* notre(dirs, ['threads', 'lsit'])
+        assert.isFalse(typo.success, typo.output)
+        assert.include(typo.failure?.message ?? '', 'lsit')
+        assert.notInclude(typo.failure?.message ?? '', 'is built in and disabled')
+      }),
+    120_000,
+  )
+
+  live(
     'an off plugin operation is described as that plugin, not only as a near-miss id (M4)',
     () =>
       Effect.gen(function* () {

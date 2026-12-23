@@ -1184,6 +1184,13 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
     return yield* offOwnerOf(words)
   }).pipe(Effect.orElseSucceed(() => undefined))
 
+/** Whether the plugin would serve this line if it were on, below a hand-written group of the same name. */
+const servesWhenOn = (plugin: string, words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { servesWhenOn } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    return yield* servesWhenOn(plugin, words)
+  }).pipe(Effect.orElseSucceed(() => false))
+
 /**
  * The refusal a plugin's own declaration gives for a typed line while it is off, with this installation's home filled in.
  * A declaration that names none leaves the guard's generic line (`off-plugin.ts`), so a plugin keeps its own words only
@@ -1224,13 +1231,17 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
     const handWrittenBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     const owner = words.length > 1 && !handWrittenBelow ? yield* offOwnerOf(words) : undefined
+    // A generated verb below that group (`notre threads list` beside the hand-written `notre threads show`) is in no table
+    // while the plugin is off, so the group's parser would call it unknown.
+    const generatedBelow = words.length > 1 && handWrittenBelow && (yield* servesWhenOn(word, words))
     const whenOff = yield* whenOffOf(word, words)
 
     return {
       id: word,
-      command: `notre ${owner?.plugin === word ? words.join(' ') : word}`,
+      command: `notre ${owner?.plugin === word || generatedBelow ? words.join(' ') : word}`,
       state: named,
       ...(status.reason === undefined ? {} : { reason: status.reason }),
+      ...(generatedBelow ? { declared: true } : {}),
       ...(whenOff === undefined ? {} : { whenOff }),
     }
   }
