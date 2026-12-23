@@ -594,6 +594,16 @@ const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string,
   return state === null ? rest : [...rest, { threadId, state }]
 }
 
+type ApartRows = Pick<GuessedRows, 'activeThreads' | 'childPages' | 'hits'> & Pick<ActiveInput, 'activity'>
+
+/** What the list read apart from its own pages (subagent pages, Running, search hits) and the run chips, without `gone`. */
+const withoutApart = (model: ApartRows, gone: ReadonlySet<string>) => ({
+  childPages: withoutChildren(model.childPages, gone),
+  activeThreads: model.activeThreads.filter(thread => !gone.has(thread.id)),
+  hits: model.hits.filter(hit => !gone.has(hit.thread.id)),
+  activity: model.activity.filter(entry => !gone.has(entry.threadId)),
+})
+
 /** What a run is doing on one row right now, `''` when no turn works on it. */
 const runStateOf = (activity: ReadonlyArray<ThreadActivity>, threadId: string): ThreadRunState | '' =>
   activity.find(entry => entry.threadId === threadId)?.state ?? ''
@@ -4394,16 +4404,22 @@ const makeThreadList = (compact: boolean) =>
         // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
         if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
         const removed = event._tag === 'Removed'
-        const feed = ThreadFeed.accept($.model.feed, { thread: removed ? event.thread : event.thread.id, cursor: event.cursor, removed })
-        if (feed === undefined) return $.evolve({})
+        const change = { thread: removed ? event.thread : event.thread.id, cursor: event.cursor, removed }
+        const feed = ThreadFeed.accept($.model.feed, change)
+        if (feed === undefined) {
+          // The last full page was read after this change, so it says where the thread is now. Only the rows read apart
+          // from it can still miss a removal, and one whose thread that page lists was undone since.
+          const overtaken = ThreadFeed.overtaken($.model.feed, change)
+          const listed = $.model.threads.some(thread => thread.id === change.thread && thread.archivedAt === null)
+          if (overtaken === undefined || (removed && listed)) return $.evolve({})
+          if (!removed) return $.evolve({ feed: overtaken })
+          return $.evolve({ feed: overtaken, ...withoutApart($.model, new Set([change.thread])) })
+        }
         if (event._tag === 'Removed')
           return $.evolve({
             feed,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
-            childPages: withoutChildren($.model.childPages, new Set([event.thread])),
-            activeThreads: $.model.activeThreads.filter(thread => thread.id !== event.thread),
-            hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
-            activity: withRunState($.model.activity, event.thread, null),
+            ...withoutApart($.model, new Set([event.thread])),
           })
         const thread = event.thread
         const loaded = $.model.threads.find(row => row.id === thread.id)

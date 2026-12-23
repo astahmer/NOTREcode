@@ -48,20 +48,42 @@ const departed = (feed: ThreadFeedState, thread: string, dated: boolean): Thread
   return { ...feed, removals, left: { ...feed.left, [thread]: { removal: removals, dated: dated && feed.left[thread]?.dated !== false } } }
 }
 
+interface FeedChange {
+  readonly thread: string
+  readonly cursor?: string | undefined
+  readonly removed: boolean
+}
+
+/** The feed after a change of its own generation. */
+const applied = (feed: ThreadFeedState, change: FeedChange, revision: number): ThreadFeedState => {
+  const seen = { ...feed, seen: { ...feed.seen, [change.thread]: { revision, removed: change.removed } } }
+
+  return change.removed ? departed(seen, change.thread, true) : restored(seen, change.thread)
+}
+
+const isNewest = (feed: ThreadFeedState, thread: string, revision: number) => revision > (feed.seen[thread]?.revision ?? -1)
+
 /**
  * A change to apply, or `undefined` for one the list already holds: a duplicate, a change older than the newest one for
  * that thread, or one the last relist already read. A change without a cursor (access taken away) always applies.
  */
-const acceptChange = (feed: ThreadFeedState, change: { readonly thread: string; readonly cursor?: string | undefined; readonly removed: boolean }) => {
+const acceptChange = (feed: ThreadFeedState, change: FeedChange) => {
   const at = parse(change.cursor)
   if (at === undefined) return change.removed ? departed(feed, change.thread, false) : restored(feed, change.thread)
   const current = inGeneration(feed, at.generation)
-  const newest = current.seen[change.thread]
-  if (at.revision <= current.floor || (newest !== undefined && at.revision <= newest.revision)) return undefined
 
-  const applied = { ...current, seen: { ...current.seen, [change.thread]: { revision: at.revision, removed: change.removed } } }
+  return at.revision > current.floor && isNewest(current, change.thread, at.revision) ? applied(current, change, at.revision) : undefined
+}
 
-  return change.removed ? departed(applied, change.thread, true) : restored(applied, change.thread)
+/**
+ * The feed after a change the last relist already read but nobody applied, or `undefined` for any other change. The
+ * relist's rows hold it; rows read apart from the relist (a subagent page, Running, the search hits) may not.
+ */
+const overtakenChange = (feed: ThreadFeedState, change: FeedChange) => {
+  const at = parse(change.cursor)
+  if (at === undefined || at.generation !== feed.generation || at.revision > feed.floor) return undefined
+
+  return isNewest(feed, change.thread, at.revision) ? applied(feed, change, at.revision) : undefined
 }
 
 /**
@@ -126,6 +148,7 @@ const holds = (feed: ThreadFeedState, cursor: string | undefined): boolean => {
 export class ThreadFeed {
   static readonly empty: ThreadFeedState = { generation: '', floor: 0, seen: {}, removals: 0, left: {} }
   static readonly accept = acceptChange
+  static readonly overtaken = overtakenChange
   static readonly page = pageRows
   static readonly withoutRemoved = withoutRemoved
   static readonly relisted = relisted
