@@ -634,7 +634,11 @@ export const remoteThreadRoutes = (options: { readonly self: KeyIdentity; readon
   ): Stream.Stream<typeof agentEvents.output.Type, OperationDenied | InvokeError, Kernel> => {
     // The host rewrites the thread to its own id, so the resource only says which grant the caller acts under.
     const hostRunId = input.runId === undefined ? undefined : (RemoteRunIds.parse(input.runId)?.runId ?? input.runId)
-    const forwardedInput: typeof agentEvents.input.Type = hostRunId === undefined ? { threadId: resource } : { runId: hostRunId, threadId: resource }
+    const forwardedInput: typeof agentEvents.input.Type = {
+      threadId: resource,
+      ...(hostRunId === undefined ? {} : { runId: hostRunId }),
+      ...(input.detail === undefined ? {} : { detail: input.detail }),
+    }
     return Stream.unwrap(
       Effect.gen(function* () {
         const stream = yield* watchPeer({ thread: resource, operation: agentEvents.id, input: encodeInput(agentEvents.input, forwardedInput) })
