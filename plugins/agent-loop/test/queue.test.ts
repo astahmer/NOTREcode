@@ -15,7 +15,7 @@ import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
 import { draftsOpen } from '@notrecode/drafts/contracts'
 import { agentQueueAdd, agentQueueFind, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer } from '../src/queue-contracts.ts'
-import { threadsShare } from '../../members/src/contracts.ts'
+import { threadsShare } from '@notrecode/members/contracts'
 import { externalRuntime, fixtureTools, scratch, session, settled } from './harness.ts'
 
 /**

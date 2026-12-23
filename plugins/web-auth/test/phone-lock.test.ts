@@ -24,7 +24,7 @@ import {
   webSessions,
   webTailnet,
 } from '../src/contracts.ts'
-import { threadsPlugin } from '../../threads/src/plugin.ts'
+import { threadsPlugin } from '@notrecode/threads'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { WebSessions } from '../src/resolver.ts'
 

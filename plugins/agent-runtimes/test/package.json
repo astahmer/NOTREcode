@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-runtimes": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/events-bus": "workspace:*",

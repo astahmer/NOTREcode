@@ -30,7 +30,6 @@
     "./clone-dialog": "./src/ui/clone-dialog.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
@@ -48,16 +47,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@notrecode/agent-runtimes": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/models": "workspace:*",
-    "@notrecode/processes": "workspace:*",
-    "@notrecode/ui-scenes": "workspace:*",
-    "@notrecode/web-testing": "workspace:*",
-    "@playwright/test": "catalog:",
-    "happy-dom": "catalog:"
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "workspace",

@@ -11,7 +11,7 @@ import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema, type Scope, Stream } from 'effect'
-import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
+import { type DecideOutcome, decideAsk } from '@notrecode/decide/contracts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 /**

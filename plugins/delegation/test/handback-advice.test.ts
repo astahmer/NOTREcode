@@ -13,7 +13,7 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate 
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
-import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
+import { type DecideOutcome, decideAsk } from '@notrecode/decide/contracts'
 import { HandbackAdvice } from '../src/handback-advice.ts'
 import { agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'

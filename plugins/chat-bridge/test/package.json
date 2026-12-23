@@ -8,6 +8,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/budgets-test": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-relay": "workspace:*",
     "@notrecode/chat-slack": "workspace:*",

@@ -10,7 +10,8 @@
     "./contracts": "./src/contracts.ts",
     "./cli/memory": "./src/cli/memory.ts",
     "./tui/memory": "./src/tui/memory.ts",
-    "./ui/memory": "./src/ui/memory.ts"
+    "./ui/memory": "./src/ui/memory.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

@@ -7,9 +7,9 @@ import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsC
 import { timelineItems } from '@notrecode/threads/timeline'
 import { Effect, Option, Queue, Schedule, Schema, Stream } from 'effect'
 // The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
-import { participantsResolve, participantsSet } from '../../participants/src/contracts.ts'
-import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts/views.ts'
-import { makePresencePlugin } from '../../presence/src/plugin.ts'
+import { participantsResolve, participantsSet } from '@notrecode/participants/contracts'
+import { presenceWhereabouts, type Whereabouts } from '@notrecode/presence/contracts/views'
+import { makePresencePlugin } from '@notrecode/presence'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure, peersCall } from '../src/contracts.ts'
 import { sharesAudit } from '../src/sharing-contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'

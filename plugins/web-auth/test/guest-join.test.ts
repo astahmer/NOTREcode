@@ -9,8 +9,8 @@ import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { makeMembersPlugin } from '@notrecode/members'
-import { threadsPlugin } from '../../threads/src/plugin.ts'
-import { threadsCreate } from '../../threads/src/contracts.ts'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { deviceOf } from '../src/device.ts'
 import {
   webGuestCode,

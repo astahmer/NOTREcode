@@ -28,6 +28,7 @@
     "effect": "catalog:",
     "happy-dom": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cache": "workspace:*",
     "vitest": "catalog:"
   }
 }

@@ -6,9 +6,14 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/backlog": "workspace:*",
+    "@notrecode/decide": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/handoff": "workspace:*",
+    "@notrecode/host-monitor": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
@@ -23,7 +28,6 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/workspace": "workspace:*",
-    "@effect/vitest": "catalog:",
     "@playwright/test": "catalog:"
   }
 }

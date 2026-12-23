@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 // The real schema `budgets.set` validates with: the documents below are proven as budgets a binding may write, so a
 // rename or a colon in an id fails here instead of at the first mention.
-import { Budget } from '../../budgets/src/contracts.ts'
+import { Budget } from '@notrecode/budgets/contracts'
 import { ChatBudget } from '../src/budget.ts'
 
 /**

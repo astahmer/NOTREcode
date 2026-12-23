@@ -19,7 +19,7 @@ import { Clock, Deferred, Effect, FileSystem, Layer, Option, Path, Schedule, Sco
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
-import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
+import { WebPush, webPushCryptoLayer } from '@notrecode/inbox/web-push/crypto'
 import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'

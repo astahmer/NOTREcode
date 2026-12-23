@@ -18,7 +18,11 @@
     "./cli/federation": "./src/cli/federation.ts",
     "./cli/identity": "./src/cli/identity.ts",
     "./cli/threads": "./src/cli/threads.ts",
-    "./installation-identity": "./src/installation-identity.ts"
+    "./installation-identity": "./src/installation-identity.ts",
+    "./peer-contracts": "./src/peer-contracts.ts",
+    "./exposures": "./src/exposures.ts",
+    "./platform": "./src/platform.ts",
+    "./wire": "./src/wire.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

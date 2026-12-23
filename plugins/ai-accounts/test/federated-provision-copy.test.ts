@@ -13,9 +13,9 @@ import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Reda
 import { KeyAgreement } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
-import { FederatedRequest, Invitation, capabilitiesAccept, capabilitiesGrant, capabilitiesRevoke } from '../../federation/src/contracts.ts'
-import { type Installation, startInstallation } from '../../federation/src/node.ts'
-import { allowPeerOperations } from '../../federation/src/peer-contracts.ts'
+import { FederatedRequest, Invitation, capabilitiesAccept, capabilitiesGrant, capabilitiesRevoke } from '@notrecode/federation/contracts'
+import { type Installation, startInstallation } from '@notrecode/federation/node'
+import { allowPeerOperations } from '@notrecode/federation/peer-contracts'
 import { accountsAdd } from '../src/contracts.ts'
 import { type AiAccountsOptions, aiAccountsPlugin } from '../src/plugin.ts'
 import {

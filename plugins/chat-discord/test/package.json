@@ -4,6 +4,10 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./fake-gateway": "./fake-gateway.ts",
+    "./fake-rest": "./fake-rest.ts"
+  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",

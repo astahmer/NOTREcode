@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { makeIrohCarrier } from '../../carrier-iroh/src/carrier.ts'
+import { makeIrohCarrier } from '@notrecode/carrier-iroh/carrier'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigShare, ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 

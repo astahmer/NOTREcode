@@ -10,7 +10,7 @@ import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-h
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { eventsPublish, eventsWatch, HarnessEvent } from '@notrecode/mcp/contracts/events'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
-import { makeEventHub } from '../../mcp/src/events.ts'
+import { makeEventHub } from '@notrecode/mcp/events'
 import { manifest as emitterManifest } from './fixtures/emitter.ts'
 
 /**

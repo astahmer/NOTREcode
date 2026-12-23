@@ -4,7 +4,7 @@ import { layer } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
-import { budgetsPlugin } from '../../budgets/src/index.ts'
+import { budgetsPlugin } from '@notrecode/budgets'
 import { codeRun } from '../src/contracts.ts'
 import { approvals, codemode, fixtures, makeLedger, type Ledger } from './harness.ts'
 

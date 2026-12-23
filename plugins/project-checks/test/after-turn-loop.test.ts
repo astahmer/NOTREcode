@@ -4,7 +4,7 @@ import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
+import { scratch, session, type SessionOptions } from '@notrecode/agent-loop-test/harness'
 import type { CheckDefinition } from '../src/contracts.ts'
 import { projectChecksPlugin } from '../src/index.ts'
 

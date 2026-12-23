@@ -14,12 +14,12 @@ import { type Message, messagesList, threadsCreate, threadsList } from '@notreco
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
-import { vibeRuntime } from '../../agent-runtimes/src/index.ts'
-import { fleetEnroll, runWorker } from '../../fleet/src/index.ts'
+import { vibeRuntime } from '@notrecode/agent-runtimes'
+import { fleetEnroll, runWorker } from '@notrecode/fleet'
 import { backlogCreate, backlogGet, backlogStart } from '../src/contracts.ts'
 import { backlogPlugin, type BacklogPluginOptions } from '../src/plugin.ts'
 import { as, scratch, untilItem } from './harness.ts'
-import { hostedTestFleetPlugin } from '../../fleet/src/testing.ts'
+import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 
 /**
  * A bound `backlog.start` names its executor: `execution: { workerId, account }` is the worker whose CLI profile holds

@@ -38,7 +38,7 @@ import {
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
 import { hasPending } from '../src/turn.ts'
-import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
+import { type DecideOutcome, decideAsk } from '@notrecode/decide/contracts'
 import { forwardedCallerHeader } from '../../mcp/src/forward.ts'
 
 /**

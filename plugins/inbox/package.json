@@ -18,7 +18,8 @@
     "./ui/push": "./src/ui/push.ts",
     "./ui/row-badge": "./src/ui/row-badge.ts",
     "./tui/inbox": "./src/tui/inbox.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./web-push/crypto": "./src/web-push/crypto.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

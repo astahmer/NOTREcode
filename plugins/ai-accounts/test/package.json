@@ -16,6 +16,7 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/federation": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

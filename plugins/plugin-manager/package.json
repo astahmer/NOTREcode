@@ -34,7 +34,8 @@
     "./ui/share-entry": "./src/ui/share-entry.ts",
     "./ui/sharing-settings": "./src/ui/sharing-settings.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
-    "./market-match": "./src/market-match.ts"
+    "./market-match": "./src/market-match.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

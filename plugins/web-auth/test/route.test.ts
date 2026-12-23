@@ -11,7 +11,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webRevoke, webSessions } from '../src/contracts.ts'
-import { threadsPlugin } from '../../threads/src/plugin.ts'
+import { threadsPlugin } from '@notrecode/threads'
 import { webAuthPlugin } from '../src/plugin.ts'
 import { webAuthRoute } from '../src/route.ts'
 

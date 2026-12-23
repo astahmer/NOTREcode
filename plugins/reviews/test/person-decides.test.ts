@@ -5,7 +5,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { callersBesides } from '@notrecode/kernel-test/invocation'
 import { Effect } from 'effect'
-import { inboxAct, inboxList } from '../../inbox/src/contracts.ts'
+import { inboxAct, inboxList } from '@notrecode/inbox/contracts'
 import { envelopesCreate, envelopesRevoke, reviewsAccept, reviewsComment, reviewsGet, reviewsList, reviewsReject, reviewsRequestChanges } from '../src/index.ts'
 import { scratch, session, startThread, untilState } from './harness.ts'
 

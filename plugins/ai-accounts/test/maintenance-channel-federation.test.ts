@@ -3,8 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
-import { allowPeerOperations } from '../../federation/src/peer-contracts.ts'
-import { startInstallation } from '../../federation/src/node.ts'
+import { allowPeerOperations } from '@notrecode/federation/peer-contracts'
+import { startInstallation } from '@notrecode/federation/node'
 import {
   federatedMaintenanceContributions,
   federatedMaintenanceOperations,

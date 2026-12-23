@@ -7,8 +7,8 @@ import { Effect, Layer } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { Stores } from '../../../tooling/cache/store.ts'
-import { cacheGet, cachePut } from '../../cache/src/contracts.ts'
-import { cachePlugin } from '../../cache/src/index.ts'
+import { cacheGet, cachePut } from '@notrecode/cache/contracts'
+import { cachePlugin } from '@notrecode/cache'
 import { CacheConsultUnavailable, consultChecks, passKey } from '../src/cache-consult.ts'
 
 /**

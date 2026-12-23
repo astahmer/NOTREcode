@@ -13,7 +13,7 @@ import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Path, type Scope, Stream } from 'effect'
-import { integrationsList } from '../../integration-queue/src/contracts.ts'
+import { integrationsList } from '@notrecode/integration-queue/contracts'
 import {
   backlogClaim,
   backlogCreate,

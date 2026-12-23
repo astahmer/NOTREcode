@@ -1,0 +1,26 @@
+{
+  "name": "@notrecode/project-checks-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agent-loop-test": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
-import { threadsShare } from '../../members/src/contracts.ts'
+import { threadsShare } from '@notrecode/members/contracts'
 import { agentQueueAdd, agentQueueFind, agentQueueList, agentQueuePause, agentQueueSend, agentQueueSendAll } from '../src/queue-contracts.ts'
 import { scratch, session } from './harness.ts'
 

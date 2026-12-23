@@ -14,8 +14,8 @@ import { FetchHttpClient } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { makeMembersPlugin } from '../../members/src/plugin.ts'
-import { threadsShare, threadsUnshare } from '../../members/src/contracts.ts'
+import { makeMembersPlugin } from '@notrecode/members'
+import { threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import {
   type MessagePart,
   type MessagesEvent,
@@ -26,8 +26,8 @@ import {
   threadsGet,
   threadsList,
   threadsRename,
-} from '../../threads/src/contracts.ts'
-import { threadsPlugin } from '../../threads/src/plugin.ts'
+} from '@notrecode/threads/contracts'
+import { threadsPlugin } from '@notrecode/threads'
 import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { WebSessions } from '../src/resolver.ts'
 import { webAuthPlugin } from '../src/plugin.ts'

@@ -18,7 +18,7 @@ import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { Clock, Effect, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { oneSpentProgram } from '../../agent-runtimes/test/one-spent-program.ts'
 import { configSet } from '../../agent-runtimes/test/thread-settings.ts'
-import { threadsHandoff } from '../../handoff/src/index.ts'
+import { threadsHandoff } from '@notrecode/handoff'
 import { messagesOf, scratch, session, textsOf } from '../../handoff/test/harness.ts'
 
 /** Boots the whole distribution and starts the fake Claude Code and Codex CLIs up to six times: the claim is cross-process. */

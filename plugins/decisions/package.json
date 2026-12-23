@@ -10,7 +10,8 @@
     "./contracts": "./src/decisions-contracts.ts",
     "./tui/decisions": "./src/tui/decisions.ts",
     "./plugin": "./src/decisions-plugin.ts",
-    "./sql": "./src/decisions-sql.ts"
+    "./sql": "./src/decisions-sql.ts",
+    "./decisions-exposures": "./src/decisions-exposures.ts"
   },
   "dependencies": {
     "@notrecode/activity": "workspace:*",

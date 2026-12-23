@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { commandcodeProtocolId } from '../../agent-runtimes/src/protocol-commandcode.ts'
-import { builtinProtocols } from '../../agent-runtimes/src/protocols.ts'
+import { commandcodeProtocolId } from '@notrecode/agent-runtimes/protocol-commandcode'
+import { builtinProtocols } from '@notrecode/agent-runtimes'
 import { catalog } from '../src/catalog.ts'
 
 /**

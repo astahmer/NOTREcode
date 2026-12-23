@@ -10,8 +10,8 @@ import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { Clock, ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
-import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../../federation/src/contracts.ts'
-import { type Installation, startInstallation } from '../../federation/src/node.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant } from '@notrecode/federation/contracts'
+import { type Installation, startInstallation } from '@notrecode/federation/node'
 import { dropPeerDeliver, type PeerDrop } from '../src/outbox.ts'
 
 /**

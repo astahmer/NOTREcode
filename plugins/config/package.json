@@ -35,19 +35,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@notrecode/cli-testing": "workspace:*",
-    "@notrecode/compositions": "workspace:*",
-    "@notrecode/docklayout": "workspace:*",
-    "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/skills": "workspace:*",
-    "@notrecode/threads": "workspace:*",
-    "@notrecode/transport": "workspace:*",
-    "@notrecode/ui-scenes": "workspace:*",
-    "@playwright/test": "catalog:",
-    "happy-dom": "catalog:",
-    "vitest": "catalog:"
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "config",

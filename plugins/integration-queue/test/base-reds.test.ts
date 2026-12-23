@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { treeGuardsIn } from '../../project-checks/src/tree-guards.ts'
+import { treeGuardsIn } from '@notrecode/project-checks/tree-guards'
 import { answerFiles, readBaseRecord, type BaseRecord } from '../src/base-reds.ts'
 import { callLander } from './call-program.ts'
 

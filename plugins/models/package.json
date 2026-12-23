@@ -18,7 +18,8 @@
     "./ui/models": "./src/ui/models.ts",
     "./ui/picker": "./src/ui/picker.ts",
     "./picker-rows": "./src/ui/picker-rows.ts",
-    "./tui/models": "./src/tui/models.ts"
+    "./tui/models": "./src/tui/models.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ai-anthropic": "catalog:",

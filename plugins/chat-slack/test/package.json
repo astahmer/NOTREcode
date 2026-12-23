@@ -11,6 +11,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-discord": "workspace:*",
+    "@notrecode/chat-discord-test": "workspace:*",
     "@notrecode/chat-relay": "workspace:*",
     "@notrecode/chat-slack": "workspace:*",
     "@notrecode/storage": "workspace:*",

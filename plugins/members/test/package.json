@@ -21,6 +21,11 @@
     "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/drafts": "workspace:*",
+    "@notrecode/participants": "workspace:*",
+    "@notrecode/presence": "workspace:*",
+    "@notrecode/spaces": "workspace:*",
     "@playwright/test": "catalog:"
   }
 }

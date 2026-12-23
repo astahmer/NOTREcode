@@ -7,7 +7,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Deferred, Effect, Fiber, Option, PubSub, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { McpProtocol, McpTest } from 'effect/ai'
-import { runsList, runsWatch } from '../../runs/src/contracts.ts'
+import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 

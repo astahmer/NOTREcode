@@ -1,8 +1,8 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 // The real drafts plugin, by path: a package dependency would link the draft CRDT into members for one test.
-import { draftsCreate, draftsCursor, draftsGet, draftsKeep, draftsKept, draftsKeptWatch, draftsOpen, draftsWatch } from '../../drafts/src/contracts.ts'
-import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
+import { draftsCreate, draftsCursor, draftsGet, draftsKeep, draftsKept, draftsKeptWatch, draftsOpen, draftsWatch } from '@notrecode/drafts/contracts'
+import { makeDraftsPlugin } from '@notrecode/drafts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsPlugin } from '@notrecode/threads'

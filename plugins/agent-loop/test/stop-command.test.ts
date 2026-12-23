@@ -12,7 +12,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Exit, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { threadsShare } from '../../members/src/contracts.ts'
+import { threadsShare } from '@notrecode/members/contracts'
 import { agentBackgroundCommands, agentStopBackgroundCommand } from '../src/contracts.ts'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { scratch, session, type SessionOptions } from './harness.ts'

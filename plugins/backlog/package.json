@@ -15,7 +15,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/board": "./src/ui/board.ts",
     "./ui/thread-item-chip": "./src/ui/thread-item-chip.ts",
-    "./ui/ready": "./src/ui/ready.ts"
+    "./ui/ready": "./src/ui/ready.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

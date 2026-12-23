@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Budget } from '../../budgets/src/contracts.ts'
+import { Budget } from '@notrecode/budgets/contracts'
 import { ChatBudget } from '../src/budget.ts'
 
 /**

@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Exit, Ref, type Scope } from 'effect'
-import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
+import { scratch, session, type SessionOptions } from '@notrecode/agent-loop-test/harness'
 import { toolkitDescribe } from '../src/index.ts'
 
 /**

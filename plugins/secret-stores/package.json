@@ -11,7 +11,8 @@
     "./cli/secrets": "./src/cli/secrets.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/secrets": "./src/ui/secrets.ts",
-    "./ui/secret-picker": "./src/ui/secret-picker.ts"
+    "./ui/secret-picker": "./src/ui/secret-picker.ts",
+    "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

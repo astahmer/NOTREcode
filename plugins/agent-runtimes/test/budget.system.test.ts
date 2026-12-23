@@ -3,7 +3,7 @@ import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { type Budget, budgetsPlugin, budgetsStatus } from '../../budgets/src/index.ts'
+import { type Budget, budgetsPlugin, budgetsStatus } from '@notrecode/budgets'
 import { Effect, FileSystem, Path } from 'effect'
 import { live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 

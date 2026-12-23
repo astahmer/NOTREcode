@@ -5,10 +5,10 @@
  * merged built-in exposure list the way `tools.list` does and names the four operations with their channel.
  */
 import { assert, describe, it } from '@effect/vitest'
-import { federationExposures } from '../../federation/src/exposures.ts'
-import { entries as runsRows } from '../../runs/src/exposures.ts'
+import { federationExposures } from '@notrecode/federation/exposures'
+import { entries as runsRows } from '@notrecode/runs/exposures'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { entries as watchtowerRows } from '../../watchtower/src/exposures.ts'
+import { entries as watchtowerRows } from '@notrecode/watchtower/exposures'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 
 const merged: ReadonlyArray<Exposure> = [...watchtowerRows, ...federationExposures, ...runsRows]

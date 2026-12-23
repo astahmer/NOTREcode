@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsPlugin } from '@notrecode/runs'
 import { Effect, FileSystem, Path } from 'effect'
-import { integrationsList, landingEnqueue } from '../../integration-queue/src/contracts.ts'
-import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
+import { integrationsList, landingEnqueue } from '@notrecode/integration-queue/contracts'
+import { integrationQueuePlugin } from '@notrecode/integration-queue'
 import {
   workspacesAutoLand,
   workspacesCreate,

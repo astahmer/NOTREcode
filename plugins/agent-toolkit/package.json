@@ -28,6 +28,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop-test": "workspace:*",
     "@playwright/test": "catalog:"
   },
   "notrecode": {
