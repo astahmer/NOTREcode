@@ -2,7 +2,7 @@ import { threadsMark } from '@notrecode/threads/facts'
 import { threadsRename, threadsUnarchive } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { threadPinMarks } from '@notrecode/web-plugin/shell-channel'
+import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
@@ -59,18 +59,23 @@ export const runThreadAct = (options: {
   const act = options.act
   return Match.valueTags(act, {
     Rename: act =>
-      options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
+      ThreadGuesses.during({
+        guess: { _tag: 'Renamed', threadId: options.threadId, title: act.title },
+        write: options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }),
+        at: thread => thread.updatedAt,
+      }).pipe(
         Effect.asVoid,
         Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
       ),
     Mark: act =>
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (act.mark === 'pin' || act.mark === 'unpin') threadPinMarks.publish({ threadId: options.threadId, pinned: act.mark === 'pin' })
-          }),
-        ),
+        Effect.flatMap(now => {
+          const mark = markInput(act.mark, now)
+          return ThreadGuesses.during({
+            guess: { _tag: 'Marked', threadId: options.threadId, mark },
+            write: options.client.invoke(threadsMark, { thread: options.threadId, ...mark }),
+          })
+        }),
         Effect.asVoid,
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       ),

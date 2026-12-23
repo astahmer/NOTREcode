@@ -112,14 +112,6 @@ const makePageEvents = <A>(): PageEvents<A> => {
   }
 }
 
-/** A thread pin toggled from a tab's own menu: the open list applies it at once, then reconciles with `threads.facts`. */
-interface ThreadPinMark {
-  readonly threadId: string
-  readonly pinned: boolean
-}
-
-export const threadPinMarks = makePageEvents<ThreadPinMark>()
-
 /**
  * An island asking the page to ask a person a question and then run an operation (`IslandEvents.RunAsked`): the shell
  * owns the dialog and the run, because the control that asked may not outlive its own question (a chip in a ⋯ menu
