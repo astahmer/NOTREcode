@@ -261,6 +261,12 @@ const describeEntry = Effect.fn('plugin index describe entry')(function* (row: F
   return Option.some<Schema.Json>(Schema.decodeUnknownSync(JsonObject)({ ...document.schema, ...definitions }))
 })
 
+/** An entry's row, and why its entry could not be read when it could not. */
+interface Described {
+  readonly row: PluginIndexRow
+  readonly unreadable: ReadonlyArray<PluginIndexInvalid>
+}
+
 /** Ids in dependency order: each after what it requires; independent ones keep the order they came in. */
 const inRequiresOrder = (rows: ReadonlyArray<Found>): ReadonlyArray<Found> => {
   const byId = new Map(rows.map(row => [row.id, row]))
@@ -297,7 +303,6 @@ export const buildPluginIndex = Effect.fn('plugin index build')(function* (optio
   readonly sources: ReadonlyArray<PluginIndexSource>
 }) {
   const read = (yield* Effect.forEach(options.sources, readSource, { concurrency: 4 })).flat()
-  const invalid: globalThis.Array<PluginIndexInvalid> = read.filter(isInvalid)
   const available = new Map<string, Found>()
   read.forEach(each => {
     if (!isInvalid(each)) available.set(each.id, each)
@@ -319,22 +324,26 @@ export const buildPluginIndex = Effect.fn('plugin index build')(function* (optio
   }
   enabledPluginIds(options.profile).forEach(id => pick(id, undefined))
 
-  const plugins = yield* Effect.forEach(inRequiresOrder([...picked.values()]), row =>
-    describeEntry(row).pipe(
-      Effect.map((schema): PluginIndexRow => (Option.isSome(schema) ? { ...row, configJsonSchema: schema.value } : row)),
-      Effect.catch(cause =>
-        Effect.sync((): PluginIndexRow => {
-          invalid.push({ directory: row.directory, problem: `its builtin entry could not be read: ${cause.message}`, hint: reinstallHint(row.directory) })
-          return row
-        }),
+  // Side by side: each entry is its own import, and nothing one of them loads waits for another.
+  const described = yield* Effect.forEach(
+    inRequiresOrder([...picked.values()]),
+    row =>
+      describeEntry(row).pipe(
+        Effect.map((schema): Described => ({ row: Option.isSome(schema) ? { ...row, configJsonSchema: schema.value } : row, unreadable: [] })),
+        Effect.catch(cause =>
+          Effect.succeed<Described>({
+            row,
+            unreadable: [{ directory: row.directory, problem: `its builtin entry could not be read: ${cause.message}`, hint: reinstallHint(row.directory) }],
+          }),
+        ),
       ),
-    ),
+    { concurrency: 'unbounded' },
   )
 
   return {
     profile: options.profile.name,
-    plugins,
+    plugins: described.map(each => each.row),
     missing: [...missing].map(([id, requiredBy]) => ({ id, requiredBy, hint: missingHint(id, requiredBy) })),
-    invalid,
+    invalid: [...read.filter(isInvalid), ...described.flatMap(each => each.unreadable)],
   } satisfies PluginIndex
 })
