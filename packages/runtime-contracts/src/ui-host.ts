@@ -10,6 +10,7 @@ import { exposeTools } from './exposure.ts'
 import { StatusItems } from './status-items.ts'
 import { uiContextCards, uiContextCardsChanges } from './context-cards.ts'
 import { uiStatusItems } from './status-items.ts'
+import { ThreadBands, uiThreadBands, uiThreadBandsChanges } from './thread-bands.ts'
 import { uiModule, UiModuleUnavailable, uiOperations } from './ui.ts'
 import { uiContributions } from './ui-contribution.ts'
 import type { UiHostOptions } from './ui-host-builtin.ts'
@@ -17,7 +18,7 @@ import { embeddedUi } from './ui-host-embedded.ts'
 
 /**
  * The UI host: the base of `ui.contributions` (plugins append with `contributeUi`), `ui.statusItems`,
- * `ui.contextCards` and `ui.module`, which serves a plugin's prebuilt UI files. A plugin of its own, so the
+ * `ui.contextCards`, `ui.threadBands` and `ui.module`, which serves a plugin's prebuilt UI files. A plugin of its own, so the
  * contributions every surface reads stay up when the dock layout is switched off.
  */
 
@@ -146,7 +147,16 @@ const shareRuns = () => {
       }).pipe(Effect.uninterruptible, Effect.flatMap(Deferred.await))
 }
 
-const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContextCards, uiContextCardsChanges, uiModule] as const
+const uiHostOperations = [
+  uiContributions,
+  uiOperations,
+  uiStatusItems,
+  uiContextCards,
+  uiContextCardsChanges,
+  uiThreadBands,
+  uiThreadBandsChanges,
+  uiModule,
+] as const
 
 const exposures = exposeTools({
   name: 'ui-host',
@@ -181,6 +191,17 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: uiContextCardsChanges.id,
       reason: 'wakes a page’s context column when a card’s watched data changes; `notre ui context-cards` reads the cards themselves',
+    },
+    {
+      _tag: 'Tool',
+      operation: uiThreadBands.id,
+      cli: { path: ['ui', 'thread-bands'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['{title}: {text} ({state})'], empty: 'no band has anything to say for this thread now' }] },
+    },
+    {
+      _tag: 'Internal',
+      operation: uiThreadBandsChanges.id,
+      reason: 'wakes a page’s one line above the composer when a band’s watched data changes; `notre ui thread-bands` reads the bands themselves',
     },
     { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
     { _tag: 'Internal', operation: uiOperations.id, reason: 'serves the loaded operation ids a page reads to decide which slot items draw' },
@@ -246,6 +267,36 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
                     ContextCards.changes(
                       (operation, payload) => kernel.streamEncoded(operation, payload),
                       ContextCards.of(Array.isArray(answer) ? answer : []),
+                      input.threadId,
+                    ),
+                  ),
+                  Effect.catchCause(() => Effect.succeed(Stream.empty)),
+                ),
+              ),
+            ),
+        }),
+        contribute(uiThreadBands).impl({
+          name: 'thread-bands',
+          strength: 'default',
+          run: input =>
+            Effect.flatMap(Kernel, kernel =>
+              ThreadBands.read(
+                shared((operation, payload) => kernel.invokeEncoded(operation, payload)),
+                input.threadId,
+              ),
+            ),
+        }),
+        contribute(uiThreadBandsChanges).impl({
+          name: 'thread-bands',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.flatMap(Kernel, kernel =>
+                kernel.invokeEncoded(uiContributions.id, {}).pipe(
+                  Effect.map(answer =>
+                    ThreadBands.changes(
+                      (operation, payload) => kernel.streamEncoded(operation, payload),
+                      ThreadBands.of(Array.isArray(answer) ? answer : []),
                       input.threadId,
                     ),
                   ),

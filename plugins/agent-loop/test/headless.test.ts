@@ -145,6 +145,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // The live work line and the running tool's row.
         'agent-loop.live-work',
         'agent-loop.running-tool',
+        // What the queued messages say while they are folded into the thread's one line.
+        'queue',
       ],
     )
     // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive, /tree, /diff, /context).

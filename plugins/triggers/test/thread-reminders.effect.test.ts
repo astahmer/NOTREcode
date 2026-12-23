@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
@@ -49,6 +50,7 @@ describe('the thread automations dock item', () => {
         slot: 'thread.composer.dock',
         id: 'triggers.reminders',
         rank: 300,
+        folds: true,
         title: 'Automations',
         source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
       })
@@ -141,6 +143,23 @@ describe('the thread automations dock item', () => {
       )
       s.expect(Locator.attr('role', 'alert')).toHaveText(/The reminder was not set/u)
       s.expect(Locator.attr('data-remind-after', '2h')).toBeAbsent()
+    }),
+  )
+
+  // The line above the composer counted two automations while Status, mounted before they were armed, showed no row (2026-12-24).
+  it.effect('reads again when one is armed, fired or cancelled anywhere else', () =>
+    Effect.gen(function* () {
+      const s = yield* started('t1')
+      s.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [] }))
+      s.expect(part).toHaveAttribute('hidden')
+      s.subscription(Subscription.keyOf('triggers', 't1'), ThreadRemindersMessage.Changed())
+      s.expectHas(LoadReminders.make({ threadId: 't1' })).resolve(
+        LoadReminders,
+        ThreadRemindersMessage.Loaded({
+          reminders: [{ id: 'w1', title: 'Check the deploy', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 }],
+        }),
+      )
+      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations1Check the deployin 30m')
     }),
   )
 

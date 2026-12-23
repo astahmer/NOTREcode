@@ -41,6 +41,45 @@ export const foldContextColumn = Effect.fn('page context column fold')(function*
   yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
 })
 
+/**
+ * Shows the bands folded into the thread's one line (goal, automations, queue…) with the composer's Status button, the
+ * way a person does; a panel that shows them already is left alone. `within` names the panel when the page has several.
+ * A page just opened by a link draws its last layout, then the stored one, whose panel starts folded, so a press that went
+ * to the first panel is made again on the second. `shows` is what the open bands must show.
+ */
+export const openStatus = Effect.fn('page thread status open')(function* (page: Page, within = '', shows = '') {
+  // A page starts on a panel of its own and swaps in the saved layout's: a press before that opens a panel that goes away.
+  yield* seeAttached(page, '#thread-view [data-wb-root][data-wb-restored]')
+  const button = page.locator(`${within} [data-ui-item="core:status"] button`.trim()).first()
+  yield* waitStep({ page, step: 'open Status', locator: button, state: 'attached' })
+  yield* Effect.promise(async () => {
+    if ((await button.getAttribute('aria-expanded')) === 'true') return
+    // A phone's row has no room for it while a turn runs: it is an entry of the composer's ⋯ then.
+    if (await button.isVisible()) return button.click()
+    await page.locator(`${within} [data-ui-item="core:more"] button`.trim()).first().click()
+    // The turn may end meanwhile: Status is then back in the row, and not in the menu.
+    const entry = page.getByRole('menuitem', { name: 'Status', exact: true })
+    await entry.or(button).filter({ visible: true }).first().waitFor()
+    if (await entry.isVisible()) return entry.click()
+    await page.keyboard.press('Escape')
+  })
+  yield* Effect.promise(() =>
+    page.waitForFunction(
+      ({ press, wanted }) => {
+        if (document.querySelector(wanted)?.checkVisibility() === true) return true
+        const button = document.querySelector<HTMLButtonElement>(press)
+        if (button?.getAttribute('aria-expanded') === 'false') button.click()
+        return false
+      },
+      {
+        press: `${within} [data-ui-item="core:status"] button`.trim(),
+        wanted: `${within} ${shows === '' ? '[data-part="thread-status"][data-open]' : shows}`.trim(),
+      },
+      { polling: 250, timeout: 30_000 },
+    ),
+  )
+})
+
 /** Fills a field once it is drawn; a field that never comes fails naming it, with the page's state. */
 export const fill = (page: Page, selector: string, value: string) =>
   waitStep({ page, step: `fill ${selector}`, locator: page.locator(selector) }).pipe(Effect.andThen(Effect.promise(() => page.fill(selector, value))))

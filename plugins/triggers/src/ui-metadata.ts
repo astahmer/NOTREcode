@@ -70,8 +70,20 @@ export const threadRemindersItem = {
   slot: 'thread.composer.dock',
   id: 'triggers.reminders',
   rank: 300,
+  folds: true,
   title: 'Automations',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/thread-reminders' },
+} satisfies UiContribution
+
+/** What the automations say while they are folded into the thread's one line: how many are armed. */
+export const threadAutomationsBand = {
+  _tag: 'ThreadBand',
+  plugin: 'triggers',
+  id: 'automations',
+  title: 'Automations',
+  rank: 200,
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true }, watch: 'triggers.watch' },
+  counts: [{ text: ['{count|plural:automation|automations}'] }],
 } satisfies UiContribution
 
 /**
@@ -86,7 +98,7 @@ export const threadAutomationsCard = {
   title: 'Automations',
   icon: 'clock',
   rank: 320,
-  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true }, watch: 'triggers.watch' },
   summary: ['{count}'],
   rows: {
     label: ['{title}'],
@@ -118,9 +130,9 @@ export const threadAutomationsCardBody = {
  */
 export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => {
   if (placement === 'none') return []
-  if (placement === 'banner') return [threadRemindersItem]
+  if (placement === 'banner') return [threadRemindersItem, threadAutomationsBand]
   if (placement === 'card') return [threadAutomationsCard, threadAutomationsCardBody]
-  return [threadRemindersItem, { ...threadAutomationsCard, strip: false }, threadAutomationsCardBody]
+  return [threadRemindersItem, threadAutomationsBand, { ...threadAutomationsCard, strip: false }, threadAutomationsCardBody]
 }
 
 /**

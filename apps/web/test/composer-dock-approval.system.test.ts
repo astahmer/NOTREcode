@@ -47,7 +47,7 @@ describe('web: the stack above the composer makes room for a row waiting on a pe
             yield* seeVisible(page, row, 30_000)
             const cap = yield* Effect.promise(() =>
               page.evaluate(selector => {
-                const dock = document.querySelector(selector)?.closest<HTMLElement>('[data-part="composer-dock"]')
+                const dock = document.querySelector(selector)?.closest<HTMLElement>('[data-part="thread-status"]')
                 return dock === null || dock === undefined ? Number.NaN : Number.parseFloat(globalThis.getComputedStyle(dock).maxHeight)
               }, row),
             )

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openSession, openStatus, platform, press, seeText } from '@notrecode/web-plugin/testing'
 
 /**
  * The Working card above the composer names the tool call the turn runs: while a shell call is held open by a gate file,
@@ -57,6 +57,8 @@ describe('web: the Working card names the tool call it holds', () => {
           yield* Effect.promise(() =>
             page.locator('#messages [data-part="calls-head"][data-status="running"]', { hasText: 'while' }).waitFor({ timeout: 60_000 }),
           )
+          // The card is folded into the thread's one line until Status is opened.
+          yield* openStatus(page, '', '[data-part="working-items"] [data-part="working-detail"]')
           yield* Effect.promise(() =>
             page.waitForFunction(
               () => (document.querySelector('[data-part="working-items"] [data-part="working-detail"]')?.textContent ?? '').includes('while'),
@@ -149,6 +151,7 @@ describe('web: the Working card names the tool call it holds', () => {
           // A phone that loads the page mid-command heard nothing start: its card still names the command, and stays unfolded as
           // the person left it (`StripFold`).
           yield* Effect.promise(() => page.reload())
+          yield* openStatus(page, '', '[data-part="working-items"] [data-part="working-toggle"]')
           yield* Effect.promise(() => card.locator('[data-part="working-toggle"][aria-expanded="true"]').waitFor())
           yield* Effect.promise(() => card.locator('[data-part="working-detail"]', { hasText: 'while' }).waitFor())
           yield* Effect.promise(() => card.locator('[data-step][data-status="done"]').waitFor())

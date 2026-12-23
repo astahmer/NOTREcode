@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { desktop, fill, notreCli, openSession, phone, platform, press, seeText, seeVisible, shootInto } from '@notrecode/web-testing'
+import { desktop, fill, notreCli, openSession, openStatus, phone, platform, press, seeText, seeVisible, shootInto } from '@notrecode/web-testing'
 import { areTouchTargets, boxOf, clickOn, door, makeProject, openThreadId, seeFirst, showThread } from './fixtures/boxes.ts'
 
 /**
@@ -270,6 +270,7 @@ describe('web: the boxes of cards checked in process', () => {
           // No column beside the conversation on a phone, so the step's chip is there without folding one.
           yield* showThread(small, planned)
           const chip = '[data-agent-plan="pinned"] button'
+          yield* openStatus(small, `[data-thread-panel="${planned}"]`, chip)
           yield* seeText(small, chip, 'Fix the rounding bug')
           yield* areTouchTargets(small, chip)
           const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'agent-plan', 'artifacts', 'pinned-step') })

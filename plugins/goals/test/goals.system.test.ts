@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, openStatus, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -28,6 +28,7 @@ const script = JSON.stringify(
 )
 
 const row = '[data-goal-row]'
+const line = '[data-part="thread-line"]'
 const objective = '[data-goal-part="objective"]'
 const long =
   'Ship the release notes and the changelog for 0.4: every plugin that changed since 0.3, the migration notes for the renamed settings, and a checked link for each landed change'
@@ -50,7 +51,10 @@ describe('web: the goal row', () => {
             yield* fill(page, '#message-draft', `Keep working on the release notes (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeAttached(page, `${row}[data-phase="paused"]`)
+            yield* openStatus(page)
             yield* seeText(page, row, '4/5')
+            // The line under the rows is read again as the goal changes (`goals.watch`), a moment after the row.
+            yield* seeText(page, line, '1 goal paused')
             yield* shoot('01-paused')
             // The actions live in the body the row opens, on a phone as on a wide screen.
             yield* Effect.promise(() => page.locator('[data-goal-action="fold"]').click())
@@ -74,6 +78,7 @@ describe('web: the goal row', () => {
             yield* seeAttached(page, `${row}[data-phase="complete"]`)
             yield* seeText(page, row, '5/5')
             yield* seeText(page, '#messages', 'Goal complete.')
+            yield* seeText(page, line, '1 goal done')
             // A complete goal offers no way to change it: the fold stays, the four actions do not.
             const offered = yield* Effect.promise(() =>
               page.locator('[data-goal-action="edit"], [data-goal-action="stop"], [data-goal-action="pause"], [data-goal-action="resume"]').count(),

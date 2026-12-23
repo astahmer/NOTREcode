@@ -5,12 +5,13 @@ import { ContextCard as ContextCardEntry } from './context-cards.ts'
 import { DraftSuggestion as DraftSuggestionEntry } from './draft-suggestions.ts'
 import { SettingsCategory } from './settings-category.ts'
 import { StatusItem as StatusItemEntry } from './status-items.ts'
+import { ThreadBand as ThreadBandEntry } from './thread-bands.ts'
 import { FieldPath, IslandSource, PanelBadge, PanelParam, PanelPlacement, SlotName, type uiContributionsId, UiSource } from './ui.ts'
 
 /**
  * Every kind of UI contribution as one union (`UiContribution`) and the `ui.contributions` query that lists them. A
  * reader that draws every kind (the UI host, the palette) decodes with it; a reader that draws one kind imports that
- * kind's own module (`status-items.ts`, `context-cards.ts`), and a plugin declares its entries with `contributeUi`
+ * kind's own module (`status-items.ts`, `context-cards.ts`, `thread-bands.ts`), and a plugin declares its entries with `contributeUi`
  * from `ui.ts`, so neither loads the kinds it does not use.
  */
 
@@ -648,6 +649,7 @@ export const UiContribution = Schema.Union([
   ApprovalView,
   StatusItemEntry,
   ContextCardEntry,
+  ThreadBandEntry,
   DraftSuggestionEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
@@ -762,6 +764,12 @@ export const UiContribution = Schema.Union([
      * being drawn is its work, such as the watching chip that renews this page's watch. Default false.
      */
     pinned: Schema.optionalKey(Schema.Boolean),
+    /**
+     * A band above the composer (`thread.composer.dock`) that folds into the thread's one line until the person opens
+     * Status. It declares what the line says for it with a `ThreadBand`. Default false: an item about the message being
+     * written, or one that waits for an answer, stays on the composer.
+     */
+    folds: Schema.optionalKey(Schema.Boolean),
     /**
      * Operation ids the item's body reads: the page leaves the item out while one is not served by an enabled plugin, so
      * a slot never draws a control whose list is gone (golden rule 1: the field then falls back to its generic control).

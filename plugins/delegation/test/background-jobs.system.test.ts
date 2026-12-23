@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { liveTimeout, openLiveSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, openStatus, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
@@ -137,7 +137,8 @@ describe('web: the Background jobs card', () => {
               yield* paths.shoot(page, 'background-jobs/desktop-01-card.png')
             } else {
               const strip = `[data-thread-panel="${thread}"] [data-part="context-strip"] button`
-              yield* seeAttached(page, strip)
+              yield* openStatus(page, `[data-thread-panel="${thread}"]`)
+              yield* seeVisible(page, strip)
               yield* Effect.promise(() => page.locator(strip).click())
               yield* seeAttached(page, `[data-part="context-sheet"] [data-context-card="delegation.background-jobs"]`)
               yield* Effect.promise(() =>

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openSession, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's stack above the composer on the real dev app (owner round 5): while a turn waits on its tool's approval, the
@@ -66,7 +66,7 @@ const row = (page: Page, text: string) => page.locator('[data-queued]', { hasTex
 const dockPan = (page: Page) =>
   Effect.promise(() =>
     page
-      .locator('[data-part="composer-dock"]')
+      .locator('[data-part="thread-status"]')
       .first()
       .evaluate(dock => {
         const offenders: Array<string> = []
@@ -128,6 +128,7 @@ describe('web: the composer stack and its queue', () => {
             // A turn parked on a person shows its approval card alone: no Working row counts while it waits (dogfood 2026-12-04 #6).
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="working"]').count()), 0, 'no Working row beside the approval card')
 
+            yield* openStatus(page)
             for (const text of ['alpha', 'beta', 'gamma']) {
               yield* fill(page, '#message-draft', text)
               yield* press(page, '#message-draft', 'Enter')

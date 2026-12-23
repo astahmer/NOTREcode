@@ -34,7 +34,7 @@ const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
   'thread.composer.end': ['core:more', 'models.picker', 'core:context', 'core:send'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
   'thread.composer.meter': [],
@@ -43,7 +43,7 @@ const regions = {
 } as const
 
 /** The items a new thread's page leaves out until its first send (`threadOnly` in the threads plugin's regions). */
-const threadOnlyItems: ReadonlySet<string> = new Set(['core:timeline', 'core:run-control'])
+const threadOnlyItems: ReadonlySet<string> = new Set(['core:timeline', 'core:run-control', 'core:status'])
 
 /**
  * Every region drawn in the thread panel, its items in order, and the two wrappers the shell added. `start` is the page
@@ -54,13 +54,12 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
     const state = await page.evaluate(start => {
       const panel = document.querySelector(start ? '[data-thread-panel=""]' : '[data-thread-panel]:not([data-thread-panel=""])')
       if (panel === null) return null
+      // The dock is drawn in two halves, the rows that stay on the composer and those Status folds: one region, all its items.
+      const drawn = [...new Set([...panel.querySelectorAll('[data-ui-region]')].map(region => region.getAttribute('data-ui-region') ?? ''))]
       return {
-        drawn: [...panel.querySelectorAll('[data-ui-region]')].map(region => region.getAttribute('data-ui-region')),
+        drawn,
         items: Object.fromEntries(
-          [...panel.querySelectorAll('[data-ui-region]')].map(region => [
-            region.getAttribute('data-ui-region'),
-            [...region.children].map(item => item.getAttribute('data-ui-item')),
-          ]),
+          drawn.map(name => [name, [...panel.querySelectorAll(`[data-ui-region="${name}"] > *`)].map(item => item.getAttribute('data-ui-item'))]),
         ),
         wrapperless: [...panel.querySelectorAll('[data-ui-region] > *')].every(item => item.hasAttribute('data-ui-item')),
         startBar: panel.querySelector('[data-part="start-bar-row"]') !== null,

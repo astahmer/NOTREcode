@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The owner's round: pressing a queued row's words moved them. A mouse press focuses the text (`stackReadable` gives it
@@ -164,6 +164,7 @@ const queueing = (page: Page, messages: ReadonlyArray<string>) =>
     yield* fill(page, '#message-draft', 'Write a note')
     yield* press(page, '#message-draft', 'Enter')
     yield* seeText(page, '#approval', 'Demo write')
+    yield* openStatus(page)
     for (const message of messages) {
       yield* fill(page, '#message-draft', message)
       yield* press(page, '#message-draft', 'Enter')
@@ -313,6 +314,16 @@ describe('web: a queued row’s text under the pointer and the keyboard', () => 
           yield* shoot('08-after-tap')
           assert.isTrue(tapped.focused, 'a tap focuses the words')
           unfoldedInPlace('a cut text tapped on a phone', before, tapped)
+          // The approval card under it pushes Status up: it scrolls instead of growing over the thread's header.
+          const over = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const status = document.querySelector('[data-part="thread-status"][data-open]')
+              const conversation = status?.closest('[data-part="conversation"]')
+              if (status === null || conversation === null || conversation === undefined) return Number.NaN
+              return conversation.getBoundingClientRect().top - status.getBoundingClientRect().top
+            }),
+          )
+          assert.isAtMost(over, 0, `the open Status stays under the thread's header (${over} px over it)`)
 
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])

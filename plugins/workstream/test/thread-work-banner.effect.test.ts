@@ -16,7 +16,7 @@ import { Deferred, Effect, Ref, Schedule, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { WorkstreamBoard } from '../src/board.ts'
 import { workstreamBoard } from '../src/contracts.ts'
-import { threadWorkBanner, threadWorkEntries, workCard } from '../src/ui-metadata.ts'
+import { threadWorkBand, threadWorkBanner, threadWorkEntries, workCard } from '../src/ui-metadata.ts'
 import threadWorkBannerIsland, {
   DeclineAsk,
   LoadThreadWork,
@@ -104,11 +104,12 @@ describe('the thread work dock item', () => {
         slot: 'thread.composer.dock',
         id: 'workstream.thread-work-banner',
         rank: 350,
+        folds: true,
         title: 'Workstream',
         source: { _tag: 'Island', module: '@notrecode/workstream/ui/thread-work-banner' },
       })
-      assert.deepStrictEqual(threadWorkEntries('both'), [threadWorkBanner, workCard])
-      assert.deepStrictEqual(threadWorkEntries('banner'), [threadWorkBanner])
+      assert.deepStrictEqual(threadWorkEntries('both'), [threadWorkBanner, threadWorkBand, workCard])
+      assert.deepStrictEqual(threadWorkEntries('banner'), [threadWorkBanner, threadWorkBand])
       assert.deepStrictEqual(threadWorkEntries('card'), [workCard])
       assert.deepStrictEqual(threadWorkEntries('none'), [])
       assert.strictEqual(threadWorkBannerIsland.component, ThreadWorkBanner)

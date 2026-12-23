@@ -192,6 +192,43 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-22: the bands above the composer are folded; Status shows them again, in this panel only.
+  it.effect('Status shows the folded bands in its own panel, and folds them for another thread', () =>
+    Effect.gen(function* () {
+      const first = yield* mountWith(Host, 'thread-panel-status-1')
+      const second = yield* mountWith(Host, 'thread-panel-status-2')
+      const status = (element: HTMLElement) => element.querySelector('[data-part="thread-status"]')
+      const button = yield* appeared(first, '[data-ui-item="core:status"] button')
+      yield* appeared(second, '[data-ui-item="core:status"] button')
+      assert.strictEqual(button.getAttribute('aria-expanded'), 'false')
+      assert.isFalse(status(first)?.hasAttribute('data-open'))
+      assert.instanceOf(button, HTMLElement)
+      button.click()
+      yield* appeared(first, '[data-part="thread-status"][data-open]')
+      yield* appeared(first, '[data-ui-item="core:status"] button[aria-expanded="true"]')
+      assert.isFalse(status(second)?.hasAttribute('data-open'), 'the other panel keeps its bands folded')
+
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      yield* appeared(first, '[data-part="thread-status"]:not([data-open])')
+      button.click()
+      yield* appeared(first, '[data-part="thread-status"][data-open]')
+      const other = first.querySelector('#show-other')
+      assert.instanceOf(other, HTMLElement)
+      other.click()
+      yield* appeared(first, '[data-thread-panel="t2"]')
+      yield* appeared(first, '[data-part="thread-status"]:not([data-open])')
+    }).pipe(Effect.scoped),
+  )
+
+  // A page opens its link's thread again while it settles (the saved layout, then the link): Status pressed in between stayed shut.
+  it('Status stays open when its own thread is shown again', () => {
+    const shown = (model: ThreadPanelModel, threadId: string) => showThread(model, { threadId, title: 'Fix login', choice: undefined, runId: '' })
+    const first = shown(ThreadPanelPart.init().model, 't1')
+    const open = ThreadPanelPart.update(first, ThreadPanelMessage.ToggledStatus({ opener: 'status-button' })).model
+    assert.deepStrictEqual(shown(open, 't1').status, { open: true, opener: 'status-button' })
+    assert.deepStrictEqual(shown(open, 't2').status, { open: false, opener: '' }, 'another thread starts folded')
+  })
+
   // Council rounds 6 and 7 (codex-ask15, ask16): the sidebar group and the tab dot say it waits; the header keeps the words
   // for screen readers and the composer steps back.
   it.effect('a question wait keeps its words for screen readers in the header and the composer steps back', () =>

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { liveTimeout, openLiveSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, openStatus, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The plan's pinned step in the real thread header (`thread.header.actions`, an Effect UI island from
@@ -96,6 +96,7 @@ describe('the plan’s pinned step', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'the Plan card is the step’s one home beside the conversation')
             yield* Effect.promise(() => page.locator('[data-part="context-fold"]').click())
 
+            yield* openStatus(page)
             // A chip that was never drawn names itself instead of waiting out the test's budget.
             yield* seeVisible(page, chip, 30_000)
             // `innerText` breaks a flex row at its parts: the

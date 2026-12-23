@@ -452,6 +452,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         name: ThreadRegionName,
         core: Readonly<Record<string, () => Content | null>>,
         onItemEvent?: (item: string, event: Schema.Json) => ShellMessage | undefined,
+        folds?: boolean,
       ): Content => {
         // The model seat finds its card (`anchor`, the same for the panel's life) and what it shows on it through the
         // channel, so a pick never mounts it again.
@@ -460,6 +461,7 @@ export const makeShellView = (options: ShellViewOptions) => {
         const seat = anchor === '' ? {} : { anchor }
         return region(h, model, {
           name,
+          folds,
           // `agent`: the agent profile (role) the thread runs, apart from its model route (`roleOf`; `''` lets an item read
           // the thread's own), so an item names who answers next. `reader`: who sits in the composer's place, so a
           // plugin's item can stand in for the reader's line (`readerOf`). The Working line's items also read the turn they

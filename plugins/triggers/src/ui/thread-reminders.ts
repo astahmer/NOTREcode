@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -8,8 +8,8 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
-import { Effect, Schema } from 'effect'
-import { triggersDisable, triggersFire, triggersList, wakeMe } from '../contracts.ts'
+import { Effect, Schema, Stream } from 'effect'
+import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
 
 /**
  * The thread's automations, the triggers plugin's slot item of `thread.composer.dock` (DSH's thread automations), under
@@ -17,7 +17,7 @@ import { triggersDisable, triggersFire, triggersList, wakeMe } from '../contract
  * recurring prompts alike. Each row says what will happen (its own prompt, or the trigger's title) and when it next
  * fires (`nextText`, falling back to the source's own description), with how often it fired, Run now (`triggers.fire`)
  * and Cancel (`triggers.disable`). + Remind arms another wake-up (`wake.me` on a timer: 30 minutes, 2 hours, tomorrow)
- * and reads the list again; the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws
+ * and reads the list again, as does one armed, fired or cancelled anywhere else (`triggers.watch`); the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws
  * nothing. Folded (owner 2026-12-17: the rows took too much of the stack) it is one line: how many, and the one that
  * fires next; a press unfolds every row with its actions.
  */
@@ -53,6 +53,8 @@ export const ThreadRemindersMessage = UiSchema.TaggedEnum({
   /** The slot's thread and the tab that draws the item, read from the island's params once it mounts. */
   Started: { threadId: Schema.String, panel: Schema.String },
   Loaded: { reminders: Schema.Array(Reminder) },
+  /** One was armed, changed, fired or disabled, here or anywhere else (`triggers.watch`). */
+  Changed: {},
   Failed: { message: Schema.String },
   Cancelled: { id: Schema.String },
   RanNow: { id: Schema.String },
@@ -94,6 +96,13 @@ const list = (client: KernelClient['Service'], threadId: string) =>
           : ThreadRemindersMessage.Failed({ message: `Could not read the automations: ${describeError(error)}` }),
       ),
     ),
+  )
+
+/** Its opening event reads too: one armed between the first read and the watch would otherwise never show. */
+const watchReminders = (threadId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(triggersWatch, { threadId, enabled: true })))).pipe(
+    Stream.map(() => ThreadRemindersMessage.Changed()),
+    Stream.catchCause(() => Stream.empty),
   )
 
 /** The thread this slot item sits under: the shell passes it as the island's `threadId` param. */
@@ -183,6 +192,7 @@ export const ThreadRemindersNoDeps = Def.make({
         ? $.evolve({ threadId })
         : $.evolve({ threadId, panel, open: StripFold.read('automations', [{ panel, thread: threadId }]) ?? false }).run(LoadReminders.make({ threadId })),
     Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
+    Changed: $ => $.run(LoadReminders.make({ threadId: $.model.threadId })),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Cancelled: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id })),
     RanNow: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id, now: true })),
@@ -194,6 +204,7 @@ export const ThreadRemindersNoDeps = Def.make({
     PickedRemind: ($, { after }) =>
       $.model.threadId === '' ? $.evolve({ picking: false }) : $.evolve({ picking: false }).run(SetReminder.make({ threadId: $.model.threadId, after })),
   },
+  subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('triggers', model.threadId, watchReminders)],
   view: (h, model) => {
     if (model.reminders.length === 0 && model.error === '') return h.div.attr('data-part', 'reminders').attr('hidden', '')
     const button = (options: { readonly label: string; readonly message: ThreadRemindersMessage; readonly attrs: Readonly<Record<string, string>> }) =>

@@ -51,8 +51,20 @@ export const processRowsItem = {
   slot: 'thread.composer.dock',
   id: 'processes.rows',
   rank: 110,
+  folds: true,
   title: 'Processes',
   source: { _tag: 'Island', module: '@notrecode/processes/ui/process-rows' },
+} satisfies UiContribution
+
+/** What the process rows say while they are folded into the thread's one line: how many still run, as the rows list. */
+export const processesBand = {
+  _tag: 'ThreadBand',
+  plugin: 'processes',
+  id: 'processes',
+  title: 'Processes',
+  rank: 50,
+  query: { operation: 'processes.list', input: { thread: '{threadId}' }, watch: 'processes.watch' },
+  live: [{ where: { field: 'status', equals: 'running' }, text: ['{count|plural:process|processes} running'] }],
 } satisfies UiContribution
 
 /**

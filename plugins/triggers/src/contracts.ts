@@ -229,6 +229,17 @@ export const triggersList = defineOperation({
   error: TriggerError,
 })
 
+export const triggersWatch = defineOperation({
+  id: 'triggers.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'How many triggers `triggers.list` finds with the same filter, then again each time one of them is armed, changed, fired or disabled, so a view reads the list again at once. Read-only.',
+  input: triggersList.input,
+  output: Schema.Struct({ count: Schema.Number }),
+  error: TriggerError,
+})
+
 export const triggersGet = defineOperation({
   id: 'triggers.get',
   kind: 'query',
@@ -459,6 +470,7 @@ export const wakeMe = defineOperation({
 export const operations = [
   triggersCreate,
   triggersList,
+  triggersWatch,
   triggersGet,
   triggersUpdate,
   triggersEnable,

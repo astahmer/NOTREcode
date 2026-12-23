@@ -26,7 +26,7 @@ const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
@@ -43,7 +43,10 @@ const regions = {
 const draftBody = ['core:landing', 'core:onboarding']
 
 /** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
-const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => (threadId === '' && name === 'thread.body' ? draftBody : regions[name])
+const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => {
+  if (threadId !== '') return regions[name]
+  return name === 'thread.body' ? draftBody : name === 'thread.composer.start' ? regions[name].filter(id => id !== 'core:status') : regions[name]
+}
 
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
@@ -243,7 +246,7 @@ describe('the thread panel’s region items as data', () => {
       // context ring: the core items keep their places around them.
       ['thread.composer.end', [100, 400, 500]],
       // The auto-retry chip sits between plan mode and the folder chip, closer to plan.
-      ['thread.composer.start', [100, 200, 250, 300]],
+      ['thread.composer.start', [100, 200, 250, 300, 350]],
       ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [200, 300, 500, 600, 650, 660, 700]],

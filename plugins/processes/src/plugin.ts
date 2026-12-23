@@ -11,11 +11,20 @@ import type { CommandLimit } from './limits.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 import { processStatusLines } from './status-lines.ts'
-import { portsChip, previewCommands, previewPanel, processesPanel, processesStatusItem, processRowsItem, processToolViews } from './ui-metadata.ts'
+import {
+  portsChip,
+  previewCommands,
+  previewPanel,
+  processesBand,
+  processesPanel,
+  processesStatusItem,
+  processRowsItem,
+  processToolViews,
+} from './ui-metadata.ts'
 
 const processUi = contributeUi({
   plugin: 'processes',
-  entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands, ...processToolViews, processesStatusItem],
+  entries: [processesPanel, portsChip, processRowsItem, processesBand, previewPanel, ...previewCommands, ...processToolViews, processesStatusItem],
 })
 
 export interface ProcessesOptions {

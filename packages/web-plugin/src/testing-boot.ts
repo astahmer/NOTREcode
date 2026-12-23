@@ -40,6 +40,7 @@ export const seeText = boot.seeText
 export const seeCount = boot.seeCount
 export const seeAttached = boot.seeAttached
 export const seeVisible = boot.seeVisible
+export const openStatus = boot.openStatus
 export const letGuestIn = boot.letGuestIn
 export const foldContextColumn = boot.foldContextColumn
 export const openFolds = boot.openFolds

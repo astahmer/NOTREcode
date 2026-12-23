@@ -3,7 +3,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { openSession, openStatus, pairedTools, platform, seeAttached, seeText, seeVisible, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 import { bannerFixture, runBannerAlignment, withBannerTurns } from './banner-alignment-cases.ts'
 
 /**
@@ -313,6 +313,7 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const page = yield* open(viewport)
             yield* openThread(page, viewport, thread)
             const panel = `[data-thread-panel="${thread}"]`
+            yield* openStatus(page, panel)
             yield* seeVisible(page, `${panel} [data-process-row="${processName}"]`, 30_000)
             yield* seeVisible(page, `${panel} [data-part="composer-bar"]`, 30_000)
             pages.set(viewport.name, page)
@@ -356,6 +357,28 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const page = pages.get(viewport.name)
             if (page === undefined) continue
             const processRow = `${panel} [data-process-row="${processName}"]`
+
+            // The running child is listed under the thread's line, so the line is high: the open box sits right on it and
+            // covers neither the line nor the child.
+            const onLine = yield* Effect.promise(() =>
+              page.evaluate(async panel => {
+                const read = () => {
+                  const edges = (selector: string) => {
+                    const box = document.querySelector(`${panel} ${selector}`)?.getBoundingClientRect()
+                    return box === undefined ? null : { top: Math.round(box.top), bottom: Math.round(box.bottom) }
+                  }
+                  const status = edges('[data-part="thread-status"][data-open]')
+                  const line = edges('[data-part="working"] [data-part="thread-line"]')
+                  const gap = status === null || line === null ? null : line.top - status.bottom
+                  return { ok: gap !== null && gap >= 0 && gap <= 8, gap, status, line, composer: edges('[data-part="composer-card"]') }
+                }
+                // The box follows on the next frames: a reading that fits ends the wait, the last one says what is wrong.
+                const until = performance.now() + 5_000
+                while (!read().ok && performance.now() < until) await new Promise(resolve => requestAnimationFrame(resolve))
+                return read()
+              }, panel),
+            )
+            assert.isTrue(onLine.ok, `${viewport.name}: Status sits on the thread's line: ${JSON.stringify(onLine)}`)
 
             // Folded: the command line and a duration that grows.
             assert.match(yield* innerText(page, `${processRow} [data-process-row-part="command"]`), /^i=0; while/u)

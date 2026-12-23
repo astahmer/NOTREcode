@@ -123,7 +123,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'thread.composer.dock',
     params: ['threadId', 'panel', 'context'],
-    what: 'The stack above the composer card: live work, the goal, reminders, plan steps; `panel` is the tab a strip keeps its fold for, `context` is for `when` only.',
+    what: "The rows above the composer card: live work, the goal, reminders, plan steps. One with `folds` shows when the person opens Status, and says its state in the thread's one line with a `ThreadBand`; one without stays on the composer. `panel` is the tab a row keeps its fold for, `context` is for `when` only.",
   },
   { name: 'thread.composer.working', params: ['threadId', 'runId', 'panel'], what: "The running turn's Working line." },
   {

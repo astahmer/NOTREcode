@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { letGuestIn, openStatus, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -336,6 +336,8 @@ describe('web: the shared composer’s etiquette', () => {
           yield* Effect.promise(() => lee.locator('#steer-queue').click())
           yield* Effect.promise(() => leeGuard.waitFor({ state: 'detached', timeout: 30_000 }))
           // The queue card reads the queue again on the page that queued.
+          yield* openStatus(lee)
+          yield* openStatus(sam)
           yield* Effect.promise(() => lee.locator('[data-queued]', { hasText: 'Also run the tests' }).waitFor({ state: 'visible', timeout: 30_000 }))
           assert.deepStrictEqual(yield* queued, ['Also run the tests'])
 

@@ -567,6 +567,17 @@ const changes = <E>(
     }),
   )
 
+/** The data language cards and the bands above the composer share: tests over an answer, templates filled from it, inputs. */
+export class AnswerData {
+  static readonly Check = Check
+  static readonly Templates = Templates
+  static readonly Query = ContextCard.fields.query
+  static readonly at = at
+  static readonly passes = passes
+  static readonly filled = filled
+  static readonly inputOf = inputOf
+}
+
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */
 export class ContextCards {
   static readonly changes = changes

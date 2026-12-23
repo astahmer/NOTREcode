@@ -3,7 +3,7 @@ import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { fill, openSession, openStatus, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * DSH's top bar over a working thread (owner round 5, r5-img6), on the real dev app with real data: a scratch JJ project,
@@ -297,23 +297,28 @@ describe("web: DSH's top bar chips", () => {
               // Each chip's code is loaded now: one still drawn in the header would show there.
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* waitStep({ page, step: 'the ⋯ menu closes', locator: page.locator('[data-tab-menu]'), state: 'detached' })
-              // The context strip ("2 to land" on a phone) sits whole above the composer card, even under two Working
-              // rows and the plan's step: the dock scrolls its rows, never the strip under the card (owner round 44).
-              yield* seeAttached(page, `[data-thread-panel="${thread}"] [data-context-strip]`)
+              // The context strip ("2 to land" on a phone) is a row of Status and shows whole above the composer card, even
+              // under two Working rows and the plan's step: nothing scrolls it out or under the card (owner round 44).
+              const inPanel = `[data-thread-panel="${thread}"]`
+              yield* openStatus(page, inPanel)
+              yield* waitStep({ page, step: 'the strip shows in Status', locator: page.locator(`${inPanel} [data-context-strip]`) })
               const strip = yield* Effect.promise(() =>
                 page.evaluate(scope => {
                   const panel = document.querySelector(`[data-thread-panel="${scope}"]`)
                   const box = (selector: string) => panel?.querySelector(selector)?.getBoundingClientRect() ?? null
-                  return { strip: box('[data-context-strip]'), dock: box('[data-part="composer-dock"]'), card: box('[data-part="composer-card"]') }
+                  return { strip: box('[data-context-strip]'), status: box('[data-part="thread-status"]'), card: box('[data-part="composer-card"]') }
                 }, thread),
               )
               assert.isNotNull(strip.strip)
-              assert.isNotNull(strip.dock)
+              assert.isNotNull(strip.status)
               assert.isNotNull(strip.card)
-              if (strip.strip === null || strip.dock === null || strip.card === null) return
+              if (strip.strip === null || strip.status === null || strip.card === null) return
               assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.card.top), 'the strip ends above the card')
-              assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.dock.bottom), 'the strip is not scrolled out of the dock')
-              assert.isAtLeast(Math.round(strip.strip.top), Math.round(strip.dock.top), 'the strip shows whole')
+              assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.status.bottom), 'the strip is not scrolled out of Status')
+              assert.isAtLeast(Math.round(strip.strip.top), Math.round(strip.status.top), 'the strip shows whole')
+              // Folded again: the rest reads the thread as it opens.
+              yield* Effect.promise(() => page.locator(`${inPanel} [data-ui-item="core:status"] button`).dispatchEvent('click'))
+              yield* waitStep({ page, step: 'Status folds', locator: page.locator(`${inPanel} [data-part="thread-status"][data-open]`), state: 'detached' })
               const header = yield* phoneHeader(page, thread)
               // The ⋯ keeps the focus Escape gave back; its tooltip is not part of the header.
               yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))

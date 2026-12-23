@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contextColumnKey } from '../src/web/shell/context-column-state.ts'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
-import { platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { openStatus, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -219,7 +219,9 @@ describe("web: the thread's context column", () => {
               assert.deepStrictEqual(yield* headerKept(page, thread), kept, 'the diff stat and Share stay mounted')
             } else {
               const strip = `[data-thread-panel="${thread}"] [data-part="context-strip"] button`
-              yield* seeAttached(page, strip)
+              // The strip is a row of Status, folded into the thread's one line until it is opened.
+              yield* openStatus(page, `[data-thread-panel="${thread}"]`)
+              yield* seeVisible(page, strip)
               yield* paths.shoot(page, 'context-column/phone-01-strip.png')
               yield* Effect.promise(() => page.locator(strip).click())
               yield* seeAttached(page, '[data-part="context-sheet"] [data-context-card="workspace.changes"]')

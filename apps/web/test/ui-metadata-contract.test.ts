@@ -1,14 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import { browserPanel } from '@notrecode/agent-browser/ui-metadata'
+import * as agentLoop from '@notrecode/agent-loop/ui-metadata'
+import * as agentPlan from '@notrecode/agent-plan/ui-metadata'
 import { boardLauncher } from '@notrecode/backlog/ui-metadata'
 import { bestOfPanel } from '@notrecode/best-of/ui-metadata'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { dropsPanel } from '@notrecode/drop/ui-metadata'
+import * as goals from '@notrecode/goals/ui-metadata'
 import { emailSettingsSection, notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
 import { leftoversPanel, leftoversSettingsSection } from '@notrecode/leftovers/ui-metadata'
 import { poolsPanel } from '@notrecode/pools/ui-metadata'
+import * as processes from '@notrecode/processes/ui-metadata'
 import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
+import * as triggers from '@notrecode/triggers/ui-metadata'
+import * as workstream from '@notrecode/workstream/ui-metadata'
 import { pullRequestPanel } from '@notrecode/workspace/ui-metadata'
 import { Schema } from 'effect'
 
@@ -90,6 +96,26 @@ describe('ui-metadata entries', () => {
   // thread, and draws only "open it for a thread". Declaring the param makes the palette fill the focused thread.
   it('declare threadId on the panels that show one thread, so they open on the focused thread', () => {
     for (const entry of [pullRequestPanel, browserPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
+  })
+
+  // Owner 2026-12-22 (plans/work/web-thread-ux.md RM-8): a band that folds and declares no words for the thread's one line
+  // would disappear without a trace.
+  it('give each band that folds above the composer its words for the one line', () => {
+    const declared = [agentLoop, agentPlan, goals, processes, triggers, workstream]
+      .flatMap((module): ReadonlyArray<unknown> => Object.values(module))
+      .filter(Schema.is(UiContribution))
+    const folding = declared.flatMap(entry => (entry._tag === 'SlotItem' && entry.folds === true ? [entry] : []))
+    const bands = declared.flatMap(entry => (entry._tag === 'ThreadBand' ? [entry.plugin] : []))
+    assert.sameMembers(
+      folding.map(entry => entry.plugin),
+      ['agent-plan', 'goals', 'processes', 'triggers', 'workstream'],
+    )
+    for (const entry of folding) {
+      assert.strictEqual(entry.slot, 'thread.composer.dock', entry.id)
+      assert.include(bands, entry.plugin, `${entry.id} folds and says nothing`)
+    }
+    // The queue's rows are the thread panel's own item (`core:queue`), so its band stands alone.
+    assert.include(bands, 'agent-loop')
   })
 
   it('refuse a command on a panel kind and a command that is not a page command', () => {

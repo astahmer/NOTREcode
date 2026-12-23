@@ -39,6 +39,7 @@ import { type MailText, MailTexts } from './mail-text.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
+import { ThreadLine } from './thread-line.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -54,6 +55,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 const TimelineProps = Schema.Struct({
   /** The layout's panel id: the channel the thread view publishes this tab's rows on. */
   panel: Schema.String,
+  /** The thread's one line at the end of the rows (`thread-line.ts`); a page with no composer (a replay) draws none. */
+  line: Schema.optionalKey(Schema.Struct({ open: Schema.Boolean, version: Schema.String, id: Schema.String, controls: Schema.String })),
 })
 
 export const TimelineMessage = UiSchema.TaggedEnum({
@@ -108,6 +111,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ReadThreadStates: { states: Schema.Record(Schema.String, Schema.String) },
   /** Which files anchored answers name were files at their revision, by message id: their links redraw with it. */
   ReadAnchors: { reads: Schema.Record(Schema.String, AnchorRead) },
+  /** The thread's one line was pressed, or left with Escape (`close`). */
+  PressedLine: { close: Schema.Boolean },
 })
 
 /** Whether `copyRich` can put a picture on this page's clipboard: plain HTTP has no `navigator.clipboard`. */
@@ -175,6 +180,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** The thread's one line was pressed: the panel shows the bands it stands for, or folds them; `close` only folds. */
+  PressedLine: { close: Schema.Boolean },
 })
 
 /** One mount value for every draw: a fresh one each render would observe again. */
@@ -1121,8 +1128,14 @@ const styles = {
     margin: 0,
     color: 'fg-muted',
     fontSize: 'xs',
-    ...pinnedAboveComposer,
+    // The row scrolls away with the text (owner 2026-12-22, RM-2). Only the running subagents' list holds it in view.
+    '&:has([data-slot-item="delegation.turn.live"])': { ...pinnedAboveComposer },
   }),
+  /** The thread's one line in the Working row: what the row's own words leave, and its height at least the line's. */
+  workingLine: css.class({ flex: '1 1 14rem', minWidth: 0 }),
+  // The line's place under the last message, held whether it has something to say or not: opencode's lane, so a line
+  // that comes or goes never moves the text.
+  lane: css.class({ height: '32px', phone: { height: '44px' } }),
   turnLive: css.class({
     display: 'contents',
     '& > [data-slot-item="agent-loop.turn-work"]': { display: 'contents' },
@@ -1699,6 +1712,7 @@ export const Timeline = TimelineDef.make({
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
     ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
     ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
+    PressedLine: ($, { close }) => $.emit(TimelineEvents.PressedLine({ close })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -2903,6 +2917,8 @@ export const Timeline = TimelineDef.make({
                       h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(CommandNames.title(item.tool)),
                     ]),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
+                // Not announced: the row says "Working" once, a count that moves is read when the person asks for it.
+                ...threadLine().map(line => h.div.key('line').class(styles.workingLine).attr('aria-live', 'off').children(line)),
                 ...(live.length === 0
                   ? []
                   : [
@@ -3010,6 +3026,20 @@ export const Timeline = TimelineDef.make({
       })
     }
 
+    const lineProps = h.props.line
+    const threadLine = () =>
+      lineProps === undefined || facts.threadId === ''
+        ? []
+        : [
+            ThreadLine(h, {
+              key: `line:${facts.threadId}`,
+              props: { threadId: facts.threadId, ...lineProps },
+              onEmit: event => TimelineMessage.PressedLine({ close: event._tag === 'Left' }),
+            }),
+          ]
+    // A working turn has the line in its own row; at rest it is the last row.
+    const resting = facts.items.some(item => item._tag === 'Working') ? [] : threadLine()
+
     // One preview card for every image the rows name: each is one of its triggers.
     return PreviewCard(h, {
       key: 'image-preview',
@@ -3097,6 +3127,7 @@ export const Timeline = TimelineDef.make({
                   ),
               ]
             }),
+            ...resting.map(line => h.div.key('thread-lane').class(styles.lane).attr('data-part', 'thread-lane').children(line)),
             card.portal(h.div)?.children(
               card.positioner(h.div.class(styles.previewPositioner)).children(
                 card

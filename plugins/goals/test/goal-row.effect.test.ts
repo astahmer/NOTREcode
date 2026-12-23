@@ -67,6 +67,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
         slot: 'thread.composer.dock',
         id: 'goals.row',
         rank: 200,
+        folds: true,
         title: 'Goal',
         source: { _tag: 'Island', module: '@notrecode/goals/ui/goal-row' },
       })

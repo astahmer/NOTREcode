@@ -733,6 +733,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "ui thread-bands": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "usage requests": {
       "spawns": 0,
       "bytes": 0

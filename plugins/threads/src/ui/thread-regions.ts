@@ -90,13 +90,14 @@ export const composerPopoverSlot = 'thread.composer.popover'
  */
 type ThreadSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-const coreItem = (slot: ThreadRegionName, id: string, rank: number, when?: ThreadSlotItem['when']): ThreadSlotItem => ({
+const coreItem = (slot: ThreadRegionName, id: string, rank: number, when?: ThreadSlotItem['when'], folds?: boolean): ThreadSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
   ...(when === undefined ? {} : { when }),
+  ...(folds === undefined ? {} : { folds }),
 })
 
 /**
@@ -140,15 +141,18 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerStart, 'core:quota', 250),
   // t3code's folder chip, quiet: where an open thread runs (a new thread picks it in the start bar).
   coreItem(ThreadRegions.composerStart, 'core:folder', 300),
+  // Status: the rows folded into the thread's one line, reachable when there is no line too.
+  coreItem(ThreadRegions.composerStart, 'core:status', 350, threadOnly),
   // DSH's order (owner round 5): more actions, the model (the models plugin's seat, rank 200), the tool running now, the
   // context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),
   coreItem(ThreadRegions.composerEnd, 'core:context', 400),
   coreItem(ThreadRegions.composerEnd, 'core:send', 500),
-  coreItem(ThreadRegions.composerDock, 'core:live', 100),
-  coreItem(ThreadRegions.composerDock, 'core:queue', 400),
+  // The dock's own rows fold into the thread's one line, as the plugins' do (`SlotItem.folds`).
+  coreItem(ThreadRegions.composerDock, 'core:live', 100, undefined, true),
+  coreItem(ThreadRegions.composerDock, 'core:queue', 400, undefined, true),
   // A narrow pane's one line of the context column, right above the card (DeepSeek Flash's round 2 status strip).
-  coreItem(ThreadRegions.composerDock, 'core:context', 500),
+  coreItem(ThreadRegions.composerDock, 'core:context', 500, undefined, true),
   coreItem(ThreadRegions.start, 'core:project', 100),
   // Where it works (in the folder or a new workspace from a base) and the machine it runs on.
   coreItem(ThreadRegions.start, 'core:where', 200),

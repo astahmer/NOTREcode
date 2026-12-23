@@ -340,6 +340,7 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
         'runTriggerCommand',
         'cancelTriggerCommand',
         'threadRemindersItem',
+        'threadAutomationsBand',
         'threadAutomationsCard',
         'threadAutomationsCardBody',
         'threadAutomationsEntries',

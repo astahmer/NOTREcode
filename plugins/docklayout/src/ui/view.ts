@@ -2715,6 +2715,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-opens', String(model.opens))
         .attr('data-phone', '')
         .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('data-wb-restored', model.restored ? '' : undefined)
         .attr('aria-label', 'Panels')
         .children(
           h.div.class(styles.phone).children(
@@ -2761,6 +2762,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-opens', String(model.opens))
         .attr('data-wb-zen', '')
         .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('data-wb-restored', model.restored ? '' : undefined)
         .attr('aria-label', 'Panels')
         .children(
           h.div
@@ -2858,6 +2860,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-gesture', model.gesture.value)
         .attr('data-copy', copying() ? '' : undefined)
         .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('data-wb-restored', model.restored ? '' : undefined)
         .attr('aria-label', 'Panels')
         // A click's release can come before the gesture subscription listens: the root reports it itself.
         .on('mouseup', wrap(LayoutMessage.PointerReleased()))

@@ -31,7 +31,7 @@ export const makePage = Effect.gen(function* () {
     { concurrency: 'unbounded' },
   )
   const line = stdout.split('\n').find(text => text.startsWith('PAGE '))
-  if (Number(code) !== 0 || line === undefined) return yield* Effect.die(new Error(`the page build exited ${code}: ${stderr}`))
+  if (Number(code) !== 0 || line === undefined) return yield* Effect.die(new Error(`the page build exited ${code}: ${stderr}\n${stdout.slice(-2_000)}`))
 
   return line.slice('PAGE '.length)
 }).pipe(Effect.scoped)

@@ -13,8 +13,20 @@ export const planStepChip = {
   id: 'agent-plan.pinned-step',
   before: ['goals.row'],
   when: [{ param: 'context', not: 'column' }],
+  folds: true,
   title: 'Plan',
   source: { _tag: 'Island', module: '@notrecode/agent-plan/ui/plan' },
+} satisfies UiContribution
+
+/** What the pinned step says while it is folded into the thread's one line: "Step 2 of 5", until the plan is done. */
+export const planBand = {
+  _tag: 'ThreadBand',
+  plugin: 'agent-plan',
+  id: 'plan',
+  title: 'Plan',
+  rank: 20,
+  query: { operation: 'todos.get', input: { threadId: '{threadId}' } },
+  counts: [{ when: { field: 'current' }, text: ['{label}'] }],
 } satisfies UiContribution
 
 /**

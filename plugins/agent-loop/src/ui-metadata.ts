@@ -149,6 +149,23 @@ export const questionDockItem = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution
 
+/**
+ * What the queue says while it is folded into the thread's one line (`core:queue` is the thread panel's own item): a
+ * message that was not sent first, else how many wait. Last of the counts, the one a narrow line keeps.
+ */
+export const queueBand = {
+  _tag: 'ThreadBand',
+  plugin: 'agent-loop',
+  id: 'queue',
+  title: 'Queue',
+  rank: 900,
+  query: { operation: 'agent.queue.list', input: { threadId: '{threadId}' } },
+  list: 'messages',
+  failed: [{ where: { field: 'state', equals: 'failed' }, text: ['{count|plural:queued message|queued messages} not sent'] }],
+  needs: [{ where: { field: 'state', equals: 'uncertain' }, text: ['{count|plural:queued message|queued messages} to check'] }],
+  counts: [{ text: ['{count} queued'] }],
+} satisfies UiContribution
+
 export const askUserQuestionView = {
   _tag: 'ToolView',
   plugin: 'agent-loop',

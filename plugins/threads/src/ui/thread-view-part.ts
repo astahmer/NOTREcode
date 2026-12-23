@@ -4592,7 +4592,7 @@ export const pendingCall = (
   }
 }
 
-const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
+const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag: 'PressedLine' }>): ThreadViewMessage => {
   return Match.valueTags(event, {
     ToggledTool: (event): ThreadViewMessage => ThreadViewMessage.ToggledTool({ callId: event.callId }),
     DeliverSteer: (event): ThreadViewMessage => ThreadViewMessage.DeliverSteer({ messageId: event.messageId }),
@@ -4780,18 +4780,34 @@ interface ThreadViewInputs<M> {
   readonly panel: string
   /** The rail's "User/Agent messages": the person's messages and the agent's final answers only. */
   readonly conversationOnly?: boolean
+  /** The thread's one line, which the timeline draws last (`thread-line.ts`); the panel keeps whether its bands show. */
+  readonly line?: {
+    readonly open: boolean
+    readonly version: string
+    readonly id: string
+    readonly controls: string
+    readonly onPress: (close: boolean) => M
+  }
   readonly wrap: (message: ThreadViewMessage) => M
 }
 
 /** The timeline: this draw's rows, windowed, published on the tab's channel the component reads. */
 const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   const facts = timelineFactsOf(model)
+  const line = inputs.line
   timelineChannels.of(inputs.panel).publish(inputs.conversationOnly === true ? { ...facts, items: TimelineRead.conversation(facts.items) } : facts)
   return h.div
     .key(`timeline:${inputs.panel}`)
     .attr('data-timeline-island', '')
     .children(
-      Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }),
+      Timeline(h, {
+        key: `timeline:${inputs.panel}`,
+        props: {
+          panel: inputs.panel,
+          ...(line === undefined ? {} : { line: { open: line.open, version: line.version, id: line.id, controls: line.controls } }),
+        },
+        onEmit: event => (event._tag === 'PressedLine' ? line?.onPress(event.close) : inputs.wrap(fromTimeline(event))),
+      }),
       ...galleryView(h, model, inputs),
       ...imageMenuView(h, model, inputs),
     )

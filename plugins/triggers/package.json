@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./http-mount": "./src/http-mount.ts",
     "./settings": "./src/settings.ts",
     "./cli/triggers": "./src/cli/triggers.ts",

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -19,7 +19,18 @@ const viewports: ReadonlyArray<Viewport> = [
 const Created = Schema.Struct({ id: Schema.String })
 const Subscriptions = Schema.Struct({ watching: Schema.Array(Schema.Struct({ thread: Schema.String })) })
 
-const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+/** A click the palette covers fails with what the palette says: a refused command reopens it with its reason. */
+const click = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .click()
+      .catch(async (error: unknown) => {
+        const said = (await page.locator('#palette').allInnerTexts()).join(' ')
+        throw new Error(`${selector} took no click${said === '' ? '' : `; the palette covers the page: ${said}`}`, { cause: error })
+      }),
+  )
 
 describe("web: Subscriptions in a thread's ⋯", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -45,7 +56,10 @@ describe("web: Subscriptions in a thread's ⋯", () => {
             yield* paths.shoot(page, `${viewport.name}-subscriptions-01-menu.png`)
             yield* click(page, entry)
 
-            if (viewport.touch === true) yield* click(page, `[data-thread-panel="${lead}"] [data-part="context-strip"] button`)
+            if (viewport.touch === true) {
+              yield* openStatus(page, `[data-thread-panel="${lead}"]`)
+              yield* click(page, `[data-thread-panel="${lead}"] [data-part="context-strip"] button`)
+            }
             const card = `${viewport.touch === true ? '[data-part="context-sheet"] ' : ''}[data-context-card="thread-notify.subscriptions"]`
             yield* seeText(page, card, 'Subscriptions')
             if ((yield* Effect.promise(() => page.locator(`${card} [aria-expanded="false"]`).count())) > 0)

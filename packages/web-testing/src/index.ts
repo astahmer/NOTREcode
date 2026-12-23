@@ -9,6 +9,7 @@ export {
   openPhonePanel,
   openRowMenu,
   openSettings,
+  openStatus,
   openThreads,
   pickOption,
   pointAtServer,

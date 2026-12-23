@@ -37,6 +37,7 @@ import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/we
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
+import { FollowLine } from './status-place.ts'
 import {
   decodeRoutePick,
   openThread,
@@ -183,6 +184,8 @@ export const ThreadPanelModel = Schema.Struct({
    * when its new thread gets an id, so the field keeps its focus, caret and Undo history through the first send.
    */
   composerMount: Schema.Number,
+  /** Status: the bands folded into the thread's one line are shown, and the control that opened them (Escape returns to it). */
+  status: Schema.Struct({ open: Schema.Boolean, opener: Schema.String }),
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -246,6 +249,10 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   CommittedTitle: {},
   /** Escape: the title stays as it was. */
   CancelledTitle: {},
+  /** The one line or the Status button was pressed: the bands show, or fold again. `opener` is that control's element id. */
+  ToggledStatus: { opener: Schema.String },
+  /** Escape on the bands or on what opened them: they fold, and the focus goes back to the opener. */
+  ClosedStatus: {},
 })
 
 /**
@@ -308,7 +315,11 @@ const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schem
 
 const FocusDraft = Command.make('FocusDraft', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
-    document.getElementById(elementId)?.focus()
+    const element = document.getElementById(elementId)
+    // A control folded into ⋯ takes no focus: the ⋯ that stands in for it does.
+    const folded = element?.checkVisibility({ visibilityProperty: true }) === false
+    const menu = folded ? element.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[data-ui-item="core:more"] button') : null
+    ;(menu ?? element)?.focus()
     return ThreadPanelMessage.ScrolledToTurn()
   }),
 )
@@ -513,6 +524,7 @@ const init = (): ThreadPanelStep => {
       titleDraft: null,
       queuePicking: null,
       composerMount: 0,
+      status: { open: false, opener: '' },
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -665,6 +677,14 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...settled, outbox: { _tag: 'RenameThread', threadId: model.threadView.threadId, title } }, commands: [] }
     },
     CancelledTitle: (): ThreadPanelStep => (model.titleDraft === null ? { model, commands: [] } : { model: { ...model, titleDraft: null }, commands: [] }),
+    ToggledStatus: (message): ThreadPanelStep => ({
+      model: { ...model, status: { open: !model.status.open, opener: message.opener } },
+      commands: [],
+    }),
+    ClosedStatus: (): ThreadPanelStep =>
+      model.status.open
+        ? { model: { ...model, status: { open: false, opener: '' } }, commands: [FocusDraft.make({ elementId: model.status.opener })] }
+        : { model, commands: [] },
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -672,6 +692,21 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         : { model: settled, commands: [] }
     },
   })
+}
+
+/** The thread's one line as the timeline draws it, and what a press on it does in this panel. */
+const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) => M) => {
+  const view = model.threadView
+  const settled = Object.values(view.toolStatus).filter(status => status === 'done' || status === 'failed').length
+  const id = scopedId('thread-line')
+  return {
+    open: model.status.open,
+    // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an automation).
+    version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
+    id,
+    controls: scopedId('thread-status'),
+    onPress: (close: boolean) => wrap(close ? ThreadPanelMessage.ClosedStatus() : ThreadPanelMessage.ToggledStatus({ opener: id })),
+  }
 }
 
 /** The panel's id prefixes each key, so two panels' keys stay apart in one shell instance. */
@@ -732,6 +767,8 @@ export const showThread = (
     titleDraft: null,
     queuePicking: null,
     composerMount: thread.threadId === model.threadView.threadId ? model.composerMount : model.composerMount + 1,
+    // The same thread shown again (a page settling on its link) keeps Status as the person left it.
+    status: thread.threadId === model.threadView.threadId ? model.status : { open: false, opener: '' },
     columnWidth: readColumnWidth(),
   }
 }
@@ -1359,6 +1396,48 @@ const styles = {
     '& [data-ui-item]:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
   }),
+  // The bands that fold into the thread's one line (owner 2026-12-22). Folded, only a band waiting on an approval shows, in
+  // the flow above the card. Open, they lie over the end of the messages, which do not move, above the thread's one line,
+  // so the line that opened them stays in sight; with an approval up they open in the flow, under it.
+  status: css.class({
+    '&:not([data-open]) > [data-ui-region] > [data-ui-item]:not(:has([data-dock-approval]))': { display: 'none' },
+    '&:not([data-open]):not(:has([data-dock-approval]))': { display: 'none' },
+    // Every row draws a hairline over it; this lifts them all by one, so the first one's falls under the box's edge.
+    '&[data-open]:not(:has([data-dock-approval]))::before': { content: '""', flex: 'none', $raw: { marginBottom: '-1px' } },
+    '&[data-open]:not(:has([data-dock-approval]))': {
+      position: 'absolute',
+      // The composer's own edges (`columnBase`): the box is the rows' one frame, so its titles start where a bar's do.
+      insetInline: '24px',
+      // Right on the thread's line, wherever it is (`FollowLine`). With the line out of sight the box clears the button
+      // back to the newest message (`toBottom`), which ends 48 px above the card.
+      bottom: 'calc(100% + var(--status-over, 52px))',
+      // The dock's gap to the card is not the box's: the measured distance is the whole of it.
+      marginBottom: 0,
+      zIndex: 3,
+      // Never over the thread's header, however far a card on the composer pushes the box up (`FollowLine` measures it).
+      maxHeight: 'min(40dvh, var(--status-room, 40dvh))',
+      boxSizing: 'border-box',
+      rowGap: 0,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg',
+    },
+    '@container (inline-size < 768px)': { '&[data-open]:not(:has([data-dock-approval]))': { insetInline: '16px' } },
+    // On a phone it is as wide as the composer, over the turn arrows' gutter, so a row still reads what the turn waits for.
+    // The context strip's sheet is drawn inside, so Status sits over the turn rail (30) for the sheet to.
+    phoneLayout: { '&[data-open]:not(:has([data-dock-approval]))': { zIndex: 41 } },
+  }),
+  /** Said when Status is open and no band has a row, so the button is never a dead end. */
+  statusEmpty: css.class({
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    '[data-ui-region]:has(> [data-ui-item] :is(button, a, li)) ~ &': { display: 'none' },
+  }),
   // A desktop pane keeps the start controls whole: the model chip at the end truncates first (QA 2026-12-12 N3).
   barStart: css.class({
     display: 'flex',
@@ -1403,6 +1482,10 @@ const styles = {
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
   folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
+  // The Status button's seat: on a phone a running turn needs its room for Stop, the tool's clock and the draft's sends, so
+  // it folds into ⋯ for the whole turn, never per tool.
+  statusSeat: css.class({ display: 'contents' }),
+  statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat }),
   // The new-thread page's seat is the start bar under the card, beside In the folder and This machine: that row wraps
   // instead of folding it, so the chip is always in sight (owner, 2026-12-16: the folded ⋯ entry was the worse way to a
   // folder, and a new thread's ⋯ with nothing else in it is not drawn).
@@ -1445,6 +1528,8 @@ interface ThreadPanelInputs<M, RS = never> {
     core: Record.ReadonlyRecord<string, () => View.Content<M, RS | KernelClient> | null>,
     /** What the panel makes of an event a plugin's item in the region emitted; `undefined` hands it to the layout. */
     onItemEvent?: (item: string, event: Schema.Json) => M | undefined,
+    /** Only the items that fold into the thread's one line, or only those that do not (`SlotItem.folds`). */
+    folds?: boolean,
   ) => View.Content<M, RS | KernelClient>
   /** The layout's panel id: every child's facts travel on this tab's own channels. */
   readonly panel: string
@@ -1703,79 +1788,96 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           h.div
                             .class(styles.dock)
                             .attr('data-part', 'composer-dock')
+                            .children(inputs.region(ThreadRegions.composerDock, {}, undefined, false)),
+                          h.div
+                            .class(classes(styles.dock, styles.status))
+                            .attr('id', scopedId('thread-status'))
+                            .attr('data-part', 'thread-status')
+                            .attr('data-open', model.status.open ? '' : undefined)
+                            .attr('role', 'group')
+                            .attr('aria-label', 'Status')
+                            .onMount(FollowLine({}).pipe(Mount.map(() => Component.noop)))
+                            .on('keydown', ({ key, editable }) => (key === 'Escape' && !editable ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined))
                             .children(
-                              inputs.region(ThreadRegions.composerDock, {
-                                // DSH's stack, top to bottom: what the turn does now, the triggers plugin's automations (`triggers.reminders`), then the queue on the card; the goals plugin's
-                                // row sits between them (`goals.row`, rank 200).
-                                // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
-                                // turn so a new turn's items read their own. A turn parked on a person shows its approval or
-                                // question card instead (dogfood 2026-12-04 #6).
-                                // A Send now on its way ends the wait for the command the card names: `data-leaving` lets the card say so
-                                // without new params, which would mount it again.
-                                'core:live': () =>
-                                  model.threadView.threadId === '' || !working(model.threadView) || RunControlPart.waitsOnAnswer(model.runControl)
-                                    ? null
-                                    : h.div
-                                        .key(`working:${inputs.panel}:${model.threadView.runId}`)
-                                        .class(styles.live)
-                                        .attr('data-part', 'working-items')
-                                        .attr('data-leaving', leavesCommand(model.threadView) ? '' : undefined)
-                                        .children(inputs.region(ThreadRegions.composerWorking, {})),
-                                // Queued messages: read again when this page queued or changed one, and when the turn starts or ends (the
-                                // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
-                                'core:queue': () => {
-                                  const view = model.threadView
-                                  if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
-                                  const sends = Record.filter(view.steers, steer => steer.row === true)
-                                  const going = Record.some(sends, steer => steer.taking !== undefined)
-                                  const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
-                                  return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
-                                    pageThreadViews.of().queue(h, {
-                                      key: `queue:${inputs.panel}:${view.threadId}`,
-                                      props: {
-                                        panel: inputs.panel,
-                                        threadId: view.threadId,
-                                        version,
-                                        busy: view.busy,
-                                        paused: queuePausedBy(model.runControl.state),
-                                        pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
-                                        sends,
-                                        wait: going ? (TimelineRead.inFlight(ThreadViewPart.rows(view)) ?? null) : null,
-                                      },
-                                      onEmit: event => {
-                                        if (event._tag === 'Change') return inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }))
-                                        if (event._tag === 'Pause') return inputs.wrap(ThreadPanelMessage.PausedQueue({ paused: event.paused }))
-                                        if (event._tag === 'PickThread') return inputs.wrap(ThreadPanelMessage.StartedQueuePick({ id: event.id }))
-                                        return inputs.wrap(
-                                          ThreadPanelMessage.GotThreadViewMessage({
-                                            message:
-                                              event._tag === 'Read'
-                                                ? ThreadViewMessage.ReadQueue()
-                                                : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
-                                          }),
-                                        )
-                                      },
-                                    }),
-                                    model.queuePicking !== null &&
-                                      QueueThreadPicker(h, {
-                                        key: `queue-transfer:${inputs.panel}:${model.queuePicking}`,
-                                        props: { threadId: view.threadId, id: model.queuePicking },
-                                        onEmit: {
-                                          Chosen: ({ toThreadId }) =>
-                                            inputs.wrap(
-                                              ThreadPanelMessage.ChangedQueue({ id: model.queuePicking ?? '', change: { _tag: 'Transfer', toThreadId } }),
-                                            ),
-                                          Closed: () => inputs.wrap(ThreadPanelMessage.ClosedQueuePick()),
+                              inputs.region(
+                                ThreadRegions.composerDock,
+                                {
+                                  // DSH's stack, top to bottom: what the turn does now, the triggers plugin's automations (`triggers.reminders`), then the queue on the card; the goals plugin's
+                                  // row sits between them (`goals.row`, rank 200).
+                                  // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
+                                  // turn so a new turn's items read their own. A turn parked on a person shows its approval or
+                                  // question card instead (dogfood 2026-12-04 #6).
+                                  // A Send now on its way ends the wait for the command the card names: `data-leaving` lets the card say so
+                                  // without new params, which would mount it again.
+                                  'core:live': () =>
+                                    model.threadView.threadId === '' || !working(model.threadView) || RunControlPart.waitsOnAnswer(model.runControl)
+                                      ? null
+                                      : h.div
+                                          .key(`working:${inputs.panel}:${model.threadView.runId}`)
+                                          .class(styles.live)
+                                          .attr('data-part', 'working-items')
+                                          .attr('data-leaving', leavesCommand(model.threadView) ? '' : undefined)
+                                          .children(inputs.region(ThreadRegions.composerWorking, {})),
+                                  // Queued messages: read again when this page queued or changed one, and when the turn starts or ends (the
+                                  // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
+                                  'core:queue': () => {
+                                    const view = model.threadView
+                                    if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
+                                    const sends = Record.filter(view.steers, steer => steer.row === true)
+                                    const going = Record.some(sends, steer => steer.taking !== undefined)
+                                    const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
+                                    return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
+                                      pageThreadViews.of().queue(h, {
+                                        key: `queue:${inputs.panel}:${view.threadId}`,
+                                        props: {
+                                          panel: inputs.panel,
+                                          threadId: view.threadId,
+                                          version,
+                                          busy: view.busy,
+                                          paused: queuePausedBy(model.runControl.state),
+                                          pending: view.queuing.map(entry => ({ text: entry.text, settled: entry.settled })),
+                                          sends,
+                                          wait: going ? (TimelineRead.inFlight(ThreadViewPart.rows(view)) ?? null) : null,
+                                        },
+                                        onEmit: event => {
+                                          if (event._tag === 'Change')
+                                            return inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change }))
+                                          if (event._tag === 'Pause') return inputs.wrap(ThreadPanelMessage.PausedQueue({ paused: event.paused }))
+                                          if (event._tag === 'PickThread') return inputs.wrap(ThreadPanelMessage.StartedQueuePick({ id: event.id }))
+                                          return inputs.wrap(
+                                            ThreadPanelMessage.GotThreadViewMessage({
+                                              message:
+                                                event._tag === 'Read'
+                                                  ? ThreadViewMessage.ReadQueue()
+                                                  : ThreadViewMessage.OpenedQueuedImages({ images: event.images }),
+                                            }),
+                                          )
                                         },
                                       }),
-                                  )
+                                      model.queuePicking !== null &&
+                                        QueueThreadPicker(h, {
+                                          key: `queue-transfer:${inputs.panel}:${model.queuePicking}`,
+                                          props: { threadId: view.threadId, id: model.queuePicking },
+                                          onEmit: {
+                                            Chosen: ({ toThreadId }) =>
+                                              inputs.wrap(
+                                                ThreadPanelMessage.ChangedQueue({ id: model.queuePicking ?? '', change: { _tag: 'Transfer', toThreadId } }),
+                                              ),
+                                            Closed: () => inputs.wrap(ThreadPanelMessage.ClosedQueuePick()),
+                                          },
+                                        }),
+                                    )
+                                  },
+                                  // While a question waits the strip goes under the composer, so the question card sits right on it.
+                                  'core:context': () =>
+                                    model.threadView.threadId === '' || model.threadView.answerWait
+                                      ? null
+                                      : h.div.class(styles.contextStrip).children(inputs.context('strip')),
                                 },
-                                // While a question waits the strip goes under the composer, so the question card sits right on it.
-                                'core:context': () =>
-                                  model.threadView.threadId === '' || model.threadView.answerWait
-                                    ? null
-                                    : h.div.class(styles.contextStrip).children(inputs.context('strip')),
-                              }),
+                                undefined,
+                                true,
+                              ),
+                              h.p.class(styles.statusEmpty).attr('data-part', 'status-empty').children('Nothing is running, waiting or queued.'),
                             ),
                           // A host that is always there: the button coming and going with every scroll must not shift the composer and
                           // the meter line after it, which remounted them and blanked the line under the card (owner round 13).
@@ -1853,6 +1955,26 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                   model.threadView.threadId === ''
                                                     ? null
                                                     : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                                // The bands folded into the thread's one line, reachable when nothing makes a line too.
+                                                'core:status': () =>
+                                                  model.threadView.threadId === ''
+                                                    ? null
+                                                    : h.span.class(model.threadView.busy ? styles.statusSeatBusy : styles.statusSeat).children(
+                                                        h.button
+                                                          .attr('type', 'button')
+                                                          .attr('id', scopedId('status-button'))
+                                                          .attr('data-status-button', '')
+                                                          .class(classes(buttonClasses.iconSm, phoneTargets))
+                                                          .attr('aria-label', 'Status')
+                                                          .attr('data-tip', 'What runs, waits or is queued in this thread')
+                                                          .attr('aria-expanded', model.status.open ? 'true' : 'false')
+                                                          .attr('aria-controls', scopedId('thread-status'))
+                                                          .on('click', inputs.wrap(ThreadPanelMessage.ToggledStatus({ opener: scopedId('status-button') })))
+                                                          .on('keydown', ({ key }) =>
+                                                            key === 'Escape' && model.status.open ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined,
+                                                          )
+                                                          .children(h.span.class(iconMasks.list).attr('aria-hidden', 'true')),
+                                                      ),
                                               },
                                               itemEvent,
                                             ),
@@ -1950,6 +2072,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 panel: inputs.panel,
                                 wrap: toThreadView,
                                 conversationOnly: model.turnScope === 'users',
+                                ...(scrub === null ? { line: lineOf(model, inputs.wrap) } : {}),
                               }),
                             // The card is the run's state now (a failure and its Retry, an approval): a replay shows the thread
                             // at the scrubbed point, which the live state is not part of (owner 2026-12-11).

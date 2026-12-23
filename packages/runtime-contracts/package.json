@@ -68,6 +68,7 @@
     "./slot-when": "./src/slot-when.ts",
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",
+    "./thread-bands": "./src/thread-bands.ts",
     "./tokens": "./src/tokens.ts",
     "./tool-view": "./src/tool-view.ts",
     "./tui-feature": "./src/tui-feature.ts",

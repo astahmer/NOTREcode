@@ -8,7 +8,8 @@ import { css } from '@notrecode/design/css'
  * rows of the stack with the same parts, so the stack reads as one.
  *
  * Every folded row draws the subagents block's quiet frame (owner 2026-12-19): one border, the medium radius, no fill,
- * no inset, and the `>` fold on the left.
+ * no inset, and the `>` fold on the left. In the thread's open Status box the box is the one frame: a row there keeps
+ * only a hairline over it, and the first one's falls under the box's edge.
  */
 export const stackCard = css.class({
   boxSizing: 'border-box',
@@ -17,6 +18,20 @@ export const stackCard = css.class({
   borderStyle: 'solid',
   borderColor: 'border',
   borderRadius: 'md',
+  '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+    borderInlineWidth: 0,
+    borderBottomWidth: 0,
+    borderRadius: 0,
+  },
+})
+
+/** The same hairline for a row of the Status box that draws no card of its own (the plan's step). */
+export const stackDivided = css.class({
+  '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  },
 })
 
 /** The page's 16 px mask glyph: these few load with the stack's lazy rows, not with the page. */

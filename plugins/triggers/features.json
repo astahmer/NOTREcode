@@ -87,7 +87,7 @@
       "title": "Wake me when…",
       "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers. Above the composer, the triggers plugin's dock item is one folded line: how many triggers are armed for the thread and the one that fires next; a press unfolds each by what it will do (its prompt or title) and when it next fires, with how often each fired, Run now and Cancel, and + Remind (30 minutes, 2 hours, tomorrow) arms another. The thread's context column draws the same automations as a card with the same Run now and Cancel; `threadAutomations` in the plugin's settings picks the line, the card, both (the default) or neither. A thread with nothing armed shows nothing.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["wake.me", "triggers.list", "triggers.fire", "triggers.disable"],
+      "operations": ["wake.me", "triggers.list", "triggers.watch", "triggers.fire", "triggers.disable"],
       "proof": [
         {
           "kind": "unit",

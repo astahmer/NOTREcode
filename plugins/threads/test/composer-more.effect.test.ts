@@ -44,6 +44,7 @@ const panel = (h: Html.H<typeof HostMessage.Type>, id: string) =>
       .children(h.input.attr('type', 'checkbox').attr('data-control', `${id}-usage`)),
     h.button.attr('data-quota-toggle', '').attr('aria-pressed', 'false').attr('data-control', `${id}-quota`).style({ display: 'none' }).children('quota'),
     h.button.attr('data-context-meter', '').attr('data-percent', '12').attr('data-control', `${id}-context`).style({ display: 'none' }).children('context'),
+    h.button.attr('data-status-button', '').attr('data-control', `${id}-status`).style({ display: 'none' }).children('status'),
     ComposerMore(h, { key: `more-${id}`, props: { id: `composer-more-${id}`, threadId: 'th-1', folderId: `folder-${id}` } }),
   )
 
@@ -110,12 +111,15 @@ describe('the composer ⋯ menu in two panels', () => {
       for (const id of ['p1', 'p2']) {
         const quota = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-quota"]`)
         const context = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-context"]`)
+        const status = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-status"]`)
         const usage = panelOf(element, id)?.querySelector<HTMLInputElement>('[data-meter-toggle] input')
         assert.instanceOf(quota, HTMLButtonElement)
         assert.instanceOf(context, HTMLButtonElement)
+        assert.instanceOf(status, HTMLButtonElement)
         assert.instanceOf(usage, HTMLInputElement)
         quota.addEventListener('click', () => quota.setAttribute('data-clicked', id))
         context.addEventListener('click', () => context.setAttribute('data-clicked', id))
+        status.addEventListener('click', () => status.setAttribute('data-clicked', id))
         usage.addEventListener('click', () => usage.setAttribute('data-clicked', id))
       }
 
@@ -132,6 +136,11 @@ describe('the composer ⋯ menu in two panels', () => {
       yield* openMenu(element, 'p2')
       yield* pick(element, 'p2', 'page:usage')
       assert.deepStrictEqual(clicked(element), ['p2:p2-usage'], 'the second menu toggles the second panel’s usage line')
+      element.querySelector('[data-clicked]')?.removeAttribute('data-clicked')
+
+      yield* openMenu(element, 'p2')
+      yield* pick(element, 'p2', 'page:status')
+      assert.deepStrictEqual(clicked(element), ['p2:p2-status'], 'the second menu opens the second panel’s Status')
     }).pipe(Effect.scoped),
   )
 })

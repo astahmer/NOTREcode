@@ -950,15 +950,16 @@ describe("a phone's context strip", () => {
       const phone = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: true })
       phone.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [landing, subagents] }))
       phone.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Changes · 2 to land · Subagents · 1 running')
-      // With nothing else to say, the line names the cards its sheet opens.
+      // With nothing else to say, the line says what it opens; its tip names the cards.
       const quiet = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: false })
       quiet.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [landing, where] }))
-      quiet.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Changes · Where')
+      quiet.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Thread context')
+      quiet.expect(Locator.attr('data-context-strip')).toHaveAttribute('data-tip', 'Changes · Where')
       // A card that says nothing, only a way elsewhere (Subagents since round 6), is not named: the stack says it.
       const linkOnly = { ...subagents, summary: null, delta: null, rows: [], strip: 'never' as const }
       const phoneQuiet = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: true })
       phoneQuiet.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, linkOnly] }))
-      phoneQuiet.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Where')
+      phoneQuiet.expect(Locator.attr('data-context-strip')).toHaveAttribute('data-tip', 'Where')
     }),
   )
 

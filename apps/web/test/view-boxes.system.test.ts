@@ -9,6 +9,7 @@ import {
   notreCli,
   openRowMenu,
   openSession,
+  openStatus,
   openThreads,
   phone,
   platform,
@@ -176,7 +177,8 @@ describe('web: the boxes of a thread with work to land', () => {
           yield* seeText(small, `${offer} [data-turn-land-summary]`, '2 revisions to land into main')
           yield* isTouchTarget(small, `${offer} [data-turn-land-button]`, 'Land')
           yield* isTouchTarget(small, `${offer} [data-turn-land-summary]`, 'the list toggle')
-          assert.isTrue(yield* visible(small, `${contextOf('context-strip')} button`), 'the strip shows above the composer')
+          yield* openStatus(small)
+          assert.isTrue(yield* visible(small, `${contextOf('context-strip')} button`), 'the strip shows in Status')
           assert.isFalse(yield* visible(small, contextOf('context-column')), 'no column on a phone')
 
           // Queued, the thread gets its Landing card: its places menu shows whole from the phone's sheet and from the column.

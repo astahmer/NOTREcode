@@ -10,8 +10,32 @@ export const goalRowItem = {
   slot: 'thread.composer.dock',
   id: 'goals.row',
   rank: 200,
+  folds: true,
   title: 'Goal',
   source: { _tag: 'Island', module: '@notrecode/goals/ui/goal-row' },
+} satisfies UiContribution
+
+/**
+ * What the row says while it is folded into the thread's one line. A goal that stopped by itself needs the person; one
+ * they paused is only counted (plans/work/web-thread-ux.md RM-4).
+ */
+export const goalBand = {
+  _tag: 'ThreadBand',
+  plugin: 'goals',
+  id: 'goal',
+  title: 'Goal',
+  rank: 100,
+  query: { operation: 'goals.get', input: { threadId: '{threadId}' }, watch: 'goals.watch' },
+  needs: [
+    { when: { field: 'goal.phase', equals: 'blocked' }, text: ['Goal blocked'] },
+    { when: { field: 'goal.reason.code', equals: 'budget' }, text: ['Goal out of budget'] },
+    { when: { field: 'goal.reason.code', equals: 'round-limit' }, text: ['Goal at its round limit'] },
+  ],
+  counts: [
+    { when: { field: 'goal.phase', equals: 'active' }, text: ['1 goal'] },
+    { when: { field: 'goal.phase', equals: 'paused' }, text: ['1 goal paused'] },
+    { when: { field: 'goal.phase', equals: 'complete' }, text: ['1 goal done'] },
+  ],
 } satisfies UiContribution
 
 /**

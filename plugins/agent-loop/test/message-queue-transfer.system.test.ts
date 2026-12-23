@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Moving a queued message to another thread on the real dev app: while a turn waits on approval, a queued message's row
@@ -71,6 +71,7 @@ describe('web: moving a queued message to another thread', () => {
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
+            yield* openStatus(page)
             for (const text of ['alpha', 'beta']) {
               yield* fill(page, '#message-draft', text)
               yield* press(page, '#message-draft', 'Enter')

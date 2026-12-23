@@ -2,11 +2,11 @@ import { assert } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openStatus, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The four folded banners above the composer — Working, Goal paused, Automations and Since you left — share one left
- * column and one geometry: their titles start on the same x, the Goal status dot is 8 px and never intersects its
+ * The four folded banners above the composer — Working (it reads "Waiting for"), Goal paused, Automations and Since you
+ * left — share one left column and one geometry: their titles start on the same x, the Goal status dot is 8 px and never intersects its
  * chevron (same x and vertical centre open and collapsed), and no banner row is covered by the context strip or the
  * composer, at 1280 and 390 px (owner 2026-12-21, follow-ups).
  *
@@ -92,7 +92,7 @@ const geometry = (page: Page, panel: string) =>
       if (root === null) return null
       const titles = [...root.querySelectorAll('[data-banner-title]')]
         .filter(visible)
-        .map(element => ({ text: element.textContent?.trim() ?? '', x: Math.round(element.getBoundingClientRect().x) }))
+        .map(element => ({ text: (element instanceof HTMLElement ? element.innerText : '').trim(), x: Math.round(element.getBoundingClientRect().x) }))
       const dot = root.querySelector('[data-goal-dot]')
       const chevron = root.querySelector('[data-goal-action="fold"] span')
       const goalRow = root.querySelector('[data-goal-row]')
@@ -132,7 +132,7 @@ const assertGeometry = (label: string, measured: BannerGeometry | null) => {
   const titles = measured.titles
   assert.includeMembers(
     titles.map(entry => entry.text),
-    ['Working', 'Goal paused', 'Automations', 'Since you left'],
+    ['Waiting for', 'Goal paused', 'Automations', 'Since you left'],
   )
   const xs = [...new Set(titles.map(entry => entry.x))]
   assert.deepStrictEqual(xs.length, 1, `${label}: every banner title starts on the same x: ${JSON.stringify(titles)}`)
@@ -201,6 +201,7 @@ export const runBannerAlignment = (input: {
       }
       yield* seeVisible(page, panel, 30_000)
       yield* seeVisible(page, `${panel} [data-catch-up="bar"]`, 30_000)
+      yield* openStatus(page, panel)
       yield* seeVisible(page, `${panel} [data-part="reminders"]`, 30_000)
       const goal = yield* decode(
         Schema.Struct({ id: Schema.String }),

@@ -170,6 +170,8 @@ export interface WebBoot {
   readonly seeCount: (page: Page, selector: string, total: number) => WebEffect<void>
   readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
+  /** Shows the bands folded into the thread's one line; `within` names the panel when the page has several. */
+  readonly openStatus: (page: Page, within?: string, shows?: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
   /** Lets in the browser a named person's link bound (multiplayer D66): reads its two words and hands them to `approve`. */
   readonly letGuestIn: <E, R>(page: Page, approve: (code: string) => Effect.Effect<unknown, E, R>) => Effect.Effect<void, E, R>

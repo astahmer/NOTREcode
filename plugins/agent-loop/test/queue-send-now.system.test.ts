@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Send now on a queued message's row answers like Send now under a sent message (owner 2026-12-24: a person does not tell
@@ -122,7 +122,8 @@ describe('web: Send now on a queued row', () => {
           yield* seeVisible(page, '#message-draft', 30_000)
           yield* fill(page, '#message-draft', 'Hold')
           yield* press(page, '#message-draft', 'Enter')
-          yield* seeVisible(page, '[data-part="working-items"] [data-part="working-detail"]', 30_000)
+          // The card and the queue are folded into the thread's one line until Status is opened.
+          yield* openStatus(page, '', '[data-part="working-items"] [data-part="working-detail"]')
           for (const text of ['read the logs first', second]) {
             yield* fill(page, '#message-draft', text)
             yield* press(page, '#message-draft', 'Enter')

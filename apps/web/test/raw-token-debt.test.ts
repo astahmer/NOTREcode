@@ -337,6 +337,15 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'top', value: 'var(--app-top, 0px)', count: 1 },
   // The solid strip over the status bar's band is exactly as tall as the band iOS reports.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone.&::before', property: 'height', value: 'env(safe-area-inset-top)', count: 1 },
+  // The open Status box: every row draws a hairline over itself, so the first one's is lifted under the box's own edge.
+  // The overlap is exactly that hairline, and the scale has no negative of `px`.
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.status.&[data-open]:not(:has([data-dock-approval]))::before',
+    property: 'marginBottom',
+    value: '-1px',
+    count: 1,
+  },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
   {

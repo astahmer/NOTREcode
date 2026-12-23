@@ -8,6 +8,7 @@ import {
   fill,
   git,
   openSession,
+  openStatus,
   paletteRow,
   phone,
   platform,
@@ -122,6 +123,7 @@ const openThread = (page: Page, thread: string) =>
 const openGoal = (page: Page, viewport: Viewport, thread: string) =>
   Effect.gen(function* () {
     yield* openThread(page, thread)
+    yield* openStatus(page, `[data-thread-panel="${thread}"]`, objective)
     yield* seeText(page, objective, long)
     assert.isTrue((yield* drawnObjective(page)).cut, `the ${viewport.name} cuts the objective to one line`)
   })

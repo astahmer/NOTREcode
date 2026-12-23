@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { stackDivided } from '@notrecode/web-plugin/stack-card'
 import { Effect, Schema } from 'effect'
 import { PlanView, todosGet } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -160,7 +161,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
     if (model.plan === null)
       return h.div
         .attr('data-agent-plan', 'pinned')
-        .class(styles.wrap)
+        .class(styles.wrap, stackDivided)
         .children(
           Button(h, { onPress: PlanStepMessage.Retried() })
             .attr('data-agent-plan-action', 'retry')
@@ -172,7 +173,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
     const step = activeStep(plan)
     return h.div
       .attr('data-agent-plan', 'pinned')
-      .class(styles.wrap)
+      .class(styles.wrap, stackDivided)
       .children(
         Button(h, { onPress: PlanStepMessage.Clicked() })
           .attr('aria-expanded', model.open ? 'true' : 'false')

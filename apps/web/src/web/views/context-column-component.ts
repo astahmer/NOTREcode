@@ -1018,6 +1018,13 @@ const styles = {
     textAlign: 'left',
     cursor: 'pointer',
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    // A row of the open Status box, whose frame is the only one: a hairline over it (`stackCard`).
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+      borderInlineWidth: 0,
+      borderBottomWidth: 0,
+      borderRadius: 0,
+      backgroundColor: 'bg',
+    },
   }),
   stripLine: css.class({ display: 'flex', flex: 1, minWidth: 0, whiteSpace: 'nowrap' }),
   stripText: css.class({ flex: '0 1 auto', minWidth: 0 }),
@@ -1793,14 +1800,15 @@ const stripText = (cards: Cards, phone: boolean) => {
     }))
   const said = [...needing.map(text => ({ text, settled: false })), ...lines].slice(0, 2)
   const settled = said.some(line => line.settled)
-  // Nothing left to say beyond what the header shows: the strip names the cards its sheet opens.
+  // Nothing left to say beyond what the header and the rows over the strip show: it says what it opens, not their names
+  // again. Its tip and its accessible name keep them.
   if (said.length === 0) {
     const titles = cards
       .filter(card => card.summary !== null)
       .map(card => card.title)
       .slice(0, 3)
       .join(' · ')
-    return { whole: titles, text: titles, anchor: null, rest: '', settled }
+    return { whole: titles, text: 'Thread context', anchor: null, rest: '', settled }
   }
   const whole = said.map(line => line.text).join(' · ')
   const first = cards.find(card => card.needs !== null)
@@ -2211,7 +2219,8 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                 h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
               strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
             ),
-          h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
+          // It opens a sheet: an arrow to elsewhere, not the up or down of a row that unfolds in place.
+          h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(-90deg)' }).attr('aria-hidden', 'true'),
         ),
       model.sheet &&
         h.div.children(

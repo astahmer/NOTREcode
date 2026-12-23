@@ -45,6 +45,7 @@ describe('the process rows of the composer stack', () => {
         slot: 'thread.composer.dock',
         id: 'processes.rows',
         rank: 110,
+        folds: true,
         title: 'Processes',
         source: { _tag: 'Island', module: '@notrecode/processes/ui/process-rows' },
       })

@@ -39,6 +39,7 @@ import {
   triggersSource,
   triggersSources,
   triggersUpdate,
+  triggersWatch,
   triggersAdmit,
   triggersWebhook,
   type WebhookResult,
@@ -887,6 +888,26 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           })
         })
 
+      /** Read again on every change and fire, and said only when a trigger the filter finds is another one or reads another way. */
+      const watchListed = (input: typeof triggersWatch.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const changed = yield* PubSub.subscribe(changes)
+            const fired = yield* PubSub.subscribe(fires)
+            const listed = Effect.map(store.list({ enabled: input.enabled, threadId: input.threadId }), rows => ({
+              count: rows.length,
+              state: JSON.stringify(rows),
+            }))
+
+            return Stream.make(undefined).pipe(
+              Stream.concat(Stream.merge(Stream.fromSubscription(changed), Stream.fromSubscription(fired))),
+              Stream.mapEffect(() => listed),
+              Stream.changesWith((left, right) => left.state === right.state),
+              Stream.map(({ count }) => ({ count })),
+            )
+          }),
+        )
+
       return [
         whenLoaded(exposeTools({ name: 'triggers-catalog', defaults: true, entries: catalogRows })),
         ...timerSource,
@@ -912,6 +933,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               return rows.map(stored => listedTrigger(stored, now))
             }),
         }),
+        contribute(triggersWatch).impl({ name: 'store', run: watchListed }),
         contribute(triggersGet).impl({
           name: 'store',
           run: input => Effect.zipWith(load(input.id), Clock.currentTimeMillis, (stored, now) => listedTrigger(stored, now)),
