@@ -1,4 +1,3 @@
-import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layoutGet, layoutPresetsList, layoutPresetsSave, layoutSet } from '@notrecode/docklayout/contracts'
@@ -17,10 +16,7 @@ import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 import { PortableSections } from '../src/sections.ts'
 
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
-
-const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
+const registry = SettingsCatalog.make({ builtins: withConfigBuiltin([]) })
 
 const twoColumns = (): LayoutDocument => {
   const opened = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'notes' }), { kind: 'notes', params: { topic: 'b' } })

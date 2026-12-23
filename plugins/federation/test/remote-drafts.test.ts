@@ -68,8 +68,8 @@ const startShared = (
 ) =>
   Effect.gen(function* () {
     const builtins = options.members === true ? [membersBuiltin] : []
-    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['ready'] }], builtins: [...builtins, ...(options.host ?? [])] })
-    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['ready'] }], builtins })
+    const a = yield* startAgentInstallation({ name: 'a', uses: ['drafts'], turns: [{ text: ['ready'] }], builtins: [...builtins, ...(options.host ?? [])] })
+    const b = yield* startAgentInstallation({ name: 'b', uses: ['drafts'], turns: [{ text: ['ready'] }], builtins })
     const alice = yield* a.participant('alice')
     const bob = yield* b.participant('bob')
     const thread = yield* a.kernel.invoke(threadsCreate, { title: 'shared composer' }).pipe(as(alice))

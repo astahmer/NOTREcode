@@ -1,14 +1,12 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { distributionBuiltins } from '@notrecode/runtime'
+import { fleetBuiltin } from '@notrecode/fleet/builtin'
+import { integrationQueueBuiltin } from '@notrecode/integration-queue/builtin'
+import { builtin } from '@notrecode/runtime/builtin-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
 
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
-
-const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
+const registry = SettingsCatalog.make({ builtins: withConfigBuiltin([builtin(fleetBuiltin), builtin(integrationQueueBuiltin)]) })
 
 /** A record-only store, so one write can be read back as the JSON the installation file holds. */
 const memoryService = Effect.fn('fleet settings service')(function* () {

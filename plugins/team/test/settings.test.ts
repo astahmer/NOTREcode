@@ -1,18 +1,14 @@
-import { Effect } from 'effect'
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { distributionBuiltins } from '@notrecode/runtime'
+import { builtin } from '@notrecode/runtime/builtin-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { SettingsCatalog, withConfigBuiltin } from '@notrecode/config'
-
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+import { teamBuiltin } from '../src/builtin.ts'
 
 /**
  * `notre config` and the web Settings page both render whatever `config.schema` serves, and that registry is built from
- * the runtime's built-in list. So a setting a user can switch exists exactly when the team entry is in that list: the
- * test pins the key, its default and the three scopes it is switchable at.
+ * the runtime's built-in list, which carries this entry. So what a user can switch is what the entry declares: the test
+ * pins the key, its default and the three scopes it is switchable at.
  */
-const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
+const registry = SettingsCatalog.make({ builtins: withConfigBuiltin([builtin(teamBuiltin)]) })
 
 describe('team settings visibility', () => {
   it('lists team.commitTrailers in notre config and Settings, switchable per installation, project and thread', () => {

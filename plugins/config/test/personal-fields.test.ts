@@ -4,7 +4,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
-import { distributionBuiltins, layerEnvSecrets, loadConfig, makeProjectTrust } from '@notrecode/runtime'
+import { inboxBuiltin } from '@notrecode/inbox/builtin'
+import { builtin } from '@notrecode/runtime/builtin-kit'
+import { loadConfig } from '@notrecode/runtime/config'
+import { makeProjectTrust } from '@notrecode/runtime/trust'
+import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Scope } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { withConfigBuiltin } from '../src/builtin.ts'
@@ -31,8 +35,8 @@ import { ConfigShare } from '../src/portable.ts'
 const decodeEmailSetting = Schema.decodeUnknownSync(Schema.Struct({ recipients: Schema.Json, from: Schema.Json }))
 const decodeFederatedSetting = Schema.decodeUnknownSync(Schema.Struct({ recipients: Schema.Json, federatedRecipients: Schema.Json }))
 
-/** The distribution's built-in entries: `inbox.email` comes from the inbox entry's config Schema. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+/** The one entry these tests read: `inbox.email` comes from its config Schema. */
+const inbox = builtin(inboxBuiltin)
 
 const email = {
   smtp: { host: '127.0.0.1', port: 2525, security: 'none' },
@@ -86,7 +90,7 @@ const withConfig = <A, E>(use: (kernel: Effect.Success<ReturnType<typeof makeKer
       const trust = yield* makeProjectTrust({ home, policy: { default: 'ask', reaskOnChange: true } }).pipe(Effect.provide(Digest.layerWebCrypto))
       const services = Layer.mergeAll(NodeServices.layer, layerEnvSecrets(), Layer.succeed(RuntimeConfig, config), Layer.succeed(TrustStore, trust))
       return yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([configPlugin({ builtins: withConfigBuiltin(builtinPlugins) })])
+        const kernel = yield* makeKernel([configPlugin({ builtins: withConfigBuiltin([inbox]) })])
         yield* asOwner(kernel.invoke(configSet, { key: 'inbox.email', value: email, scope: 'installation' }))
         yield* asOwner(kernel.invoke(configSet, { key: 'inbox.email.recipients.bob', value: 'bob@elsewhere.test', scope: 'installation' }))
         // A profile saved before M51 moved the relay to the installation: its addresses still sit in the document.

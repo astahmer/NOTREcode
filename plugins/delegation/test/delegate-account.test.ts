@@ -7,6 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent as agentCall, human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { runKind, runsList, runsStart } from '@notrecode/runs'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema } from 'effect'
@@ -81,16 +82,19 @@ const withCli = <A, E>(use: (asked: Ref.Ref<ReadonlyArray<Asked>>) => Effect.Eff
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-account-' })
     const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+    // Only what these cases call: a boot of every built-in imports the whole distribution first.
+    const booted = onlyBuiltins(['threads', 'runs', 'triggers'])
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => distribution.filter(entry => entry.id !== 'delegation' && entry.id !== 'agent-loop'),
+      builtins: booted.entries,
       plugins: [delegationPlugin(), fixtureCli(asked)],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
     return yield* use(asked).pipe(
       Effect.provideService(CurrentInvocation, human('alice', { correlationId: 'test' })),
       Effect.provide(runtime.pipe(Layer.provide(environment))),
+      booted.named,
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

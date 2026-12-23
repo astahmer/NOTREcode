@@ -1,4 +1,3 @@
-import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
@@ -6,9 +5,6 @@ import { Effect, Exit, FileSystem, Path } from 'effect'
 import { makeIrohCarrier } from '@notrecode/carrier-iroh/carrier'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigShare, ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
-
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
  * Every rejected promise a plugin wraps must land in its typed channel, never in the defect one: a corrupt share string
@@ -30,7 +26,7 @@ const configService = Effect.gen(function* () {
   yield* fs.makeDirectory(home, { recursive: true })
   const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
   return yield* makeConfigService({
-    registry: SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) }),
+    registry: SettingsCatalog.make({ builtins: withConfigBuiltin([]) }),
     store,
     project,
     projectActive: () => Effect.succeed(true),

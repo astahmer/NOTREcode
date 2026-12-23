@@ -11,6 +11,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
+    "@notrecode/compositions": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

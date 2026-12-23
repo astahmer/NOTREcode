@@ -32,8 +32,8 @@ describe('a thread move carries what the thread references', () => {
     'the moved thread resolves its attachments and thread settings on the new host; a secret reference stays',
     () =>
       Effect.gen(function* () {
-        const a = yield* startAgentInstallation({ name: 'a', turns: [], withConfig: true })
-        const c = yield* startAgentInstallation({ name: 'c', turns: [], withConfig: true })
+        const a = yield* startAgentInstallation({ name: 'a', turns: [], uses: ['artifacts', 'reviews'], withConfig: true })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [], uses: ['artifacts', 'reviews'], withConfig: true })
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'move me' })
         const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
         const stored = yield* a.kernel.invoke(artifactsPut, { text: 'notes that must travel', name: 'notes.txt', thread: thread.id, pinned: true })
@@ -73,8 +73,8 @@ describe('a thread move carries what the thread references', () => {
     'an unpinned attachment stays unpinned on the new host',
     () =>
       Effect.gen(function* () {
-        const a = yield* startAgentInstallation({ name: 'a', turns: [] })
-        const c = yield* startAgentInstallation({ name: 'c', turns: [] })
+        const a = yield* startAgentInstallation({ name: 'a', turns: [], uses: ['artifacts'] })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [], uses: ['artifacts'] })
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'loose notes' })
         const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
         const stored = yield* a.kernel.invoke(artifactsPut, { text: 'a tool output', name: 'shot.txt', thread: thread.id })
@@ -95,8 +95,8 @@ describe('a thread move carries what the thread references', () => {
     'a thread setting the target does not know is listed in the preview and skipped, and the move proceeds',
     () =>
       Effect.gen(function* () {
-        const a = yield* startAgentInstallation({ name: 'a', turns: [], withConfig: true })
-        const c = yield* startAgentInstallation({ name: 'c', turns: [], withConfig: true, omitBuiltins: ['reviews'] })
+        const a = yield* startAgentInstallation({ name: 'a', turns: [], uses: ['artifacts', 'reviews'], withConfig: true })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [], uses: ['artifacts'], withConfig: true })
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'older target' })
         const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
         yield* a.kernel.invoke(configSet, { key: 'reviews.mode', value: 'human', scope: 'thread', thread: thread.id })
@@ -124,8 +124,8 @@ describe('a thread move carries what the thread references', () => {
     'a target that cannot answer hosting.probe fails the move with a hint, and the thread stays here',
     () =>
       Effect.gen(function* () {
-        const a = yield* startAgentInstallation({ name: 'a', turns: [], withConfig: true })
-        const c = yield* startAgentInstallation({ name: 'c', turns: [], withConfig: true, builtins: [probeRefused] })
+        const a = yield* startAgentInstallation({ name: 'a', turns: [], uses: ['artifacts', 'reviews'], withConfig: true })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [], uses: ['artifacts', 'reviews'], withConfig: true, builtins: [probeRefused] })
         const thread = yield* a.kernel.invoke(threadsCreate, { title: 'probe refused' })
         const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
         yield* a.kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'scripted/other', scope: 'thread', thread: thread.id })

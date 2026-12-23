@@ -1,20 +1,13 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect } from 'effect'
 import { assert, describe, it } from '@effect/vitest'
-import { distributionBuiltins } from '@notrecode/runtime'
+import { compositionsBuiltin } from '@notrecode/compositions/builtin'
 import { Grants } from '../src/grants.ts'
-
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /** The operations the compositions Operations panel calls besides the ones it serves: the registry it lists and explains. */
 const registryReads = ['operations.explain', 'operations.list']
 
-const compositions = () => builtinPlugins.find(plugin => plugin.id === 'compositions')
-
 describe('what a plugin may call beyond the operations it serves', () => {
   it('the compositions plugin declares the two registry reads its Operations panel calls', () => {
-    assert.deepStrictEqual(compositions()?.manifest?.capabilities?.access?.operations, registryReads)
+    assert.deepStrictEqual(compositionsBuiltin.manifest.capabilities.access.operations, registryReads)
   })
 
   it('an in-process plugin calls what it declares, an isolated one only what the user granted', () => {

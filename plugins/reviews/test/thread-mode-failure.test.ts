@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { configResolve, ConfigResolveFailed } from '@notrecode/runtime'
+import { configResolve, ConfigResolveFailed } from '@notrecode/runtime-contracts/config-resolve'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { configThreadMode } from '../src/reviews-plugin.ts'
 

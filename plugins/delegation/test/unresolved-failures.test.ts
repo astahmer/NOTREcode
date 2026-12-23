@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
@@ -67,14 +68,16 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       ],
     }),
   ]
+  // Only what these cases call: a boot of every built-in imports the whole distribution first.
+  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin({})],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 const textPart = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
@@ -152,7 +155,7 @@ describe('a failed child stays open until it is retried or resolved', () => {
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and four children.
+    // Boots the local runtime (SQLite) and runs scripted turns for a coordinator and four children.
     60_000,
   )
 })

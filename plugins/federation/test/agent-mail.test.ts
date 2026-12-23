@@ -36,7 +36,7 @@ describe('agent mail across installations', () => {
     "a message to a peer's shared agent: its loop runs on B over A's mailbox thread, the mail is read, and B's answer comes back as a reply",
     () =>
       Effect.gen(function* () {
-        const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['4, from B'] }] })
+        const b = yield* startAgentInstallation({ name: 'b', uses: ['agent-mail'], turns: [{ text: ['4, from B'] }] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-agent-mail-a-' })
@@ -85,6 +85,7 @@ describe('agent mail across installations', () => {
       Effect.gen(function* () {
         const b = yield* startAgentInstallation({
           name: 'b',
+          uses: ['agent-mail'],
           turns: [
             (request: ModelRequest) => ({ toolCalls: [{ name: 'agents_send', params: { replyTo: mailIdIn(request), body: '4, from B' } }] }),
             { text: ['answered as asked'] },
@@ -137,6 +138,7 @@ describe('agent mail across installations', () => {
       Effect.gen(function* () {
         const b = yield* startAgentInstallation({
           name: 'b',
+          uses: ['agent-mail'],
           turns: [
             (request: ModelRequest) => ({ toolCalls: [{ name: 'agents_send', params: { replyTo: mailIdIn(request), body: '4, from B' } }] }),
             { text: ['answered as asked'] },
@@ -190,7 +192,7 @@ describe('agent mail across installations', () => {
       Effect.gen(function* () {
         // The same built-in id as the runtime's: this profile loads one entry per id, so it takes the members built-in's place.
         const members = builtin({ id: 'members', description: 'Membership.', enabledByDefault: true, config: NoConfig, plugins: () => [membersPlugin] })
-        const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted on B'] }], builtins: [members] })
+        const b = yield* startAgentInstallation({ name: 'b', uses: ['agent-mail'], turns: [{ text: ['noted on B'] }], builtins: [members] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-agent-mail-a-' })
@@ -229,7 +231,7 @@ describe('agent mail across installations', () => {
     'a reply address must grant the thread it names, and its claimed depth is bounded by the receiving installation',
     () =>
       Effect.gen(function* () {
-        const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['noted'] }] })
+        const b = yield* startAgentInstallation({ name: 'b', uses: ['agent-mail'], turns: [{ text: ['noted'] }] })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-agent-mail-a-' })

@@ -49,8 +49,14 @@ const retired = { id: 'retired', name: 'Retired', glyph: 'archive', tone: 2, des
 
 const startShared = (operations: readonly [string, ...ReadonlyArray<string>]) =>
   Effect.gen(function* () {
-    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout, keeper, retired] })
-    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['local'] }], builtins: [presenceBuiltin] })
+    const a = yield* startAgentInstallation({
+      name: 'a',
+      uses: ['participants'],
+      turns: [{ text: ['found it'] }],
+      builtins: [presenceBuiltin],
+      agents: [scout, keeper, retired],
+    })
+    const b = yield* startAgentInstallation({ name: 'b', uses: ['participants'], turns: [{ text: ['local'] }], builtins: [presenceBuiltin] })
     const alice = yield* a.participant('alice')
     const bob = yield* b.participant('bob')
     const thread = yield* a.kernel.invoke(threadsCreate, { title: 'shared agents' }).pipe(as(alice))
@@ -305,8 +311,8 @@ describe("federation: a person's own peer key reads as that person on their inst
     "bob's signing did reads as Bob on B, while a did B does not keep for a person stays as it was",
     () =>
       Effect.gen(function* () {
-        const b = yield* startAgentInstallation({ name: 'b', turns: [] })
-        const a = yield* startAgentInstallation({ name: 'a', turns: [] })
+        const b = yield* startAgentInstallation({ name: 'b', uses: ['participants'], turns: [] })
+        const a = yield* startAgentInstallation({ name: 'a', uses: ['participants'], turns: [] })
         const bob = { id: 'bob', kind: 'human' } as const
         const carol = { id: 'carol', kind: 'human' } as const
         yield* b.kernel.invoke(participantsSet, { name: 'Bob Martin', color: 'green' }).pipe(as(bob))
@@ -340,9 +346,9 @@ describe("federation: a page's send in a thread a third installation hosts settl
     "carol's message on C does not settle bob's bubble on B; bob's copy, carrying his send's correlation id, does",
     () =>
       Effect.gen(function* () {
-        const a = yield* startAgentInstallation({ name: 'a', turns: [] })
-        const b = yield* startAgentInstallation({ name: 'b', turns: [] })
-        const c = yield* startAgentInstallation({ name: 'c', turns: [] })
+        const a = yield* startAgentInstallation({ name: 'a', uses: ['participants'], turns: [] })
+        const b = yield* startAgentInstallation({ name: 'b', uses: ['participants'], turns: [] })
+        const c = yield* startAgentInstallation({ name: 'c', uses: ['participants'], turns: [] })
         const alice = yield* a.participant('alice')
         const bob = yield* b.participant('bob')
         const carol = yield* c.participant('carol')

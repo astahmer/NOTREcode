@@ -8,6 +8,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { runKind, runsList, runsStart } from '@notrecode/runs'
 import { type Message, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { type Fire, triggersPlugin, triggersRun } from '@notrecode/triggers'
@@ -92,15 +93,17 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
       ],
     }),
   ]
+  // Only what these cases call: a boot of every built-in imports the whole distribution first.
+  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(), ...options.fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   const alice = human('alice', { correlationId: 'test' })
-  return use.pipe(Effect.scoped, Effect.provideService(CurrentInvocation, alice), Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provideService(CurrentInvocation, alice), Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 describe('waking a coordinator an external runtime serves', () => {

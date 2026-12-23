@@ -30,7 +30,7 @@ import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, 
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
-import { exposureOf } from '@notrecode/runtime'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 
 const database = Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 

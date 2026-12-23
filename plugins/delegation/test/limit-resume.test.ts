@@ -10,6 +10,7 @@ import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } fr
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersPlugin, triggersRun } from '@notrecode/triggers'
@@ -164,10 +165,12 @@ const session = <A, E>(
       ],
     }),
   ]
+  // Only what these cases call: a boot of every built-in imports the whole distribution first.
+  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     // Every minute in a live installation; the sweep's own clock here, so the test reads the resume without waiting.
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
@@ -176,7 +179,7 @@ const session = <A, E>(
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 const textPart = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
@@ -569,7 +572,7 @@ describe('a child whose turn hit a limit is started again by a new message', () 
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
+    // Boots the local runtime (SQLite) and runs scripted turns for a coordinator, its child and a resume.
     60_000,
   )
 })

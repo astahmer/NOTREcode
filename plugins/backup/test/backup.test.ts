@@ -3,16 +3,19 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { ArchiveInvalid } from '../src/backup-archive-error.ts'
 import { BackupManifest, installationBackup, installationRestore, installationRestorePreview } from '../src/backup-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 
-const profile: ProfileOptions = { pluginLoad: 'off' }
+// Only what these cases call: a boot of every built-in imports the whole distribution first.
+const booted = onlyBuiltins(['threads', 'backup'])
+const profile: ProfileOptions = { pluginLoad: 'off', builtins: booted.entries }
 
 /** One process lifetime on `home`, as an entry point runs it. */
 const session = <A, E>(options: { readonly home: string; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+  options.use.pipe(Effect.provide(local(profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))), booted.named)
 
 const titles = Effect.gen(function* () {
   const kernel = yield* Kernel
