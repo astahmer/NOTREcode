@@ -23,7 +23,7 @@ type Verdict = { readonly blocker: string; readonly target: null } | { readonly 
 const targetOf = (record: OwnedRecord): Verdict => {
   if (record.path === null) return { blocker: `${record.id} names no repository: declare it again with path set to the checkout that holds it.`, target: null }
   if (record.revision === null)
-    return { blocker: `${record.id} records no revision, so a ref someone moved since cannot be told apart: release it yourself.`, target: null }
+    return { blocker: 'Not known if it is on main: its last commit was not recorded. Compare it with main, then delete it yourself.', target: null }
   if (record.kind === 'bookmark') return { blocker: null, target: { repository: record.path, revision: record.revision, remote: null, name: record.key } }
   const slash = record.key.indexOf('/')
   if (slash <= 0 || slash === record.key.length - 1) return { blocker: `${record.id} is not <remote>/<branch>: release it yourself.`, target: null }
@@ -53,14 +53,18 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
       const target = verdict.target
       const tip = yield* git({ spawner, repository: target.repository, args: ['rev-parse', '--verify', '--quiet', localRefOf(target)] })
       const gone = !tip.ok || tip.text === ''
-      if (gone && target.remote === null) return { blocker: null, action: `forget ${labelOf(target)}: it is already gone` }
+      if (gone && target.remote === null) return { blocker: null, action: `forget ${labelOf(target)}: it is already gone`, brief: 'already gone' }
       if (!gone && tip.text !== target.revision)
         return { blocker: `${labelOf(target)} moved since it was declared (now ${tip.text.slice(0, 12)}): release it yourself.`, action: 'nothing' }
       const base = baseOf({ target, trunk: deps.trunk })
       const proof = yield* proveLanded({ spawner, repository: target.repository, base, tip: target.revision })
       if (!proof.landed) return { blocker: `${labelOf(target)} is kept: ${proof.reason}.`, action: 'nothing' }
 
-      return { blocker: null, action: `delete ${labelOf(target)}: ${proof.reason}` }
+      return {
+        blocker: null,
+        action: `delete ${labelOf(target)}: ${proof.reason}`,
+        brief: `commit ${target.revision.slice(0, 7)} ${proof.total === 0 ? `stays on ${deps.trunk}` : `(${proof.reason.replaceAll(base, deps.trunk)})`}`,
+      }
     })
 
   const release = (record: OwnedRecord) =>

@@ -364,6 +364,70 @@ describe.concurrent('leftovers kind workspace', () => {
   )
 
   it.live(
+    'one thread’s clean-up keeps a workspace with files no commit carries, open or archived, and reads an open one without recording it',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        yield* ignoreInBase(jj, root, ['.tmp/'])
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'notes', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.makeDirectory(`${workspace.path}/.tmp`, { recursive: true })
+        yield* fs.writeFileString(`${workspace.path}/.tmp/notes.md`, 'found it\n')
+        const id = `workspace:${thread.id}`
+        const head = jj.text(['op', 'log', '--no-graph', '-n', '1', '-T', 'id'], { cwd: workspace.path, ignoreWorkingCopy: true })
+
+        // An edit no `jj` command recorded yet: a read that snapshots would add an operation for it.
+        yield* fs.writeFileString(`${workspace.path}/draft.txt`, 'draft\n')
+        const before = yield* head
+        const open = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], thread: thread.id })
+        assert.deepStrictEqual(
+          open.items.map(item => [item.id, item.removable, item.plan?.verb, item.plan?.why]),
+          [[id, false, 'keep', '2 uncommitted files: .tmp/notes.md, draft.txt']],
+        )
+        assert.strictEqual(yield* head, before, 'the card beside a working agent records nothing')
+        yield* fs.remove(`${workspace.path}/draft.txt`)
+
+        yield* kernel.invoke(threadsArchive, { thread: thread.id })
+        const archived = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], thread: thread.id })
+        assert.deepStrictEqual(
+          archived.items.map(item => [item.id, item.removable, item.plan?.verb, item.plan?.why]),
+          [[id, false, 'keep', '1 uncommitted file: .tmp/notes.md']],
+        )
+        assert.strictEqual(archived.plan?.ready, false, 'nothing here to confirm')
+        const [outcome] = yield* kernel.invoke(leftoversReap, { kind: 'workspace', ids: [id], olderThanDays: 0, project: null, thread: thread.id })
+        assert.strictEqual(outcome?.removed, false)
+        assert.strictEqual(yield* fs.readFileString(`${workspace.path}/.tmp/notes.md`), 'found it\n')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a thread open again when its clean-up reaches the workspace keeps it, though nothing in the folder would be lost',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'reopened', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+
+        const [outcome] = yield* kernel.invoke(leftoversReap, {
+          kind: 'workspace',
+          ids: [`workspace:${thread.id}`],
+          olderThanDays: 0,
+          project: null,
+          thread: thread.id,
+        })
+        assert.strictEqual(outcome?.removed, false)
+        assert.include(outcome?.message, 'still open')
+        assert.isTrue(yield* fs.exists(workspace.path))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'an archived thread’s git copy that holds ignored files is blocked, and its detail names them',
     () =>
       Effect.gen(function* () {

@@ -42,7 +42,7 @@ export interface LeftoversSettingsEntry {
 /**
  * The panel (owner round 84): leftovers get their own view instead of a Settings page — one table grouped by the reason a
  * copy needs a decision or by kind, the work it holds as rows, per-row land / abandon / remove receipts, bulk selection
- * and a keyboard path. `params: ['path']` is what the Storage panel's cross-link carries.
+ * and a keyboard path. `path` is what the Storage panel's cross-link carries, `thread` what the Clean-up card's does.
  */
 export const leftoversPanel = {
   _tag: 'PanelKind',
@@ -54,7 +54,7 @@ export const leftoversPanel = {
   keywords: 'cleanup leftovers stale worktrees workspaces abandoned disk land abandon remove',
   icon: 'trash',
   multiple: true,
-  params: ['path'],
+  params: ['path', 'thread'],
   source: { _tag: 'Island', module: '@notrecode/leftovers/ui/panel' },
 } satisfies LeftoversPanelEntry
 
@@ -85,4 +85,54 @@ export const leftoversStatusItem = {
   label: ['leftovers {count} · notre leftovers'],
   hiddenByDefault: true,
   command: { command: 'page.panel.open', input: { kind: 'leftovers' } },
+} as const
+
+/**
+ * The Clean-up card beside a thread: what will be kept, run, turned off, stopped or deleted once the thread is archived
+ * and a person confirms, like the function an effect returns. It only reads; its one action opens the review.
+ */
+export const threadCleanupCard = {
+  _tag: 'ContextCard',
+  plugin: 'leftovers',
+  id: 'cleanup',
+  title: 'Clean-up',
+  icon: 'trash',
+  rank: 340,
+  query: { operation: 'leftovers.list', input: { thread: '{threadId}' } },
+  has: { field: 'items' },
+  needs: { field: 'plan.ready', reason: ['{plan.head}'] },
+  summary: ['{plan.head}'],
+  facts: [
+    { label: 'When', value: ['{plan.note}'] },
+    { label: 'Started by', value: ['{plan.by}'] },
+    { label: 'Not read', value: ['{plan.unread}'] },
+  ],
+  rows: {
+    list: 'items',
+    label: ['{title}'],
+    value: ['{plan.label}'],
+    tone: 'plan.tone',
+    wrap: true,
+    lead: true,
+    detail: ['{plan.why} · {plan.credit}', '{plan.why}', '{plan.credit}'],
+  },
+  actions: [
+    {
+      id: 'preview',
+      title: 'Preview clean-up',
+      icon: 'trash',
+      when: { field: 'plan.ready', equals: false },
+      command: 'page.panel.open',
+      input: { kind: 'leftovers', params: { thread: '{threadId}' } },
+    },
+    {
+      id: 'review',
+      title: 'Review clean-up',
+      icon: 'trash',
+      when: { field: 'plan.ready' },
+      primary: true,
+      command: 'page.panel.open',
+      input: { kind: 'leftovers', params: { thread: '{threadId}' } },
+    },
+  ],
 } as const

@@ -18,7 +18,7 @@ const dayMillis = 86_400_000
 /** The field separator the `jj` templates here use: a path or a description may hold spaces, never this. */
 const field = '\u001f'
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 /** What a scan found for one JJ workspace: the leftover to show, and what removal needs to act on it. */
 interface StaleWorkspace {
@@ -281,8 +281,9 @@ export const jjWorkspaceLeftovers = (deps: {
   readonly path: Path.Path
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
 }) => {
+  // These copies belong to a repository, not to a recorded thread: a thread's own list has none.
   const scan = (criteria: Criteria) =>
-    scanStale(deps, criteria).pipe(
+    ((criteria.thread ?? null) === null ? scanStale(deps, criteria) : Effect.succeed([])).pipe(
       Effect.map(stale => stale.map(entry => entry.leftover)),
       Effect.mapError(leftoverFailure),
     )

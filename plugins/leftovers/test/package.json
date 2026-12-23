@@ -9,11 +9,18 @@
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

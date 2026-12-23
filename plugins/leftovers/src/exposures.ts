@@ -19,12 +19,20 @@ export const leftoversExposureEntries = [
         // remove is not a row — and a clean installation says so in one line instead of six zeros.
         {
           each: 'items',
-          lines: ['{id}', { status: '  {title}' }, { status: '  {detail}' }, { status: '[[  blocked: {blocker}]]' }],
+          lines: [
+            '{id}',
+            { status: '  {title}' },
+            { status: '  {detail}' },
+            // Only a thread's list says what its clean-up does to a row (`--thread`).
+            { status: '[[  {plan.label}[[: {plan.why}]]]]' },
+            { status: '[[  blocked: {blocker}]]' },
+          ],
           empty: '✓ nothing left over',
         },
         // `map:0=,*=1` inverts the count: a line of a `when` block prints when its template renders something, and an
         // empty list must not offer the command that removes what is not there.
         { when: '{items|count|map:0=,*=1}', lines: ['next: notre leftovers remove <id> --yes'] },
+        { when: '{plan.note}', lines: ['{plan.summary} · {plan.note}'] },
         // Past the budget, the lines nobody cleaned: worth a line even when nothing else is left over.
         { each: 'overBudget', lines: ['{remote}: {branches} branches, over the budget of {budget} ({gitDir})'] },
         // A kind that could not be read is the one thing worth a row when nothing was found: it hides leftovers.
@@ -109,6 +117,12 @@ export const leftoversExposureEntries = [
     render: { _tag: 'Text', lines: [{ each: 'saved', lines: ['{path} → {to}'], empty: 'nothing saved' }] },
   },
   { _tag: 'Tool', operation: 'leftovers.declare', title: 'Declare a leftover', render: { _tag: 'Text', lines: ['declared {id} ({kind})'] } },
+  {
+    _tag: 'Tool',
+    operation: 'leftovers.undeclare',
+    title: 'Withdraw a declared leftover',
+    render: { _tag: 'Text', lines: ['{removed|yes:withdrawn}{removed|no:not declared}: {id}'] },
+  },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },
   { _tag: 'Internal', operation: 'leftovers.reap', reason: 'plugin seam: each owner removes only ids a fresh scan still lists' },
   { _tag: 'Internal', operation: 'leftovers.detail', reason: 'plugin seam: an owner lists the commits and ignored files its own rows hold' },

@@ -35,6 +35,7 @@ import {
   leftoversRemove,
   leftoversRescue,
   leftoversScan,
+  leftoversUndeclare,
   isReleasedThroughOwner,
   leftoverKinds,
   type Outcome,
@@ -44,11 +45,13 @@ import {
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
 import { branchReleaser, remotesOverBudget } from './branch-release.ts'
-import { ownedReap, ownedScan } from './owned.ts'
+import { OwnedOrder, ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
-import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem } from './ui-metadata.ts'
+import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem, threadCleanupCard } from './ui-metadata.ts'
+import { CleanupPlan } from './plan.ts'
 import { Reasons } from './reason.ts'
+import { CleanupSteps } from './steps.ts'
 
 export interface LeftoversOptions {
   /** The kinds to fan out over. Default: every kind this installation can list. */
@@ -78,6 +81,8 @@ export interface LeftoversOptions {
   readonly home?: string
   /** The trunk a declared bookmark or remote branch must be on before its release deletes it. Default `main`. */
   readonly trunk?: string
+  /** How long one clean-up step may take before it counts as failed. Default 2 minutes. */
+  readonly stepTimeout?: Duration.Input
 }
 
 /** One kind's scan result: its report plus what it listed. */
@@ -106,6 +111,8 @@ const dayMillis = 86_400_000
  */
 const declarationRefusal = (path: Path.Path, input: typeof leftoversDeclare.input.Type): string | undefined => {
   if (input.pid != null || input.command != null || input.processGroup != null) return 'a declaration cannot carry a pid, command or process group'
+  if (input.kind === 'step' && input.step == null) return 'a step needs `step: { operation, input }`, the tool call to make'
+  if (input.kind !== 'step' && input.step != null) return `only a step carries a tool call, not a ${input.kind}`
   if (input.path == null && input.marker == null) return undefined
   if (input.kind === 'bookmark' || input.kind === 'remote-branch')
     return input.marker == null ? undefined : `a ${input.kind} takes its repository as path, and no marker`
@@ -116,6 +123,17 @@ const declarationRefusal = (path: Path.Path, input: typeof leftoversDeclare.inpu
   if (!root.split(path.sep).slice(0, -1).includes('.tmp')) return `${root} is not inside a .tmp/ folder`
   return undefined
 }
+
+/** The order a thread's clean-up takes the kinds in; one not named goes with what still runs. */
+const phaseOfKind = new Map([
+  ['trigger', 0],
+  ['owned', 1],
+  ['workspace', 3],
+  ['jj-workspace', 3],
+])
+
+const phasesOf = (groups: ReadonlyArray<readonly [string, ReadonlyArray<string>]>) =>
+  [0, 1, 2, 3].map(phase => groups.filter(([kind]) => (phaseOfKind.get(kind) ?? 2) === phase))
 
 /**
  * The kinds an unattended sweep may remove: their owner refuses unlanded work itself, so no force is ever needed. A
@@ -142,6 +160,10 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
 
   return Option.isSome(userHome) ? `${userHome.value}/.notrecode` : undefined
 })
+
+/** The titles `threads.get` answers, for the panel's heading. */
+const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ title: Schema.String })) })
+const decodeTitles = Schema.decodeUnknownOption(ThreadTitles)
 
 /**
  * Leftover state as one preview and one removal: `leftovers.list` fans out over the configured kinds, and
@@ -178,6 +200,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversOwn,
       leftoversDeclare,
       leftoversDisown,
+      leftoversUndeclare,
       leftoversOwnerGone,
       leftoversLandWork,
       leftoversAbandonWork,
@@ -267,6 +290,29 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       /**
+       * The rows of one thread, whose owner is that thread for all of them: asked once. While it is open (or cannot be
+       * read) each is blocked for that reason alone, and what would block it afterwards moves to `keptAfter`.
+       */
+      const judgeThread = (items: ReadonlyArray<Leftover>, thread: string) =>
+        Effect.gen(function* () {
+          if (items.length === 0) return []
+          const kernel = yield* Kernel
+          const state = yield* kernel
+            .invoke(leftoversOwnerGone, { thread, by: null, test: false, pid: null, since: 0 })
+            .pipe(Effect.catch((): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: 'the owner could not be resolved', since: null })))
+          if (state.state === 'gone') return items.map((item): Leftover => ({ ...item, ownerGone: true }))
+          const blocker = `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
+
+          return items.map((item): Leftover => ({
+            ...item,
+            ownerGone: false,
+            removable: false,
+            blocker,
+            keptAfter: item.keptAfter === undefined ? item.blocker : item.keptAfter,
+          }))
+        })
+
+      /**
        * The Storage panel's answer, called by operation id and never imported: `plugins/disk` is not a dependency of this
        * package, and an installation without it must keep working (golden rule 1). One decode at this boundary, then the
        * facts are typed; a missing plugin is `null` bytes and `unknown` liveness, never 0 and never `idle` (rule 19).
@@ -290,22 +336,37 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const decodeSizes = Schema.decodeUnknownOption(DiskSizes)
       const decodeLiveness = Schema.decodeUnknownOption(DiskLiveness)
 
+      /**
+       * The folder a row is, or null: a branch or a step names the repository it lives in, which it neither fills nor
+       * frees, so that folder's size and whoever works in it say nothing about the row.
+       */
+      const folderOf = (item: Leftover): string | null => (isReleasedThroughOwner(item.id) ? null : (item.path ?? null))
+
       /** What holds each folder now, in one place: the Storage panel's own probe, so the two panels cannot disagree. */
       const livenessOf = (item: Leftover) =>
         Effect.gen(function* () {
-          if (item.path === null || item.path === undefined) return { state: 'unknown' as const, by: null, pid: null }
+          const path = folderOf(item)
+          if (path === null) return { state: 'unknown' as const, by: null, pid: null }
           const kernel = yield* Kernel
-          const wire = yield* kernel.invokeEncoded('disk.liveness', { path: item.path }).pipe(Effect.option)
+          const wire = yield* kernel.invokeEncoded('disk.liveness', { path }).pipe(Effect.option)
 
           if (Option.isNone(wire)) return { state: 'unknown' as const, by: null, pid: null }
           const decoded = decodeLiveness(wire.value)
           return Option.isSome(decoded) ? decoded.value : { state: 'unknown' as const, by: null, pid: null }
         })
 
+      /** The thread's title, by operation id: without the threads plugin the clean-up is only left unnamed. */
+      const titleOf = (thread: string) =>
+        Kernel.pipe(
+          Effect.flatMap(kernel => kernel.invokeEncoded('threads.titles', { threads: [thread] })),
+          Effect.option,
+          Effect.map(wire => Option.getOrNull(Option.flatMap(wire, decodeTitles))?.threads[0]?.title ?? null),
+        )
+
       /** The bytes every row costs, in one batched read of the Storage panel's snapshot. */
       const sizesOf = (items: ReadonlyArray<Leftover>) =>
         Effect.gen(function* () {
-          const paths = [...new Set(items.flatMap(item => (item.path === null || item.path === undefined ? [] : [item.path])))]
+          const paths = [...new Set(items.flatMap(item => folderOf(item) ?? []))]
           if (paths.length === 0) return new Map<string, number | null>()
           const kernel = yield* Kernel
           const wire = yield* kernel.invokeEncoded('disk.sizes', { paths }).pipe(Effect.option)
@@ -322,7 +383,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const inUse = yield* livenessOf(item)
 
           // A blob's owner answers its own size; the Storage walk only adds the bytes of a folder nothing else measured.
-          const walked = item.path === null || item.path === undefined ? null : (sizes.get(item.path) ?? null)
+          const folder = folderOf(item)
+          const walked = folder === null ? null : (sizes.get(folder) ?? null)
           const sizeBytes = item.sizeBytes ?? walked
           const withFacts: Leftover = {
             ...item,
@@ -349,10 +411,11 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         Effect.gen(function* () {
           const requested = [...new Set(input.kinds ?? configured)]
           const criteria = criteriaOf(input)
-          const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}|${criteria.thread ?? ''}`
+          const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}`
           const cached = yield* Ref.get(lastScan)
           const now = yield* Clock.currentTimeMillis
-          if (autoScanMs > 0 && input.refresh !== true && cached !== null && cached.key === key && now - cached.at < autoScanMs)
+          // One thread's list is always read now and never kept: it would push the installation's scan out of the one slot.
+          if (autoScanMs > 0 && criteria.thread === null && input.refresh !== true && cached !== null && cached.key === key && now - cached.at < autoScanMs)
             return { ...cached.answer, asOf: cached.at, cached: true }
           const scanned = yield* Effect.forEach(requested, kind => readKind(kind, criteria), { concurrency: 4 })
           // A thread's cleanup never shows another thread's row, whichever owner listed it and whether it narrowed itself.
@@ -361,13 +424,14 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             const items = bucket.items.filter(item => item.owner?.thread === criteria.thread)
             return { ...bucket, items, count: items.length }
           })
-          const judged = yield* Effect.forEach(
-            buckets.flatMap(bucket => bucket.items),
-            judgeOwner,
-            { concurrency: 8 },
-          )
+          const found = buckets.flatMap(bucket => bucket.items)
+          const judged = criteria.thread === null ? yield* Effect.forEach(found, judgeOwner, { concurrency: 8 }) : yield* judgeThread(found, criteria.thread)
           const sizes = yield* sizesOf(judged)
-          const items = yield* Effect.forEach(judged, item => enriched(item, sizes), { concurrency: 6 })
+          const read = yield* Effect.forEach(judged, item => enriched(item, sizes), { concurrency: 6 })
+          const reports = buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message }))
+          const planned = criteria.thread === null ? null : CleanupPlan.rowsOf(read)
+          const title = criteria.thread === null ? null : yield* titleOf(criteria.thread)
+          const items = planned === null ? read : [...planned]
           // The remotes come from the ledger's branch records, so only a read that lists the ledger's kind counts them.
           const overBudget: Array<OverBudget> = requested.includes('owned')
             ? yield* owners.pipe(
@@ -378,10 +442,11 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             : []
           const answer = {
             items,
-            kinds: buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message })),
+            kinds: reports,
             overBudget,
+            ...(planned === null ? {} : { plan: CleanupPlan.threadPlanOf({ items: planned, kinds: reports, automatic: options.autoReap === true, title }) }),
           }
-          yield* Ref.set(lastScan, { at: now, key, answer })
+          if (criteria.thread === null) yield* Ref.set(lastScan, { at: now, key, answer })
 
           return { ...answer, asOf: now, cached: false }
         }).pipe(Effect.withSpan('leftovers list', { attributes: { kinds: (input.kinds ?? configured).length } }))
@@ -580,23 +645,39 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           }
           // An id the receipt did not clear keeps the receipt's own words: nothing it skipped reaches a reaper.
           for (const [id, note] of skipped) if (!answered.has(id)) answered.set(id, { id, removed: false, message: note })
+          const held: Array<string> = []
+          const reapGroup = ([kind, ids]: readonly [string, ReadonlyArray<string>]) =>
+            Effect.gen(function* () {
+              if (held.length > 0) {
+                for (const id of ids)
+                  answered.set(id, { id, removed: false, message: `Not removed: ${held.join(', ')} could not be cleaned up first, and it goes before this.` })
+                return
+              }
+              if (!configured.includes(kind)) {
+                for (const id of ids)
+                  answered.set(id, {
+                    id,
+                    removed: false,
+                    message: `Unknown leftover kind ${kind}: leftovers.list names the kinds this installation lists.`,
+                  })
+                return
+              }
+              const outcomes = yield* reapKind(kind, ids, criteria)
+              for (const outcome of outcomes) answered.set(outcome.id, outcome)
+            })
+          const groups = Actions.groupIdsByKind([...ready.keys()])
+          // A thread's clean-up runs in order (triggers, its steps, what still runs, then its workspace); a failure in what
+          // could still write holds the rest. Without a thread the rows are unrelated and no kind waits for another.
+          const phases = input.thread === undefined ? [[...groups]] : phasesOf([...groups])
           yield* Effect.forEach(
-            Actions.groupIdsByKind([...ready.keys()]),
-            ([kind, ids]) =>
+            phases,
+            phase =>
               Effect.gen(function* () {
-                if (!configured.includes(kind)) {
-                  for (const id of ids)
-                    answered.set(id, {
-                      id,
-                      removed: false,
-                      message: `Unknown leftover kind ${kind}: leftovers.list names the kinds this installation lists.`,
-                    })
-                  return
-                }
-                const outcomes = yield* reapKind(kind, ids, criteria)
-                for (const outcome of outcomes) answered.set(outcome.id, outcome)
+                yield* Effect.forEach(phase, reapGroup, { concurrency: 4, discard: true })
+                if (input.thread === undefined) return
+                for (const [, ids] of phase) held.push(...ids.filter(id => OwnedOrder.stopsLater(id) && answered.get(id)?.removed !== true))
               }),
-            { concurrency: 4, discard: true },
+            { discard: true },
           ).pipe(Effect.withSpan('leftovers remove', { attributes: { count: input.ids.length } }))
 
           return {
@@ -684,10 +765,34 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               message: `leftovers.declare refused ${input.kind} ${input.key}: ${refusal}`,
               hint: 'Declare a process by name only (a person stops it), a ref with its repository as path, and a folder only as a tmp folder below .tmp/, with its marker file directly inside it.',
             })
+          const unrunnable = input.step == null ? null : yield* CleanupSteps.refusalOf(input.step)
+          if (unrunnable !== null)
+            return yield* new LeftoverFailure({
+              message: `leftovers.declare refused step ${input.key}: ${unrunnable}`,
+              hint: 'Find the tool with tools.search and its input with tools.describe, then declare the step again.',
+            })
           const owner = ownerOf({ invocation, test: false, at: yield* Clock.currentTimeMillis })
           const ledger = yield* owners
           return yield* ledger.claim({ ...input, owner: { ...owner, thread } })
         }).pipe(Effect.mapError(leftoverFailure), Effect.withSpan('leftovers declare', { attributes: { kind: input.kind } }))
+
+      /** Takes back the calling thread's own declaration; the thing it names is not touched. */
+      const undeclare = (input: { readonly id: string }) =>
+        Effect.gen(function* () {
+          const { thread } = (yield* CurrentInvocation).scope
+          const ledger = yield* owners
+          const record = (yield* ledger.list).find(entry => entry.id === input.id)
+          if (record === undefined) return { id: input.id, removed: false }
+          if (thread === undefined || record.owner.thread !== thread)
+            return yield* new LeftoverFailure({
+              message: `${input.id} was not declared by this thread, so it stays`,
+              hint: 'Call leftovers.undeclare from the thread that declared it; leftovers.list { thread } shows what a thread holds.',
+            })
+
+          const forgotten = yield* ledger.forget(input.id, { expected: record })
+
+          return { id: input.id, removed: forgotten.removed }
+        }).pipe(Effect.mapError(leftoverFailure))
 
       const disown = (input: { readonly id: string }) => Effect.flatMap(owners, ledger => ledger.forget(input.id)).pipe(Effect.mapError(leftoverFailure))
 
@@ -728,6 +833,13 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversOwn).impl({ name: 'ledger', strength: 'default', run: own }),
         contribute(leftoversDeclare).impl({ name: 'ledger', strength: 'default', run: declare }),
         contribute(leftoversDisown).impl({ name: 'ledger', strength: 'default', run: disown }),
+        contribute(leftoversUndeclare).impl({ name: 'ledger', strength: 'default', run: undeclare }),
+        contribute(leftoversReleaseCheck).impl({ name: 'steps', match: { keys: ['step'] }, run: input => CleanupSteps.check(input.record) }),
+        contribute(leftoversRelease).impl({
+          name: 'steps',
+          match: { keys: ['step'] },
+          run: input => CleanupSteps.run({ timeout: options.stepTimeout })(input.record),
+        }),
         contribute(leftoversOwnerGone).impl({ name: 'pid owners', match: { keys: ['pid'] }, run: ownerGone }),
         contribute(leftoversReleaseCheck).impl({
           name: 'git refs',
@@ -761,7 +873,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             name: 'ui-leftovers',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               // A Settings section is in no slot: a slot-filtered read leaves it out.
-              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection, leftoversStatusItem] : entries),
+              Effect.succeed(
+                input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection, leftoversStatusItem, threadCleanupCard] : entries,
+              ),
           }),
         }),
       ]

@@ -160,6 +160,75 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('a branch takes neither the size of its repository nor what works there; a folder keeps both', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<string>>([])
+      const diskSizes = defineOperation({
+        id: 'disk.sizes',
+        kind: 'query',
+        input: Schema.Struct({ paths: Schema.Array(Schema.String) }),
+        output: Schema.Struct({
+          sizes: Schema.Array(
+            Schema.Struct({
+              path: Schema.String,
+              sizeBytes: Schema.NullOr(Schema.Int),
+              uniqueBytes: Schema.NullOr(Schema.Int),
+              measuredAt: Schema.NullOr(Schema.Int),
+              estimated: Schema.Boolean,
+            }),
+          ),
+        }),
+      })
+      const diskLiveness = defineOperation({
+        id: 'disk.liveness',
+        kind: 'query',
+        input: Schema.Struct({ path: Schema.String }),
+        output: Schema.Struct({ state: Schema.Literals(['in-use', 'idle', 'unknown']), by: Schema.NullOr(Schema.String), pid: Schema.NullOr(Schema.Int) }),
+      })
+      const busy = definePlugin({
+        id: 'leftovers-busy-fixture',
+        version: '1.0.0',
+        operations: [diskSizes, diskLiveness],
+        setup: Effect.succeed([
+          contribute(diskSizes).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              Ref.update(asked, before => [...before, ...input.paths]).pipe(
+                Effect.as({ sizes: input.paths.map(path => ({ path, sizeBytes: 900, uniqueBytes: 900, measuredAt: 1_000, estimated: false })) }),
+              ),
+          }),
+          contribute(diskLiveness).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: () => Effect.succeed({ state: 'in-use' as const, by: 'node', pid: 7 }),
+          }),
+          whenLoaded(
+            contribute(leftoversScan).impl({
+              name: 'fixture',
+              match: { keys: ['held'] },
+              run: () =>
+                Effect.succeed([
+                  { ...item('held:copy'), path: '/threads/copy' },
+                  { ...item('owned:bookmark//repo#x'), kind: 'held', path: '/repo' },
+                ]),
+            }),
+          ),
+        ]),
+      })
+      const kernel = yield* makeKernel([runtimeFixture, busy, leftoversPlugin({ kinds: ['held'] })]).pipe(Effect.provide(NodeServices.layer))
+      const listed = yield* kernel.invoke(leftoversList, {})
+      assert.deepStrictEqual(
+        listed.items.map(entry => [entry.id, entry.sizeBytes ?? null, entry.inUse?.by ?? null]),
+        [
+          ['held:copy', 900, 'node'],
+          ['owned:bookmark//repo#x', null, null],
+        ],
+      )
+      assert.deepStrictEqual(yield* Ref.get(asked), ['/threads/copy'], 'nobody walks a whole repository to weigh a branch')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('removes only the ids a fresh scan still lists as removable, and answers every other id', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
@@ -220,6 +289,7 @@ describe('leftovers', () => {
         'Tool:leftovers.abandon',
         'Tool:leftovers.rescue',
         'Tool:leftovers.declare',
+        'Tool:leftovers.undeclare',
         'Internal:leftovers.scan',
         'Internal:leftovers.reap',
         'Internal:leftovers.detail',

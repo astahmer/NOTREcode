@@ -439,6 +439,9 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // A context row's text clamps at two lines: line-clamp has no token and still needs its -webkit-box pair.
   { file: 'src/web/views/context-column-component.ts', recipe: 'styles.rowClamp', property: 'WebkitLineClamp', value: '2', count: 1 },
   { file: 'src/web/views/context-column-component.ts', recipe: 'styles.rowClamp', property: 'WebkitBoxOrient', value: 'vertical', count: 1 },
+  // A detail its card lets wrap clamps at three lines, for the same reason.
+  { file: 'src/web/views/context-column-component.ts', recipe: 'styles.rowDetailClamp', property: 'WebkitLineClamp', value: '3', count: 1 },
+  { file: 'src/web/views/context-column-component.ts', recipe: 'styles.rowDetailClamp', property: 'WebkitBoxOrient', value: 'vertical', count: 1 },
   // Discover's filter sheet is a phone sheet on the home bar: its last group keeps clear of it (no token spells an
   // env() inset, and the spacing scale is numeric).
   {

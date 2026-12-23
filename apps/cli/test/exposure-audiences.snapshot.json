@@ -115,6 +115,7 @@
     "installation.doctor",
     "kit.catalog",
     "leftovers.declare",
+    "leftovers.undeclare",
     "members.accept",
     "members.add",
     "members.candidates",

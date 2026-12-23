@@ -3,7 +3,7 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
 import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
 import type { Owners } from './owners.ts'
@@ -66,36 +66,49 @@ const unprovedBlocker = 'This record has neither a pid nor a marked folder: it c
 
 const releasedByOwner: ReadonlySet<string> = new Set(releasedByOwnerKinds)
 
-/** A rank whose failure stops every later one: a trigger or process still running could recreate or use what follows. */
-const stopsLaterRanks = 1
+/** A rank whose failure stops every later one: a trigger, a failed step or a process still running could recreate or use what follows. */
+const stopsLaterRanks = 2
 
 /**
- * The order a thread's release runs in, lowest first: nothing re-arms (triggers), then nothing runs (processes), then
- * the folders they ran in, then the refs, the scratch files, and the notifications last so the person still reads them.
+ * The order a thread's release runs in, lowest first: nothing re-arms (triggers), then the thread's own clean-up steps
+ * run while what they need is still there, then nothing runs (processes), then the folders they ran in, then the refs, the scratch files, and the notifications last so the person still reads them.
  */
 const releaseRank = {
   trigger: 0,
-  process: 1,
-  server: 1,
-  daemon: 1,
-  job: 1,
-  port: 1,
-  route: 1,
-  spool: 1,
-  reservation: 1,
-  wake: 1,
-  workspace: 2,
-  scratch: 2,
-  bookmark: 3,
-  'remote-branch': 4,
-  tmp: 5,
-  notification: 6,
+  step: 1,
+  process: 2,
+  server: 2,
+  daemon: 2,
+  job: 2,
+  port: 2,
+  route: 2,
+  spool: 2,
+  reservation: 2,
+  wake: 2,
+  workspace: 3,
+  scratch: 3,
+  bookmark: 4,
+  'remote-branch': 5,
+  tmp: 6,
+  notification: 7,
 } satisfies Record<OwnedRecord['kind'], number>
+
+/** Whether a row that could not be released leaves something that may still write, so nothing after it may be deleted. */
+const stopsLater = (id: string): boolean => {
+  if (id.startsWith('trigger:') || id.startsWith('process:') || id.startsWith('run:')) return true
+  const kind = /^owned:([^/]+)\//.exec(id)?.[1]
+  return Object.entries(releaseRank).some(([each, rank]) => each === kind && rank <= stopsLaterRanks)
+}
+
+/** What the order of a thread's release means for its rows, wherever they came from. */
+export class OwnedOrder {
+  static readonly stopsLater = stopsLater
+}
 
 const noReleaser = (kind: OwnedRecord['kind']) =>
   `No plugin releases a ${kind} here: release it yourself (a remote branch only once its commits are on trunk, a notification by archiving it).`
 
-type Judgement = { readonly blocker: string | null; readonly action: string }
+type Judgement = { readonly blocker: string | null; readonly action: string; readonly brief?: string | undefined }
 
 /** What the owner of a resource would do to release it; a kind nobody contributes, or a failed check, is blocked. */
 const releaseCheckOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Kernel> =>
@@ -105,13 +118,79 @@ const releaseCheckOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Ke
     Effect.catch(error => Effect.succeed({ blocker: `Checking ${record.title} failed: ${leftoverFailure(error).message}`, action: 'nothing' })),
   )
 
-/** Why a record of a gone owner is kept, or null when its proof (or its owner) lets removal act, and what removal would do; null for an owner not gone. */
-const judgeOf = (record: OwnedRecord, state: OwnerState): Effect.Effect<Judgement | null, never, Kernel> => {
-  if (state.state !== 'gone') return Effect.succeed(null)
-  return releasedByOwner.has(record.kind)
+const scratchKinds: ReadonlySet<string> = new Set(['scratch', 'tmp'])
+
+/** Why a record is kept once its owner is gone, or null when its proof (or its owner) lets removal act, and what removal would do. */
+const judgeOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Kernel> =>
+  releasedByOwner.has(record.kind)
     ? releaseCheckOf(record)
-    : Effect.succeed({ blocker: hasRemovalProof(record) ? null : unprovedBlocker, action: removalOf(record) })
+    : Effect.succeed({
+        blocker: hasRemovalProof(record) ? null : unprovedBlocker,
+        action: removalOf(record),
+        ...(scratchKinds.has(record.kind) ? { brief: 'scratch files' } : {}),
+      })
+
+/** The most entries a scratch folder is walked for: past it the row says so instead of making the list wait. */
+const maxMeasured = 2_000
+
+/**
+ * What a scratch folder holds, counted now, so the person confirming its deletion reads what goes: files and bytes, or
+ * null when the folder cannot be read. A link is counted as itself and never followed out of the folder.
+ */
+const measured = Effect.fn('leftovers measure scratch')(function* (folder: string, marker: string | null) {
+  const services = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
+  const [fs, path] = services
+  if (Option.isNone(fs) || Option.isNone(path)) return null
+  const waiting = [folder]
+  const names: Array<string> = []
+  let bytes = 0
+  let seen = 0
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    for (const name of yield* fs.value.readDirectory(next)) {
+      seen += 1
+      if (seen > maxMeasured) return { names, bytes: null }
+      const entry = path.value.join(next, name)
+      // The marker proves whose folder it is; nobody misses it.
+      if (marker !== null && entry === path.value.resolve(marker)) continue
+      const linked = yield* fs.value.readLink(entry).pipe(Effect.option)
+      if (Option.isSome(linked)) {
+        names.push(path.value.relative(folder, entry))
+        continue
+      }
+      const info = yield* fs.value.stat(entry)
+      if (info.type === 'Directory') waiting.push(entry)
+      else {
+        names.push(path.value.relative(folder, entry))
+        bytes += Number(info.size)
+      }
+    }
+  }
+
+  return { names, bytes }
+})
+
+/** How many files a row names before it counts the rest. */
+const maxNamed = 3
+
+/** `dialog.txt, notes.md`: the names a person recognises, then how many more. */
+const filesNamed = (names: ReadonlyArray<string>) => {
+  if (names.length === 0) return 'empty'
+  const shown = names.toSorted().slice(0, maxNamed).join(', ')
+  return names.length <= maxNamed ? shown : `${shown} +${names.length - maxNamed} more`
 }
+
+/** A scratch row's evidence; a folder over the limit or unreadable leaves its size to say "not measured". */
+const scratchFacts = (record: OwnedRecord) =>
+  !scratchKinds.has(record.kind) || record.path === null
+    ? Effect.succeed({})
+    : measured(record.path, record.marker).pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.map(found => {
+          if (found === null) return {}
+          if (found.bytes === null) return { brief: `over ${maxMeasured} scratch files` }
+          return { brief: filesNamed(found.names), sizeBytes: found.bytes }
+        }),
+      )
 
 /**
  * The one proof test the preview, its explanation and removal share: a pid together with the command line recorded at
@@ -143,30 +222,41 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
     const owned = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
     // A thread's cleanup lists every row it owns at any age; a row whose owner is not gone is listed blocked, never removed.
     const listed = owned.filter(({ record, state }) => (thread === null ? state.state === 'gone' && record.startedAt <= cutoff : true))
-    const judged = yield* Effect.forEach(listed, ({ record, state }) => Effect.map(judgeOf(record, state), judgement => ({ record, state, judgement })), {
-      concurrency: 4,
-    })
+    const judged = yield* Effect.forEach(
+      listed,
+      ({ record, state }) =>
+        Effect.gen(function* () {
+          const judgement = yield* judgeOf(record)
+          // Only a thread's own few folders are walked; the whole installation's keep the Storage panel's sizes.
+          const facts = thread === null ? {} : yield* scratchFacts(record)
 
-    return judged.map(({ record, state, judgement }): Leftover => {
-      const gone = judgement !== null
-      const blocker =
-        judgement === null
-          ? `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
-          : judgement.blocker
+          return { record, state, judgement, facts }
+        }),
+      { concurrency: 4 },
+    )
+
+    return judged.map(({ record, state, judgement, facts }): Leftover => {
+      const gone = state.state === 'gone'
+      const blocker = gone
+        ? judgement.blocker
+        : `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
       return {
         id: record.id,
         kind: 'owned',
         title: record.title,
-        detail:
-          judgement === null
-            ? `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}`
-            : `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${judgement.action}`,
+        detail: !gone
+          ? `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}${record.kind === 'step' ? `; ${judgement.action}` : ''}`
+          : `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${judgement.action}`,
         owner: record.owner,
         ownerGone: gone,
         since: record.startedAt,
         path: record.path,
         removable: blocker === null,
         blocker,
+        action: judgement.action,
+        ...(judgement.brief === undefined ? {} : { brief: judgement.brief }),
+        ...facts,
+        ...(gone ? {} : { keptAfter: judgement.blocker }),
       }
     })
   }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
@@ -341,9 +431,12 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
     const outcomes = yield* Effect.forEach(ranks, rank =>
       Effect.gen(function* () {
         const done = yield* Effect.forEach(
-          input.ids.filter(id => rankOf(id) === rank),
+          rank === releaseRank.step
+            ? [...ledger.keys()].filter(id => input.ids.includes(id) && rankOf(id) === rank)
+            : input.ids.filter(id => rankOf(id) === rank),
           reapOne,
-          { concurrency: 2 },
+          // Steps run one at a time, last declared first (the ledger's order): one may need what an earlier one undoes.
+          { concurrency: rank === releaseRank.step ? 1 : 2 },
         )
         if (rank <= stopsLaterRanks) held.push(...done.filter(outcome => !outcome.removed).map(outcome => ledger.get(outcome.id)?.title ?? outcome.id))
 

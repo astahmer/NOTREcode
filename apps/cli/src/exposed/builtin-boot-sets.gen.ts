@@ -348,6 +348,7 @@ export const builtinContributors: Contributors = {
   "leftovers.remove": ["disk","mcp"],
   "leftovers.rescue": ["mcp"],
   "leftovers.scan": null,
+  "leftovers.undeclare": ["mcp"],
   "members.accept": ["mcp"],
   "members.add": ["mcp"],
   "members.decide": ["mcp"],

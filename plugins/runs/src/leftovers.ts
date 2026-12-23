@@ -11,22 +11,23 @@ const dayMillis = 86_400_000
 /** A run parked on a decision or a wait made no progress since its last update: that is all the age test reads. */
 const parkedStates = ['waitingApproval', 'waiting', 'paused'] as const
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 /**
  * The runs side of the leftovers seam: a run parked in a decision or a wait longer than the grace period is a cancel
  * candidate. The project criterion is not applied (a run names its thread, not a project), so a `project` narrows the
- * workspace and process kinds only.
+ * workspace and process kinds only. Asked for one thread, its parked runs are listed at any age.
  */
 const scan = (criteria: Criteria) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
-    const runs = yield* kernel.invoke(runsList, { states: [...parkedStates], limit: 1000 })
+    const only = criteria.thread ?? null
+    const runs = yield* kernel.invoke(runsList, { states: [...parkedStates], limit: 1000, ...(only === null ? {} : { threadId: only }) })
 
     return runs
-      .filter(run => run.updatedAt <= cutoff)
+      .filter(run => only !== null || run.updatedAt <= cutoff)
       .map((run): Leftover => ({
         id: `run:${run.runId}`,
         kind: 'run',
@@ -50,12 +51,20 @@ const reap = (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
       (id): Effect.Effect<Outcome> => {
         const item = byId.get(id)
         if (item === undefined || !item.removable) return Effect.succeed({ id, removed: false, message: 'Not a current leftover: run leftovers.list again.' })
-        return kernel.invoke(runsCancel, { runId: id.slice('run:'.length), reason: `leftovers.remove: parked for more than ${input.olderThanDays} days` }).pipe(
-          Effect.map((): Outcome => ({ id, removed: true, message: 'Cancelled.' })),
-          Effect.catch((error): Effect.Effect<Outcome> =>
-            Effect.succeed({ id, removed: false, message: `Cancelling the run failed: ${leftoverFailure(error).message}` }),
-          ),
-        )
+        return kernel
+          .invoke(runsCancel, {
+            runId: id.slice('run:'.length),
+            reason:
+              (input.thread ?? null) === null
+                ? `leftovers.remove: parked for more than ${input.olderThanDays} days`
+                : 'leftovers.remove: its thread was cleaned up',
+          })
+          .pipe(
+            Effect.map((): Outcome => ({ id, removed: true, message: 'Cancelled.' })),
+            Effect.catch((error): Effect.Effect<Outcome> =>
+              Effect.succeed({ id, removed: false, message: `Cancelling the run failed: ${leftoverFailure(error).message}` }),
+            ),
+          )
       },
       { concurrency: 2 },
     )

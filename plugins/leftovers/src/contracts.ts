@@ -32,6 +32,44 @@ export const LeftoverOwner = Schema.Struct({
 })
 export type LeftoverOwner = typeof LeftoverOwner.Type
 
+/** What a thread's cleanup does with one row, in the words the Clean-up card draws. */
+const LeftoverPlan = Schema.Struct({
+  verb: Schema.Literals(['keep', 'run', 'turn-off', 'stop', 'delete']),
+  /** The verb as a label: Keep, Run, Turn off, Stop, Delete. */
+  label: Schema.String,
+  /** Why it is kept, the call a step makes, what turning it off means, or what makes deleting it safe; null when the title says enough. */
+  why: Schema.NullOr(Schema.String),
+  /** How loud the verb reads: only a delete is `danger`, and what stays because it may hold work is `warning`. */
+  tone: Schema.Literals(['danger', 'plain', 'warning']),
+  /** Who started it, or null when the record names only its thread. */
+  by: Schema.NullOr(Schema.String),
+  /** `started by <name>` when the rows have several starters; null when one started all that name one (`plan.by` of the whole). */
+  credit: Schema.NullOr(Schema.String),
+})
+export type LeftoverPlan = typeof LeftoverPlan.Type
+
+/** The whole cleanup of one thread in a few counts, beside the rows it is made of. */
+const ThreadPlan = Schema.Struct({
+  kept: Schema.Int,
+  /** The rows the cleanup would run, turn off, stop or delete. */
+  cleanup: Schema.Int,
+  /** True once the thread is archived and something waits for a person to confirm. */
+  ready: Schema.Boolean,
+  /** The thread's title, so a view can name whose clean-up it is; null when nobody could read it. */
+  title: Schema.NullOr(Schema.String),
+  /** How many rows each verb takes, in one line, without the ones that are zero. */
+  summary: Schema.String,
+  /** The same for one narrow line: whole when it fits, otherwise how many go and how many are kept. */
+  head: Schema.String,
+  /** Who started the rows that name a starter; null when they differ, and then each row's `credit` says it. */
+  by: Schema.NullOr(Schema.String),
+  /** When it happens, in one sentence. */
+  note: Schema.String,
+  /** The kinds that could not be read, so the list may be short; null when every kind answered. */
+  unread: Schema.NullOr(Schema.String),
+})
+export type ThreadPlan = typeof ThreadPlan.Type
+
 /** One thing an owner lists as no longer useful, with what removing it does and why it cannot be removed yet. */
 export const Leftover = Schema.Struct({
   /** `<kind>:<key>`; the key is the owner's own identity (a run id, a workspace path, a process name). */
@@ -89,6 +127,17 @@ export const Leftover = Schema.Struct({
    * `?`, never 0.
    */
   sizeBytes: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  /**
+   * For a row blocked only because its thread is still open: why it would stay even once that thread is archived, or null
+   * when the cleanup would take it. Its owner says it; absent, `blocker` is the whole answer.
+   */
+  keptAfter: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** What removing it does, in its owner's words, when its owner says it: the tool call a clean-up step makes. */
+  action: Schema.optionalKey(Schema.String),
+  /** The same in a few words, for a card's line: "no commit beyond main", "calls pr.close"; for a kept folder, the files that keep it. */
+  brief: Schema.optionalKey(Schema.String),
+  /** What the cleanup of its thread does with it, said by `leftovers.list` when it is narrowed to a thread. */
+  plan: Schema.optionalKey(LeftoverPlan),
 })
 export type Leftover = typeof Leftover.Type
 
@@ -156,13 +205,15 @@ export const leftoverKinds = [
   'owned',
   'worker-run',
   'pull-request-ref',
+  'trigger',
 ] as const
 
-/** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
-export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification'] as const
+/** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox, a clean-up step). */
+export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification', 'step'] as const
 
 /** An id its owner releases (`owned:trigger/…`): only a person's removal, with the preview token, reaches it. */
-export const isReleasedThroughOwner = (id: string): boolean => id.startsWith('owned:') && releasedByOwnerKinds.some(kind => id.startsWith(`owned:${kind}/`))
+export const isReleasedThroughOwner = (id: string): boolean =>
+  id.startsWith('trigger:') || (id.startsWith('owned:') && releasedByOwnerKinds.some(kind => id.startsWith(`owned:${kind}/`)))
 
 /**
  * The read half of the seam. Each owner contributes an `impl` matched on the kind key and lists only its own leftover
@@ -219,7 +270,17 @@ const ownedKinds = [
   'trigger',
   'tmp',
   'notification',
+  'step',
 ] as const
+
+/**
+ * A clean-up step: one tool call an agent wants made once its thread is done, like the function an effect returns. It runs
+ * through `tools.call` as the agent that declared it, so it can never do more than that agent could.
+ */
+const CleanupStep = Schema.Struct({
+  operation: Schema.NonEmptyString.annotate({ description: 'The tool to call, by operation id (`tools.search` finds it).' }),
+  input: Schema.optionalKey(Schema.Json).annotate({ description: 'Its input, as `tools.call` takes it. Shown to the person; never a secret.' }),
+})
 
 /** One row of the ownership ledger: what was started, by whom, and how removal can prove it is the same thing. */
 export const OwnedRecord = Schema.Struct({
@@ -260,6 +321,8 @@ export const OwnedRecord = Schema.Struct({
    * points there, so a branch someone else moved since is never deleted. Null for a thing that is not a ref.
    */
   revision: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The tool call a clean-up step makes; null for everything that is not a step. */
+  step: Schema.NullOr(CleanupStep).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type OwnedRecord = typeof OwnedRecord.Type
 
@@ -296,6 +359,10 @@ export const OwnedInput = Schema.Struct({
   revision: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description: 'The commit a declared bookmark or remote branch points at; release acts only while the ref still matches.',
   }),
+  /** The tool call a clean-up step makes. */
+  step: Schema.optionalKey(Schema.NullOr(CleanupStep)).annotate({
+    description: 'For kind `step` only: the tool call to make when the thread is cleaned up.',
+  }),
 })
 export type OwnedInput = typeof OwnedInput.Type
 
@@ -311,10 +378,24 @@ export const leftoversDeclare = defineOperation({
   id: 'leftovers.declare',
   kind: 'mutation',
   exposure: ['default'],
+  // A step is checked against the tools this installation exposes, by id: the mcp plugin may be off.
+  callsOthersById: ['tools.describe'],
   description:
-    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Runs only when that thread created such a thing. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id.",
+    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Runs only when that thread created such a thing. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id. Kind `step` with `step: { operation, input }` registers a clean-up step: one tool call made once the thread is archived and a person confirms its clean-up, under this agent's own approvals; steps run last declared first, before anything is stopped or deleted. leftovers.list { thread } shows them all and leftovers.undeclare withdraws one.",
   input: DeclareInput,
   output: OwnedRecord,
+  error: LeftoverFailure,
+})
+
+/** The way back from a declaration: the thread did the work itself, or no longer wants the step. Nothing is run or removed. */
+export const leftoversUndeclare = defineOperation({
+  id: 'leftovers.undeclare',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Withdraws something the current thread declared with leftovers.declare (a clean-up step it no longer wants, a branch it deleted itself), by the id that call returned. Only the calling thread’s own declarations; the thing itself is not touched. A missing id answers `removed: false`. Runs only when that thread no longer needs it.',
+  input: Schema.Struct({ id: LeftoverId.annotate({ description: 'The id leftovers.declare returned, like `owned:step/stop-preview`.' }) }),
+  output: Schema.Struct({ id: LeftoverId, removed: Schema.Boolean }),
   error: LeftoverFailure,
 })
 
@@ -383,6 +464,8 @@ const ReleaseCheck = Schema.Struct({
   blocker: Schema.NullOr(Schema.String),
   /** What release would do, said so the preview explains itself: "forget bookmark feat/x", "disable trigger t-1". */
   action: Schema.String,
+  /** The same in a few words, when `action` is too long for a card's line. */
+  brief: Schema.optionalKey(Schema.String),
 })
 
 /**
@@ -393,7 +476,7 @@ export const leftoversReleaseCheck = defineOperation({
   id: 'leftovers.releaseCheck',
   kind: 'query',
   description:
-    'Internal seam: what releasing one declared resource would do, or why it is refused, judged by the plugin that owns its kind (bookmark, remote-branch, trigger, notification). Read-only.',
+    'Internal seam: what releasing one declared resource would do, or why it is refused, judged by the plugin that owns its kind (bookmark, remote-branch, trigger, notification, step). Read-only.',
   seam: true,
   input: Schema.Struct({ record: OwnedRecord }),
   output: ReleaseCheck,
@@ -409,7 +492,7 @@ export const leftoversRelease = defineOperation({
   id: 'leftovers.release',
   kind: 'mutation',
   description:
-    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived. Runs only when the user asked.',
+    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived, a clean-up step run. Runs only when the user asked.',
   seam: true,
   input: Schema.Struct({ record: OwnedRecord }),
   output: Schema.Struct({ released: Schema.Boolean, message: Schema.String }),
@@ -452,7 +535,7 @@ export const leftoversList = defineOperation({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s leftovers (its absolute path).' }),
     thread: Schema.optionalKey(Schema.String).annotate({
       description:
-        'Only what this thread owns, at any age: the preview of its cleanup. Rows of a thread that is still open are listed blocked; another thread’s rows are never listed.',
+        'Only what this thread owns, at any age: the preview of its cleanup, each row with a `plan` (run, turn off, stop, delete, or keep and why). Rows of a thread that is still open are listed blocked; another thread’s rows are never listed.',
     }),
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
@@ -463,6 +546,8 @@ export const leftoversList = defineOperation({
     kinds: Schema.Array(KindReport),
     /** The remotes the ledger names a branch on whose last-fetched branch count is past `branchBudget`. */
     overBudget: Schema.Array(OverBudget),
+    /** What the cleanup of `thread` comes to, when the list was narrowed to one: its rows are in the order it runs them, kept ones first. */
+    plan: Schema.optionalKey(ThreadPlan),
     asOf: Schema.Int,
     cached: Schema.Boolean,
   }),
@@ -472,6 +557,8 @@ export const leftoversRemove = defineOperation({
   id: 'leftovers.remove',
   kind: 'mutation',
   exposure: ['admin'],
+  // A clean-up step runs any exposed tool, so what this calls depends on every plugin loaded.
+  callsOthersById: true,
   description:
     'Removes leftovers listed by leftovers.list: cancels parked runs, stops orphaned processes through processes.stop (never by pid), deletes expired artifacts and removes thread workspaces whose thread is gone. Cannot be undone: requires confirm: true and runs only when the user asked. Only what a fresh leftovers.list shows is touched; every other id answers removed: false.',
   input: Schema.Struct({
@@ -645,6 +732,7 @@ export const leftoversInspect = defineOperation({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(50)).annotate({ description: 'The ids to inspect.' }),
     olderThanDays: confirmed.olderThanDays,
     project: confirmed.project,
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread the list was narrowed to, if any.' }),
   }),
   output: Schema.Struct({ details: Schema.Array(LeftoverDetail) }),
 })

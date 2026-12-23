@@ -13,20 +13,21 @@ const dayMillis = 86_400_000
 /** Rows one scan reads at most: beyond this the installation has other cleanup to run first (`artifacts.prune`). */
 const maxRows = 1_000
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 /** Every artifact one page chain yields, up to `maxRows`, following `cursor`/`next`. */
 const readAll = Effect.fn('all read')(function* (
   cursor: string | null,
   seen: number,
+  thread: string | null,
 ): Effect.fn.Return<ReadonlyArray<Artifact>, InvokeError | ArtifactStorageFailure, Kernel> {
   const kernel = yield* Kernel
-  const query: { readonly limit: number; readonly cursor?: string } = cursor === null ? { limit: 200 } : { limit: 200, cursor }
+  const query = { limit: 200, ...(cursor === null ? {} : { cursor }), ...(thread === null ? {} : { thread }) }
   return yield* kernel.invoke(artifactsList, query).pipe(
     Effect.flatMap(page => {
       const read = [...page.artifacts]
       if (page.next === null || seen + read.length >= maxRows) return Effect.succeed(read)
-      return Effect.map(readAll(page.next, seen + read.length), rest => [...read, ...rest])
+      return Effect.map(readAll(page.next, seen + read.length, thread), rest => [...read, ...rest])
     }),
   )
 })
@@ -63,13 +64,14 @@ const goneSinceOf = Effect.fn('thread departures read')(function* (threads: Read
 /**
  * The artifacts side of the leftovers seam. An artifact that is not pinned and not kept by a holder is a delete
  * candidate once it is past the `expiresAt` its retention set (`artifacts.prune` would take it too; its own expiry is the
- * grace period), or once its thread was archived or purged `olderThanDays` ago.
+ * grace period), or once its thread was archived or purged `olderThanDays` ago. Asked for one thread, the same rule holds:
+ * a file the thread shared is not gone the moment it is archived.
  */
 const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
-    const unpinned = (yield* readAll(null, 0)).filter(artifact => !artifact.pinned)
+    const unpinned = (yield* readAll(null, 0, criteria.thread ?? null)).filter(artifact => !artifact.pinned)
     const isExpired = (artifact: Artifact) => artifact.expiresAt !== null && artifact.expiresAt <= now
     const departed = yield* goneSinceOf([...new Set(unpinned.flatMap(artifact => (artifact.thread === null || isExpired(artifact) ? [] : [artifact.thread])))])
     const departureOf = (artifact: Artifact) => (artifact.thread === null ? undefined : departed.get(artifact.thread))

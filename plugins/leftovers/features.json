@@ -167,6 +167,96 @@
           "phone": "plugins/leftovers/artifacts/scene-leftovers-panel-phone-390-dark.png"
         }
       ]
+    },
+    {
+      "id": "cleanup-card",
+      "title": "See what a thread's clean-up covers",
+      "summary": "A Clean-up card beside the thread lists what will be run, turned off, stopped, deleted or kept once the thread is done, with who started it and why a row stays; nothing is drawn when there is nothing, and its one action opens the review.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["leftovers.list", "leftovers.preview", "leftovers.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-card.test.ts",
+          "test": "says what happens to each thing and who started it, in the order it runs, what is kept last"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-card.test.ts",
+          "test": "is not drawn when the thread leaves nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-card.test.ts",
+          "test": "asks for the person only once the thread is archived and something can go"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel.effect.test.ts",
+          "test": "scene: once the thread is archived, one button previews its whole clean-up and leaves what is kept out of it"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/leftovers/test/panel-opened-with.effect.test.ts",
+          "test": "reads that thread only and names it in the address bar; the panel beside it shows the whole installation"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/leftovers/artifacts/leftovers-thread.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/leftovers/artifacts/cleanup-card-desktop.png",
+          "phone": "plugins/leftovers/artifacts/cleanup-card-phone.png"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/leftovers/artifacts/leftovers-thread.txt"]
+        }
+      }
+    },
+    {
+      "id": "cleanup-step",
+      "title": "Register a clean-up step",
+      "summary": "An agent declares one tool call to make when its thread is done and can withdraw it; it runs only inside a clean-up a person confirmed, last declared first, with that agent's own rights.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["leftovers.declare", "leftovers.undeclare", "leftovers.release", "leftovers.releaseCheck"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-steps.test.ts",
+          "test": "a declared step is listed with its exact call, and runs once, last declared first, as the agent that declared it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-steps.test.ts",
+          "test": "refuses a command, the clean-up itself, an unknown or hidden tool, and an input that does not fit"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-steps.test.ts",
+          "test": "a step that fails or does not answer stays, says why, and holds what would be deleted after it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/cleanup-steps.test.ts",
+          "test": "only a person runs a step, and only the declaring thread withdraws it"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/leftovers/artifacts/leftovers-thread.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/leftovers/artifacts/leftovers-thread.txt"]
+        }
+      }
     }
   ]
 }

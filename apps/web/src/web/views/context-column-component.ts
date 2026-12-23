@@ -582,7 +582,7 @@ const styles = {
     whiteSpace: 'nowrap',
     '@container (inline-size < 16rem)': { display: 'none' },
   }),
-  body: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', paddingBottom: 1 }),
+  body: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', paddingTop: 0.5, paddingBottom: 1 }),
   // Linear's property row: a muted label column, the value in the page's text, its copy on hover.
   fact: css.class({
     display: 'grid',
@@ -592,7 +592,10 @@ const styles = {
     minHeight: '28px',
     paddingInline: 1,
     fontSize: 'sm',
-    phone: { minHeight: '44px' },
+    // Only a fact with something to press is a touch target; words alone keep the line's height.
+    phone: { '&:has(button)': { minHeight: '44px' } },
+    // Above rows led by a verb, the labels take the verbs' column, so every value starts on one edge.
+    '&[data-lead]': { gridTemplateColumns: '60px minmax(0, 1fr) auto' },
   }),
   // The label is a size smaller than its value: both sit on the value's baseline, as each centred alone would land a
   // rounded pixel apart (owner 2026-12-19).
@@ -707,6 +710,8 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    // A row that opens nothing is a div: without this its padding pushed the value past the card's edge.
+    boxSizing: 'border-box',
     width: '100%',
     minHeight: '28px',
     paddingInline: 1,
@@ -719,6 +724,8 @@ const styles = {
     textAlign: 'left',
     '&:is(button)': { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    // The verb that leads sits on the first line of the words, however many lines they take.
+    '&[data-lead]': { alignItems: 'baseline' },
   }),
   rowText: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }),
   /** The 6 px mark on a row that changed since this viewer last looked: the panel draws the same dot. */
@@ -734,6 +741,13 @@ const styles = {
   rowLabel: css.class({ '[data-state="done"] &': { color: 'fg-muted' } }),
   /** A question wraps to a second line before it is cut: two lines, then an ellipsis, the whole in the tip. */
   rowClamp: css.class({ display: '-webkit-box', overflow: 'hidden', overflowWrap: 'anywhere', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } }),
+  /** A detail its card lets wrap (`rows.wrap`): three lines, then an ellipsis. */
+  rowDetailClamp: css.class({
+    display: '-webkit-box',
+    overflow: 'hidden',
+    overflowWrap: 'anywhere',
+    $raw: { WebkitLineClamp: '3', WebkitBoxOrient: 'vertical' },
+  }),
   // Under "Latest answer" the quoted answer is the strongest line: the body ink, one step larger than the question above it.
   // The answer under a quote rule: a quiet 1 px hairline and 8 px to the words.
   rowDetail: css.class({
@@ -783,7 +797,18 @@ const styles = {
     phone: { minHeight: '44px', minWidth: '44px', marginTop: '-1.5', marginBottom: '-1.5' },
   }),
   // A narrow right column (`40m`, `2d`): the words keep the width and show whole in their tip when cut.
-  rowValue: css.class({ flex: 'none', minWidth: '24px', textAlign: 'right', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  rowValue: css.class({
+    flex: 'none',
+    minWidth: '24px',
+    textAlign: 'right',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    '&[data-tone="danger"]': { color: 'danger-ink', fontWeight: 'medium' },
+    '&[data-tone="warning"]': { color: 'warning-ink', fontWeight: 'medium' },
+    // A value that leads its row (`rows.lead`): one left column of verbs.
+    '&[data-lead]': { width: '60px', textAlign: 'left' },
+  }),
   // A row's own actions (Run now, Cancel), quiet buttons beside its words; under the row when it itself opens a view.
   rowActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', paddingInlineEnd: '8px' }),
   rowWithActions: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', minWidth: 0 }),
@@ -796,6 +821,8 @@ const styles = {
     font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
+    // Its own touch target on a phone: the row around it takes no press.
+    phone: { minHeight: '44px', justifyContent: 'center' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '2px' },
   }),
   /** Unfolded words: every line, wrapped wherever it must. */
@@ -1274,20 +1301,30 @@ const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now
       h.span.class(styles.decisionAnswer).attr('data-part', 'context-row-answer').children(answer),
     ),
   ]
+  const lead = row.lead === true ? '' : undefined
+  const valueView = () =>
+    h.span
+      .class(styles.rowValue)
+      .attr('data-lead', lead)
+      .attr('data-part', 'context-row-value')
+      .attr('data-tone', row.tone)
+      .children(timerOf(row.since, now) ?? row.value ?? '')
   const children = decision
     ? decisionChildren()
     : [
-        h.span
-          .class(styles.markCell)
-          .attr('aria-hidden', 'true')
-          .children(
-            row.state === null || row.avatar !== null
-              ? h.span
-                  .class(styles.rowNew)
-                  .attr('data-new', row.new ? 'true' : 'false')
-                  .attr('data-part', 'context-row-new')
-              : h.span.class(marks[tone]).attr('data-part', 'context-row-mark'),
-          ),
+        row.lead === true
+          ? valueView()
+          : h.span
+              .class(styles.markCell)
+              .attr('aria-hidden', 'true')
+              .children(
+                row.state === null || row.avatar !== null
+                  ? h.span
+                      .class(styles.rowNew)
+                      .attr('data-new', row.new ? 'true' : 'false')
+                      .attr('data-part', 'context-row-new')
+                  : h.span.class(marks[tone]).attr('data-part', 'context-row-mark'),
+              ),
         ...(row.state === null ? [] : [h.span.class(srOnly).children(row.state)]),
         row.avatar === null ? null : avatarView(h, row.avatar),
         words.children(
@@ -1299,7 +1336,7 @@ const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now
             .children(row.label),
           row.detail !== null &&
             h.span
-              .class(classes(styles.rowDetail, unfolded ? styles.rowWhole : truncate))
+              .class(classes(styles.rowDetail, unfolded ? styles.rowWhole : row.wrap === true ? styles.rowDetailClamp : truncate))
               .attr('data-tip', unfolded ? undefined : row.detail)
               .attr('data-tip-when', 'cut')
               .children(row.detail),
@@ -1310,20 +1347,19 @@ const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now
               .children(...valuePieces()),
         ),
         // A row with work under it says its value on that line ("5m · commit 373bd54b"), so it reads as one more meta line.
-        metaUnder
-          ? null
-          : h.span
-              .class(styles.rowValue)
-              .attr('data-part', 'context-row-value')
-              .children(timerOf(row.since, now) ?? row.value ?? ''),
+        metaUnder || row.lead === true ? null : valueView(),
       ]
   const line =
     open === null
-      ? h.div.class(classes(styles.row, decision && styles.decisionRow)).children(...children)
+      ? h.div
+          .class(classes(styles.row, decision && styles.decisionRow))
+          .attr('data-lead', lead)
+          .children(...children)
       : Link.on(
           h.button
             .attr('type', 'button')
             .class(classes(styles.row, phoneTargets, decision && styles.decisionRow))
+            .attr('data-lead', lead)
             .attr('data-part', 'context-row')
             .attr('data-context-row-open', '')
             .attr('data-list-row', ''),
@@ -1499,7 +1535,11 @@ const cardView = (
 }
 
 /** One property row: its label, its value (a press when it opens a view, the whole value on hover), its copy and its own actions. */
-const factView = (h: H, fact: Cards[number]['facts'][number], options: { readonly copied: string; readonly actions: Cards[number]['actions'] }) => {
+const factView = (
+  h: H,
+  fact: Cards[number]['facts'][number],
+  options: { readonly copied: string; readonly actions: Cards[number]['actions']; readonly led: boolean },
+) => {
   const copied = options.copied
   const icon = iconOf(fact.icon)
   const value = [
@@ -1510,6 +1550,7 @@ const factView = (h: H, fact: Cards[number]['facts'][number], options: { readonl
   const openFact = fact.open
   return h.div
     .class(classes('group', styles.fact))
+    .attr('data-lead', options.led ? '' : undefined)
     .attr('data-context-fact', fact.label)
     .children(
       h.span.class(styles.factLabel).children(fact.label),
@@ -1735,6 +1776,15 @@ const statsView = (h: H, rows: Cards[number]['rows']) =>
 const footerActions = (card: Cards[number]) =>
   card.actions.filter(action => action.beside === undefined || !card.facts.some(fact => fact.label === action.beside))
 
+/** The card whose footer the phone sheet pins: the first with something to press. */
+const pinnedOf = (cards: Cards) => cards.find(card => footerActions(card).length > 0)
+
+/** The most led rows the sheet's first stop shows whole, under its title and the card's facts. */
+const firstStopRows = 2
+
+/** A pinned plan (`rows.lead`) longer than the first stop opens at the second: its button must not outrun what it does. */
+const opensTall = (cards: Cards) => (pinnedOf(cards)?.rows.filter(row => row.lead === true).length ?? 0) > firstStopRows
+
 /**
  * The actions a card draws in its title row where it is wide enough (`head`), else after its body; none on a pinned card.
  */
@@ -1776,7 +1826,7 @@ const bodyView = (
   const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
   const footer = footerActions(card).filter(action => action.head !== true)
   const generic = () => [
-    ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
+    ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label), led: card.rows.some(row => row.lead === true) })),
     card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
     ...(card.rowsAs === 'stats' && tab === undefined
       ? [statsView(h, card.rows)]
@@ -2241,7 +2291,8 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   // "since Sun 19:54, your last visit": what the strip's "new" counts from, in its name and its tip, as the card says it.
   const anchor = cards.find(card => card.needs !== null && card.deltaTip !== null)?.deltaTip ?? null
   const named = anchor === null ? text : `${text}, ${anchor}`
-  const pinned = cards[0]
+  // The first card with something to press: a card above it that only informs does not leave the footer empty.
+  const pinned = pinnedOf(cards)
   const title = /^\d/u.test(strip.text) ? '' : (strip.text.split(' · ')[0] ?? '')
   const mark = needs ? 'waiting' : strip.settled ? 'done' : 'idle'
   return h.div
@@ -2327,8 +2378,8 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                     single: cards.length === 1,
                   }),
                 ),
-              // The first card's actions (what the strip named) sit in the sheet's footer: never cut by the first stop.
-              !(pinned === undefined || footerActions(pinned).length === 0) &&
+              // The first actions sit in the sheet's footer: never cut by the first stop, however long the cards above.
+              pinned !== undefined &&
                 h.div
                   .class(styles.sheetFooter)
                   .attr('data-part', 'context-sheet-footer')
@@ -2497,7 +2548,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     SelectedCardTab: ($, { card, tab }) => $.evolve({ tabs: { ...$.model.tabs, [card]: tab } }),
     ToggledRow: ($, { row }) =>
       $.evolve({ unfolded: $.model.unfolded.includes(row) ? $.model.unfolded.filter(each => each !== row) : [...$.model.unfolded, row] }),
-    OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),
+    OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: open && opensTall(ordered($.model, $.props)) }).run(focusSheet(open)),
     ToggledSheet: $ => $.evolve({ sheetTall: !$.model.sheetTall }),
     PressedKey: $ => {
       if ($.model.peek.open !== '') return $.evolve({ peek: hoverIntent.closed() })

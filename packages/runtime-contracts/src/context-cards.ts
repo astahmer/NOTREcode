@@ -134,6 +134,12 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
       label: Templates,
       detail: Schema.optionalKey(Templates),
       value: Schema.optionalKey(Templates),
+      /** The field that says how loud the value reads: `danger` for what cannot be undone, `warning` for what waits for a decision; anything else is plain. */
+      tone: Schema.optionalKey(FieldPath),
+      /** The detail wraps to three lines before it is cut, for one a person decides on; absent, it is one line. */
+      wrap: Schema.optionalKey(Schema.Boolean),
+      /** The value reads first, in a column of its own before the label: a verb (`Delete`, `Keep`) names what happens, not a button. */
+      lead: Schema.optionalKey(Schema.Boolean),
       /**
        * A thin rule with a label before the rows where `field` holds (the newest answer under "Latest answer"): it groups
        * the card's rows into sections instead of one flat list.
@@ -196,6 +202,9 @@ const RowView = Schema.Struct({
   label: Schema.String,
   detail: Schema.NullOr(Schema.String),
   value: Schema.NullOr(Schema.String),
+  tone: Schema.optionalKey(Schema.Literals(['danger', 'warning'])),
+  wrap: Schema.optionalKey(Schema.Boolean),
+  lead: Schema.optionalKey(Schema.Boolean),
   state: Schema.NullOr(Schema.String),
   since: Schema.NullOr(Schema.Number),
   /** Changed since this viewer last read the thread: the row carries a dot, as the panel's rows do. */
@@ -453,6 +462,7 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   const label = filled(rows.label, row, 0)
   if (label === null) return []
   const state = rows.state === undefined ? '' : textOf(at(row, rows.state))
+  const tone = rows.tone === undefined ? '' : textOf(at(row, rows.tone))
   const since = rows.since === undefined ? undefined : at(row, rows.since)
   const newerAt = rows.newer === undefined ? undefined : at(row, rows.newer)
   const divided = rows.divider === undefined || !holds(at(row, rows.divider.field)) ? null : filled(rows.divider.label, row, 0)
@@ -468,6 +478,9 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
       divider: divided,
       avatar: rows.avatar === undefined || avatarName === null ? null : { id: textOf(at(row, rows.avatar.id)), name: avatarName },
       value: filled(rows.value, row, 0),
+      ...(tone === 'danger' || tone === 'warning' ? { tone } : {}),
+      ...(rows.wrap === true ? { wrap: true } : {}),
+      ...(rows.lead === true ? { lead: true } : {}),
       state: state === '' ? null : state,
       since: typeof since === 'number' ? since : null,
       new: isNew({ at: newerAt, since: viewerSince }),

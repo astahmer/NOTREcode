@@ -44,7 +44,8 @@ const sameRow = (left: OwnedRecord, right: OwnedRecord) =>
   left.owner.pid === right.owner.pid &&
   left.owner.since === right.owner.since &&
   left.revision === right.revision &&
-  left.path === right.path
+  left.path === right.path &&
+  JSON.stringify(left.step) === JSON.stringify(right.step)
 
 /**
  * One read-modify-write of the ledger at a time, across every process sharing the home: an exclusive lock file beside
@@ -162,6 +163,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         path: input.path ?? null,
         marker: input.marker ?? null,
         revision: input.revision ?? null,
+        step: input.step ?? null,
       }
       yield* write(io, [next, ...current.filter(entry => entry.id !== id)])
 

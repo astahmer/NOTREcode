@@ -21,26 +21,29 @@ is the one place this package ends a process or deletes a folder itself, and onl
 | `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                                                                                       |
 | `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs                                                                       |
 | `leftovers.declare`   | mutation | Agent entry to the ledger: records what the calling thread created (a bookmark, a remote branch, a trigger, a `.tmp` folder, a server); the owner is always that thread, and a call outside a thread is refused |
+| `leftovers.undeclare` | mutation | Agent entry: withdraws one of the calling thread's own declarations, for a thing it cleaned up itself or a step it no longer wants; another thread's row is refused                                             |
 | `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                                                                            |
 | `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown                                                           |
 
-The default kinds are `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned` and `worker-run`. Each is contributed by the plugin
+The default kinds are `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, `trigger`, `pull-request-ref` and `worker-run`. Each is contributed by the plugin
 that owns it, only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind. Every item
 names the `owner` it was started for (thread, participant, test run, pid, since) and `ownerGone`, judged in one place by
 `leftovers.ownerGone`: an owner nobody can judge is a doubt, so the item is listed without claiming it is an orphan.
 
 ## Kinds
 
-| Kind              | Owner       | What it lists                                                                                                                                                                          | Removal goes through                                                               |
-| ----------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `process`         | `processes` | A process the supervisor recorded `orphaned`: alive, its output no longer captured                                                                                                     | `processes.stop`                                                                   |
-| `workspace`       | `workspace` | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)                                                                                          | `workspaces.remove` (without `force`)                                              |
-| `unlanded-thread` | `workspace` | A live thread that settled (`threads.settleAfterHours`, never a pinned one) and that auto-archive keeps because its workspace holds unlanded revisions; `olderThanDays` does not apply | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
-| `jj-workspace`    | `workspace` | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                                                                                | `jj workspace forget`, then its folder                                             |
-| `git-lock`        | `workspace` | A repository's `packed-refs.lock` older than two minutes; listed with a blocker while a process holds it                                                                               | delete the lock file                                                               |
-| `run`             | `runs`      | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.cancel`                                                                      |
-| `artifact`        | `artifacts` | An unpinned artifact no holder keeps, past its `expiresAt` or of a thread archived longer than the threshold                                                                           | `artifacts.remove`                                                                 |
-| `worker-run`      | `fleet`     | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                                                                              | the worker's Release                                                               |
+| Kind               | Owner               | What it lists                                                                                                                                                                          | Removal goes through                                                               |
+| ------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `process`          | `processes`         | A process the supervisor recorded `orphaned`: alive, its output no longer captured                                                                                                     | `processes.stop`                                                                   |
+| `workspace`        | `workspace`         | A recorded thread workspace whose thread is archived, or whose thread record is gone (purged)                                                                                          | `workspaces.remove` (without `force`)                                              |
+| `unlanded-thread`  | `workspace`         | A live thread that settled (`threads.settleAfterHours`, never a pinned one) and that auto-archive keeps because its workspace holds unlanded revisions; `olderThanDays` does not apply | never removed: `leftovers.land` or `leftovers.abandon`, then the sweep archives it |
+| `jj-workspace`     | `workspace`         | A JJ workspace no thread record owns (`agent-<name>`), gone or older than the threshold                                                                                                | `jj workspace forget`, then its folder                                             |
+| `git-lock`         | `workspace`         | A repository's `packed-refs.lock` older than two minutes; listed with a blocker while a process holds it                                                                               | delete the lock file                                                               |
+| `run`              | `runs`              | A run parked in `waitingApproval`, `waiting` or `paused` longer than the threshold                                                                                                     | `runs.cancel`                                                                      |
+| `artifact`         | `artifacts`         | An unpinned artifact no holder keeps, past its `expiresAt` or of a thread archived longer than the threshold                                                                           | `artifacts.remove`                                                                 |
+| `trigger`          | `triggers`          | In a list narrowed to one thread: each wake or trigger of that thread that is still on, declared or not                                                                                | `triggers.disable`                                                                 |
+| `pull-request-ref` | `workstream-github` | The local refs fetched for a pull request that is closed, merged or stale                                                                                                              | `git update-ref -d` on that ref                                                    |
+| `worker-run`       | `fleet`             | A run directory a connected worker reported idle (no shard or command in it) and older than the threshold                                                                              | the worker's Release                                                               |
 
 `worker-run` lists only directories on a worker connected right now: nobody here can delete one on a disconnected
 machine, and its next start prunes it. `process` ignores the age: an orphaned process is a leftover as soon as its output is lost. An expired `artifact` ignores it too (its own
@@ -95,10 +98,39 @@ Safety rules:
 4. A thread-scoped removal, or one naming a released kind, needs the preview token. The token covers each row's blocker
    and the owner's stated action.
 5. Owner releases run only for a person, never for the sweep.
-6. Releases run in rank order (triggers, processes, folders, bookmarks, remote branches, tmp, notifications). A trigger
-   or process that is not released stops every later rank.
+6. Releases run in rank order (triggers, clean-up steps, processes, folders, bookmarks, remote branches, tmp,
+   notifications). A trigger, step or process that is not released stops every later rank.
 7. Ledger writes are serialized by a lock file beside `owners.json`. A forget after release removes the row only while
    it is still the row that was released.
+
+### A clean-up step
+
+A step is what a declared thing cannot say: one more call to make when the thread is done, like the function an effect
+returns. An agent registers it with `leftovers.declare { kind: 'step', … }`, naming one NOTREcode tool and its input, and
+withdraws it with `leftovers.undeclare`. It is a row of the same ledger, not a second registry.
+
+1. It runs only inside a removal a person confirmed, never on archive and never in the sweep.
+2. Steps run one at a time, the last declared first, after the wakes are off and before the processes stop.
+3. The tool runs through `tools.call` as the participant `cleanup:<key>`, on behalf of the agent that declared it and
+   without the person's own rights, so every guard of that tool still applies. It has two minutes.
+4. A step may not start a process, use a shell, a terminal or codemode, call `leftovers.*` or `tools.*`, or name a tool that
+   asks for approval or belongs to the owner; its input is at most 2,000 characters. The refusal says which.
+5. A step that fails keeps its row with the reason, and everything after it stays.
+
+### The Clean-up card
+
+Beside a thread, the `Clean-up` card in the Context column (the strip above the composer on a phone) lists what the
+clean-up covers: what happens to each thing (`Delete`, `Stop`, `Run`, `Turn off` or `Keep`), what it is, and why. The
+card, the review and the receipt list the order the clean-up runs in, kept rows last. Who started them is said once, or on
+each row when they differ; a row that names nobody, as a workspace does, does not count as another starter. A scratch folder names its first three files and its size, up to 2,000 entries;
+past that its size reads "not measured", and a delete nothing can remake says "gone for good". A step reads in its tool's own words with every input; the row's drawer has the exact call. No card is drawn when the thread leaves nothing. It is declared as data (`threadCleanupCard` in `src/ui-metadata.ts`) over
+`leftovers.list { thread }`, whose rows carry `plan` and whose answer carries the totals (`src/plan.ts`), so
+`notre leftovers --thread <id>` prints the same words. The card removes nothing: its one action opens the Leftovers panel
+for that thread (`Preview clean-up` while the thread is open, `Review clean-up` once it is archived).
+
+A workspace whose folder holds files no commit carries (an agent's `.tmp` notes, a copied `.env`) is a `Keep` row. While
+the thread is open that is read from what `jj` last recorded, so the card never snapshots a working copy; the review of
+an archived thread and the removal itself record the folder and look again.
 
 Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread-cleanup-2026-12-20.md).
 
@@ -106,15 +138,15 @@ Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread
 
 `plugins.builtin.leftovers.config`:
 
-| Field                     | Default                                                                                                         | Meaning                                                                                                      |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, `worker-run` | The kinds to fan out over                                                                                    |
-| `olderThanDays`           | `7`                                                                                                             | Grace period: a younger leftover is left alone                                                               |
-| `autoScan`                | `false`                                                                                                         | Answer the last scan while it is fresh instead of scanning on open                                           |
-| `autoScanIntervalMinutes` | `60`                                                                                                            | How long a scan stays fresh with auto-scan on, and the sweep period                                          |
-| `autoReap`                | `false`                                                                                                         | Remove removable thread workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
-| `autoReapAfterDays`       | `7`                                                                                                             | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes                 |
-| `branchBudget`            | `20`                                                                                                            | How many branches a remote the ledger names may hold before `leftovers.list` warns                           |
+| Field                     | Default                                                                                                                                        | Meaning                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `kinds`                   | `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, `trigger`, `pull-request-ref`, `worker-run` | The kinds to fan out over                                                                                    |
+| `olderThanDays`           | `7`                                                                                                                                            | Grace period: a younger leftover is left alone                                                               |
+| `autoScan`                | `false`                                                                                                                                        | Answer the last scan while it is fresh instead of scanning on open                                           |
+| `autoScanIntervalMinutes` | `60`                                                                                                                                           | How long a scan stays fresh with auto-scan on, and the sweep period                                          |
+| `autoReap`                | `false`                                                                                                                                        | Remove removable thread workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
+| `autoReapAfterDays`       | `7`                                                                                                                                            | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes                 |
+| `branchBudget`            | `20`                                                                                                                                           | How many branches a remote the ledger names may hold before `leftovers.list` warns                           |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` takes the receipt a person's removal takes and removes what it says would go, through each owner's own reap and as the `automation:leftovers-reap` participant:
 
@@ -159,6 +191,12 @@ rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open that ver
 actions, the selection bar and the receipt are also typed page commands, so the palette reaches them. Grouping, sorting,
 the reason filter, the search, the selection and the `path` a cross-link carries live in the address bar.
 
+Opened for one thread (the card's action, or the `thread` param), the panel lists only that thread's rows, grouped by what
+happens to them, and says whether each stays, waits for the archive or is ready. Once the thread is archived, `Clean up N of M…`
+opens the receipt of every row that is not kept. What it cannot take back (a call it makes, a folder nothing can remake) is
+named right above the button; what a failure skips stands under the list. `Leftovers from all threads` leaves the thread. The thread lives in the address
+bar of its own panel, so a second Leftovers panel keeps its own.
+
 `Settings › Leftovers` keeps only the settings: the grace period, the kinds and auto-scan, plus one button that opens the
 panel. A folder's size column and the "in use" reason come from `plugins/disk` by operation id — `disk.sizes` (batched,
 from its snapshot) and `disk.liveness` — decoded here, so an installation without that plugin shows `?` for a folder and
@@ -185,7 +223,9 @@ keeps working; an artifact's size is its own and needs no plugin.
 exposures and the Settings module; `test/owned.test.ts` covers the ledger itself against real pids and real folders (a live
 owner is not listed, a dead one is, a reused pid is refused, a folder without the marker is kept, an unreadable ledger fails
 its kind). `test/builtin.test.ts` covers the built-in in a booted runtime
-(its Settings section and the default kinds), and `plugins/leftovers/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
+(its Settings section and the default kinds), `test/cleanup-card.test.ts` renders the card from real list answers,
+`test/panel-opened-with.effect.test.ts` mounts two panels with different params, `plugins/leftovers/test/cleanup-steps.test.ts`
+runs steps through a real tool registry, and `plugins/leftovers/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
 sections, the armed `x` and the reload after the removal result. Each owner's `test/leftovers*.test.ts` covers its own kind
 against the real operation; the `system` ones start a real supervisor, a real JJ repository and real workspaces.
 

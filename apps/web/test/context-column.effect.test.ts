@@ -1027,6 +1027,41 @@ describe("a phone's context strip", () => {
     }),
   )
 
+  it.effect('pins the first card that has something to press, below cards that have nothing, with each value in its tone', () =>
+    Effect.gen(function* () {
+      const row = { state: null, since: null, new: false, divider: null, avatar: null, open: null, links: [] }
+      const cleanup = card('leftovers.cleanup', {
+        title: 'Clean-up',
+        summary: '1 kept · 1 delete',
+        rows: [
+          { ...row, label: 'Branch x', value: 'Keep', detail: 'No commit recorded, so it may hold newer work', tone: 'warning', wrap: true, lead: true },
+          { ...row, label: 'Scratch', value: 'Delete', detail: 'scratch files', tone: 'danger', wrap: true, lead: true },
+        ],
+        actions: [{ id: 'review', title: 'Review clean-up', icon: null, command: 'page.panel.open', input: {}, primary: true, places: true, quiet: false }],
+      })
+      const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })
+      scene.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, cleanup] }))
+      scene.click(Locator.inside(Locator.attr('data-part', 'context-strip'), Locator.tag('button')))
+      scene.resolve(HtmlCommand.Focus, { found: true })
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-sheet-footer'), Locator.attr('data-context-action', 'review'))).toExist()
+      scene.expect(Locator.attr('data-context-action', 'review')).toHaveCount(1)
+      // Two rows fit the first stop; a longer plan opens tall, so no row it would act on starts under the fold.
+      scene.expect(Locator.attr('data-tall', 'true')).toBeAbsent()
+      const long = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })
+      const longer = { ...cleanup, rows: [...cleanup.rows, { ...row, label: 'Wake', value: 'Turn off', detail: null, wrap: true, lead: true }] }
+      long.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [where, longer] }))
+      long.click(Locator.inside(Locator.attr('data-part', 'context-strip'), Locator.tag('button')))
+      long.resolve(HtmlCommand.Focus, { found: true })
+      long.expect(Locator.attr('data-part', 'context-sheet')).toHaveAttribute('data-tall', 'true')
+      const column = yield* loaded([cleanup])
+      column.expect(Locator.attr('data-tone', 'danger')).toHaveText('Delete')
+      column.expect(Locator.attr('data-tone', 'warning')).toHaveText('Keep')
+      // A leading value comes before the words it is about, once.
+      column.expect(Locator.attr('data-part', 'context-row-value')).toHaveCount(2)
+      column.expect(Locator.attr('data-context-card', 'leftovers.cleanup')).toHaveText(/KeepBranch x.*DeleteScratch/u)
+    }),
+  )
+
   it.effect("a sheet with one card adds no title of its own: the card's header names it, once", () =>
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip' })

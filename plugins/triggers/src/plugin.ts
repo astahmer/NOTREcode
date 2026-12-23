@@ -13,7 +13,16 @@ import { migrate } from '@notrecode/storage'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
+import {
+  type Leftover,
+  leftoverFailure,
+  leftoversReap,
+  leftoversRelease,
+  leftoversReleaseCheck,
+  leftoversScan,
+  type Outcome,
+  type OwnedRecord,
+} from '@notrecode/leftovers/contracts'
 import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
@@ -74,6 +83,9 @@ import { expandWake } from './wake.ts'
 import type { ThreadAutomationsPlacement } from './settings.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+/** What releasing a trigger reads of a record: which trigger, and the thread that must be the one it wakes. */
+type Releasable = { readonly key: string; readonly owner: { readonly thread: OwnedRecord['owner']['thread'] } }
 
 export interface TriggersOptions {
   /** Trigger hops one outside event may cause before a fire is refused as a loop. Default 3. */
@@ -139,6 +151,12 @@ const reminderTitle = (trigger: Trigger): string => {
   if (message !== '') return message
   if (trigger.action._tag === 'Wake' && trigger.name.startsWith(`wake ${trigger.action.threadId} on `)) return 'Wake this thread'
   return trigger.name
+}
+
+/** The same title in a clean-up list, where rows of every kind sit together: a wake's own words need the word "Wake-up". */
+const wakeRowTitle = (trigger: Trigger): string => {
+  const title = reminderTitle(trigger)
+  return title === trigger.name || title === 'Wake this thread' ? title : `Wake-up: ${title}`
 }
 
 /** One trigger as `triggers.list` lists it, with its own title and next fire time read at `now`. */
@@ -510,7 +528,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
        * Thread cleanup's verdict on one declared trigger: only an API trigger whose action is exactly a wake of the
        * declaring thread is released, by disabling it. A trigger records no creating thread, so none is ever deleted.
        */
-      const judgeRelease = (record: OwnedRecord) =>
+      const judgeRelease = (record: Releasable) =>
         Effect.map(store.get(record.key), found => {
           if (Option.isNone(found)) return { stored: undefined, blocker: null, action: `trigger ${record.key} is already gone` }
           const current = found.value.trigger
@@ -527,7 +545,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           return { stored: current, blocker: null, action }
         })
 
-      const release = (record: OwnedRecord) =>
+      const release = (record: Releasable) =>
         Effect.gen(function* () {
           const verdict = yield* judgeRelease(record)
           if (verdict.blocker !== null) return { released: false, message: verdict.blocker }
@@ -538,6 +556,53 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* notify
 
           return { released: true, message: `disabled trigger ${verdict.stored.name}` }
+        })
+
+      /**
+       * The armed triggers that wake one thread, declared or not: its clean-up turns them off by the same rule as a declared
+       * one. Asked without a thread there are none, because an armed trigger of an open thread is no leftover.
+       */
+      const scanWakes = (thread: string | null) =>
+        Effect.gen(function* () {
+          if (thread === null) return []
+          const rows = yield* store.list({ enabled: true, threadId: thread })
+          return yield* Effect.forEach(rows, ({ trigger }) =>
+            Effect.map(judgeRelease({ key: trigger.id, owner: { thread } }), (verdict): Leftover => ({
+              id: `trigger:${trigger.id}`,
+              kind: 'trigger',
+              title: wakeRowTitle(trigger),
+              detail: `${trigger.summary}; ${verdict.action}`,
+              since: trigger.createdAt,
+              removable: verdict.blocker === null,
+              blocker: verdict.blocker,
+              action: verdict.action,
+              owner: {
+                thread,
+                by: { id: trigger.createdBy, kind: trigger.creator?.kind ?? (trigger.createdBy.startsWith('agent:') ? 'agent' : 'human') },
+                test: false,
+                pid: null,
+                since: trigger.createdAt,
+              },
+              ownerGone: false,
+            })),
+          )
+        })
+
+      const reapWakes = (input: { readonly ids: ReadonlyArray<string>; readonly thread?: string | null | undefined }) =>
+        Effect.gen(function* () {
+          const thread = input.thread ?? null
+          const fresh = new Set((yield* scanWakes(thread)).filter(row => row.removable).map(row => row.id))
+          return yield* Effect.forEach(
+            input.ids,
+            (id): Effect.Effect<Outcome, Effect.Error<ReturnType<typeof release>>, Effect.Services<ReturnType<typeof release>>> =>
+              thread === null || !fresh.has(id)
+                ? Effect.succeed({ id, removed: false, message: 'No longer an armed wake of this thread: run leftovers.list again.' })
+                : Effect.map(release({ key: id.slice('trigger:'.length), owner: { thread } }), result => ({
+                    id,
+                    removed: result.released,
+                    message: result.message,
+                  })),
+          )
         })
 
       const setEnabled = (id: string, enabled: boolean) =>
@@ -977,6 +1042,16 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             name: 'triggers',
             match: { keys: ['trigger'] },
             run: input => release(input.record).pipe(Effect.mapError(leftoverFailure)),
+          }),
+          contribute(leftoversScan).impl({
+            name: 'triggers',
+            match: { keys: ['trigger'] },
+            run: input => scanWakes(input.thread ?? null).pipe(Effect.mapError(leftoverFailure)),
+          }),
+          contribute(leftoversReap).impl({
+            name: 'triggers',
+            match: { keys: ['trigger'] },
+            run: input => reapWakes(input).pipe(Effect.mapError(leftoverFailure)),
           }),
         ].map(whenLoaded),
         contribute(triggersEnable).impl({ name: 'store', run: input => setEnabled(input.id, true) }),

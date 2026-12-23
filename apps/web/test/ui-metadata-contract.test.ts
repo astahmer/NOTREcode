@@ -8,7 +8,7 @@ import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { dropsPanel } from '@notrecode/drop/ui-metadata'
 import * as goals from '@notrecode/goals/ui-metadata'
 import { emailSettingsSection, notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
-import { leftoversPanel, leftoversSettingsSection } from '@notrecode/leftovers/ui-metadata'
+import { leftoversPanel, leftoversSettingsSection, threadCleanupCard } from '@notrecode/leftovers/ui-metadata'
 import { poolsPanel } from '@notrecode/pools/ui-metadata'
 import * as processes from '@notrecode/processes/ui-metadata'
 import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
@@ -33,10 +33,10 @@ const againstContract = <Entry extends UiContribution>(entry: Entry): Entry => e
  *
  * Each of these modules types its entry with the contract's own encoded type (`satisfies UiContribution`), so a field
  * the contract gains or renames is a type error in every one of them. This test is the runtime half of that guard: the
- * eight entries the packages ship decode to themselves, so the two halves cannot drift apart.
+ * entries the packages ship decode to themselves, so the two halves cannot drift apart.
  */
 
-/** The eight hand-written entries, by the plugin whose folder they point the shell at. */
+/** The hand-written entries, by the plugin whose folder they point the shell at. */
 const entries = [
   ['best-of', bestOfPanel],
   ['drop', dropsPanel],
@@ -44,6 +44,7 @@ const entries = [
   ['inbox', againstContract(emailSettingsSection)],
   ['leftovers', againstContract(leftoversPanel)],
   ['leftovers', againstContract(leftoversSettingsSection)],
+  ['leftovers', againstContract(threadCleanupCard)],
   ['pools', poolsPanel],
   ['prompt-stash', promptsPanel],
   ['workspace', pullRequestPanel],
@@ -67,11 +68,12 @@ describe('ui-metadata entries', () => {
 
   it('name the panel kind, slot item or Settings section the shell looks them up by', () => {
     for (const [plugin, entry] of entries) {
-      assert.include(['PanelKind', 'SlotItem', 'SettingsSection'], entry._tag, plugin)
+      assert.include(['PanelKind', 'SlotItem', 'SettingsSection', 'ContextCard'], entry._tag, plugin)
       assert.isAbove(entry.id.length, 0, plugin)
       assert.isAbove(entry.title.length, 0, plugin)
       assert.strictEqual(entry.plugin.length > 0, true, plugin)
-      assert.strictEqual(entry.source._tag, 'Island', `${plugin} loads its view as an island`)
+      // A context card is data alone: the shell draws it, so it names no view to load.
+      if (entry._tag !== 'ContextCard') assert.strictEqual(entry.source._tag, 'Island', `${plugin} loads its view as an island`)
     }
   })
 

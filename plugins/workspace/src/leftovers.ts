@@ -18,7 +18,7 @@ const dayMillis = 86_400_000
 /** An archived thread keeps its workspace this long whatever its age, so an archive made by mistake can be undone. */
 const undoArchiveMillis = 24 * 3_600_000
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 type Deps = {
   readonly jj: Jj
@@ -87,7 +87,8 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
     const cutoff = now - criteria.olderThanDays * dayMillis
     const kernel = yield* Kernel
     const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
-    const workspaces = yield* kernel.invoke(workspacesList, query)
+    const only = criteria.thread ?? null
+    const workspaces = (yield* kernel.invoke(workspacesList, query)).filter(workspace => only === null || workspace.thread === only)
     const found = yield* Effect.forEach(
       workspaces,
       workspace =>
@@ -124,19 +125,20 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               ...(yield* folderRemovalOf(deps, workspace)),
             }
           const archivedAt = thread.value.archivedAt
-          if (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff }))) return undefined
+          // Asked for one thread, its workspace is listed at any age, open or not.
+          if (only === null && (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff })))) return undefined
 
           return {
             id: `workspace:${workspace.thread}`,
             kind: 'workspace',
-            title: `thread workspace ${workspace.name}`,
-            detail: `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}; removing forgets the workspace and deletes ${workspace.path}`,
+            title: only === null ? `thread workspace ${workspace.name}` : 'This thread’s workspace',
+            detail: `${archivedAt === null ? 'its thread is still open' : `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}`}; removing forgets the workspace and deletes ${workspace.path}`,
             since: archivedAt,
             owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
-            ownerGone: true,
+            ownerGone: archivedAt !== null,
             project: workspace.project,
             path: workspace.path,
-            ...(yield* folderRemovalOf(deps, workspace)),
+            ...(archivedAt === null ? yield* openRemovalOf(deps, workspace) : yield* folderRemovalOf(deps, workspace)),
           }
         }),
       { concurrency: 4 },
@@ -207,17 +209,33 @@ const removalOf = (deps: Deps, workspace: Workspace) =>
 /**
  * Whether deleting a present copy's folder loses something: its unlanded revisions, then the files no commit carries (an
  * agent's `.tmp` notes, a copied `.env`). The file list comes first because it records the folder's edits on its way in,
- * so the revisions counted after it include them. A folder nobody could settle is a blocker with the reason.
+ * so the revisions counted after it include them. A folder nobody could settle is a blocker with the reason. A `recorded`
+ * reading takes no snapshot; it only informs, never clears a folder for deletion.
  */
-const folderRemovalOf = Effect.fn('workspace folder-removal')(function* (deps: Deps, workspace: Workspace) {
-  const files = yield* Ignored.inWorkspace(deps, workspace)
+const folderRemovalOf = Effect.fn('workspace folder-removal')(function* (deps: Deps, workspace: Workspace, reading: { readonly recorded?: boolean } = {}) {
+  const files = yield* Ignored.inWorkspace(deps, workspace, reading)
   const removal = yield* removalOf(deps, workspace)
   if (removal.blocker !== null) return removal
   if (files._tag === 'Doubt') return { ...removal, removable: false, blocker: files.reason, blockers: [{ message: files.reason, action: null }] }
   if (files.ignored.length === 0) return { ...removal, ignoredFiles: 0 }
 
-  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length }
+  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length, brief: Ignored.named(files.ignored) }
 })
+
+/**
+ * The workspace of a thread that is still open, listed because someone asked for that one thread: never removable, so a
+ * thread reopened between the review and the removal keeps its folder. `keptAfter` is what would keep it once archived.
+ * The Clean-up card reads this again every 30 s beside a working agent, so it takes no snapshot of the working copy.
+ */
+const openRemovalOf = (deps: Deps, workspace: Workspace) =>
+  folderRemovalOf(deps, workspace, { recorded: true }).pipe(
+    Effect.map(removal => ({
+      ...removal,
+      removable: false,
+      blocker: `Its thread ${workspace.thread} is still open: archive it first.`,
+      keptAfter: removal.blocker,
+    })),
+  )
 
 /** The threads among `threads` the list draws under Done without a mark: the threads plugin's own `settled` fact. */
 const settledOf = (threads: ReadonlyArray<string>) =>
@@ -234,6 +252,8 @@ const settledOf = (threads: ReadonlyArray<string>) =>
  */
 const scanUnlanded = (deps: Deps) => (criteria: Criteria) =>
   Effect.gen(function* () {
+    // One thread's own list already holds its workspace row with the same revisions.
+    if ((criteria.thread ?? null) !== null) return []
     const kernel = yield* Kernel
     const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
     const workspaces = yield* kernel.invoke(workspacesList, query)

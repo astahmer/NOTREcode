@@ -64,7 +64,7 @@ describe('the leftovers built-in', () => {
             const report = yield* kernel.invoke(leftoversList, {})
             assert.deepStrictEqual(
               report.kinds.map(kind => kind.kind),
-              ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'git-lock', 'run', 'artifact', 'owned'],
+              ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'git-lock', 'run', 'artifact', 'owned', 'trigger'],
             )
           }),
         })

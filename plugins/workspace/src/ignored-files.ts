@@ -129,11 +129,21 @@ const unaccounted = Effect.fn('ignored files in')(function* (
   return { _tag: 'Checked', ignored: walked.paths.filter(file => !accounted.has(file)).sort() } satisfies IgnoredFiles
 })
 
+/** How a listing reads a `jj` folder: `recorded` asks for the last snapshot instead of taking one. */
+interface Reading {
+  readonly recorded?: boolean
+}
+
 /**
  * `jj file list` records every file it does not ignore into the workspace's `@` on its way in, so a file on disk that it
- * does not name is one no change carries: a recipe-copied `.env`, a local config, an agent's `.tmp` notes.
+ * does not name is one no change carries: a recipe-copied `.env`, a local config, an agent's `.tmp` notes. A `recorded`
+ * read skips that snapshot, so it also names the files written since the last one, which no commit carries yet either.
  */
-const jjListing = (jj: Jj, root: string): Listing => ({ root, tool: 'jj', files: jj.files('@', { cwd: root, maxOutputBytes: fileListLimit }) })
+const jjListing = (jj: Jj, root: string, reading: Reading = {}): Listing => ({
+  root,
+  tool: 'jj',
+  files: jj.files('@', { cwd: root, maxOutputBytes: fileListLimit, ignoreWorkingCopy: reading.recorded === true }),
+})
 
 /** What git tracks and what it would offer to add: the second kind is uncommitted work, which the unlanded count covers. */
 const gitListing = (git: Git, root: string): Listing => ({
@@ -149,10 +159,10 @@ const ignoredFilesIn = (deps: FolderDeps & { readonly jj: Jj }, root: string, op
   unaccounted(deps, { root, listings: [jjListing(deps.jj, root)], maxFiles: options.maxFiles })
 
 /** The files a thread workspace holds that none of its repositories, jj or git, tracks. */
-const ignoredFilesOf = (deps: FolderDeps & { readonly jj: Jj; readonly git: Git }, workspace: Workspace) =>
+const ignoredFilesOf = (deps: FolderDeps & { readonly jj: Jj; readonly git: Git }, workspace: Workspace, reading: Reading = {}) =>
   unaccounted(deps, {
     root: workspace.path,
-    listings: workspaceRepos(workspace).map(repo => (repo.vcs === 'jj' ? jjListing(deps.jj, repo.path) : gitListing(deps.git, repo.path))),
+    listings: workspaceRepos(workspace).map(repo => (repo.vcs === 'jj' ? jjListing(deps.jj, repo.path, reading) : gitListing(deps.git, repo.path))),
     maxFiles: walkFileLimit,
   })
 

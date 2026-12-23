@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
@@ -11,9 +11,9 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import {
   ActionResult,
   type HeldCommit,
@@ -33,6 +33,7 @@ import {
   leftoversRemove,
   leftoversRescue,
 } from '../contracts.ts'
+import { CleanupPlan } from '../plan.ts'
 import { type LeftoverReason, reasonLabels, Reasons } from '../reason.ts'
 
 /**
@@ -63,11 +64,24 @@ export const url = PanelUrl.make({
     kind: Schema.String,
     q: Schema.String,
     path: Schema.String,
+    thread: Schema.String,
     selected: PanelUrl.list,
     collapsed: PanelUrl.list,
   },
-  defaults: { group: 'reason', sort: 'size', reason: '', kind: '', q: '', path: '', selected: [], collapsed: [] },
+  defaults: { group: 'reason', sort: 'size', reason: '', kind: '', q: '', path: '', thread: '', selected: [], collapsed: [] },
 })
+
+const PanelState = {
+  group: Schema.String,
+  sort: Schema.String,
+  reason: Schema.String,
+  kind: Schema.String,
+  q: Schema.String,
+  path: Schema.String,
+  thread: Schema.String,
+  selected: Schema.Array(Schema.String),
+  collapsed: Schema.Array(Schema.String),
+}
 
 export const PanelMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -77,18 +91,13 @@ export const PanelMessage = UiSchema.TaggedEnum({
     asOf: Schema.Number,
     cached: Schema.Boolean,
     now: Schema.Number,
+    /** The title of the thread the list is narrowed to, when there is one and it could be read. */
+    title: Schema.optionalKey(Schema.NullOr(Schema.String)),
   },
   Failed: { message: Schema.String },
-  ReadUrl: {
-    group: Schema.String,
-    sort: Schema.String,
-    reason: Schema.String,
-    kind: Schema.String,
-    q: Schema.String,
-    path: Schema.String,
-    selected: Schema.Array(Schema.String),
-    collapsed: Schema.Array(Schema.String),
-  },
+  /** The panel is mounted and knows what it shows: the address bar's values, else the ones it was opened with. */
+  Opened: PanelState,
+  ReadUrl: PanelState,
   LoadedDetail: { id: Schema.String, detail: Schema.NullOr(LeftoverDetail) },
   Previewed: { receipt: LeftoverPreview },
   Ran: { results: Schema.Array(ActionResult), freedBytes: Schema.optionalKey(Schema.Int) },
@@ -112,8 +121,15 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Refreshed: {},
   Copied: { text: Schema.String },
   CopiedDone: {},
+  /** Leaves one thread's clean-up for the whole installation. */
+  ClearedThread: {},
+  /** The address bar no longer names the thread: the layout may forget it too, so a reload stays on all of them. */
+  LeftThread: {},
   Key: { key: Schema.String, editable: Schema.Boolean },
 })
+
+/** The filter every call of one panel shares: what it previews and removes is what it lists. */
+const ofThread = (thread: string): { readonly thread?: string } => (thread === '' ? {} : { thread })
 
 export class CopyPath extends Command.Service<CopyPath>()('leftovers/CopyPath', {
   args: { text: Schema.String },
@@ -122,8 +138,45 @@ export class CopyPath extends Command.Service<CopyPath>()('leftovers/CopyPath', 
   static readonly layer = this.toLayer(Effect.succeed(({ text }: { readonly text: string }) => Effect.map(copyText(text), () => PanelMessage.CopiedDone())))
 }
 
+const OpenedWith = Schema.Struct({ path: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) })
+
+/**
+ * What the panel opens on: a thread's Clean-up card names its thread and Storage names a folder as params, which the
+ * address bar then carries, so a copied link opens the same view. A value the address bar already names wins.
+ */
+export class OpenLeftovers extends Command.Service<OpenLeftovers>()('leftovers/Open', {
+  args: {},
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const asked = Option.getOrElse(Schema.decodeUnknownOption(OpenedWith)(yield* IslandParams), (): typeof OpenedWith.Type => ({}))
+
+      return () =>
+        Effect.gen(function* () {
+          const carried = yield* url.open
+          const opened = {
+            path: carried.path === '' ? (asked.path ?? '') : carried.path,
+            thread: carried.thread === '' ? (asked.thread ?? '') : carried.thread,
+          }
+          if (opened.path !== carried.path || opened.thread !== carried.thread) yield* url.write(opened)
+
+          return PanelMessage.Opened({ ...carried, ...opened })
+        })
+    }),
+  )
+}
+
+/** Takes the thread out of the address bar before the layout forgets it: the panel mounts again on that second step. */
+export class LeaveThread extends Command.Service<LeaveThread>()('leftovers/LeaveThread', {
+  args: {},
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.as(url.write({ thread: '', selected: [] }), PanelMessage.LeftThread())))
+}
+
 export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/Load', {
-  args: { refresh: Schema.Boolean },
+  args: { refresh: Schema.Boolean, thread: Schema.String },
   success: PanelMessage,
   mode: 'switch',
 }) {
@@ -131,9 +184,9 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ refresh }: { readonly refresh: boolean }) =>
+      return ({ refresh, thread }: { readonly refresh: boolean; readonly thread: string }) =>
         Effect.gen(function* () {
-          const answer = yield* client.invoke(leftoversList, { refresh })
+          const answer = yield* client.invoke(leftoversList, { refresh, ...ofThread(thread) })
           const now = yield* Clock.currentTimeMillis
 
           return PanelMessage.Loaded({
@@ -143,6 +196,7 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
             asOf: answer.asOf,
             cached: answer.cached,
             now,
+            title: answer.plan?.title ?? null,
           })
         }).pipe(
           Effect.match({
@@ -155,7 +209,7 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
 }
 
 export class InspectLeftovers extends Command.Service<InspectLeftovers>()('leftovers/Inspect', {
-  args: { id: Schema.String },
+  args: { id: Schema.String, thread: Schema.String },
   success: PanelMessage,
   mode: 'switch',
 }) {
@@ -163,8 +217,8 @@ export class InspectLeftovers extends Command.Service<InspectLeftovers>()('lefto
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id }: { readonly id: string }) =>
-        client.invoke(leftoversInspect, { ids: [id] }).pipe(
+      return ({ id, thread }: { readonly id: string; readonly thread: string }) =>
+        client.invoke(leftoversInspect, { ids: [id], ...ofThread(thread) }).pipe(
           Effect.match({
             onSuccess: ({ details }) => PanelMessage.LoadedDetail({ id, detail: details[0] ?? null }),
             onFailure: error => PanelMessage.Failed({ message: `What it holds could not be read (${describeError(error)}).` }),
@@ -175,7 +229,7 @@ export class InspectLeftovers extends Command.Service<InspectLeftovers>()('lefto
 }
 
 export class PreviewLeftovers extends Command.Service<PreviewLeftovers>()('leftovers/Preview', {
-  args: { action: LeftoverAction, ids: Schema.Array(Schema.String) },
+  args: { action: LeftoverAction, ids: Schema.Array(Schema.String), thread: Schema.String },
   success: PanelMessage,
   mode: 'switch',
 }) {
@@ -183,8 +237,8 @@ export class PreviewLeftovers extends Command.Service<PreviewLeftovers>()('lefto
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ action, ids }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string> }) =>
-        client.invoke(leftoversPreview, { action, ids: [...ids] }).pipe(
+      return ({ action, ids, thread }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string>; readonly thread: string }) =>
+        client.invoke(leftoversPreview, { action, ids: [...ids], ...ofThread(thread) }).pipe(
           Effect.match({
             onSuccess: receipt => PanelMessage.Previewed({ receipt }),
             onFailure: error => PanelMessage.Failed({ message: `The preview could not be built (${describeError(error)}).` }),
@@ -196,7 +250,7 @@ export class PreviewLeftovers extends Command.Service<PreviewLeftovers>()('lefto
 
 /** The one call a receipt's primary makes: its action, its ids, its token, `confirm: true`. */
 export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run', {
-  args: { action: LeftoverAction, ids: Schema.Array(Schema.String), token: Schema.String },
+  args: { action: LeftoverAction, ids: Schema.Array(Schema.String), token: Schema.String, thread: Schema.String },
   success: PanelMessage,
   mode: 'switch',
 }) {
@@ -204,7 +258,17 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ action, ids, token }: { readonly action: LeftoverAction; readonly ids: ReadonlyArray<string>; readonly token: string }) =>
+      return ({
+        action,
+        ids,
+        token,
+        thread,
+      }: {
+        readonly action: LeftoverAction
+        readonly ids: ReadonlyArray<string>
+        readonly token: string
+        readonly thread: string
+      }) =>
         Effect.gen(function* () {
           const confirm = true
           // One confirmed preview is one intent: pressing it twice, or a retry after a lost answer, acts once.
@@ -214,20 +278,20 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
           ): ReadonlyArray<ActionResult> => outcomes.map(outcome => ({ id: outcome.id, done: outcome.removed, message: outcome.message }))
           switch (action) {
             case 'remove': {
-              const removed = yield* client.invoke(leftoversRemove, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+              const removed = yield* client.invoke(leftoversRemove, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token, idempotencyKey })
               return { results: asResults(removed.outcomes), freedBytes: removed.freedBytes }
             }
             case 'land':
               return yield* client
-                .invoke(leftoversLand, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+                .invoke(leftoversLand, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token, idempotencyKey })
                 .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
             case 'abandon':
               return yield* client
-                .invoke(leftoversAbandon, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+                .invoke(leftoversAbandon, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token, idempotencyKey })
                 .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
             case 'rescue':
               return yield* client
-                .invoke(leftoversRescue, { ids: [...ids], confirm, expectedToken: token })
+                .invoke(leftoversRescue, { ids: [...ids], ...ofThread(thread), confirm, expectedToken: token })
                 .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
           }
         }).pipe(
@@ -245,6 +309,8 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
 // segmented filter, then one bordered card per section with its own column header, one line per copy, and the row's one
 // verb beside `⋯`. The columns below are the card's; under `paneTable` each row folds to two lines.
 const rowColumns = '20px minmax(0, 1fr) 6rem 9rem 5.5rem 8.5rem'
+/** A thread's few rows: what happens to each comes first, as in its card; no box to tick, no size nobody measured. */
+const fewColumns = '6.5rem minmax(0, 1fr) 8.5rem'
 
 const styles = {
   board: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, paddingBottom: 6 }),
@@ -332,7 +398,6 @@ const styles = {
   }),
   headRow: css.class({
     display: 'grid',
-    gridTemplateColumns: rowColumns,
     alignItems: 'center',
     columnGap: 1.5,
     paddingInline: 2,
@@ -350,10 +415,27 @@ const styles = {
     phone: { display: 'none' },
   }),
   end: css.class({ textAlign: 'right' }),
+  /** The rows of one short clean-up lose the columns that would stand empty. */
+  few: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  }),
+  /** The columns of the long table, and of a thread's few rows: the header and the rows take the same one. */
+  wideGrid: css.class({
+    gridTemplateColumns: rowColumns,
+    paneTable: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"' },
+    phone: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"' },
+  }),
+  fewGrid: css.class({
+    gridTemplateColumns: fewColumns,
+    // A narrow row stacks: the name and its reason across the whole width, then what happens to it beside its button.
+    paneTable: { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name name" "verb actions"' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name name" "verb actions"' },
+  }),
   row: css.class({
     boxSizing: 'border-box',
     display: 'grid',
-    gridTemplateColumns: rowColumns,
     alignItems: 'center',
     columnGap: 1.5,
     minHeight: '44px',
@@ -364,15 +446,11 @@ const styles = {
     '&[data-selected]': { backgroundColor: 'bg-muted' },
     // Two lines on a narrow pane: the box, the name and the verb; then what it holds, its size and its age.
     paneTable: {
-      gridTemplateColumns: '28px minmax(0, 1fr) auto',
-      gridTemplateAreas: '"check name actions" "check facts facts"',
       rowGap: 0.5,
       columnGap: 1,
       paddingInline: 1.5,
     },
     phone: {
-      gridTemplateColumns: '28px minmax(0, 1fr) auto',
-      gridTemplateAreas: '"check name actions" "check facts facts"',
       rowGap: 0.5,
       columnGap: 1,
       paddingInline: 1.5,
@@ -397,6 +475,25 @@ const styles = {
     phone: { gridArea: 'name' },
   }),
   // GitHub's branch name: a quiet tinted label in the mono face, the one accent on the page, and the row's disclosure.
+  /** A clean-up's rows carry titles a person wrote, not paths: plain words, not code. */
+  plainName: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    maxWidth: '100%',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    textAlign: 'start',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -416,6 +513,15 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
   chipText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** The name of what a press deletes is read in full: on a narrow pane it wraps instead of ending in dots. */
+  wholeText: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    paneTable: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+    phone: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
   chevron: css.class({
     flex: 'none',
     fontSize: '3xs',
@@ -425,6 +531,7 @@ const styles = {
   }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
   nameLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }),
+  why: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   where: css.class({
     maxWidth: '100%',
     minWidth: 0,
@@ -557,6 +664,16 @@ const styles = {
   filesToggle: css.class({ alignSelf: 'flex-start', marginTop: 0.5 }),
   blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs', overflowWrap: 'anywhere' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  /** What a person reads right before the press that cannot be undone. */
+  warning: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  warningLead: css.class({ color: 'danger-ink', fontWeight: 'semibold' }),
+  kept: css.class({ color: 'warning-ink', fontSize: 'xs', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  verb: css.class({ fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap', paneTable: { gridArea: 'verb' }, phone: { gridArea: 'verb' } }),
+  verbTone: css.class({
+    color: 'fg',
+    '&[data-tone="danger"]': { color: 'danger-ink' },
+    '&[data-tone="warning"]': { color: 'warning-ink' },
+  }),
   // The card's footer, GitHub's "View more branches": here the section's one bulk verb.
   foot: css.class({
     display: 'flex',
@@ -585,6 +702,8 @@ const styles = {
   }),
   barText: css.class({ margin: 0, fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
   spacer: css.class({ marginInlineStart: 'auto' }),
+  /** A key hint: a phone has no such key, and its round button covers that corner. */
+  keyHint: css.class({ marginInlineStart: 'auto', phone: { display: 'none' } }),
   // The sheet hangs at the bottom of the page it decides about, in the pane's own scroll. It scrolls itself: a cap in
   // viewport units (a percentage resolves against the page, which is as tall as the list, so it capped nothing) and
   // `contain`, so the wheel and the keys that reach the sheet's end never move the list behind it. `data-scroll-lock`
@@ -623,9 +742,9 @@ const styles = {
     paneTable: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
   }),
-  clip: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   receiptFoot: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   danger: css.class({ color: 'danger-ink' }),
+  wraps: css.class({ overflowWrap: 'anywhere' }),
   /** The loading rows share the loaded table's columns, so data landing never resizes the box around them. */
   skeletonRow: css.class({
     boxSizing: 'border-box',
@@ -665,6 +784,10 @@ const PanelModel = Schema.Struct({
   kind: Schema.String,
   q: Schema.String,
   path: Schema.String,
+  /** The thread whose clean-up this panel shows; empty shows the whole installation. */
+  thread: Schema.String,
+  /** That thread's title; null while it is read, or when nobody could read it. */
+  threadTitle: Schema.NullOr(Schema.String),
   selected: Schema.Array(Schema.String),
   /** The sections folded to their header, by group key. */
   collapsed: Schema.Array(Schema.String),
@@ -703,7 +826,8 @@ interface RowGroup {
   readonly items: ReadonlyArray<Leftover>
 }
 
-const reasonGroupOrder = ['unlanded', 'in-use', 'ignored-files', 'unreadable', 'safe'] as const
+/** The sections in reading order: what a thread's clean-up does (kept first, then the order it runs in), then the reasons of any other row. */
+const reasonGroupOrder = ['keep', 'turn-off', 'run', 'stop', 'delete', 'unlanded', 'in-use', 'ignored-files', 'unreadable', 'safe'] as const
 
 const groupsOf = (model: typeof PanelModel.Type, items: ReadonlyArray<Leftover>): ReadonlyArray<RowGroup> => {
   const map = new Map<string, Array<Leftover>>()
@@ -778,12 +902,25 @@ const labelOfReason = (key: string): string | undefined => reasonLabelOf.get(key
 const groupKeyOf = (group: string, item: Leftover): string => {
   if (group === 'kind') return item.kind
   if (group === 'project') return item.project ?? 'No project'
-  return Reasons.primary(item)
+  // Narrowed to a thread, a row says what the clean-up does with it, in the card's words: an open thread is no fault to report.
+  return item.plan?.verb ?? Reasons.primary(item)
+}
+
+/** The colour a row's state reads in: what the clean-up keeps asks for a decision, the rest waits for the thread or is safe. */
+const toneOf = (item: Leftover): LeftoverReason | 'safe' => {
+  if (item.plan === undefined) return Reasons.primary(item)
+  if (item.plan.verb === 'keep') return 'unlanded'
+  return item.ownerGone ? 'safe' : 'in-use'
 }
 
 /** The section titles, GitHub's "Active" / "Stale" in this panel's words: what is at stake, then what is safe to remove. */
 const sectionLabels = new Map<string, string>(
   Object.entries({
+    keep: 'Keep',
+    'turn-off': 'Turn off',
+    run: 'Run',
+    stop: 'Stop',
+    delete: 'Delete',
     unlanded: 'Holds work',
     'in-use': 'In use',
     'ignored-files': 'Holds ignored files',
@@ -807,6 +944,10 @@ const kindLabels = new Map<string, string>(
 
 /** The one line that says what a copy holds: the holder first, then the work, then the files; nothing is a dash. */
 const holdsOf = (item: Leftover): string => {
+  if (item.plan !== undefined) {
+    if (item.plan.verb === 'keep') return 'Keep'
+    return item.ownerGone ? 'Ready' : `${item.plan.label} once archived`
+  }
   const parts = [
     item.inUse === null || item.inUse === undefined ? null : `used by ${item.inUse.by}${item.inUse.pid === null ? '' : ` ${String(item.inUse.pid)}`}`,
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
@@ -836,6 +977,22 @@ const verbConsequences = {
   remove: 'deletes the folder; cannot be undone',
 } as const
 
+/** What confirming one row of a thread's clean-up does, beside the verb the card gives it: "Remove" on a step would read as dropping the step, and it runs it. */
+const planConsequences = {
+  run: 'makes this call now',
+  'turn-off': 'will not fire again',
+  stop: 'ends it',
+  delete: 'cannot be undone',
+} as const
+
+const removeWords = (item: Leftover): { readonly label: string; readonly consequence: string } =>
+  item.plan === undefined || item.plan.verb === 'keep'
+    ? { label: verbLabels.remove, consequence: verbConsequences.remove }
+    : { label: item.plan.label, consequence: planConsequences[item.plan.verb] }
+
+/** Whether its button deletes: only that one is red, with the bin. */
+const deletes = (item: Leftover): boolean => item.plan === undefined || item.plan.verb === 'keep' || item.plan.verb === 'delete'
+
 /** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const verb = verbFor(item, Reasons.of(item))
@@ -851,15 +1008,18 @@ const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
   )
 }
 
-/** The row's verb as a button: Remove is the danger one, with its icon; the others are quiet secondaries. */
+/** The row's verb as a button: what deletes is the danger one, with its icon; the others are quiet secondaries. */
 const verbButton = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, verb: LeftoverAction) =>
   verb === 'remove'
     ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
         .attr('data-row-action', verb)
-        .attr('aria-label', `Remove ${item.title}: ${verbConsequences.remove}; opens a preview first`)
-        .attr('data-tip', `Remove… · ${verbConsequences.remove}`)
-        .class(classes(buttonClasses.dangerGhost, phoneTargets))
-        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.trash), 'Remove')
+        .attr('aria-label', `${removeWords(item).label} ${item.title}: ${removeWords(item).consequence}; opens a preview first`)
+        .attr('data-tip', `${removeWords(item).label}… · ${removeWords(item).consequence}`)
+        .class(classes(deletes(item) ? buttonClasses.dangerGhost : buttonClasses.secondarySm, phoneTargets))
+        .children(
+          deletes(item) && h.span.attr('aria-hidden', 'true').class(iconMasks.trash),
+          item.plan === undefined ? removeWords(item).label : `${removeWords(item).label}…`,
+        )
     : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
         .attr('data-row-action', verb)
         .attr('aria-label', `${verbLabels[verb]} ${item.title}: ${verbConsequences[verb]}; opens a preview first`)
@@ -958,8 +1118,16 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
     )
 }
 
-const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, largest: number) => {
-  const reason = Reasons.primary(item)
+/** `few`: a short clean-up, drawn without boxes to tick, sizes nobody measured or ages that are all alike. */
+const rowView = (
+  h: Html.H<typeof PanelMessage.Type>,
+  model: typeof PanelModel.Type,
+  item: Leftover,
+  options: { readonly largest: number; readonly few: boolean },
+) => {
+  const { largest, few } = options
+  const plan = rowWhyOf(item)
+  const reason = toneOf(item)
   const hasSize = (item.sizeBytes ?? null) !== null
   const open = model.expanded === item.id
   const selected = model.selected.includes(item.id)
@@ -972,17 +1140,26 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
       .attr('data-selected', selected ? '' : undefined)
       .attr('data-open', open ? '' : undefined)
       .attr('role', 'listitem')
-      .class(styles.row)
+      .class(classes(styles.row, few ? styles.fewGrid : styles.wideGrid))
       .children(
-        h.div.class(styles.checkCell).children(
-          h.input
-            .attr('type', 'checkbox')
-            .attr('data-select', item.id)
-            .attr('aria-label', `Select ${item.title}`)
-            .attr('checked', selected ? '' : undefined)
-            .class(styles.check)
-            .on('change', () => PanelMessage.ToggledSelect({ id: item.id })),
-        ),
+        !few &&
+          h.div.class(styles.checkCell).children(
+            item.plan?.verb !== 'keep' &&
+              h.input
+                .attr('type', 'checkbox')
+                .attr('data-select', item.id)
+                .attr('aria-label', `Select ${item.title}`)
+                .attr('checked', selected ? '' : undefined)
+                .class(styles.check)
+                .on('change', () => PanelMessage.ToggledSelect({ id: item.id })),
+          ),
+        few &&
+          item.plan !== undefined &&
+          h.span
+            .attr('data-leftover-verb', item.plan.verb)
+            .attr('data-tone', item.plan.tone)
+            .class(classes(styles.verb, styles.verbTone))
+            .children(item.plan.label),
         h.div.class(styles.name).children(
           h.div.class(styles.nameLine).children(
             h.button
@@ -990,14 +1167,14 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
               .attr('data-leftover-title', item.id)
               .attr('data-tip', item.path ?? item.title)
               .attr('aria-expanded', open ? 'true' : 'false')
-              .class(styles.chip)
+              .class(few ? styles.plainName : styles.chip)
               .on('click', () => PanelMessage.ToggledExpand({ id: open ? '' : item.id }))
               .children(
                 h.span
                   .attr('aria-hidden', 'true')
                   .class(classes(styles.chevron, open ? styles.chevronOpen : false))
                   .children('▸'),
-                h.span.class(styles.chipText).children(item.title),
+                h.span.class(few ? styles.wholeText : styles.chipText).children(item.title),
               ),
             !(item.path === null || item.path === undefined) &&
               Button(h, { props: { type: 'button' }, onPress: PanelMessage.Copied({ text: item.path }) })
@@ -1007,43 +1184,69 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
                 .class(classes(buttonClasses.iconSm, styles.copyIcon))
                 .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
           ),
-          h.span
-            .class(styles.where)
-            .attr('data-tip', item.path ?? item.detail)
-            .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`),
+          // Why the clean-up keeps it, or what it runs, is what a person decides on: it wraps instead of ending in dots.
+          plan === null || plan.why === null
+            ? h.span
+                .class(styles.where)
+                .attr('data-tip', item.path ?? item.detail)
+                .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`)
+            : h.span.class(styles.why).attr('data-leftover-why', '').children(plan.why),
         ),
-        h.div.class(styles.facts).children(
-          h.span
-            .class(styles.updated)
-            .attr('data-tip', item.since === null || item.since === undefined ? '' : TextKit.timestamp({ at: item.since }))
-            .children(ageOf(model, item.since, 'detail')),
-          h.span
-            .attr('data-leftover-work', '')
-            .attr('data-leftover-reason', reason)
-            .attr('data-reason', reason)
-            .class(styles.holds)
-            .children(
-              h.span.attr('aria-hidden', 'true').class(styles.glyph).attr('data-reason', reason),
-              h.span.class(styles.holdsText).children(holdsOf(item)),
-            ),
-          h.span
-            .attr('data-leftover-size', hasSize ? String(item.sizeBytes) : 'unknown')
-            .attr('data-tip', hasSize ? '' : 'Not measured yet: Rescan in the Storage panel measures it')
-            .attr('aria-label', hasSize ? undefined : 'Size not measured')
-            .class(classes(styles.size, hasSize ? false : styles.unknown))
-            .children(
-              hasSize ? bytes(item.sizeBytes) : '?',
-              hasSize &&
-                h.span
-                  .attr('aria-hidden', 'true')
-                  .class(styles.track)
-                  .children(h.span.class(styles.fill).style({ width: `${String(share)}%` })),
-            ),
-        ),
+        !few &&
+          h.div.class(styles.facts).children(
+            h.span
+              .class(styles.updated)
+              .attr('data-tip', item.since === null || item.since === undefined ? '' : TextKit.timestamp({ at: item.since }))
+              .children(ageOf(model, item.since, 'detail')),
+            h.span
+              .attr('data-leftover-work', '')
+              .attr('data-leftover-reason', reason)
+              .attr('data-reason', reason)
+              .class(styles.holds)
+              .children(
+                h.span.attr('aria-hidden', 'true').class(styles.glyph).attr('data-reason', reason),
+                h.span.class(styles.holdsText).children(holdsOf(item)),
+              ),
+            h.span
+              .attr('data-leftover-size', hasSize ? String(item.sizeBytes) : 'unknown')
+              .attr('data-tip', hasSize ? '' : 'Not measured yet: Rescan in the Storage panel measures it')
+              .attr('aria-label', hasSize ? undefined : 'Size not measured')
+              .class(classes(styles.size, hasSize ? false : styles.unknown))
+              .children(
+                hasSize ? bytes(item.sizeBytes) : '?',
+                hasSize &&
+                  h.span
+                    .attr('aria-hidden', 'true')
+                    .class(styles.track)
+                    .children(h.span.class(styles.fill).style({ width: `${String(share)}%` })),
+              ),
+          ),
         rowActions(h, model, item),
       ),
     open ? detailView(h, model, item) : null,
   ]
+}
+
+/** A clean-up's verb in the card's word, and what it rests on: the exact call, or what makes the delete safe. */
+interface ReceiptPlan {
+  readonly label: string
+  readonly why: string | null
+  readonly danger: boolean
+}
+
+const receiptPlanOf = (item: Leftover): ReceiptPlan | null =>
+  item.plan === undefined
+    ? null
+    : {
+        label: item.plan.label,
+        why: CleanupPlan.detailOf(item.plan) ?? (item.plan.verb === 'stop' ? planConsequences.stop : null),
+        danger: item.plan.verb === 'delete',
+      }
+
+/** The row's second line: the reason, or for a running thing what stopping it means; the exact call stays in its drawer. */
+const rowWhyOf = (item: Leftover): { readonly why: string | null } | null => {
+  const plan = receiptPlanOf(item)
+  return plan === null ? null : { why: plan.why }
 }
 
 interface ReceiptRow {
@@ -1055,6 +1258,8 @@ interface ReceiptRow {
   readonly commits: number
   readonly files: number
   readonly bytes: number | null
+  /** What confirming does to it, when the receipt is a thread's clean-up. */
+  readonly plan: ReceiptPlan | null
 }
 
 /**
@@ -1062,10 +1267,10 @@ interface ReceiptRow {
  * that repeats it forty times says nothing a single `×40` does not. Only rows the sheet would draw the same fold, so a
  * blocked copy never disappears into a row that will act.
  */
-const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean): ReadonlyArray<ReceiptRow> => {
+const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean, plans: ReadonlyMap<string, ReceiptPlan>): ReadonlyArray<ReceiptRow> => {
   const folded = new Map<string, { readonly first: PreviewItem; readonly ids: Array<string>; readonly bytes: Array<number>; commits: number; files: number }>()
   for (const item of items) {
-    const key = JSON.stringify([item.outcome, item.title, item.note ?? ''])
+    const key = JSON.stringify([item.outcome, item.title, item.note ?? '', plans.get(item.id) ?? ''])
     const entry = folded.get(key)
     if (entry === undefined) {
       folded.set(key, { first: item, ids: [item.id], bytes: item.bytes === null ? [] : [item.bytes], commits: item.commits, files: item.files })
@@ -1086,6 +1291,7 @@ const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean): Readonl
     files: entry.files,
     // A total of some measured rows would understate the rest: the fold names a size only when every copy has one.
     bytes: !frees || entry.bytes.length !== entry.ids.length ? null : entry.bytes.reduce((sum, value) => sum + value, 0),
+    plan: plans.get(entry.first.id) ?? null,
   }))
 }
 
@@ -1097,7 +1303,7 @@ const holdsWords = (row: ReceiptRow): string =>
 
 const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) => {
   const holds = holdsWords(row)
-  const freed = row.note ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
+  const freed = row.note ?? row.plan?.why ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
   return h.div
     .key(row.key)
     .attr('data-receipt-group', row.title)
@@ -1108,7 +1314,7 @@ const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) =>
         .attr('data-receipt-name', '')
         .class(styles.receiptName)
         .children(
-          h.span.class(styles.clip).children(row.title),
+          h.span.class(styles.wholeText).children(row.title),
           row.ids.length !== 1 && [
             ' ',
             h.span
@@ -1117,70 +1323,137 @@ const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) =>
               .children(`×${String(row.ids.length)}`),
           ],
         ),
-      holds === '' ? h.span.class(styles.muted) : h.span.attr('data-receipt-holds', '').class(styles.muted).children(holds),
+      row.plan !== null
+        ? h.span
+            .attr('data-receipt-verb', '')
+            .class(row.plan.danger ? styles.danger : styles.muted)
+            .children(row.plan.label)
+        : holds === ''
+          ? h.span.class(styles.muted)
+          : h.span.attr('data-receipt-holds', '').class(styles.muted).children(holds),
       freed === ''
         ? h.span.class(styles.note)
         : h.span
             .attr('data-receipt-freed', '')
-            .class(row.outcome === 'blocked' ? styles.danger : styles.note)
+            .class(classes(row.outcome === 'blocked' ? styles.danger : styles.note, styles.wraps))
             .children(freed),
     )
 }
 
+/** The least a clean-up says it frees: under a mebibyte the number is noise beside what it deletes. */
+const worthSaying = 1_048_576
+
+/** The most names the line above the button holds; the list under it has them all. */
+const namedFinal = 3
+
+/** What confirming cannot take back, by name, for the line a person reads right above the button; null when all of it can be. */
+const finalWords = (pressed: ReadonlyArray<Leftover>): string | null => {
+  const final = CleanupPlan.finalOf(pressed)
+  if (final.length === 0) return null
+  const named = final.slice(0, namedFinal).map(item => `${item.plan?.verb === 'run' ? 'running' : 'deleting'} “${item.title}”`)
+  return `${named.join(', ')}${final.length > namedFinal ? ` and ${String(final.length - namedFinal)} more` : ''}.`
+}
+
 const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview) => {
+  const cleanup = model.thread !== '' && receipt.action === 'remove'
+  const acting = new Set(receipt.items.filter(item => item.outcome === 'will').map(item => item.id))
+  const pressed = model.items.filter(item => acting.has(item.id))
+  // What stays is part of the answer: a person confirming a clean-up sees what it leaves behind, and why.
+  const listed = new Set(receipt.items.map(item => item.id))
+  const kept = cleanup ? model.items.filter(item => item.plan?.verb === 'keep' && !listed.has(item.id)) : []
+  const final = cleanup ? finalWords(pressed) : null
+  const failure = cleanup ? CleanupPlan.failureOf(pressed) : null
   const verb = { land: 'Land', abandon: 'Abandon', remove: 'Remove', rescue: 'Save files' }[receipt.action]
   const primary = {
     land: `Land ${String(receipt.counts.will)} commit${receipt.counts.will === 1 ? '' : 's'}`,
     abandon: `Abandon ${String(receipt.counts.will)} commit${receipt.counts.will === 1 ? '' : 's'}`,
     rescue: `Save ${String(receipt.counts.will)} file set${receipt.counts.will === 1 ? '' : 's'}`,
-    remove: `Remove ${String(receipt.counts.will)} ${receipt.counts.will === 1 ? 'copy' : 'copies'}`,
+    // A thread's rows are runs, wakes and folders alike, so the receipt names the clean-up and not copies.
+    remove: model.thread === '' ? `Remove ${String(receipt.counts.will)} ${receipt.counts.will === 1 ? 'copy' : 'copies'}` : CleanupPlan.pressOf(pressed),
   }[receipt.action]
-  return h.div
-    .attr('data-receipt', receipt.action)
-    .attr('data-scroll-lock', '')
-    .attr('role', 'region')
-    .attr('aria-label', `${verb} receipt`)
-    .class(styles.receipt)
-    .children(
-      h.div
-        .class(styles.receiptHead)
-        .children(
-          h.h3.class(styles.receiptTitle).children(primary),
-          h.span
-            .class(styles.sectionMeta)
-            .children(
-              [
-                receipt.bytes === null ? null : `frees ${bytes(receipt.bytes)}`,
-                receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
-                receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
-              ]
-                .filter((line): line is string => line !== null)
-                .join(' · '),
-            ),
+  // The receipt promises an order, so it lists the one the clean-up runs in, whatever order its ids were asked in.
+  const planned = new Map(model.items.map(item => [item.id, item.plan]))
+  const ordered = cleanup ? CleanupPlan.inRunOrder(receipt.items, item => planned.get(item.id)) : receipt.items
+  const plans = new Map(
+    cleanup
+      ? model.items.flatMap(item => {
+          const plan = receiptPlanOf(item)
+          return plan === null ? [] : [[item.id, plan] as const]
+        })
+      : [],
+  )
+  return (
+    h.div
+      .attr('data-receipt', receipt.action)
+      .attr('data-scroll-lock', '')
+      // On a phone the shell's round New button would lie on the sheet's last line, the rule for a failed step: this hides it.
+      .attr('data-panel-bottom-bar', '')
+      .attr('role', 'region')
+      .attr('aria-label', `${verb} receipt`)
+      .class(styles.receipt)
+      .children(
+        h.div
+          .class(styles.receiptHead)
+          .children(
+            h.h3.class(styles.receiptTitle).children(cleanup ? 'What happens when you confirm' : primary),
+            h.span
+              .class(styles.sectionMeta)
+              .children(
+                [
+                  cleanup ? CleanupPlan.creditOfAll(model.items) : null,
+                  receipt.bytes === null || (cleanup && receipt.bytes < worthSaying) ? null : `frees ${bytes(receipt.bytes)} of disk`,
+                  receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
+                  receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
+                ]
+                  .filter((line): line is string => line !== null)
+                  .join(' · '),
+              ),
+          ),
+        receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
+        // What cannot be undone stands right above the button that does it, by name; what a failure skips is under the list.
+        receipt.action === 'remove' && (!cleanup || final !== null)
+          ? h.p
+              .attr('data-receipt-final', '')
+              .class(styles.warning)
+              .children(
+                h.span.class(styles.warningLead).children(cleanup ? 'Cannot be undone: ' : 'Cannot be undone. '),
+                final ?? 'A copy that still holds work cannot run this: land or abandon it first.',
+              )
+          : [],
+        h.div.class(styles.receiptFoot).children(
+          Button(h, { props: { type: 'button', disabled: model.busy || receipt.counts.will === 0 }, onPress: PanelMessage.Confirmed() })
+            .attr('data-receipt-run', receipt.action)
+            .class(classes(receipt.action === 'remove' && (!cleanup || pressed.some(deletes)) ? buttonClasses.danger : buttonClasses.secondarySm, phoneTargets))
+            .children(receipt.counts.will === 0 ? 'Nothing to do' : primary),
+          Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClosedReceipt() })
+            .attr('data-receipt-cancel', '')
+            .class(classes(buttonClasses.ghostSm, phoneTargets))
+            .children('Cancel'),
+          h.span.class(styles.keyHint).children(h.span.class(styles.note).children('Esc closes this')),
         ),
-      receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
-      h.div
-        .class(styles.receiptList)
-        .children(...receiptRows(receipt.items, receipt.action === 'remove' || receipt.action === 'rescue').map(row => receiptRowView(h, row))),
-      receipt.action === 'abandon'
-        ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
-        : [],
-      receipt.action === 'remove'
-        ? h.p.class(styles.note).children('Cannot be undone. A copy that still holds work cannot run this: land or abandon it first.')
-        : [],
-      receipt.action === 'rescue' ? h.p.class(styles.note).children('Copies the ignored files to the installation’s rescued folder, keeping their paths.') : [],
-      h.div.class(styles.receiptFoot).children(
-        Button(h, { props: { type: 'button', disabled: model.busy || receipt.counts.will === 0 }, onPress: PanelMessage.Confirmed() })
-          .attr('data-receipt-run', receipt.action)
-          .class(classes(receipt.action === 'remove' ? buttonClasses.danger : buttonClasses.secondarySm, phoneTargets))
-          .children(receipt.counts.will === 0 ? 'Nothing to do' : primary),
-        Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClosedReceipt() })
-          .attr('data-receipt-cancel', '')
-          .class(classes(buttonClasses.ghostSm, phoneTargets))
-          .children('Cancel'),
-        h.span.class(styles.spacer).children(h.span.class(styles.note).children('Esc closes this')),
-      ),
-    )
+        h.div.class(styles.receiptList).children(
+          ...receiptRows(ordered, receipt.action === 'remove' || receipt.action === 'rescue', plans).map(row => receiptRowView(h, row)),
+          ...kept.map(item =>
+            h.div
+              .key(`kept-${item.id}`)
+              .attr('data-receipt-kept', item.title)
+              .class(styles.receiptRow)
+              .children(
+                h.span.class(styles.receiptName).children(h.span.class(styles.wholeText).children(item.title)),
+                h.span.class(styles.kept).children('Keep'),
+                h.span.class(classes(styles.note, styles.wraps)).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
+              ),
+          ),
+        ),
+        receipt.action === 'abandon'
+          ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
+          : [],
+        failure === null ? [] : h.p.attr('data-receipt-failure', '').class(styles.note).children(failure),
+        receipt.action === 'rescue'
+          ? h.p.class(styles.note).children('Copies the ignored files to the installation’s rescued folder, keeping their paths.')
+          : [],
+      )
+  )
 }
 
 /** The selected copies the loaded list still shows: the URL keeps ids across a reload the read has not answered yet. */
@@ -1218,18 +1491,18 @@ const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMo
 }
 
 /** The one column header every section's card lines up under (the seats' round 3: one header, not one per card). */
-const columnHeader = (h: Html.H<typeof PanelMessage.Type>) =>
+const columnHeader = (h: Html.H<typeof PanelMessage.Type>, options: { readonly narrowed: boolean; readonly few: boolean }) =>
   h.div
     .key('columns')
     .attr('data-leftovers-columns', '')
-    .class(styles.headRow)
+    .class(classes(styles.headRow, options.few ? styles.fewGrid : styles.wideGrid))
     .attr('aria-hidden', 'true')
     .children(
-      h.span.children(''),
-      h.span.children('Copy'),
-      h.span.children('Updated'),
-      h.span.children('Holds'),
-      h.span.class(styles.end).children('Size'),
+      h.span.children(options.few ? 'What happens' : ''),
+      h.span.children(options.narrowed ? 'Item' : 'Copy'),
+      !options.few && h.span.children('Updated'),
+      !options.few && h.span.children(options.narrowed ? 'Status' : 'Holds'),
+      !options.few && h.span.class(styles.end).children('Size'),
       h.span.class(styles.end).children('Action'),
     )
 
@@ -1263,6 +1536,7 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         ),
         !folded &&
           !(group.items.length < 2) &&
+          group.key !== 'keep' &&
           h.span.class(styles.sectionAction).children(
             Button(h, { props: { type: 'button' }, onPress: PanelMessage.SelectGroup({ ids: group.items.map(item => item.id) }) })
               .attr('data-group-header', group.key)
@@ -1277,7 +1551,7 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
           .attr('role', 'list')
           .attr('aria-label', group.label)
           .children(
-            ...group.items.flatMap(item => rowView(h, model, item, largest)),
+            ...group.items.flatMap(item => rowView(h, model, item, { largest, few: false })),
             safe &&
               group.items.length > 1 &&
               h.div.class(styles.foot).children(
@@ -1293,6 +1567,16 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
           ),
     )
 }
+
+/** Up to this many rows, a thread's clean-up is one plain list. */
+const fewRows = 10
+
+/** A short clean-up is read whole: one list in the order it runs, with nothing to search, filter, sort or tick. */
+const isFew = (model: typeof PanelModel.Type): boolean =>
+  model.thread !== '' && model.loaded && model.items.length <= fewRows && model.q === '' && model.reason === ''
+
+/** What a selection may hold: a row the clean-up keeps is not one of its choices. */
+const selectable = (items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover> => items.filter(item => item.plan?.verb !== 'keep')
 
 /**
  * The panel's keys: `j`/`k` walk the rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open the receipt
@@ -1316,9 +1600,9 @@ const keyOf = (model: typeof PanelModel.Type, rows: ReadonlyArray<Leftover>, key
       return move(-1)
     case 'x':
     case ' ':
-      return model.expanded === '' ? undefined : PanelMessage.ToggledSelect({ id: model.expanded })
+      return isFew(model) || !selectable(rows).some(item => item.id === model.expanded) ? undefined : PanelMessage.ToggledSelect({ id: model.expanded })
     case 'a':
-      return PanelMessage.SelectGroup({ ids: rows.map(item => item.id) })
+      return isFew(model) ? undefined : PanelMessage.SelectGroup({ ids: selectable(rows).map(item => item.id) })
     case 'l':
       return chosenOf(model).length === 0 ? undefined : PanelMessage.Asked({ action: 'land' })
     case 'd':
@@ -1331,6 +1615,19 @@ const keyOf = (model: typeof PanelModel.Type, rows: ReadonlyArray<Leftover>, key
       return undefined
   }
 }
+
+/** The part of the Model a link decides. */
+const shownBy = (values: PanelUrlValues<typeof url.fields>) => ({
+  group: oneOf(groups, values.group, 'reason'),
+  sort: oneOf(sorts, values.sort, 'size'),
+  reason: oneOf(reasons, values.reason, ''),
+  kind: values.kind,
+  q: values.q,
+  path: values.path,
+  thread: values.thread,
+  selected: [...values.selected],
+  collapsed: [...values.collapsed],
+})
 
 export const PanelNoDeps = PanelDef.make({
   init: $ =>
@@ -1351,6 +1648,8 @@ export const PanelNoDeps = PanelDef.make({
       kind: '',
       q: '',
       path: '',
+      thread: '',
+      threadTitle: null,
       selected: [],
       collapsed: [],
       expanded: '',
@@ -1358,25 +1657,25 @@ export const PanelNoDeps = PanelDef.make({
       details: {},
       receipt: null,
       results: [],
-    }).run(
-      url.load(values => PanelMessage.ReadUrl(values)),
-      LoadLeftovers.make({ refresh: false }),
-    ),
+    }).run(OpenLeftovers.make({})),
   update: {
-    Loaded: ($, { items, kinds, overBudget, asOf, cached, now }) =>
-      $.evolve({ items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
+    Loaded: ($, { items, kinds, overBudget, asOf, cached, now, title }) =>
+      $.evolve({ threadTitle: title ?? null, items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, busy: false }),
-    ReadUrl: ($, values) =>
-      $.evolve({
-        group: oneOf(groups, values.group, 'reason'),
-        sort: oneOf(sorts, values.sort, 'size'),
-        reason: oneOf(reasons, values.reason, ''),
-        kind: values.kind,
-        q: values.q,
-        path: values.path,
-        selected: [...values.selected],
-        collapsed: [...values.collapsed],
-      }),
+    Opened: ($, values) => $.evolve(shownBy(values)).run(LoadLeftovers.make({ refresh: false, thread: values.thread })),
+    ReadUrl: ($, values) => {
+      if (values.thread === $.model.thread) return $.evolve(shownBy(values))
+      // Another thread's rows never stay on screen under this one's name while its own are read.
+      return $.evolve({ ...shownBy(values), items: [], loaded: false, expanded: '', receipt: null }).run(
+        LoadLeftovers.make({ refresh: false, thread: values.thread }),
+      )
+    },
+    ClearedThread: $ =>
+      $.evolve({ thread: '', threadTitle: null, items: [], loaded: false, expanded: '', receipt: null, selected: [] }).run(
+        LeaveThread.make({}),
+        LoadLeftovers.make({ refresh: false, thread: '' }),
+      ),
+    LeftThread: $ => $.emit(IslandEvents.ParamsChanged({ params: { thread: '' } })),
     LoadedDetail: ($, { id, detail }) => $.evolve({ details: { ...$.model.details, [id]: detail }, busy: false }),
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
     Ran: ($, { results, freedBytes }) =>
@@ -1387,11 +1686,11 @@ export const PanelNoDeps = PanelDef.make({
         selected: [],
         notice: [
           results.every(result => result.done) ? `${String(results.length)} done.` : (results.find(result => !result.done)?.message ?? ''),
-          freedBytes === undefined ? '' : `Freed ${bytes(freedBytes)}.`,
+          freedBytes === undefined || freedBytes === 0 ? '' : `Freed ${bytes(freedBytes)}.`,
         ]
           .filter(part => part !== '')
           .join(' '),
-      }).run(LoadLeftovers.make({ refresh: true })),
+      }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
     PickedGroup: ($, { value }) => {
       const group = oneOf(groups, value, 'reason')
       return $.evolve({ group }).run(url.save({ group }))
@@ -1420,37 +1719,41 @@ export const PanelNoDeps = PanelDef.make({
     },
     ToggledExpand: ($, { id }) => {
       if (id === '') return $.evolve({ expanded: '' })
-      return $.evolve({ expanded: id, busy: true }).run(InspectLeftovers.make({ id }))
+      return $.evolve({ expanded: id, busy: true }).run(InspectLeftovers.make({ id, thread: $.model.thread }))
     },
     ShowedAllFiles: ($, { id }) => $.evolve({ allFiles: id }),
     Asked: ($, { action }) => {
       const chosen = chosenOf($.model).map(item => item.id)
       const ids = chosen.length > 0 ? chosen : $.model.expanded === '' ? [] : [$.model.expanded]
       if (ids.length === 0) return $.evolve({ notice: 'Select a copy first, or open one.' })
-      return $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids }))
+      return $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids, thread: $.model.thread }))
     },
     AskedFor: ($, { action, ids }) =>
-      ids.length === 0 ? $.evolve({}) : $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids: [...ids] })),
+      ids.length === 0 ? $.evolve({}) : $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids: [...ids], thread: $.model.thread })),
     Confirmed: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({ busy: false })
       const ids = receipt.items.filter(item => item.outcome === 'will').map(item => item.id)
-      return $.evolve({ busy: true }).run(RunLeftovers.make({ action: receipt.action, ids, token: receipt.token }))
+      return $.evolve({ busy: true }).run(RunLeftovers.make({ action: receipt.action, ids, token: receipt.token, thread: $.model.thread }))
     },
     ClosedReceipt: $ => $.evolve({ receipt: null, busy: false }),
-    Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make({ refresh: true })),
+    Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
     Copied: ($, { text }) => $.evolve({ notice: '' }).run(CopyPath.make({ text })),
     CopiedDone: $ => $.evolve({ notice: 'Path copied.' }),
     Key: $ => $.evolve({}),
   },
   subscriptions: () => [Subscription.make('leftoversUrl', url.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values))))],
   view: (h, model) => {
-    const rows = sorted(model, visible(model))
+    const few = isFew(model)
+    const rows = few ? visible(model) : sorted(model, visible(model))
     const chosen = chosenOf(model)
     const groups = groupsOf(model, rows)
     const safe = model.items.filter(item => Reasons.of(item).length === 0)
     const unread = model.kinds.filter(kind => kind.state !== 'ok')
     const empty = model.q === '' && model.reason === ''
+    const narrowed = model.thread !== ''
+    const ready = narrowed ? model.items.filter(item => item.removable && item.plan !== undefined && item.plan.verb !== 'keep') : []
+    const waiting = narrowed && model.items.some(item => !item.ownerGone)
     const largest = Math.max(0, ...rows.map(item => item.sizeBytes ?? 0))
     const filters = [
       { value: '', label: 'All', count: model.items.length },
@@ -1470,6 +1773,22 @@ export const PanelNoDeps = PanelDef.make({
     // No count before the read lands: `All 0` claimed an empty installation while the panel was still reading it.
     const filterLabel = (option: { readonly label: string; readonly count: number }) =>
       model.loaded ? `${option.label} ${String(option.count)}` : option.label
+    const listView = () =>
+      few
+        ? h.div
+            .key('few')
+            .attr('data-leftovers-few', '')
+            .class(styles.few)
+            .children(
+              columnHeader(h, { narrowed, few }),
+              h.div
+                .class(styles.card)
+                .attr('role', 'list')
+                .attr('aria-label', 'What the clean-up does')
+                .children(...rows.flatMap(item => rowView(h, model, item, { largest, few }))),
+            )
+        : [columnHeader(h, { narrowed, few }), ...groups.map(group => sectionView(h, model, group, largest))]
+
     return h.section
       .attr('data-panel-page', '')
       .attr('data-leftovers-panel', '')
@@ -1479,8 +1798,9 @@ export const PanelNoDeps = PanelDef.make({
       .on('keydown', ({ key, editable }) => keyOf(model, rows, key, editable))
       .children(
         PanelParts.header(h, {
-          title: 'Leftovers',
-          count: model.loaded ? model.items.length : undefined,
+          title: !narrowed ? 'Leftovers' : model.threadTitle === null ? 'Clean-up' : `Clean-up: ${model.threadTitle}`,
+          // A clean-up's line under the title counts its items in words; a bare number beside a title says nothing.
+          count: model.loaded && !narrowed ? model.items.length : undefined,
           actions: [
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Refreshed() })
               .attr('data-leftovers-action', 'refresh')
@@ -1495,75 +1815,131 @@ export const PanelNoDeps = PanelDef.make({
           .children(
             model.loaded
               ? [
-                  h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
-                  h.span
-                    .key('free')
-                    .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
+                  ...(narrowed
+                    ? [
+                        h.span
+                          .key('plan')
+
+                          .children(
+                            [
+                              `${TextKit.plural({ count: model.items.length, one: 'item' })}: ${CleanupPlan.summaryOf(model.items)}`,
+                              CleanupPlan.creditOfAll(model.items),
+                            ]
+                              .filter(part => part !== null)
+                              .join(' · '),
+                          ),
+                      ]
+                    : [
+                        h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
+                        h.span
+                          .key('free')
+                          .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
+                      ]),
                   model.asOf === 0
                     ? null
                     : h.span
                         .key('asof')
                         .class(classes(styles.sep, styles.asOf))
-                        .children(` · read ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`),
+                        .children(
+                          ` · ${narrowed ? 'checked' : 'read'} ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`,
+                        ),
                 ]
               : 'Reading what the installation no longer needs…',
           ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
         model.notice === '' ? [] : h.p.attr('data-leftovers-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        h.input
-          .attr('type', 'search')
-          .attr('data-leftovers-search', '')
-          .attr('aria-label', 'Search leftovers')
-          .attr('placeholder', 'Search copies')
-          .attr('value', model.q)
-          .class(styles.search)
-          .on('input', ({ value }: { readonly value: string }) => PanelMessage.Typed({ value })),
-        h.div.class(styles.filters).children(
-          h.div.class(styles.segmented).children(
-            PanelParts.segmented(h, {
-              label: 'Show',
-              value: model.reason,
-              marker: 'data-reason-filter',
-              options: filters.map(option => ({ value: option.value, label: filterLabel(option) })),
-              onPick: value => PanelMessage.PickedReason({ value }),
-            }),
-          ),
-          h.div.class(styles.view).children(
-            h.span.class(styles.phoneOnly).children(
-              SelectField(h, {
-                key: 'leftovers-show',
-                props: {
-                  id: 'leftovers-show',
+        model.thread === ''
+          ? []
+          : h.div
+              .attr('data-leftovers-thread', model.thread)
+              .class(styles.filters)
+              .children(
+                h.span
+                  .class(settingsNote)
+                  .children(
+                    waiting
+                      ? 'What this thread leaves behind. Archive the thread to clean it up.'
+                      : ready.length > 0
+                        ? 'What this thread left behind. Nothing happens until you confirm.'
+                        : 'Nothing left to confirm: what stays is kept for the reason it gives.',
+                  ),
+                ready.length > 0 &&
+                  Button(h, {
+                    props: { type: 'button', disabled: model.busy },
+                    onPress: PanelMessage.AskedFor({ action: 'remove', ids: ready.map(item => item.id) }),
+                  })
+                    .attr('data-leftovers-action', 'clean-up')
+                    .attr('data-tip', 'Shows exactly what will happen first; nothing runs until you confirm')
+                    .class(classes(buttonClasses.primarySm, phoneTargets))
+                    .children(
+                      ready.length === model.items.length
+                        ? `Clean up ${String(ready.length)}…`
+                        : `Clean up ${String(ready.length)} of ${String(model.items.length)}…`,
+                    ),
+                Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClearedThread() })
+                  .attr('data-leftovers-action', 'clear-thread')
+                  .class(classes(buttonClasses.secondarySm, phoneTargets))
+                  .children('Leftovers from all threads'),
+              ),
+        !few &&
+          h.input
+            .attr('type', 'search')
+            .attr('data-leftovers-search', '')
+            .attr('aria-label', 'Search leftovers')
+            .attr('placeholder', narrowed ? 'Search this clean-up' : 'Search copies')
+            .attr('value', model.q)
+            .class(styles.search)
+            .on('input', ({ value }: { readonly value: string }) => PanelMessage.Typed({ value })),
+        !few &&
+          h.div.class(styles.filters).children(
+            // The reasons sort the whole installation; a thread's few rows already read under what happens to them.
+            (!narrowed || model.reason !== '') &&
+              h.div.class(styles.segmented).children(
+                PanelParts.segmented(h, {
                   label: 'Show',
-                  // A select cannot show an empty value: All reads as `all`, which the reason filter takes as no filter.
-                  value: model.reason === '' ? 'all' : model.reason,
-                  options: filters.map(option => ({ value: option.value === '' ? 'all' : option.value, label: filterLabel(option) })),
+                  value: model.reason,
+                  marker: 'data-reason-filter',
+                  options: filters.map(option => ({ value: option.value, label: filterLabel(option) })),
+                  onPick: value => PanelMessage.PickedReason({ value }),
+                }),
+              ),
+            h.div.class(styles.view).children(
+              (!narrowed || model.reason !== '') &&
+                h.span.class(styles.phoneOnly).children(
+                  SelectField(h, {
+                    key: 'leftovers-show',
+                    props: {
+                      id: 'leftovers-show',
+                      label: 'Show',
+                      // A select cannot show an empty value: All reads as `all`, which the reason filter takes as no filter.
+                      value: model.reason === '' ? 'all' : model.reason,
+                      options: filters.map(option => ({ value: option.value === '' ? 'all' : option.value, label: filterLabel(option) })),
+                    },
+                    onEmit: ({ value }) => PanelMessage.PickedReason({ value }),
+                  }),
+                ),
+              SelectField(h, {
+                key: 'leftovers-group',
+                props: {
+                  id: 'leftovers-group',
+                  label: 'Group',
+                  value: model.group,
+                  options: Object.entries(groupLabels).map(([value, label]) => ({ value, label })),
                 },
-                onEmit: ({ value }) => PanelMessage.PickedReason({ value }),
+                onEmit: ({ value }) => PanelMessage.PickedGroup({ value }),
+              }),
+              SelectField(h, {
+                key: 'leftovers-sort',
+                props: {
+                  id: 'leftovers-sort',
+                  label: 'Sort',
+                  value: model.sort,
+                  options: Object.entries(sortLabels).map(([value, label]) => ({ value, label })),
+                },
+                onEmit: ({ value }) => PanelMessage.PickedSort({ value }),
               }),
             ),
-            SelectField(h, {
-              key: 'leftovers-group',
-              props: {
-                id: 'leftovers-group',
-                label: 'Group',
-                value: model.group,
-                options: Object.entries(groupLabels).map(([value, label]) => ({ value, label })),
-              },
-              onEmit: ({ value }) => PanelMessage.PickedGroup({ value }),
-            }),
-            SelectField(h, {
-              key: 'leftovers-sort',
-              props: {
-                id: 'leftovers-sort',
-                label: 'Sort',
-                value: model.sort,
-                options: Object.entries(sortLabels).map(([value, label]) => ({ value, label })),
-              },
-              onEmit: ({ value }) => PanelMessage.PickedSort({ value }),
-            }),
           ),
-        ),
         ...model.overBudget.map(remote =>
           h.p
             .key(`budget-${remote.gitDir}-${remote.remote}`)
@@ -1574,7 +1950,7 @@ export const PanelNoDeps = PanelDef.make({
         ),
         !model.loaded
           ? [
-              columnHeader(h),
+              columnHeader(h, { narrowed, few: false }),
               // The skeleton keeps the loaded table's shape: the same header over cards of row-shaped bars, so the
               // list does not jump when the data lands.
               h.div
@@ -1603,11 +1979,11 @@ export const PanelNoDeps = PanelDef.make({
             ]
           : rows.length === 0
             ? PanelParts.empty(h, {
-                title: empty ? 'Nothing left over.' : 'No leftovers match.',
+                title: !empty ? 'No leftovers match.' : model.thread === '' ? 'Nothing left over.' : 'This thread has nothing to clean up.',
                 text: empty ? undefined : 'Clear the filters to see the rest.',
                 action: empty ? undefined : { label: 'Clear filters', onPress: PanelMessage.PickedReason({ value: '' }) },
               })
-            : [columnHeader(h), ...groups.map(group => sectionView(h, model, group, largest))],
+            : listView(),
         unread.length === 0
           ? []
           : h.div.children(
@@ -1626,8 +2002,12 @@ export const PanelNoDeps = PanelDef.make({
   },
 })
 
+// `local`: opening reads this instance's `IslandParams` (its thread), never the panel's beside it.
 export const LeftoversPanel = PanelNoDeps.pipe(
-  Component.provide([CopyPath.layer, LoadLeftovers.layer, InspectLeftovers.layer, PreviewLeftovers.layer, RunLeftovers.layer]),
+  Component.provide(
+    [CopyPath.layer, OpenLeftovers.layer, LeaveThread.layer, LoadLeftovers.layer, InspectLeftovers.layer, PreviewLeftovers.layer, RunLeftovers.layer],
+    { local: true },
+  ),
 )
 
 export const LeftoversPanelEvents = IslandEvents

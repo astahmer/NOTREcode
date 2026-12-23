@@ -10,7 +10,7 @@ const dayMillis = 86_400_000
 /** `<kind>:<workerId>/<snapshotId>`: the worker that holds the directory, and the snapshot it was materialized from. */
 const idPrefix = 'worker-run:'
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 /**
  * The fleet's side of the leftovers seam: a run directory a worker reported holding with nothing running in it. A
@@ -20,6 +20,8 @@ type Criteria = { readonly olderThanDays: number; readonly project: string | nul
  */
 const scan = (coordinator: Coordinator) => (criteria: Criteria) =>
   Effect.gen(function* () {
+    // A run directory names no thread, so a thread's own list has none.
+    if ((criteria.thread ?? null) !== null) return []
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
     const workers = yield* coordinator.liveWorkers

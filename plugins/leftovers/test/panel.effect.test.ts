@@ -1,9 +1,10 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { Leftover, LeftoverPreview, OverBudget } from '../src/contracts.ts'
-import { PanelNoDeps, InspectLeftovers, LoadLeftovers, PanelMessage, PreviewLeftovers, RunLeftovers, url } from '../src/ui/panel.ts'
+import { PanelNoDeps, InspectLeftovers, LeaveThread, LoadLeftovers, OpenLeftovers, PanelMessage, PreviewLeftovers, RunLeftovers, url } from '../src/ui/panel.ts'
 
 /**
  * The Leftovers panel (`src/ui/panel.ts`, owner round 84): one table grouped by the reason a copy needs a decision, the
@@ -82,7 +83,7 @@ const opened = (list: ReadonlyArray<Leftover> = items) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PanelNoDeps, {})
 
-    return s.resolve(url.reading, url.defaults).resolve(LoadLeftovers, loaded(list))
+    return s.resolve(OpenLeftovers, PanelMessage.Opened(url.defaults)).resolve(LoadLeftovers, loaded(list))
   })
 
 const receipt: LeftoverPreview = {
@@ -111,7 +112,7 @@ describe('the Leftovers panel', () => {
   it.effect('scene: while the read is in flight, the table draws row-shaped skeletons and no count says 0', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PanelNoDeps, {})
-      s.resolve(url.reading, url.defaults)
+      s.resolve(OpenLeftovers, PanelMessage.Opened(url.defaults))
       // The loaded table's header is already there, over card rows of bars: nothing jumps when the data lands.
       s.expect(Locator.text('Copy')).toExist()
       s.expect(Locator.attr('data-leftover-skeleton')).toHaveCount(6)
@@ -121,6 +122,141 @@ describe('the Leftovers panel', () => {
       s.expect(Locator.attr('data-reason-filter', 'safe')).toHaveText('Safe')
       // Settle the read the scene showed waiting, after the loading state was asserted.
       s.resolve(LoadLeftovers, loaded([]))
+    }),
+  )
+
+  it.effect('scene: opened for a thread, the rows read what the clean-up does in the card’s words, and none is called unreadable', () =>
+    Effect.gen(function* () {
+      // An open thread blocks every row: the reason alone would call each of them unreadable.
+      const open = { removable: false, ownerGone: false, blocker: 'Thread t1 is not gone: archive it first.' }
+      const planned = [
+        leftover({
+          ...open,
+          id: 'owned:bookmark/x',
+          title: 'Branch x',
+          plan: { verb: 'keep', label: 'Keep', why: 'bookmark x is kept: it is not on main.', tone: 'warning', by: null, credit: null },
+        }),
+        leftover({
+          ...open,
+          id: 'trigger:trg_1',
+          title: 'Wake-up: check the build',
+          plan: { verb: 'turn-off', label: 'Turn off', why: 'will not fire again', tone: 'plain', by: null, credit: null },
+        }),
+      ]
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded(planned))
+      s.expect(Locator.text('2 items: 1 turn off · 1 keep')).toExist()
+      s.expect(Locator.text('Could not be read')).toBeAbsent()
+      s.expect(Locator.attr('data-leftover-verb', 'keep')).toExist()
+      s.expect(Locator.text('Turn off')).toExist()
+      s.expect(Locator.text('bookmark x is kept: it is not on main.')).toExist()
+      s.expect(Locator.attr('data-leftover-verb', 'turn-off')).toHaveText('Turn off')
+      // A short clean-up is read whole: no search, no sections, no box to tick, and no size nobody measured.
+      s.expect(Locator.attr('data-leftovers-few', '')).toExist()
+      s.expect(Locator.attr('type', 'search')).toBeAbsent()
+      s.expect(Locator.attr('data-leftover-group')).toBeAbsent()
+      s.expect(Locator.attr('data-select')).toBeAbsent()
+      s.expect(Locator.attr('data-leftover-size', 'unknown')).toBeAbsent()
+      s.expect(Locator.text('Clean-up')).toExist()
+      s.expect(Locator.attr('data-reason-filter', 'unreadable')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: once the thread is archived, one button previews its whole clean-up and leaves what is kept out of it', () =>
+    Effect.gen(function* () {
+      const planned = [
+        leftover({
+          id: 'owned:bookmark/x',
+          title: 'Branch x',
+          removable: false,
+          blocker: 'bookmark x is kept: it is not on main.',
+          plan: { verb: 'keep', label: 'Keep', why: 'bookmark x is kept: it is not on main.', tone: 'warning', by: null, credit: null },
+        }),
+        leftover({
+          id: 'trigger:trg_1',
+          title: 'Wake-up: check the build',
+          plan: { verb: 'turn-off', label: 'Turn off', why: 'will not fire again', tone: 'plain', by: null, credit: null },
+        }),
+        leftover({
+          id: 'owned:tmp/a',
+          title: 'Scratch folder',
+          plan: { verb: 'delete', label: 'Delete', why: 'scratch files', tone: 'danger', by: null, credit: null },
+        }),
+      ]
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded(planned))
+      s.expect(Locator.attr('data-leftovers-action', 'clean-up')).toHaveText('Clean up 2 of 3…')
+      // Each row's own button says what it does: "Remove" on a wake or a step would read as dropping it.
+      s.expect(Locator.attr('aria-label', 'Turn off Wake-up: check the build: will not fire again; opens a preview first')).toExist()
+      s.expect(Locator.attr('aria-label', 'Delete Scratch folder: cannot be undone; opens a preview first')).toExist()
+      // Pressing it only asks for the preview: nothing runs before the receipt is confirmed.
+      s.click(Locator.attr('data-leftovers-action', 'clean-up')).expectExact(
+        PreviewLeftovers.make({ action: 'remove', ids: ['trigger:trg_1', 'owned:tmp/a'], thread: 't1' }),
+      )
+      s.resolve(
+        PreviewLeftovers,
+        PanelMessage.Previewed({
+          receipt: {
+            ...receipt,
+            items: planned
+              .slice(1)
+              .map(item => ({ id: item.id, title: item.title, path: null, outcome: 'will' as const, commits: 0, files: 0, bytes: null, note: null })),
+            counts: { will: 2, blocked: 0, skipped: 0 },
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-receipt-run', 'remove')).toHaveText('Turn off 1, delete 1')
+      s.expect(Locator.attr('data-receipt-group', 'Wake-up: check the build')).toHaveText('Wake-up: check the buildTurn offwill not fire again')
+      s.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderDeletescratch files')
+      // What cannot be undone stands by name right above the button; what a failure skips names only the verbs planned.
+      s.expect(Locator.attr('data-receipt-final', '')).toHaveText('Cannot be undone: deleting “Scratch folder”.')
+      s.expect(Locator.attr('data-receipt-failure', '')).toHaveText('Runs top to bottom. If turning off fails, everything after it is skipped.')
+      // What stays is part of the answer, with its reason.
+      s.expect(Locator.attr('data-receipt-kept', 'Branch x')).toHaveText('Branch xKeepbookmark x is kept: it is not on main.')
+    }),
+  )
+
+  it.effect('scene: a clean-up says who started it, once when one starter did it all and on each row when they differ', () =>
+    Effect.gen(function* () {
+      const wake = leftover({
+        id: 'trigger:trg_1',
+        title: 'Wake-up: check the build',
+        plan: { verb: 'turn-off', label: 'Turn off', why: 'will not fire again', tone: 'plain', by: 'tester', credit: null },
+      })
+      const folder = (by: string, credit: string | null) =>
+        leftover({ id: 'owned:tmp/a', title: 'Scratch folder', plan: { verb: 'delete', label: 'Delete', why: 'scratch files', tone: 'danger', by, credit } })
+      const preview = {
+        ...receipt,
+        bytes: null,
+        items: [wake, folder('tester', null)].map(item => ({
+          id: item.id,
+          title: item.title,
+          path: null,
+          outcome: 'will' as const,
+          commits: 0,
+          files: 0,
+          bytes: null,
+          note: null,
+        })),
+        counts: { will: 2, blocked: 0, skipped: 0 },
+      }
+      const reviewed = (items: ReadonlyArray<ReturnType<typeof leftover>>) =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(PanelNoDeps, {})
+          s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded(items))
+          s.click(Locator.attr('data-leftovers-action', 'clean-up')).resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: preview }))
+
+          return s
+        })
+      const one = yield* reviewed([wake, folder('tester', null)])
+      one.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/1 turn off · 1 delete · started by tester/u)
+      one
+        .expect(Locator.attr('data-receipt', 'remove'))
+        .toHaveText(/when you confirmstarted by testerCannot be undone: deleting “Scratch folder”\.Turn off 1, delete 1Cancel/u)
+      one.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderDeletescratch files')
+      const two = yield* reviewed([{ ...wake, plan: { ...wake.plan!, credit: 'started by tester' } }, folder('builder', 'started by builder')])
+      two.expect(Locator.attr('data-leftovers-summary', '')).toHaveText(/1 turn off · 1 delete(?! · started)/u)
+      two.expect(Locator.attr('data-receipt-group', 'Scratch folder')).toHaveText('Scratch folderDeletescratch files · started by builder')
     }),
   )
 
@@ -186,7 +322,7 @@ describe('the Leftovers panel', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-leftover-title', holdingWork.id))
-        .expectExact(InspectLeftovers.make({ id: holdingWork.id }))
+        .expectExact(InspectLeftovers.make({ id: holdingWork.id, thread: '' }))
         .resolve(
           InspectLeftovers,
           PanelMessage.LoadedDetail({
@@ -230,7 +366,7 @@ describe('the Leftovers panel', () => {
       ]
       const s = yield* opened()
       s.click(Locator.attr('data-leftover-title', holdingFiles.id))
-        .expectExact(InspectLeftovers.make({ id: holdingFiles.id }))
+        .expectExact(InspectLeftovers.make({ id: holdingFiles.id, thread: '' }))
         .resolve(
           InspectLeftovers,
           PanelMessage.LoadedDetail({
@@ -264,7 +400,7 @@ describe('the Leftovers panel', () => {
         .expect(Locator.attr('data-selection-bar', ''))
         .toExist()
         .click(Locator.attr('data-bulk-action', 'remove'))
-        .expectExact(PreviewLeftovers.make({ action: 'remove', ids: [safeCopy.id] }))
+        .expectExact(PreviewLeftovers.make({ action: 'remove', ids: [safeCopy.id], thread: '' }))
         .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt }))
         .expect(Locator.attr('data-receipt', 'remove'))
         .toExist()
@@ -279,6 +415,8 @@ describe('the Leftovers panel', () => {
         .toHaveText('Remove 1 copy')
         // The sheet holds the scroll while the decision is open: the pane behind it stops scrolling, and the sheet
         // keeps its own (`data-scroll-lock` is the dock body's hook, `overscroll-behavior` the sheet's own).
+        .expect(Locator.attr('data-panel-bottom-bar', ''))
+        .toExist()
         .expect(Locator.attr('data-scroll-lock', ''))
         .toExist()
       s.click(Locator.attr('data-receipt-cancel', '')).expect(Locator.attr('data-receipt', 'remove')).toBeAbsent()
@@ -384,7 +522,7 @@ describe('the Leftovers panel', () => {
     Effect.gen(function* () {
       const failed = yield* HtmlScene.make(PanelNoDeps, {})
       failed
-        .resolve(url.reading, url.defaults)
+        .resolve(OpenLeftovers, PanelMessage.Opened(url.defaults))
         .resolve(LoadLeftovers, PanelMessage.Failed({ message: 'Leftovers could not be read (KernelClientError: server restarted).' }))
         .expect(Locator.attr('role', 'alert'))
         .toExist()
@@ -399,7 +537,7 @@ describe('the Leftovers panel', () => {
       within.expect(Locator.attr('data-branch-budget', 'origin')).toBeAbsent()
       const over = yield* HtmlScene.make(PanelNoDeps, {})
       over
-        .resolve(url.reading, url.defaults)
+        .resolve(OpenLeftovers, PanelMessage.Opened(url.defaults))
         .resolve(LoadLeftovers, loaded(items, [{ gitDir: '/repo/.git', remote: 'origin', branches: 90, budget: 50 }]))
         .expect(Locator.text('origin holds 90 branches, over the budget of 50.'))
         .toExist()
@@ -414,7 +552,7 @@ describe('the Leftovers panel', () => {
       s.click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
         .click(Locator.attr('data-row-action', 'land'))
-        .expectExact(PreviewLeftovers.make({ action: 'land', ids: [holdingWork.id] }))
+        .expectExact(PreviewLeftovers.make({ action: 'land', ids: [holdingWork.id], thread: '' }))
         .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: { ...receipt, action: 'land' } }))
         .expect(Locator.attr('data-receipt', 'land'))
         .toExist()
@@ -425,7 +563,7 @@ describe('the Leftovers panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PanelNoDeps, {})
       // Coming back to the panel: the URL still names the copies, the read has not landed.
-      s.resolve(url.reading, { ...url.defaults, selected: [safeCopy.id] })
+      s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, selected: [safeCopy.id] }))
         .expect(Locator.attr('data-leftover-skeleton'))
         .toHaveCount(6)
         .expect(Locator.attr('data-selection-bar', ''))
@@ -448,7 +586,7 @@ describe('the Leftovers panel', () => {
         .click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
         .click(Locator.attr('data-leftover-title', safeCopy.id))
-        .expectExact(InspectLeftovers.make({ id: safeCopy.id }))
+        .expectExact(InspectLeftovers.make({ id: safeCopy.id, thread: '' }))
         .resolve(InspectLeftovers, PanelMessage.LoadedDetail({ id: safeCopy.id, detail: null }))
         .expect(Locator.attr('data-leftover', holdingWork.id))
         .toBeAbsent()
@@ -463,6 +601,50 @@ describe('the Leftovers panel', () => {
         .toBeAbsent()
       assert.lengthOf(first.all(Locator.attr('data-leftover-group', 'unlanded')), 0, 'the first panel shows only its own filter')
       assert.lengthOf(second.all(Locator.attr('data-leftover-group', 'unlanded')), 1)
+    }),
+  )
+
+  it.effect('scene: opened for one thread, it reads, previews and removes that thread’s clean-up only, and says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' }))
+        .expectExact(LoadLeftovers.make({ refresh: false, thread: 't1' }))
+        .resolve(LoadLeftovers, loaded([safeCopy]))
+        .expect(Locator.attr('data-leftovers-thread', 't1'))
+        .toExist()
+        .click(Locator.attr('data-row-action', 'remove'))
+        .expectExact(PreviewLeftovers.make({ action: 'remove', ids: [safeCopy.id], thread: 't1' }))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt }))
+        .click(Locator.attr('data-receipt-run', 'remove'))
+        .expectExact(RunLeftovers.make({ action: 'remove', ids: [safeCopy.id], token: receipt.token, thread: 't1' }))
+        .resolve(RunLeftovers, PanelMessage.Ran({ results: [{ id: safeCopy.id, done: true, message: 'removed' }], freedBytes: 0 }))
+        .expectExact(LoadLeftovers.make({ refresh: true, thread: 't1' }))
+        .resolve(LoadLeftovers, loaded([]))
+        .expect(Locator.text('This thread has nothing to clean up.'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: showing all leftovers leaves the thread, and never keeps its rows on screen; the other panel stays on it', () =>
+    Effect.gen(function* () {
+      const open = Effect.map(HtmlScene.make(PanelNoDeps, {}), s =>
+        s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded([safeCopy])),
+      )
+      const first = yield* open
+      const second = yield* open
+      first
+        .click(Locator.attr('data-leftovers-action', 'clear-thread'))
+        .expect(Locator.attr('data-leftover', safeCopy.id))
+        .toBeAbsent()
+        .expectExact(LeaveThread.make({}), LoadLeftovers.make({ refresh: false, thread: '' }))
+        .resolve(LeaveThread, PanelMessage.LeftThread())
+        .emitted(IslandEvents.ParamsChanged({ params: { thread: '' } }))
+        .resolve(LoadLeftovers, loaded())
+        .expect(Locator.attr('data-leftovers-thread'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-leftover', holdingWork.id))
+        .toExist()
+      second.expect(Locator.attr('data-leftovers-thread', 't1')).toExist().expect(Locator.attr('data-leftover', holdingWork.id)).toBeAbsent()
     }),
   )
 

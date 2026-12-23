@@ -6986,24 +6986,45 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:..
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/triggers':
+        specifier: workspace:*
+        version: link:../../triggers
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/mcp:
     dependencies:

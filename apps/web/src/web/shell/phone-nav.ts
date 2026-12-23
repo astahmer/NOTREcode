@@ -95,8 +95,8 @@ const styles = {
     '& > span:first-child': { width: '24px', height: '24px' },
     '&:active': { transform: 'scale(0.94)' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
-    // A panel with its own bar of keys along the bottom (`data-panel-bottom-bar`, the code viewer's) owns that corner:
-    // New would cover its last keys (visual council, code viewer round 1), and the bar's Threads place still opens one.
+    // A panel with its own bar along the bottom (`data-panel-bottom-bar`: the code viewer's keys, a clean-up's receipt)
+    // owns that corner: New would cover its last keys or line, and the bar's Threads place still opens one.
     'body:has([data-panel-bottom-bar]) &': { display: 'none' },
   }),
   monogram: css.class({

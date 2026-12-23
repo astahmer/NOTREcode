@@ -450,13 +450,14 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
   })
 
   /** The ledger's entries that are leftovers under the criteria, as `leftovers.list` rows. */
-  const scan = (criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+  const scan = (criteria: { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const entries = yield* editLedger(entries => entries)
+      const only = criteria.thread ?? null
       const due = entries.filter(
         entry =>
-          isLeftover(entry, now, criteria.olderThanDays) &&
+          (only === null ? isLeftover(entry, now, criteria.olderThanDays) : entry.owner?.thread === only) &&
           (criteria.project === null || entry.root === criteria.project || entry.root.startsWith(`${criteria.project}/`)),
       )
       return yield* Effect.forEach(
@@ -465,7 +466,8 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
           Effect.gen(function* () {
             const gone = !(yield* fs.exists(entry.gitDir).pipe(Effect.orElseSucceed(() => false)))
             const refs = refsOf(entry.number)
-            const reason = entry.state === 'open' ? `not read for ${criteria.olderThanDays} days` : `${entry.state} on GitHub`
+            const reason =
+              entry.state === 'open' ? (only === null ? `not read for ${criteria.olderThanDays} days` : 'still open on GitHub') : `${entry.state} on GitHub`
             const row: Leftover = {
               id: leftoverIdOf(entry),
               kind: pullRequestRefKind,
@@ -490,7 +492,12 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
     }).pipe(Effect.withSpan('leftovers scan pull-request refs'), Effect.mapError(leftoverFailure))
 
   /** Deletes the refs of the ids a fresh scan still lists, then drops their ledger rows; everything else is reported. */
-  const reap = (input: { readonly ids: ReadonlyArray<string>; readonly olderThanDays: number; readonly project: string | null }) =>
+  const reap = (input: {
+    readonly ids: ReadonlyArray<string>
+    readonly olderThanDays: number
+    readonly project: string | null
+    readonly thread?: string | null | undefined
+  }) =>
     Effect.gen(function* () {
       const fresh = yield* scan(input)
       const listed = new Set(fresh.map(row => row.id))
