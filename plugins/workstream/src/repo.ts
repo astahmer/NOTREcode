@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { GitRemote } from '@notrecode/runtime-contracts/git-remote'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WorkstreamFailure } from './contracts.ts'
 import type { LandedRevision } from './recap.ts'
@@ -303,6 +304,28 @@ const canonicalRoot = Effect.fn('workstream root canonical')(
 )
 
 /**
+ * The repository a project publishes to, as its remote names it (`owner/name`): `origin`, else the first remote. Read
+ * from git's own `config` file, so naming a project runs no process; null when there is none to read.
+ */
+const repositoryOf = Effect.fn('workstream repository name read')(
+  function* (root: string) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    // An added workspace's `.jj/repo` is a file holding the path of the one it shares.
+    const own = path.join(root, '.jj', 'repo')
+    const shared = Option.getOrUndefined(yield* Effect.option(fs.readFileString(own)))
+    const store = path.join(shared === undefined ? own : path.resolve(root, '.jj', shared.trim()), 'store')
+    const target = path.join(store, 'git_target')
+    const git = (yield* fs.exists(target)) ? path.resolve(store, (yield* fs.readFileString(target)).trim()) : path.join(root, '.git')
+    const remotes = GitRemote.inConfig(yield* fs.readFileString(path.join(git, 'config')))
+    const remote = remotes.find(each => each.name === 'origin') ?? remotes[0]
+
+    return remote === undefined ? null : (GitRemote.parse(remote.url)?.path ?? null)
+  },
+  effect => Effect.map(Effect.option(effect), Option.getOrNull),
+)
+
+/**
  * Every revision the board stages from, in one `jj log`: commits on trunk naming work, commits off trunk naming work
  * (built, not landed), the window's landed commits with a `Changelog:` line, and the asks' `rev:` commits that exist.
  */
@@ -490,6 +513,7 @@ export const WorkstreamRepo = {
   ancestors,
   commitTimes,
   canonicalRoot,
+  repositoryOf,
   boardRevisions,
   boardBounded,
   boardTrunkHead,

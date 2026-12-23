@@ -161,7 +161,8 @@ export default definePlugin({
 
 1. **A panel kind** is a dockable view. The user opens it from any group's menu ("New Scratchpad"), as many times as
    they like; each instance keeps its own model and shares nothing with another tab of the same kind. `multiple: false`
-   makes it a singleton. An Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what
+   makes it a singleton. A view of many things that another view opens on one of them (Workstreams on a thread) lists
+   those params in `narrowedBy`: opened from the rail or the palette it shows everything again. An Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what
    must outlive the page in the kernel (an operation of your plugin), not in the model.
 2. **A slot item** goes into a named place the shell draws. Every slot, with the params its items receive as
    `IslandParams` and where it draws, is listed in `slotCatalog` (`packages/runtime-contracts/src/ui.ts`): the ones

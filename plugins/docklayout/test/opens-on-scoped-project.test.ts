@@ -15,7 +15,14 @@ import { emptyDocument } from './ui-host.ts'
 const setup = () => {
   const registry = createRegistry<IslandParams>()
   // As Workstreams declares itself: several panels, each its own project filter.
-  registry.registerKind({ id: 'work', title: 'Work', params: ['thread', 'project'], instanceKey: 'thread', project: 'opens' })
+  registry.registerKind({
+    id: 'work',
+    title: 'Work',
+    params: ['thread', 'item', 'project'],
+    instanceKey: 'thread',
+    narrowedBy: ['thread', 'item'],
+    project: 'opens',
+  })
   // As Secrets does: one panel, reopened on the chosen project.
   registry.registerKind({ id: 'secrets', title: 'Secrets', multiple: false, params: ['project'], project: 'opens' })
   // A view that follows the project live (Threads) and one that ignores it: neither takes a param.
@@ -89,6 +96,21 @@ describe('a view that opens on the chosen project (VP21)', () => {
     const work = Object.values(current().layout.panels).find(panel => panel.kind === 'work')
     expect(work?.params).toEqual({ thread: 't1' })
     expect(Layouts.dockOf(current().layout, Layouts.groupOf(current().layout, work?.id ?? '')?.id ?? '')).toBe('left')
+  })
+
+  it('the rail icon shows the whole view: a panel left narrowed to a thread drops it and keeps its project', () => {
+    const { send, current } = setup()
+    const left = { _tag: 'Dock', side: 'left', index: 0 } as const
+    send(LayoutMessage.OpenedPanel({ kind: 'work', params: { thread: 't1', item: 'i1', project: '/home/me/app' }, to: left }))
+    const id = Object.values(current().layout.panels).find(panel => panel.kind === 'work')?.id ?? ''
+    // Shown, its icon folds the sidebar, as before; folded, it opens the whole view.
+    send(LayoutMessage.ClickedRail({ panel: id }))
+    expect(paramsOf(current(), 'work')).toEqual([{ thread: 't1', item: 'i1', project: '/home/me/app' }])
+    const turn = current().mounts[id]?.turn ?? 0
+    send(LayoutMessage.ClickedRail({ panel: id }))
+    expect(paramsOf(current(), 'work')).toEqual([{ project: '/home/me/app' }])
+    expect(current().mounts[id]).toMatchObject({ asked: true, params: { project: '/home/me/app' }, turn: turn + 1 })
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(false)
   })
 
   it('opens the new-thread page on the project and leaves a thread’s own tab alone (VP24)', () => {

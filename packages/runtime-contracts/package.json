@@ -27,6 +27,7 @@
     "./exposure-presentation": "./src/exposure-presentation.ts",
     "./exposure-groups": "./src/exposure-groups.ts",
     "./generated-paths": "./src/generated-paths.ts",
+    "./git-remote": "./src/git-remote.ts",
     "./guests": "./src/guests.ts",
     "./health": "./src/health.ts",
     "./http-streams": "./src/http-streams.ts",

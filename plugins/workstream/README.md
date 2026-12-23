@@ -108,6 +108,14 @@ stalled handoff and landing-queue place computed server-side; the panel and the 
 5. **The thread's card acts, no strip over the composer.** It is pinned first when an ask needs the person and carries
    their Close and Decline; a row opens the panel.
 
+Opened from the rail or the palette the panel shows the whole project; only a thread's Work card opens it on that thread
+(`narrowedBy` in its panel declaration). The thread filter keeps the rows linked to the thread and those of the plans and
+workstreams it is linked to, the same rows its card lists. A project is called by its repository (`NOTREcode`, with
+`owner/name` on hover), else by its folder. Filters that leave nothing name the one that did it and offer the whole project.
+
+`workstream.asks.capture` with `apply: true` links the asks to the thread their messages are from, the asks a file already
+held included, so running it again in a thread links what an earlier capture did not.
+
 ## History and restore
 
 Each mutation (link, unlink, asks capture, close, decide, merge) appends one row per changed field after its write

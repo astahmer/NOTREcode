@@ -7,7 +7,8 @@ import type { ThreadWorkPlacement } from './contracts.ts'
  * The Workstreams panel (owner 2026-12-07, renamed from Work 2026-12-08, plugins/workstream/README.md): every work item and ask of every project by
  * stage, as a list, a board or the landed changelog. An island, so the page loads its code from `./ui/work` only when it
  * opens. `multiple: true`: two Work panels are two views with their own filters in the URL (writing plugins, rule 7).
- * `thread` and `item` are what the thread's Work card opens it with: that thread's rows, and the row it pressed.
+ * `thread` and `item` are what the thread's Work card opens it with: that thread's rows, and the row it pressed. They only
+ * narrow the view (`narrowedBy`): opened from the rail or the palette, the panel shows the whole project again.
  */
 export const workPanel = {
   _tag: 'PanelKind',
@@ -22,6 +23,7 @@ export const workPanel = {
   // own Project filter still changes this panel only.
   params: ['thread', 'item', 'project'],
   instanceKey: 'thread',
+  narrowedBy: ['thread', 'item'],
   project: 'opens',
   keywords: 'work workstream asks changelog landed queued board',
   source: { _tag: 'Island', module: '@notrecode/workstream/ui/work' },

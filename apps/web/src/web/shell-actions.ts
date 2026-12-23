@@ -567,6 +567,8 @@ interface PanelOpening {
   readonly opensIn?: PanelPlacement | undefined
   /** The param that makes two panels of this kind distinct: an open naming it twice is one tab, not two. */
   readonly instanceKey?: string | undefined
+  /** The params that only narrow the view to what an opener pointed at: an open naming none shows the whole view. */
+  readonly narrowedBy?: ReadonlyArray<string> | undefined
   /** A view of one thread offered in every thread's header; without a declared `threadId` param it follows focus. */
   readonly threadLauncher?: boolean | undefined
 }
@@ -668,18 +670,21 @@ const openPanel = (
   // The instance already open keeps its own params (the file it shows) and takes the opener's over them, so the layout
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
-  if (reused !== undefined)
+  if (reused !== undefined) {
+    // Asked for as a whole, a view left narrowed to a thread shows everything again.
+    const own = Record.filter(reused.params, (_, param) => !(kind.narrowedBy ?? []).includes(param))
     return [
       call.m.GotPanelsMessage({
         message: LayoutMessage.OpenedPanel({
           kind: kind.id,
           // By id: an explorer without a path has no instance key for the layout to match, and two may show one file.
           panel: reused.id,
-          params: { ...reused.params, ...params },
+          params: { ...own, ...params },
           ...(extra.background === true ? { background: true } : {}),
         }),
       }),
     ]
+  }
   // A follower keeps following: it takes what else the opener names (a revision) but not the thread.
   const showing = panelShowingFocusedThread(call.model, kind, params, chosen)
   if (showing !== undefined) {
@@ -698,7 +703,10 @@ const openPanel = (
   const remembered = PanelPlacesStore.remembered(kind.id)
   const sitting = PanelPlacesStore.openPlace(call.model.panels.layout, kind.id, call.model.currentPanel)
   const enforced = kind.opensIn === 'main' && (sitting === 'left' || sitting === 'right') ? 'main' : undefined
-  const place = chosen ?? enforced ?? remembered ?? kind.opensIn
+  // Opened on one thing (Workstreams from a thread's card), the view is not the one the person keeps in a sidebar.
+  const narrowed = (kind.narrowedBy ?? []).some(param => typeof params[param] === 'string' && params[param] !== '')
+  const kept = narrowed && (remembered === 'left' || remembered === 'right') ? undefined : remembered
+  const place = chosen ?? enforced ?? kept ?? kind.opensIn
   // Where this open actually leaves the kind: a pick, or the readability move.
   const landed = chosen ?? enforced
   if (landed !== undefined && landed !== remembered) PanelPlacesStore.remember({ kind: kind.id, place: landed })

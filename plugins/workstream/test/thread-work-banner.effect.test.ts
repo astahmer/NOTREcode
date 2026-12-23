@@ -235,7 +235,7 @@ describe('the thread work dock item', () => {
               name: 'impl',
               run: input =>
                 Ref.update(asked, all => [...all, input]).pipe(
-                  Effect.as({ projects: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since: 0 }),
+                  Effect.as({ projects: [], rows: [], groups: [], threads: [], changelog: [], counts: WorkstreamBoard.counts([]), since: 0 }),
                 ),
             }),
           ]),

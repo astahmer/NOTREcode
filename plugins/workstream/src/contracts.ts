@@ -470,6 +470,8 @@ const CaptureView = Schema.Struct({
       more: Schema.Int.annotate({ description: 'Later messages of the person left unread: call again with `cursor` set to the last `seq` listed.' }),
     }).annotate({ description: 'The messages of a person read from the thread; absent when the call carried `messages`.' }),
   ),
+  /** The asks this call linked to the thread the messages came from. */
+  linked: Schema.Array(WorkId),
 })
 
 export const workstreamAsksClose = defineOperation({
@@ -534,7 +536,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.optionalKey(
@@ -543,7 +545,9 @@ export const workstreamAsksCapture = defineOperation({
         .annotate({ description: 'Messages to read instead of the thread; leave it out to have the thread read for you.' }),
     ),
     thread: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The thread to read when `messages` is absent; default the calling thread.' }),
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description: 'The thread the messages are from: read when `messages` is absent, and linked to its asks; default the calling thread.',
+      }),
     ),
     annotations: Schema.optionalKey(Schema.Array(CaptureAnnotation).check(Schema.isMaxLength(2_000))),
     cursor: Schema.optionalKey(
@@ -710,7 +714,18 @@ export const BoardGroup = Schema.Struct({
 export type BoardGroup = typeof BoardGroup.Type
 
 export const BoardView = Schema.Struct({
-  projects: Schema.Array(Schema.Struct({ root: Schema.String, name: Schema.String, error: Schema.NullOr(Schema.String) })),
+  projects: Schema.Array(
+    Schema.Struct({
+      root: Schema.String,
+      /** The repository's name from its remote (`NOTREcode`), else the folder's; two of one name add the folder. */
+      name: Schema.String,
+      /** The remote's `owner/name`; null without a remote. */
+      repository: Schema.NullOr(Schema.String),
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** The threads that work on something here, each with the nodes (`<project>:<id>`) it is linked to: rows, plans, phases, workstreams. */
+  threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, nodes: Schema.Array(Schema.String) })),
   rows: Schema.Array(BoardRow),
   /** The same rows, needs-you first then one group per stage, in the order a channel prints them. */
   groups: Schema.Array(BoardGroup),

@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
-import { WorkstreamOptions, workstreamAsksCapture, workstreamAsksExport, workstreamAsksGet } from '../src/contracts.ts'
+import { WorkstreamOptions, workstreamAsksCapture, workstreamAsksExport, workstreamAsksGet, workstreamBoard } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -114,6 +115,37 @@ describe('workstream.asks.capture', () => {
         assert.deepStrictEqual(again.written, [])
         assert.strictEqual(again.skipped, 4, 'the same messages write nothing twice')
         assert.strictEqual(yield* fs.readFileString(scratch.file), after)
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner, 2026-12-23: a thread that had captured hundreds of asks showed none of them in its Workstreams panel.
+  it.effect('links the captured asks to the thread, the ones an earlier capture wrote too', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const input = { root: scratch.root, messages, annotations, cursor: 41000, apply: true }
+        const agent = { participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread: 't1' }, correlationId: 't1' } as const
+        const applied = yield* kernel.invoke(workstreamAsksCapture, input).pipe(withInvocation(agent))
+        const written = applied.written.map(entry => entry.id)
+        assert.strictEqual(written.length, 4)
+        assert.deepStrictEqual([...applied.linked].sort(), [...written].sort())
+        const board = yield* kernel.invoke(workstreamBoard, { threadId: 't1' })
+        // One of the four repeats an ask the file already held: the board draws that ask's row, never the duplicate's.
+        const duplicate = applied.proposed.find(proposal => proposal.dupe !== null)?.id
+        assert.deepStrictEqual(board.rows.map(row => row.id).sort(), ['aaaa0001', ...written.filter(id => id !== duplicate)].sort())
+        assert.deepStrictEqual(
+          board.rows.find(row => row.id === 'aaaa0001')?.threads.map(thread => thread.id),
+          ['t1'],
+        )
+        assert.deepStrictEqual(
+          board.threads.map(thread => [thread.id, thread.nodes.length]),
+          [['t1', 4]],
+        )
+        // Captured with no thread before: naming the thread now links what is already in the file.
+        const again = yield* kernel.invoke(workstreamAsksCapture, { ...input, thread: 't2' })
+        assert.deepStrictEqual([again.written.length, again.linked.length], [0, 4])
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
