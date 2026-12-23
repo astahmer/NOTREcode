@@ -10,7 +10,7 @@ import { openSession, platform } from '@notrecode/web-testing'
  */
 const answerCacheName = 'notrecode-answers-v1'
 const catalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tools.list']
-const bootCatalogs = ['ui.contributions', 'ui.operations', 'plugins.list']
+const bootCatalogs = ['ui.contributions', 'ui.operations']
 const credentialField = /(token|secret|password|passwd|apikey|api_?key|credential|private_?key|oauth|access_?token|refresh_?token|cookie)$/iu
 
 const StoredEntry = Schema.Struct({ url: Schema.String, body: Schema.String })
