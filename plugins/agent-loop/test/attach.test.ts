@@ -21,11 +21,11 @@ const startThread = Effect.gen(function* () {
 })
 
 /** The turn's progress from `after` (the cursor the client last saw), in a queue the test takes from. */
-const attach = (threadId: string, after?: number) =>
+const attach = (threadId: string, after?: number, detail?: 'steps') =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const deliveries = yield* Queue.unbounded<AgentDelivery>()
-    yield* kernel.stream(agentEvents, after === undefined ? { threadId } : { threadId, after }).pipe(
+    yield* kernel.stream(agentEvents, { threadId, ...(after === undefined ? {} : { after }), ...(detail === undefined ? {} : { detail }) }).pipe(
       Stream.filter(isAgentProgress),
       Stream.runForEach(delivery => Queue.offer(deliveries, delivery)),
       Effect.forkChild({ startImmediately: true }),
@@ -130,5 +130,33 @@ describe('attaching to a running turn', () => {
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a client that asks for the steps gets no text and no tool input, and the cursors it can resume from', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        { ...gatedTurn, home: dirs.home, workspace: dirs.workspace, plugins: [fixtureTools(gates)] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread
+          const everything = yield* attach(threadId)
+          const steps = yield* attach(threadId, undefined, 'steps')
+          yield* kernel.invoke(agentRun, { threadId, wait: false })
+          yield* Deferred.await(gates.reached)
+          yield* Deferred.succeed(gates.release, undefined)
+
+          const all = yield* until(everything, 'TurnFinished')
+          const drawn = yield* until(steps, 'TurnFinished')
+          assert.include(tags(all), 'TextDelta')
+          const kept = all.filter(delivery => delivery.event._tag !== 'TextDelta' && delivery.event._tag !== 'ReasoningDelta')
+          assert.deepStrictEqual(
+            drawn,
+            kept.map(delivery => (delivery.event._tag === 'ToolCalled' ? { ...delivery, event: { ...delivery.event, input: null } } : delivery)),
+          )
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

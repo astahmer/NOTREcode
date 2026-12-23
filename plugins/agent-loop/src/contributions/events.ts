@@ -1,7 +1,11 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Effect, Stream } from 'effect'
-import { agentEvents } from '../contracts.ts'
+import { type AgentEvent, agentEvents } from '../contracts.ts'
 import type { ContributionDomain } from './sources.ts'
+
+/** What a reader of `detail: 'steps'` gets of an event: no delta, and a tool call without the input it was given. */
+const isStep = (event: AgentEvent) => event._tag !== 'TextDelta' && event._tag !== 'ReasoningDelta'
+const withoutInput = (event: AgentEvent): AgentEvent => (event._tag === 'ToolCalled' ? { ...event, input: null } : event)
 
 /** `agent.events`: the loop's partial turn updates, filtered to one run or thread, resumable from an offset. */
 export const eventsDomain: ContributionDomain = {
@@ -19,9 +23,18 @@ export const eventsDomain: ContributionDomain = {
                   delivery =>
                     delivery._tag === 'Lagged' ||
                     ((input.runId === undefined || delivery.value.runId === input.runId) &&
-                      (input.threadId === undefined || delivery.value.threadId === input.threadId)),
+                      (input.threadId === undefined || delivery.value.threadId === input.threadId) &&
+                      (input.detail === undefined || isStep(delivery.value))),
                 ),
-                Stream.map(delivery => (delivery._tag === 'Lagged' ? delivery : { _tag: 'Delivery' as const, cursor: delivery.offset, event: delivery.value })),
+                Stream.map(delivery =>
+                  delivery._tag === 'Lagged'
+                    ? delivery
+                    : {
+                        _tag: 'Delivery' as const,
+                        cursor: delivery.offset,
+                        event: input.detail === undefined ? delivery.value : withoutInput(delivery.value),
+                      },
+                ),
               ),
             ),
           ),
