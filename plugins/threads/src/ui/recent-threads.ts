@@ -10,6 +10,8 @@ export const RecentThread = Schema.Struct({
   threadId: Schema.String,
   messages: Schema.Array(ThreadMessageSchema),
   earlier: Schema.NullOr(Schema.Number),
+  /** The seq the rows stop at when newer ones were not loaded (`ThreadViewModel.later`); null when they reach the newest. */
+  later: Schema.NullOr(Schema.Number),
   thumbs: Schema.Record(Schema.String, Schema.String),
 })
 type RecentThread = typeof RecentThread.Type

@@ -9,7 +9,7 @@ import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/com
 import { bindReferences } from '@notrecode/threads/web/mention-references'
 import type { MentionLabel } from '@notrecode/threads/web/mention-chips'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
-import { MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
+import { LaterReserve, MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { agentsMentionSource } from '../src/ui-metadata.ts'
 
@@ -216,6 +216,7 @@ const facts = (text: string): TimelineFacts => ({
   threadId: 't1',
   items: [{ _tag: 'User', key: 'm1:0', messageId: 'm1', author: undefined, authorName: undefined, text, steer: undefined, files: [], quotes: [], at: 0 }],
   earlier: false,
+  later: null,
   above: 0,
   drawn: 1,
   expanded: [],
@@ -243,6 +244,7 @@ describe('a sent message draws its references as DSH does', () => {
       timelineChannels.of('t-chips').publish(facts('compare @thread:t2 with @file:src/main.ts, @skill:animate, @agent:vibe and @nope:x'))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-chips' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-state', 'pending')
       s.subscription(
         'mention-labels::thread::t2 file::src/main.ts skill::animate agent::vibe nope::x',
@@ -330,6 +332,7 @@ describe('a bare backlog ref reads as the backlog chip (owner: "b:kj24 renders a
       timelineChannels.of('t-bare').publish(facts('Work on backlog item b:kj24: migrate, after b:zz99 and b:qq77'))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-bare' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.subscription(
         'mention-labels::b::kj24 b::zz99 b::qq77',
         TimelineMessage.LabeledMentions({
@@ -385,6 +388,7 @@ describe("another agent's mail reads as a mail card (owner plan item 35)", () =>
       timelineChannels.of('t-mail').publish(mails([mailText({ id: 'mail-2', replyTo: 'mail-1', body })]))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-mail' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.subscription(
         'mention-labels::mail::mail-1',
         TimelineMessage.LabeledMentions({
@@ -423,6 +427,7 @@ describe("another agent's mail reads as a mail card (owner plan item 35)", () =>
       timelineChannels.of('t-mails').publish(mails(sent))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-mails' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.expect(Locator.attr('data-mail', 'mail-1')).toExist()
       s.expect(Locator.attr('data-mail', 'mail-2')).toBeAbsent()
       s.expect(Locator.attr('data-mail', 'mail-3')).toBeAbsent()
@@ -454,6 +459,7 @@ describe('a short id in a message reads as its thread (owner: "67cd6304 should r
       timelineChannels.of('t-short').publish(facts('Ask 67cd6304 and t:15ab0c2c, not 12345678, deadbeef or 9f3a2b1c'))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-short' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.expect(Locator.attr('data-mention-chip', 'thread')).toBeAbsent()
       s.subscription(
         'mention-labels::t::15ab0c2c thread::67cd6304 thread::9f3a2b1c',
@@ -486,6 +492,7 @@ describe('a short id in a message reads as its thread (owner: "67cd6304 should r
       timelineChannels.of('t-bare-thread').publish(facts(`Asked by thread:${full}.`))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-bare-thread' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.expect(Locator.attr('data-mention-chip', 'thread')).toBeAbsent()
       s.subscription(
         `mention-labels::thread::${full}`,
@@ -530,6 +537,7 @@ describe("an agent's chip draws its glyph beside its name", () => {
       timelineChannels.of('t-agent-glyph').publish(facts('thanks @agent:vibe'))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-agent-glyph' })
       s.expectMount(MentionCards({}))
+      s.expectMount(LaterReserve({ scroller: 'thread-scroll' }))
       s.subscription(
         'mention-labels::agent::vibe',
         TimelineMessage.LabeledMentions({

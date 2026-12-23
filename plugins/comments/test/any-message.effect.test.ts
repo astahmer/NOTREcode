@@ -53,6 +53,7 @@ const facts: TimelineFacts = {
   threadId: 't1',
   items,
   earlier: false,
+  later: null,
   above: 0,
   drawn: items.length,
   expanded: [],
