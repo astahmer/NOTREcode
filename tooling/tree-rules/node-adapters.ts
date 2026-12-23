@@ -160,6 +160,18 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/cache/test/run-unit.system.test.ts: from 'node:url",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:util",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:worker_threads",
+  // The Rspack edit-loop PoC times two bundlers' watchers over IPC, in hand-run scripts with no Effect runtime: worker
+  // processes, `/proc`, and the synchronous file writes the clock starts on.
+  "poc/rspack-edit-loop/alternate.mjs: from 'node:child_process",
+  "poc/rspack-edit-loop/alternate.mjs: from 'node:crypto",
+  "poc/rspack-edit-loop/alternate.mjs: from 'node:fs",
+  "poc/rspack-edit-loop/alternate.mjs: from 'node:os",
+  "poc/rspack-edit-loop/alternate.mjs: from 'node:path",
+  "poc/rspack-edit-loop/worker.mjs: from 'node:fs",
+  "poc/rspack-edit-loop/worker.mjs: from 'node:path",
+  "poc/rspack-edit-loop/worker.mjs: from 'node:url",
+  "poc/rspack-edit-loop/yumcss-rspack.mjs: from 'node:fs",
+  "poc/rspack-edit-loop/yumcss-rspack.mjs: from 'node:path",
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
@@ -370,6 +382,9 @@ export const processReaders: ReadonlyArray<string> = [
   'poc/forge-bench/bench.mjs',
   'poc/forge-bench/profile-summary.mjs',
   'poc/native-cores/bench.mjs',
+  // Two bundler watchers driven over IPC, and the arguments of a hand-run script.
+  'poc/rspack-edit-loop/alternate.mjs',
+  'poc/rspack-edit-loop/worker.mjs',
   // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
   // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
   'verification/bench/schema-compilers/async-path.ts',

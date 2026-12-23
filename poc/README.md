@@ -25,6 +25,7 @@ The PoCs proved each major `MUST` before the build. Most are now packages or plu
 | dsh-headless-route   | PoC, the DSH CLI takes the route we pin           |
 | native-cores         | PoC, hot pure functions in Blood and Rust         |
 | sync-engines         | PoC, our sync next to Syncular and TanStack DB    |
+| rspack-edit-loop     | PoC, a save on Rspack against Vite, same CSS      |
 
 The deleted PoCs stay readable in history (`jj file show -r <revision> poc/<name>/...`).
 
