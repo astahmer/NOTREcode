@@ -347,6 +347,71 @@ export const draftsWatch = defineOperation({
   },
 })
 
+/** Characters a write id holds: the page makes one per write, so a retried write is told from a new one. */
+const KeptWrite = Schema.String.check(Schema.isBetweenLength(1, 64))
+
+/** Why a kept draft is empty: its words were sent, the person deleted them, or they moved into the thread's shared draft. */
+const KeptEmptied = Schema.Literals(['sent', 'deleted', 'moved'])
+
+/**
+ * What one person has typed in a thread's composer and not sent, as the server keeps it for all their devices. Private:
+ * only its owner reads it. `seq` counts its changes and stays after the draft is emptied, so a device that was away
+ * tells "sent meanwhile" from "never typed"; 0 when nothing was ever kept.
+ */
+export const KeptDraft = Schema.Struct({
+  thread: Schema.String,
+  text: Schema.String,
+  seq: Count,
+  /** The write that left this text, null when the server emptied it (a send) or nothing was kept. */
+  write: Schema.NullOr(Schema.String),
+  emptied: Schema.NullOr(KeptEmptied),
+  updatedAt: Millis,
+})
+export type KeptDraft = typeof KeptDraft.Type
+
+const KeptThread = Schema.String.check(Schema.isBetweenLength(1, 512)).annotate({ description: 'Thread id whose composer the draft belongs to.' })
+
+export const draftsKept = defineOperation({
+  id: 'drafts.kept',
+  kind: 'query',
+  exposure: ['default', 'guest'],
+  description:
+    "Read the caller's own unsent text in one thread's composer, as it is kept for all their devices: the text, how many times it changed (`seq`) and, when it is empty, why (`sent`, `deleted` or `moved` into the thread's shared draft). Nobody else's draft can be read. Read-only.",
+  input: Schema.Struct({ thread: KeptThread }),
+  output: KeptDraft,
+  error: DraftStorageFailure,
+})
+
+export const draftsKeep = defineOperation({
+  id: 'drafts.keep',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  description:
+    "Keep the caller's own unsent text of one thread's composer for all their devices. Runs only when the user typed it or asked. `base` is the `seq` the text was edited from: when another device changed the draft since, nothing is written and `kept: false` answers the current draft to merge with. `write` names this write, so a retry of one that already landed answers `kept: true`. An empty `text` says why in `emptied` (`deleted` by default). Reversible: keep the earlier text again.",
+  input: Schema.Struct({
+    thread: KeptThread,
+    text: Schema.String.check(Schema.isMaxLength(maxDraftCharacters)),
+    base: Count,
+    write: KeptWrite,
+    emptied: Schema.optionalKey(Schema.Literals(['deleted', 'moved'])),
+  }),
+  output: Schema.Struct({ kept: Schema.Boolean, draft: KeptDraft }),
+  error: DraftStorageFailure,
+})
+
+export const draftsKeptWatch = defineOperation({
+  id: 'drafts.keptWatch',
+  kind: 'subscription',
+  exposure: ['default', 'guest'],
+  description:
+    "Follow the caller's own unsent text in one thread's composer: the draft as it is kept now, then again each time another device of theirs, or a send, changes it. Nobody else's draft is ever sent.",
+  input: Schema.Struct({ thread: KeptThread }),
+  output: KeptDraft,
+  error: DraftStorageFailure,
+  // The first element is always the whole draft, so a restart loses nothing.
+  onGenerationChange: 'restart',
+})
+
 export const operations = [
   draftsList,
   draftsGet,
@@ -359,6 +424,9 @@ export const operations = [
   draftsSnapshot,
   draftsRemove,
   draftsWatch,
+  draftsKept,
+  draftsKeep,
+  draftsKeptWatch,
 ]
 
 /** The co-typing extension's schema, here so a terminal transcript in the bootstrap core reads it without loading drafts' runtime. */

@@ -3,14 +3,17 @@ import { Html } from '@effect/ui/html'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerDrafted, composerRemoteEdit, composerSharedRevision } from '@notrecode/web-plugin/composer'
-import { Effect, Schema, Stream } from 'effect'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { bindWhenShared } from './composer-presence.ts'
 import { composerFieldIn } from './draft-field.ts'
+import { emptyOnceShared, followKeptDraft } from './kept-draft.ts'
 
 /**
  * The thread composer, shared (`thread.composer.binder`, plan invite-collab C7): drawn inside the composer's form, this
  * item finds the form's field, waits in `composer-presence.ts` until a second person watches the thread, then binds the
- * field to the thread's composer draft and draws the others' carets on its own element. It tells the composer what
+ * field to the thread's composer draft and draws the others' carets on its own element. Until then it keeps the field's
+ * text on the server for the person's other devices (`kept-draft.ts`). It tells the composer what
  * changed through the field's events (`@notrecode/web-plugin/composer`), so the composer imports nothing of drafts, and a
  * page without this plugin keeps a local composer.
  */
@@ -40,16 +43,23 @@ export const SharedDraft = Mount.makeStream('DraftsSharedComposer', { args: { th
       // Drawn outside a composer form there is no field to share.
       if (container === null || field === null) return yield* Effect.never
       const client = yield* KernelClient
+      const text = (value: string) => send(field, composerDrafted, { value })
+      const revisions = yield* Queue.unbounded<string>()
+      yield* Effect.forkScoped(emptyOnceShared({ client, threadId, field, revisions: Stream.fromQueue(revisions) }))
       return yield* bindWhenShared({
         client,
         threadId,
         field,
         container,
         report: {
-          text: value => send(field, composerDrafted, { value }),
-          revision: revision => send(field, composerSharedRevision, revision),
+          text,
+          revision: revision => {
+            send(field, composerSharedRevision, revision)
+            Queue.offerUnsafe(revisions, revision.draftId)
+          },
           edited: edit => send(field, composerRemoteEdit, edit),
         },
+        whileAlone: followKeptDraft({ client, threadId, field, text, notice: message => toasts.show({ message }) }),
       })
     }),
   ),

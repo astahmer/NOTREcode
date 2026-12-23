@@ -110,6 +110,11 @@ export interface BindWhenSharedOptions {
   /** Test seam; defaults to `presence.changed` on the client. */
   readonly presenceOf?: (thread: string) => Stream.Stream<SharedPresence, unknown>
   readonly session?: string
+  /**
+   * What runs on the field while no one else is on the thread, stopped before the shared draft takes the field: the
+   * composer keeps the person's own draft on the server (`kept-draft.ts`). Nothing by default.
+   */
+  readonly whileAlone?: Effect.Effect<never>
   /** Test seam: where the shown states are kept, the browser's storage by default. */
   readonly storage?: Storage
 }
@@ -123,7 +128,10 @@ export const bindWhenShared = Effect.fn('bind when shared')(function* (options: 
   const presenceOf = options.presenceOf ?? ((thread: string) => followPresence(options.client, thread))
   const self = options.client.participant.id
   while (true) {
-    const company = yield* waitForCompany({ presenceOf, generations: options.client.generations, threadId: options.threadId, self })
+    const company = yield* Effect.raceFirst(
+      waitForCompany({ presenceOf, generations: options.client.generations, threadId: options.threadId, self }),
+      options.whileAlone ?? Effect.never,
+    )
     const { bindSharedComposer } = yield* pageCode(() => import('./shared-composer.ts'))
     yield* Effect.raceFirst(
       // Its own scope: the binder's release (overlay, listeners, the caret it showed) runs when Invisible wins the race.

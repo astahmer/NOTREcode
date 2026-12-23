@@ -17,21 +17,44 @@ composer binds to one shared draft as soon as two people watch it; `notre plugin
 | `@notrecode/drafts/settings`  | `DraftsOptions`: the config Schema the runtime's settings registry reads                                                                                      |
 | `@notrecode/drafts/text-diff` | `textDiff(before, after)`: the one replaced span between two texts, shared by the web editor binding and the server-side page writes                          |
 
-| Operation         | Kind         | What                                                                                                                                                                                                                                |
-| ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `drafts.create`   | mutation     | Creates a draft from an optional text, optionally linked to a thread and a message (references, not copies). An `owner` marks it owned by another operation. The title defaults to the first line. Returns the whole state, base64. |
-| `drafts.open`     | mutation     | Opens a thread's shared composer draft: get-or-create, so however many editors open it at once there is one draft per thread. `drafts.list` leaves it out.                                                                          |
-| `drafts.cursor`   | mutation     | Announces the caller's live caret in one draft, as Yjs relative positions. Nothing is stored; it reaches the other watchers as a `Cursor` element of `drafts.watch`.                                                                |
-| `drafts.get`      | query        | One draft's metadata, its whole text and its CRDT state. `Y.applyUpdate(doc, state)` opens it for editing.                                                                                                                          |
-| `drafts.list`     | query        | Named drafts, most recently edited first; `search` matches the title or the id, `thread` keeps one thread's drafts, `limit` caps the rows. An owned draft is not listed.                                                            |
-| `drafts.update`   | mutation     | Applies one edit: a CRDT update as base64 (one `doc.on("update")` delta). Concurrent editors never conflict. Returns the new log position.                                                                                          |
-| `drafts.watch`    | subscription | A snapshot (whole state, base64) then one `Updated` per edit in log order; reconnect with the last `seq` (`after`). Ends with `Removed`.                                                                                            |
-| `drafts.snapshot` | mutation     | Folds the update log into a snapshot now and returns the compacted state. The plugin also does this on its own, so this is for a caller that wants it earlier.                                                                      |
-| `drafts.remove`   | mutation     | Deletes the draft and its log; `confirm: true` is required.                                                                                                                                                                         |
+| Operation          | Kind         | What                                                                                                                                                                                                                                |
+| ------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drafts.create`    | mutation     | Creates a draft from an optional text, optionally linked to a thread and a message (references, not copies). An `owner` marks it owned by another operation. The title defaults to the first line. Returns the whole state, base64. |
+| `drafts.open`      | mutation     | Opens a thread's shared composer draft: get-or-create, so however many editors open it at once there is one draft per thread. `drafts.list` leaves it out.                                                                          |
+| `drafts.cursor`    | mutation     | Announces the caller's live caret in one draft, as Yjs relative positions. Nothing is stored; it reaches the other watchers as a `Cursor` element of `drafts.watch`.                                                                |
+| `drafts.get`       | query        | One draft's metadata, its whole text and its CRDT state. `Y.applyUpdate(doc, state)` opens it for editing.                                                                                                                          |
+| `drafts.list`      | query        | Named drafts, most recently edited first; `search` matches the title or the id, `thread` keeps one thread's drafts, `limit` caps the rows. An owned draft is not listed.                                                            |
+| `drafts.update`    | mutation     | Applies one edit: a CRDT update as base64 (one `doc.on("update")` delta). Concurrent editors never conflict. Returns the new log position.                                                                                          |
+| `drafts.watch`     | subscription | A snapshot (whole state, base64) then one `Updated` per edit in log order; reconnect with the last `seq` (`after`). Ends with `Removed`.                                                                                            |
+| `drafts.snapshot`  | mutation     | Folds the update log into a snapshot now and returns the compacted state. The plugin also does this on its own, so this is for a caller that wants it earlier.                                                                      |
+| `drafts.remove`    | mutation     | Deletes the draft and its log; `confirm: true` is required.                                                                                                                                                                         |
+| `drafts.kept`      | query        | The caller's own unsent text of one thread: the text, its `seq`, and why it is empty (`sent`, `deleted`, `moved`). Nobody else's can be named.                                                                                      |
+| `drafts.keep`      | mutation     | Keeps that text, written over the `seq` it was edited from; a stale one answers `kept: false` with the draft as it is. A repeated `write` id is the same write.                                                                     |
+| `drafts.keptWatch` | subscription | The kept draft now, then each change by another device or a send.                                                                                                                                                                   |
 
 A draft is one Yjs document with two parts: its body (a text) and its title (a map), so a rename is an ordinary edit
 that travels the same way as the body and merges the same way. The thread and message links are plain reference columns:
 stored by id, never a copy, and the draft does not change when the message does.
+
+## The kept draft
+
+What one person typed in a thread's composer and did not send is kept on the server for all their devices (`draft_kept`,
+`src/kept-store.ts`; the page side is `src/ui/kept-draft.ts`, plans/09 "The kept draft"). It is not a shared draft: plain
+text with a counter, private to its person, and no Yjs.
+
+1. **Alone, the field and the server agree.** The page keeps the text once it was still for a second, every 5 s while it
+   changes, and at once when the field or the page is left. `drafts.keptWatch` brings what another device kept.
+2. **No write is blind.** `drafts.keep` names the `seq` it was edited from; a draft that moved on is answered, and the page
+   joins both against the text they last agreed on (`src/kept-merge.ts`): edits in different places both apply, two
+   wordings of one place both stay, and a small notice says so. A word an input method is composing is never rewritten.
+3. **A stored message empties it, an empty box does not.** The server clears the draft when `messages.send` or
+   `agent.queue.add` succeeds with its words, so a failed send loses nothing and a message that waited in the queue leaves
+   what was typed since.
+4. **Company takes over.** Once a second person watches, the field is the shared draft, and the private one is emptied when
+   the shared draft holds its words.
+5. **Limits.** Attached pictures and files stay on the device that holds them, and so does the draft of a thread not
+   created yet. Text switched away from by keyboard within a second of the last key is kept at the next visit from that
+   browser. `composer: 'off'` draws no binder, so it also keeps drafts in the browser only.
 
 ## CRDT choice: Yjs (adopted)
 
@@ -50,11 +73,12 @@ SQLite, through `@notrecode/storage` (`migrate({ plugin: 'drafts' })`), WAL and 
 processes on one home share it. Base64 is stored as TEXT, not BLOB, because the `node`, `bun` and Durable Object drivers
 disagree on binary values and a draft is small next to a portable contract.
 
-| Table             | What                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `draft_documents` | Metadata, the log head (`seq`) and the compaction watermark (`compacted_through`)     |
-| `draft_snapshots` | One row per draft: the compacted CRDT state at `seq`                                  |
-| `draft_updates`   | The re-read window: one CRDT update per log position, the rows a watcher resumes from |
+| Table             | What                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `draft_documents` | Metadata, the log head (`seq`) and the compaction watermark (`compacted_through`)                                           |
+| `draft_snapshots` | One row per draft: the compacted CRDT state at `seq`                                                                        |
+| `draft_updates`   | The re-read window: one CRDT update per log position, the rows a watcher resumes from                                       |
+| `draft_kept`      | One row per person and thread: the unsent text, its `seq`, the last write id and why it is empty. The row outlives its text |
 
 1. **The log is a resume window, not a history.** Every edit appends one row and bumps `seq` (the watch cursor). Once the
    unseen span passes `maxLogUpdates` (default 64), the merged state replaces the snapshot at that position and the folded
@@ -73,11 +97,11 @@ disagree on binary values and a draft is small next to a portable contract.
 
 ## Every channel
 
-The eight unary operations are marked with `exposeTools` (`plugin.ts`), so from that one declaration they are agent tools,
+The unary operations are marked with `exposeTools` (`plugin.ts`), so from that one declaration they are agent tools,
 MCP tools, generated `notre drafts …` commands (flags from their Schema, the draft id as the first argument, completed from
 `drafts.list`) and web
-palette actions. `drafts.watch` is a subscription, so like every other watch in the harness it is an `Internal` exposure
-(`tools are unary calls`) and gets the hand-written `notre drafts watch` command plus the client exposure
+palette actions. `drafts.watch` and `drafts.keptWatch` are subscriptions, so like every other watch in the harness each is an `Internal` exposure
+(`tools are unary calls`) and `drafts.watch` gets the hand-written `notre drafts watch` command plus the client exposure
 (its `exposure` audience on the contract), so a remote view follows it too.
 
 `drafts.snapshot` and `drafts.remove` stay out of the default client exposure: compaction is a storage detail and removal
@@ -132,14 +156,14 @@ a thread's composer binds to its shared draft once two people watch it, so co-ed
 migrate at setup and it opens no draft until a thread is co-edited; `enabled: false` (or `notre plugins disable drafts`)
 turns it off, and nothing else is required.
 
-| Field                | Default | Meaning                                                                                                    |
-| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `maxCharacters`      | 200 000 | Characters one draft holds; a write past it is refused with `DraftTooLarge`.                               |
-| `maxLogUpdates`      | 64      | CRDT updates the log keeps before folding into a snapshot.                                                 |
-| `maxDrafts`          | 500     | Drafts one installation keeps; creating past it is refused with `DraftLimitReached`.                       |
-| `maxUpdateBytes`     | 8 MiB   | Decoded bytes one `drafts.update` may carry.                                                               |
-| `maxCachedDocuments` | 32      | Materialized documents kept in memory for the co-edited drafts.                                            |
-| `composer`           | `auto`  | `auto` shares the thread composer as the thread's one draft; `off` keeps it local (reason `composer-off`). |
+| Field                | Default | Meaning                                                                                                                                                |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maxCharacters`      | 200 000 | Characters one draft holds; a write past it is refused with `DraftTooLarge`.                                                                           |
+| `maxLogUpdates`      | 64      | CRDT updates the log keeps before folding into a snapshot.                                                                                             |
+| `maxDrafts`          | 500     | Drafts one installation keeps; creating past it is refused with `DraftLimitReached`.                                                                   |
+| `maxUpdateBytes`     | 8 MiB   | Decoded bytes one `drafts.update` may carry.                                                                                                           |
+| `maxCachedDocuments` | 32      | Materialized documents kept in memory for the co-edited drafts.                                                                                        |
+| `composer`           | `auto`  | `auto` shares the thread composer as the thread's one draft; `off` keeps it local to the browser, shared and kept drafts both (reason `composer-off`). |
 
 ## Use
 
@@ -208,7 +232,10 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 20. **an owned draft stays out of `drafts.list` and out of `maxDrafts`** (one named draft still fits a cap of one, a second
     is refused), its `project` round-trips through `drafts.get`, and two owned drafts of the same thread coexist;
 21. `textDiff('abc', 'aXc')` is `{ index: 1, remove: 1, insert: 'X' }`, the delta both the editor and a server-side write
-    send.
+    send;
+22. the kept draft: another device reads it and another person cannot, a stale write changes nothing, a repeated write id is
+    one write, a stored message empties it only with its own words (`kept-draft.test.ts`), the joins (`kept-merge.test.ts`)
+    and the field's side on a test clock (`kept-draft-field.test.ts`).
 
 The CLI channel has recorded evidence next to it: [drafts-session.txt](../../plugins/drafts/artifacts/drafts-session.txt) is one
 session that enables the built-in, creates a draft linked to a thread message, applies an editor's CRDT delta through
