@@ -2,11 +2,11 @@ import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Plugin } from 'rolldown'
-import { gzip, readAssetFiles } from './src/asset-files.ts'
+import { brotli, readAssetFiles } from './src/asset-files.ts'
 import { type WebBuildLockFailure, withWebBuildLock } from './src/web-build-lock.ts'
 
 /**
- * The built web UI as a `notre` artifact carries it: every file of `apps/web/dist`, gzipped and base64-encoded, so a binary
+ * The built web UI as a `notre` artifact carries it: every file of `apps/web/dist`, compressed with brotli and base64-encoded, so a binary
  * with no checkout on disk still answers `GET /`. `apps/cli/build.ts` inlines this map into
  * `plugins/web-app/src/embedded-assets.ts`, the placeholder `assets-source.ts` reads before the disk.
  *
@@ -22,11 +22,11 @@ class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssets
 }) {}
 
 interface WebAssets {
-  /** `{ "/index.html": "<base64 of the gzip>" }`, sorted so two builds of one dist write the same map. */
+  /** `{ "/index.html": "<base64 of the brotli>" }`, sorted so two builds of one dist write the same map. */
   readonly assets: Record<string, string>
   readonly files: number
-  /** What the map costs once decoded: the gzip bytes before base64, for the build log and the commit's numbers. */
-  readonly gzipBytes: number
+  /** What the map costs once decoded: the brotli bytes before base64, for the build log and the commit's numbers. */
+  readonly compressedBytes: number
 }
 
 /** A host failure while reading the build: the recovery is still a rebuild, so it keeps the same hint. */
@@ -42,21 +42,22 @@ const missingBuild = (directory: string): WebAssetsFailure =>
     hint: 'Build it: node apps/web/src/build.ts — or pass --no-web to build the CLI without the UI.',
   })
 
-/** Every regular file under the dist directory, gzipped and encoded, keyed by its `/`-prefixed path. */
+/** Every regular file under the dist directory, compressed and encoded, keyed by its `/`-prefixed path. */
 const readWebAssets = (options: { readonly directory: string }): Effect.Effect<WebAssets, WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(options.directory).pipe(Effect.mapError(readFailure)))) return yield* missingBuild(options.directory)
     const files = yield* readAssetFiles({ directory: options.directory }).pipe(Effect.mapError(readFailure))
     const assets: Record<string, string> = {}
-    let gzipBytes = 0
-    for (const [key, bytes] of files) {
-      const compressed = yield* gzip(bytes)
-      gzipBytes += compressed.byteLength
-      assets[key] = Base64.encode(compressed)
+    let compressedBytes = 0
+    // The platform compresses off this thread, so several files at once cost the slowest few, not the sum of all.
+    const compressed = yield* Effect.forEach(files, ([key, bytes]) => Effect.map(brotli(bytes), packed => [key, packed] as const), { concurrency: 8 })
+    for (const [key, packed] of compressed) {
+      compressedBytes += packed.byteLength
+      assets[key] = Base64.encode(packed)
     }
 
-    return { assets, files: files.length, gzipBytes }
+    return { assets, files: files.length, compressedBytes }
   })
 
 /** Build the UI with its own script, then read it: one lock covers the build and the files it leaves behind. */
