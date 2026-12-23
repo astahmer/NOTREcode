@@ -227,7 +227,7 @@ Next revisions (proposed, in order after the quick wins):
    summary is the baseline.
 7. **Compression follow-ups**: keep permessage-deflate on browser listeners; measure compressed wire bytes/CPU at
    scale; serve brotli for static assets and compress the HTML shell (currently identity, 11 kB) alongside the
-   existing gzip; `packages/transport/src/compression.ts` (`FrameCompression`) is dead in production (no caller
+   existing gzip; `FrameCompression` (`compression.ts` in the transport, deleted 2026-12-23) was dead in production (no caller
    negotiates it or wires it into server/client) — delete it (and its bench setting references) or finish one
    negotiation path; do not keep two compression systems.
 8. **Multi-tab transport (only if measured)**: SharedWorker or `BroadcastChannel` leader owning one socket/cache per

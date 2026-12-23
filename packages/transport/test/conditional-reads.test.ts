@@ -4,8 +4,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Layer, Ref, Schema } from 'effect'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { Deferred, Effect, Layer, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
 import { type AnswerStore, type ConditionalReads, makeConditionalReads, type StoredAnswer } from '../src/conditional-reads.ts'
@@ -26,8 +26,17 @@ const tokens = new Map([
   ['alice-token', alice],
   ['bob-token', bob],
 ])
-const exposed: Exposure = ['catalog.list']
+const exposed: Exposure = ['catalog.list', 'extra.list']
 const legacyRange: ProtocolRange = { min: 1, max: 2 }
+
+/** A plugin that adds the one operation `id`. */
+const extra = (id: string) =>
+  definePlugin({
+    id: 'extra',
+    version: '1.0.0',
+    operations: [defineOperation({ id, kind: 'query', input: Schema.Struct({}), output: Schema.String })],
+    setup: Effect.succeed([]),
+  })
 
 /** About 40 kB: what one catalog weighs on the wire. */
 const entries = (version: number) => Array.from({ length: 1000 }, (_, index) => `entry ${index} of version ${version} padded out`)
@@ -94,7 +103,10 @@ const start = () =>
     /** The `Welcome` of the newest connection, as JSON text. */
     const lastWelcome = () => received.frames.findLast(frame => frame.startsWith('{"_tag":"Welcome"')) ?? ''
 
-    return { server, version, runs, open, measure, lastWelcome }
+    /** The kernel's next generation: the same plugin, with `others` beside it. */
+    const reload = (others: ReadonlyArray<Plugin>) => kernel.reload([plugin, ...others])
+
+    return { server, version, runs, open, received, reload, measure, lastWelcome }
   })
 
 describe('conditional reads', () => {
@@ -237,6 +249,27 @@ describe('conditional reads', () => {
         assert.notInclude(t.lastWelcome(), '"contracts"')
         assert.include(t.lastWelcome(), '"contractsEtag"')
         assert.deepStrictEqual(yield* secondTab.invoke(catalog, {}), entries(1))
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a new generation names the contract fingerprints only when one of them changed', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const client = yield* t.open({})
+        const told = (generation: { readonly id: number }) =>
+          client.generations.pipe(
+            Stream.filter(seen => seen.id >= generation.id),
+            Stream.runHead,
+            Effect.map(() => t.received.frames.findLast(frame => frame.startsWith('{"_tag":"Generation"')) ?? ''),
+          )
+        const hidden = yield* t.reload([extra('hidden.list')])
+        const same = yield* told(hidden)
+        assert.include(same, '"Generation"')
+        assert.notInclude(same, '"contracts"', 'an operation this caller cannot reach changes nothing it checks against')
+
+        const shown = yield* t.reload([extra('extra.list')])
+        assert.include(yield* told(shown), '"extra.list":')
+        assert.deepStrictEqual(yield* client.invoke(catalog, {}), entries(1), 'the client still checks its calls')
       }).pipe(Effect.scoped),
     )
 
