@@ -7,7 +7,6 @@
     "plugins/agent-runtimes/test/chaos.system.test.ts → .",
     "plugins/agent-runtimes/test/chaos.system.test.ts → plans",
     "plugins/backlog/test/bound-executor.system.test.ts → plugins/agent-runtimes",
-    "plugins/backlog/test/harness.ts → plugins/integration-queue",
     "plugins/bubblify/test/bubbles.system.test.ts → .",
     "plugins/bubblify/test/new-thread-folder.system.test.ts → .",
     "plugins/bubblify/test/project-apps-order.system.test.ts → .",
