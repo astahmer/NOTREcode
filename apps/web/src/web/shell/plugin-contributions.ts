@@ -7,13 +7,15 @@ import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@notrecode/web-plugin/toast'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ViewTables } from '../view-tables.ts'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 
 /**
  * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`,
  * replacing what an earlier connection registered; a plugin's launchers (the backlog's Board) are its own command items
- * here, so a plugin that is off draws none. The enabled plugin ids come back too, for the palette's plugin views.
+ * here, so a plugin that is off draws none. The loaded plugin ids come back too, for the palette's plugin views.
  */
 
 /** What a generation says about its plugins: an entry of a plugin whose version moved is registered again. */
@@ -22,12 +24,7 @@ interface PluginVersions {
 }
 
 const importModules = () =>
-  Promise.all([
-    import('@notrecode/runtime-contracts/ui-contribution'),
-    import('@notrecode/runtime-contracts/ui'),
-    import('@notrecode/plugin-manager/contracts'),
-    import('@notrecode/docklayout/sources'),
-  ])
+  Promise.all([import('@notrecode/runtime-contracts/ui-contribution'), import('@notrecode/runtime-contracts/ui'), import('@notrecode/docklayout/sources')])
 
 // Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A failed
 // fetch is asked again by the next load.
@@ -41,28 +38,39 @@ const loaded = () => modules.catch(() => (modules = importModules()))
  */
 export const pluginUiChunksLoaded = () => loaded()
 
+/**
+ * What each plugin's sandboxed frame may call. Only a frame is filtered by it, and `plugins.list` is the page's largest
+ * start-up answer after the contributions, so a page no plugin gives a frame never reads it.
+ */
+const frameGrants = Effect.fn('frame grants read')(function* (entries: ReadonlyArray<UiContribution>) {
+  if (!entries.some(entry => 'source' in entry && entry.source?._tag === 'Frame')) return {}
+  const client = yield* KernelClient
+  const [{ pluginsList }, { PluginUi }] = yield* loadChunk(() => Promise.all([import('@notrecode/plugin-manager/contracts'), loaded().then(all => all[2])]))
+  // A guest may not read it: its frames then call nothing, as the server would refuse them.
+  const plugins = yield* client.invoke(pluginsList, { onboarding: false }).pipe(Effect.orElseSucceed(() => []))
+
+  return PluginUi.grantTable(plugins)
+})
+
 export const makePluginContributions = (registry: ShellRegistry) => {
   return (generation: PluginVersions) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const [{ uiContributions }, { uiOperations }, { pluginsList }, { PluginUi }] = yield* loadChunk(loaded)
-      // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run. A guest may
-      // not read `plugins.list`, so the loaded operation ids come from `ui.operations` there.
-      const [entries, plugins, operations] = yield* Effect.all(
-        [
-          client.invoke(uiContributions, {}),
-          client.invoke(pluginsList, { onboarding: false }).pipe(Effect.orElseSucceed(() => [])),
-          client.invoke(uiOperations, {}).pipe(Effect.orElseSucceed(() => ({ operations: [] }))),
-        ],
+      const [{ uiContributions }, { uiOperations }, { PluginUi }] = yield* loadChunk(loaded)
+      const [entries, operations] = yield* Effect.all(
+        [client.invoke(uiContributions, {}), client.invoke(uiOperations, {}).pipe(Effect.orElseSucceed(() => ({ operations: [] })))],
         {
           concurrency: 'unbounded',
         },
       )
 
-      const enabled = plugins.flatMap(plugin => (plugin.status === 'enabled' ? [plugin.id] : []))
+      const grants = yield* frameGrants(entries)
+
+      // The generation the welcome frame carries names what is loaded. A guest is offered no plugin's own rows.
+      const enabled = viewer.guest() ? [] : generation.plugins.map(plugin => plugin.id)
       // What a slot item that reads an operation may draw on: a control whose list plugin is off leaves its field to the
       // generic control (golden rule 1), and one whose plugin is on loads as the page's plugin UI does.
-      pageOperations.provide(new Set([...plugins.filter(plugin => plugin.status === 'enabled').flatMap(plugin => plugin.exposes), ...operations.operations]))
+      pageOperations.provide(new Set(operations.operations))
       PluginUi.syncContributions({
         registry,
         versions: generation.plugins,
@@ -82,7 +90,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         // `api.stream`: the page's one stream channel, by id (a module holds no contract), resumed and shared like the shell's.
         streamById: (operation, input) => client.stream(encodedOperation(operation, 'subscription'), input),
         icons: name => (isMask(name) ? iconMasks[name] : undefined),
-        grants: PluginUi.grantTable(plugins),
+        grants,
         // `api.toast`: the thread list draws the page's one toast, from this same store.
         toast: toasts.show,
         // `api.dialog` and a frame's `notre.ask`: the page's one dialog, in the asking plugin's name.

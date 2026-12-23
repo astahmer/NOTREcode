@@ -725,8 +725,8 @@ interface PluginOwned {
 }
 
 /**
- * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. Nothing is off before
- * `plugins.list` has answered — a slow one must not blank the palette.
+ * Whether the plugin a view calls is off: the plugins' UI loaded, and the generation does not name it. Nothing is off
+ * before that — a slow load must not blank the palette.
  */
 const pluginOff = (entry: Pick<PluginOwned, 'plugin'>, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
   entry.plugin !== undefined && state.pluginsLoaded && !state.enabledPlugins.includes(entry.plugin)
