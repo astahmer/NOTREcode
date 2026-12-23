@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { Frozen, type Offenders, type Reported } from './frozen.ts'
 import type { PluginPackage } from './imports.ts'
+import { Neighbours } from './neighbours.ts'
 import { Tree } from './tree.ts'
 import { CompositionWorkspace } from './workspace.ts'
 import { PluginImports } from '../plugin-boundaries/imports.ts'
@@ -23,7 +24,7 @@ import { imports } from '../tree-rules/rules/imports.ts'
 import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
- * The composition guards (G1–G17, `README.md`): each one reads the tree, finds today's offenders of one
+ * The composition guards (G1–G19, `README.md`): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.
@@ -472,6 +473,34 @@ const directPictures: Guard = {
   scan: options => countsOf(options, directPictureRule),
 }
 
+const neighbours = ({ root, tree }: Scanned) =>
+  Effect.gen(function* () {
+    const [reading, packages, plugins] = yield* Effect.all([tree, manifestsOf({ root, group: 'packages' }), manifestsOf({ root, group: 'plugins' })])
+
+    return Neighbours.graph({
+      modules: [...reading.factsOf(imports)].map(([path, found]) => ({ path, specifiers: found.map(entry => entry.specifier) })),
+      packages: [...packages, ...plugins].map(entry => ({ directory: entry.directory, name: entry.manifest.name })),
+    })
+  })
+
+/** G18 */
+const testLoops: Guard = {
+  id: 'test-loops',
+  row: 'G18',
+  rule: 'no test imports a package whose own code needs the tested one: test the pair in the package that already depends on the other',
+  counted: false,
+  scan: options => Effect.map(neighbours(options), graph => tally(Neighbours.testLoops(graph))),
+}
+
+/** G19 */
+const pluginDependencies: Guard = {
+  id: 'plugin-dependencies',
+  row: 'G19',
+  rule: `a plugin's own code imports at most ${Neighbours.maxPluginDependencies} other plugins, and none past that grows: contribute to an operation, or call it by id`,
+  counted: true,
+  scan: options => Effect.map(neighbours(options), Neighbours.crowded),
+}
+
 const guards: ReadonlyArray<Guard> = [
   appsNoPlugin,
   appsNoPluginLiterals,
@@ -491,6 +520,8 @@ const guards: ReadonlyArray<Guard> = [
   fanIn,
   packagesNoPluginOperations,
   directPictures,
+  testLoops,
+  pluginDependencies,
 ]
 
 const frozenFile = (options: { readonly root: string; readonly guard: Guard }) => `${options.root}/tooling/composition/test/${options.guard.id}.allow.json`

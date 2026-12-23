@@ -1,0 +1,16 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write plugin-dependencies",
+  "offenders": {
+    "plugins/agent-loop": 8,
+    "plugins/agent-runtimes": 8,
+    "plugins/artifacts": 6,
+    "plugins/backlog": 9,
+    "plugins/fleet": 9,
+    "plugins/goals": 6,
+    "plugins/paired-servers": 10,
+    "plugins/plans": 8,
+    "plugins/plugin-manager": 7,
+    "plugins/replay": 6,
+    "plugins/swarm": 8
+  }
+}

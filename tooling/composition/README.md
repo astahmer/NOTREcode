@@ -192,6 +192,8 @@ a new offender fails, and so does a row that no longer offends. `--write <name>`
 | G15 | a module too many unit tests load ([test fan-in](#test-fan-in-g15))                                              |
 | G16 | a plugin operation a library names ([plugin operations a library names](#plugin-operations-a-library-names-g16)) |
 | G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`     |
+| G18 | a test that imports a package whose own code needs the tested one ([neighbours](#neighbours-g18-g19))            |
+| G19 | a plugin that imports more than five others, past its recorded count ([neighbours](#neighbours-g18-g19))         |
 
 `test/server-start.test.ts` stands beside them with no list: a server's start loads no `@effect/ui`, `@effect/ui-kit` or
 `yumcss`. It follows the plugins that are on by default through their static imports and prints the chain of files that reaches one. A plugin's
@@ -567,3 +569,18 @@ corrections for no change in the code (`packages/runtime-contracts/src/usage.ts`
 were the pair that flapped). The band keeps the row as the memory of a module that sits on the line, and the guard moves
 only when the module really leaves it. A module at 38 % neither boards nor drops, both at 40 % and 34 % fire:
 `tooling/fan-in/test/fan-in.test.ts` proves the four edges.
+
+## Neighbours (G18, G19)
+
+Both read `tooling/composition/neighbours.ts`: who imports whom among `packages/*` and `plugins/*`, types included, with a
+package's own code (`src/`, `ui/`) apart from its tests.
+
+1. **G18, loops only a test closes.** The packages' own code has no cycle. Tests do: `runs`' tests load `threads`, whose code
+   needs `runs`, so neither can be tested or moved out alone. Put the test in the package that already depends on the other,
+   or give it a small helper.
+2. **G19, plugins that need many others.** Past five, a plugin is hard to switch on alone. The frozen counts only shrink.
+
+What makes a plugin a hub is not how many depend on it but what they load: 53 plugins read the `threads` contract and that
+is fine, while a plugin that imports another's root loads all of it. G4 refuses that; a name others need belongs in the
+target's `contracts`, or in a light subpath it lists in `notrecode.extends` (`runs/authoring`, `triggers/source`,
+`federation/installation-identity`). The ranking of 2026-12-23 is in `verification/quality/dependencies-2026-12-23.md`.

@@ -109,7 +109,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/capture-freshness/test/*.test.ts',
   // Only runs that installed for themselves share unit passes with other checkouts (2026-12-23).
   'tooling/cache/test/frozen-install-callers.test.ts',
-  // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
+  // The composition guards G1–G16, G18 and G19 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',
   'tooling/composition/test/builtin-home.test.ts',
   'tooling/composition/test/evidence-home.test.ts',
