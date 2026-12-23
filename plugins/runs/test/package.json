@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./fixtures": "./fixtures.ts"
+  },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@notrecode/activity": "workspace:*",
@@ -11,14 +14,12 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/design": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

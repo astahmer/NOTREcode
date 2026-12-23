@@ -139,6 +139,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:",
+    "@notrecode/runs-test": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@playwright/test": "catalog:",
     "vitest": "catalog:"

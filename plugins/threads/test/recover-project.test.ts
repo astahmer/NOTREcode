@@ -9,8 +9,8 @@ import { threadsCreate } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { crashPoints, linesPlugin, platform, scratch } from './fixtures.ts'
-import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
+import { crashPoints, linesPlugin, platform, scratch } from '@notrecode/runs-test/fixtures'
+import { recoverRuns, runsGet, runsPlugin, runsStart } from '@notrecode/runs'
 
 type Services = FileSystem.FileSystem | SqlClient.SqlClient
 

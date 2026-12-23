@@ -6,8 +6,8 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsCreate, threadsReplay } from '@notrecode/threads/contracts'
 import { Effect, Layer } from 'effect'
-import { runsApprove, runsPlugin, runsStart } from '../src/index.ts'
-import { approvalPlugin, platform, scratch } from './fixtures.ts'
+import { runsApprove, runsPlugin, runsStart } from '@notrecode/runs'
+import { approvalPlugin, platform, scratch } from '@notrecode/runs-test/fixtures'
 
 const alice = human('alice')
 

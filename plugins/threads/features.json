@@ -520,6 +520,11 @@
         {
           "kind": "cli",
           "recording": "plugins/threads/artifacts/generated/threads.replay.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/replay-approvals.test.ts",
+          "test": "a run of the thread that waited for an approval is a marker, open until the person decided"
         }
       ]
     },
