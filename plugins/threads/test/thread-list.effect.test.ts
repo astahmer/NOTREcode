@@ -156,6 +156,20 @@ const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 
 
 type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
 
+/** The state of these subagents is read, and a turn works on each: the list draws none under Running before that. */
+const readAtWork = (s: LoadedScene, ids: ReadonlyArray<string>) =>
+  s.subscription(
+    s.subscriptions.find(key => key.startsWith('facts:')) ?? '',
+    ThreadListMessage.LoadedFacts({ facts: ids.map(id => ({ ...fact(id, false), state: 'working' as const, parent: 'lead' })) }),
+  )
+
+/** The feed restarted: the list reads its first page again, and that page was read at `since`. */
+const relist = (s: LoadedScene, threads: ReadonlyArray<Thread>, since: string) => {
+  s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Snapshot', threads } }))
+  s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [], since }))
+  s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+}
+
 /** The key the Active section's subagent read holds now, if any: the ids it asks `threads.get` for. */
 const activeSubagentKey = (s: LoadedScene): string | undefined => s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:'))
 
@@ -2227,6 +2241,30 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // The page answers before the feed tells the archive it already holds. Planted fault: drop every change older than the
+  // page, though Running read its rows apart from it, and the archived subagent stays there.
+  it.effect('scene: an active subagent archived before a newer page leaves Running when the feed says so', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)])
+      const running = (id: string) => Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))
+      const activeSubagents = ['one', 'two'].map(id => ({ thread: id, ancestors: ['lead'] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'one,two'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [thread('one', 2), thread('two', 1)], gone: [] }),
+      )
+      readAtWork(s, ['one', 'two'])
+      relist(s, [thread('lead', 3)], 'g:6')
+      s.expect(running('one')).toExist()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'one', cursor: 'g:5' } }))
+      s.expect(Locator.attr('data-thread', 'one')).toBeAbsent()
+      s.expect(running('two')).toExist()
+    }),
+  )
+
   it.effect('scene: a section holding a row a live run moved there is drawn, also before threads.counts reads it', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
@@ -2560,6 +2598,24 @@ describe('the thread list rows', () => {
       s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits }))
       s.expect(hit('b')).toExist()
       s.expect(hit('a')).toBeAbsent()
+    }),
+  )
+
+  // The page answers before the feed tells the archive it already holds. Planted faults: drop every change older than the
+  // page, and the hit of the archived thread stays; apply it whatever the page says, and a thread restored since leaves.
+  it.effect('scene: a thread archived before a newer page leaves the hits, unless that page lists it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const hits = ['a', 'b'].map(id => ({ thread: thread(id, 2), snippet: 'plan', matches: 1 }))
+      s.type(Locator.attr('id', 'thread-search'), 'plan')
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits }))
+      relist(s, [thread('b', 1)], 'g:6')
+      s.expect(hit('a')).toExist()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'b', cursor: 'g:4' } }))
+      s.expect(hit('b')).toExist()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'a', cursor: 'g:5' } }))
+      s.expect(hit('a')).toBeAbsent()
+      s.expect(hit('b')).toExist()
     }),
   )
 
@@ -3570,6 +3626,26 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+    }),
+  )
+
+  // The list's page answers before the feed tells the archive it already holds. Planted fault: drop every change older
+  // than that page, though the subagent page was read apart from it, and the archived row stays under its parent.
+  it.effect('scene: a subagent archived before a newer page of the list leaves its opened parent when the feed says so', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      relist(s, [thread('lead', 100)], 'g:6')
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(2)
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a', cursor: 'g:5' } }))
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
     }),
   )
 })

@@ -19,6 +19,31 @@ const removed = (feed: ThreadFeedState, cursor?: string) => ThreadFeed.accept(fe
 const pageIds = (feed: ThreadFeedState, page: { readonly since?: string; readonly asked?: number }) =>
   ThreadFeed.page(feed, { threads: [thread('a'), thread('b')], ...page }, []).threads.map(each => each.id)
 
+describe('the thread feed, for a change told after the page that holds it', () => {
+  const read = ThreadFeed.relisted(ThreadFeed.empty, 'g:6')
+
+  // Planted fault: answer for every change `accept` refuses, and a repeated or older one takes a row away again.
+  it('takes it once, and none that is newer, repeated or of another generation', () => {
+    const archive = { thread: 'a', cursor: 'g:5', removed: true }
+    assert.isUndefined(ThreadFeed.accept(read, archive), 'the page already holds it')
+    const told = ThreadFeed.overtaken(read, archive)
+    assert.isDefined(told)
+    assert.isTrue(ThreadFeed.hasLeft(told ?? read, 'a'))
+    assert.isUndefined(ThreadFeed.overtaken(told ?? read, archive), 'repeated')
+    assert.isUndefined(ThreadFeed.overtaken(told ?? read, { ...archive, cursor: 'g:4' }), 'older than the one applied')
+    assert.isUndefined(ThreadFeed.overtaken(read, { ...archive, cursor: 'g:7' }), 'newer than the page')
+    assert.isUndefined(ThreadFeed.overtaken(read, { ...archive, cursor: 'h:5' }), 'another generation')
+    assert.isUndefined(ThreadFeed.overtaken(read, { thread: 'a', removed: true }), 'no cursor: `accept` takes it')
+  })
+
+  // Planted fault: ignore a restore the page already holds, and a read asked for before it hides the thread.
+  it('lets a thread restored before the page come back', () => {
+    const told = ThreadFeed.overtaken(read, { thread: 'a', cursor: 'g:4', removed: true }) ?? read
+    const back = ThreadFeed.overtaken(told, { thread: 'a', cursor: 'g:5', removed: false }) ?? told
+    assert.isFalse(ThreadFeed.hasLeft(back, 'a'))
+  })
+})
+
 describe('the thread feed, for a page asked for before a removal', () => {
   // Planted fault: hold an archive against every page asked for before it, and a list that shows archived threads loses
   // the row until its next read.
