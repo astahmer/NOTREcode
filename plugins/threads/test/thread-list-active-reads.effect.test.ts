@@ -69,4 +69,12 @@ describe("the list's Active section", () => {
       assert.deepInclude(messages[0] ?? {}, ThreadListMessage.ReadingActiveSubagents({ ids: ids.join(',') }))
     }),
   )
+
+  // Fault: an answer that does not say when it was asked: the list then drops a thread shared again since.
+  it.effect('says in its answer how many threads had been taken away when it asked', () =>
+    Effect.gen(function* () {
+      const messages = yield* Stream.runCollect(readActiveSubagents('gone-1', 2)).pipe(Effect.provideService(KernelClient, recording([])))
+      assert.deepStrictEqual(messages[1], ThreadListMessage.LoadedActiveSubagents({ threads: [], gone: ['gone-1'], asked: 2 }))
+    }),
+  )
 })
