@@ -27,7 +27,8 @@ import { Array, Clock, Duration, Effect, Layer, Option, Queue, Record, Schema, S
 import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
-import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinMarks, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
+import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
+import { PendingGuess, ThreadGuessEvent, ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -126,6 +127,8 @@ const PendingMark = Schema.Struct({
   done: Schema.optionalKey(Schema.Boolean),
   snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   unread: Schema.optionalKey(Schema.Boolean),
+  /** The page's guess it came from when another view pressed it (`ThreadGuesses`); absent for this list's own press. */
+  guess: Schema.optionalKey(Schema.Number),
 })
 type PendingMark = typeof PendingMark.Type
 
@@ -434,8 +437,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   MarkedAllRead: {},
   /** `threads.markAllRead` failed: the rows it read put their unread back. */
   MarkAllReadFailed: { message: Schema.String },
-  /** A thread tab's own pin toggled (`page.tab.pin`): the list applies the pin at once, then reads the facts again. */
-  RemotePinned: { threadId: Schema.String, pinned: Schema.Boolean },
+  /** A rename, an archive or a mark pressed anywhere on the page: drawn at once, kept or taken back as its write ends. */
+  Guessed: { event: ThreadGuessEvent },
   CopyLink: { threadId: Schema.String },
   CopiedLink: { copied: Schema.Boolean },
   /** A `threads.facts` read started for these rows at this facts version: a later change waits for its answer. */
@@ -1113,6 +1116,31 @@ const withPendingMark = (fact: Facts, pending: PendingMark | undefined): Facts =
         ...(pending.unread === undefined ? {} : { unread: pending.unread }),
       }
 
+/** The loaded rows a mark pressed in another view changes: the one it names, or every unread row Mark all read covers. */
+const markedElsewhere = (
+  model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'> & {
+    readonly facts: Readonly<Record<string, Facts>>
+    readonly pendingMarks: Readonly<Record<string, PendingMark>>
+  },
+  event: ThreadGuessEvent,
+): Readonly<Record<string, PendingMark>> => {
+  const guess = event.guess
+  // A row with a mark already in flight keeps it: this list's own press reaches it here too.
+  const pend = (threadId: string, mark: Omit<PendingMark, 'mark' | 'before' | 'guess'>) => {
+    const before = model.facts[threadId]
+    return before === undefined || model.pendingMarks[threadId] !== undefined
+      ? []
+      : [[threadId, { mark: `guess:${event.id}`, before, ...mark, guess: event.id }] as const]
+  }
+  if (guess._tag === 'Marked') return Object.fromEntries(pend(guess.threadId, guess.mark))
+  if (guess._tag !== 'ReadAll') return {}
+  return Object.fromEntries(
+    knownThreads(model)
+      .filter(thread => model.facts[thread.id]?.unread === true && inListProject(thread, guess.project, null))
+      .flatMap(thread => pend(thread.id, { unread: false })),
+  )
+}
+
 type SettleInput = {
   readonly threads: ReadonlyArray<Thread>
   readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread> }>>
@@ -1218,7 +1246,11 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
         Effect.gen(function* () {
           const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
           const now = yield* Clock.currentTimeMillis
-          yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
+          const marked = markInput(mark, now)
+          yield* ThreadGuesses.during({
+            guess: { _tag: 'Marked', threadId, mark: marked },
+            write: client.invoke(contracts.threadsMark, { thread: threadId, ...marked }),
+          })
 
           return ThreadListMessage.Marked({ threadId, mark })
         }).pipe(
@@ -1242,7 +1274,10 @@ export class MarkAllRead extends Command.Service<MarkAllRead>()('thread-list-isl
       return ({ project }) =>
         Effect.gen(function* () {
           const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
-          yield* client.invoke(contracts.threadsMarkAllRead, project === '' ? {} : { project: serverProject(project) })
+          yield* ThreadGuesses.during({
+            guess: { _tag: 'ReadAll', project },
+            write: client.invoke(contracts.threadsMarkAllRead, project === '' ? {} : { project: serverProject(project) }),
+          })
 
           return ThreadListMessage.MarkedAllRead()
         }).pipe(
@@ -1277,7 +1312,11 @@ export class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list
       const client = yield* KernelClient
 
       return ({ threadId }: { readonly threadId: string }) =>
-        client.invoke(threadsArchive, { thread: threadId }).pipe(
+        ThreadGuesses.during({
+          guess: { _tag: 'Archived', threadId },
+          write: client.invoke(threadsArchive, { thread: threadId }),
+          at: thread => thread.updatedAt,
+        }).pipe(
           Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
@@ -1463,7 +1502,11 @@ export class RenameThread extends Command.Service<RenameThread>()('thread-list-i
       const client = yield* KernelClient
 
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
-        client.invoke(threadsRename, { thread: threadId, title }).pipe(
+        ThreadGuesses.during({
+          guess: { _tag: 'Renamed', threadId, title },
+          write: client.invoke(threadsRename, { thread: threadId, title }),
+          at: thread => thread.updatedAt,
+        }).pipe(
           Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
@@ -1562,6 +1605,25 @@ const selectAllMount = SelectRenameTitle({}).pipe(Mount.map(() => Component.noop
 
 const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: string): ReadonlyArray<Thread> =>
   threads.map(thread => (thread.id === threadId ? { ...thread, title } : thread))
+
+type GuessedRows = Pick<ActiveInput, 'threads' | 'activeThreads'> & {
+  readonly childPages: Readonly<Record<string, typeof ChildPage.Type>>
+  readonly hits: ReadonlyArray<typeof ThreadSearchHit.Type>
+  readonly guesses: ReadonlyArray<PendingGuess>
+}
+
+/** The rows as the list draws them: the server's, with every rename and archive in flight over them. */
+const withGuesses = <Model extends GuessedRows>(model: Model): Model => {
+  if (model.guesses.length === 0) return model
+  const drawn = (rows: ReadonlyArray<Thread>) => ThreadGuesses.drawn(rows, model.guesses)
+  return {
+    ...model,
+    threads: drawn(model.threads),
+    activeThreads: drawn(model.activeThreads),
+    childPages: Record.map(model.childPages, page => ({ ...page, threads: drawn(page.threads) })),
+    hits: model.hits.flatMap(hit => drawn([hit.thread]).map(thread => ({ ...hit, thread }))),
+  }
+}
 
 const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
   const known = new Set(current.map(thread => thread.id))
@@ -3224,6 +3286,8 @@ const ThreadListDef = Html.component({
     facts: Schema.Record(Schema.String, Facts),
     /** Marks waiting for `threads.mark`: their optimistic patch stays over a facts read until the server answers. */
     pendingMarks: Schema.Record(Schema.String, PendingMark),
+    /** Renames and archives whose write is in flight: the view draws them over the rows, which stay the server's. */
+    guesses: Schema.Array(PendingGuess),
     /** Bumped when a turn moves: the facts are read again. */
     factsVersion: Schema.Number,
     /** The facts version each row's facts were last read at: a row is asked about once per version. */
@@ -3372,6 +3436,7 @@ const makeThreadList = (compact: boolean) =>
           subagentsMore: defaultSubagentsMore,
           facts: {},
           pendingMarks: {},
+          guesses: [],
           factsVersion: 0,
           factsAt: {},
           factsReading: null,
@@ -3445,10 +3510,7 @@ const makeThreadList = (compact: boolean) =>
           : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
         input => readFacts(input, !$.model.painted),
       ),
-      Subscription.make(
-        'thread-pin-marks',
-        threadPinMarks.changes.pipe(Stream.map(mark => ThreadListMessage.RemotePinned({ threadId: mark.threadId, pinned: mark.pinned }))),
-      ),
+      Subscription.make('thread-guesses', ThreadGuesses.changes.pipe(Stream.map(event => ThreadListMessage.Guessed({ event })))),
       Subscription.make(
         'hosts',
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
@@ -4114,15 +4176,43 @@ const makeThreadList = (compact: boolean) =>
           error: message,
         })
       },
-      RemotePinned: ($, { threadId, pinned }) => {
-        const current = $.model.facts[threadId]
-        // Only the pinned row reads its facts again: the other rows did not move.
-        const factsAt = { ...$.model.factsAt, [threadId]: factsStale }
-        if (current === undefined || current.pinned === pinned) return $.evolve({ factsAt })
-        const facts = { ...$.model.facts, [threadId]: { ...current, pinned } }
-        const from = sectionOfModel($.model, threadId)
-        const to = sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)
-        return $.evolve({ facts, factsAt, counts: adjustCounts($.model.counts, from, to) })
+      Guessed: ($, { event }) => {
+        const { id, guess, step, at } = event
+        if (guess._tag === 'Renamed' || guess._tag === 'Archived') {
+          const guesses = ThreadGuesses.pendingAfter($.model.guesses, event)
+          if (step !== 'held') return $.evolve({ guesses })
+          const settle = (rows: ReadonlyArray<Thread>) => ThreadGuesses.settled(rows, { id, guess, at })
+          return $.evolve({
+            guesses,
+            threads: settle($.model.threads),
+            childPages: Record.map($.model.childPages, page => ({ ...page, threads: settle(page.threads) })),
+            activeThreads: settle($.model.activeThreads),
+            hits: $.model.hits.flatMap(hit => settle([hit.thread]).map(thread => ({ ...hit, thread }))),
+          })
+        }
+        // A mark: the row takes it in the list that did not press it too, through the same pending patch.
+        const pressed = step === 'guessed' ? markedElsewhere($.model, event) : Record.filter($.model.pendingMarks, pending => pending.guess === id)
+        const moved = Object.entries(pressed)
+        if (moved.length === 0) return $.evolve({})
+        if (step === 'held') {
+          // Only the marked rows read their facts again: the others did not move.
+          return $.evolve({
+            pendingMarks: Record.filter($.model.pendingMarks, pending => pending.guess !== id),
+            factsAt: { ...$.model.factsAt, ...Object.fromEntries(moved.map(([threadId]) => [threadId, factsStale])) },
+          })
+        }
+        const shown = (pending: PendingMark) => (step === 'guessed' ? withPendingMark(pending.before, pending) : pending.before)
+        const facts = { ...$.model.facts, ...Object.fromEntries(moved.map(([threadId, pending]) => [threadId, shown(pending)])) }
+        const counts = moved.reduce<Counts | null>(
+          (current, [threadId]) =>
+            adjustCounts(current, sectionOfModel($.model, threadId), sectionOfModel({ activity: $.model.activity, facts, counts: $.model.counts }, threadId)),
+          $.model.counts,
+        )
+        return $.evolve({
+          facts,
+          counts,
+          pendingMarks: step === 'guessed' ? { ...$.model.pendingMarks, ...pressed } : Record.filter($.model.pendingMarks, pending => pending.guess !== id),
+        })
       },
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
       CopiedLink: ($, { copied }) => {
@@ -4343,7 +4433,7 @@ const makeThreadList = (compact: boolean) =>
       },
     },
     view: (h, read) => {
-      const model = { ...read, facts: settledFacts(read) }
+      const model = { ...withGuesses(read), facts: settledFacts(read) }
       /** How the creator order and groups name each row's creator (multiplayer M77). */
       const naming = creatorNamingOf(model)
       /**

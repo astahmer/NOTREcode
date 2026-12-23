@@ -2366,10 +2366,94 @@ describe('the thread list rows', () => {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
-      s.subscription('thread-pin-marks', ThreadListMessage.RemotePinned({ threadId: 'a', pinned: true }))
+      const guess = { _tag: 'Marked', threadId: 'a', mark: { pinned: true } } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'held', at: 0 } }))
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+    }),
+  )
+
+  // Fault: treating the end of a refused mark like a kept one, which leaves the row in Pinned.
+  it.effect('scene: a pin refused in another view puts the row back', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
+      const guess = { _tag: 'Marked', threadId: 'a', mark: { pinned: true } } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'refused', at: 0 } }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toBeAbsent()
+    }),
+  )
+
+  // Fault: writing the guess into the rows: the refusal then has no server title to go back to.
+  it.effect('scene: a rename pressed in another view shows at once, and a refusal brings the old title back', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const row = Locator.attr('data-thread', 'a')
+      const guess = { _tag: 'Renamed', threadId: 'a', title: 'Ship the login' } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
+      s.expect(Locator.inside(row, Locator.text('Ship the login'))).toExist()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'refused', at: 0 } }))
+      s.expect(Locator.inside(row, Locator.text('Ship the login'))).toBeAbsent()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 2, guess, step: 'guessed', at: 0 } }))
+      // Held and no feed event yet: the title must not blink back to the old one.
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 2, guess, step: 'held', at: 9 } }))
+      s.expect(Locator.inside(row, Locator.text('Ship the login'))).toExist()
+    }),
+  )
+
+  // Fault: waiting for the feed's removal, or dropping the row for good on a press the server refuses.
+  it.effect('scene: an archive pressed in another view leaves at once, comes back when refused and stays away when held', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const guess = { _tag: 'Archived', threadId: 'a' } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'refused', at: 0 } }))
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 2, guess, step: 'guessed', at: 0 } }))
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 2, guess, step: 'held', at: 9 } }))
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+    }),
+  )
+
+  // Fault: leaving the other list's rows unread until its next facts read.
+  it.effect('scene: Mark all read pressed in another list empties the Unread preset here, and a refusal refills it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', true), fact('b', true)] }))
+      listOption(s, 'filter:unread')
+      const guess = { _tag: 'ReadAll', project: '' } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'refused', at: 0 } }))
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+    }),
+  )
+
+  // Fault: taking this list's own press a second time from the page. The row to go back to is then the pinned one, and a
+  // refused pin stays in Pinned.
+  it.effect("scene: the list's own pin, heard back from the page, still goes back when the server refuses it", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const row = (section: string) => Locator.inside(Locator.attr('data-section', section), Locator.attr('data-thread', 'a'))
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
+      pick(s, 'a', 'pin')
+      // The page tells of the press while `threads.mark` is still on its way.
+      s.keepPending(MarkThread)
+      const guess = { _tag: 'Marked', threadId: 'a', mark: { pinned: true } } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'guessed', at: 0 } }))
+      s.expect(row('pinned')).toExist()
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'refused', at: 0 } }))
+      s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'pin', message: 'Could not mark the thread: offline' }))
+      s.expect(row('earlier')).toExist()
+      s.expect(row('pinned')).toBeAbsent()
     }),
   )
 

@@ -51,6 +51,11 @@ offers an hour and until tomorrow 09:00. Pin, done and snooze are the reader's o
 person's, and a row is drawn from one batched `threads.facts` read per page. The list's remaining DSH tail (row menu
 extras, filters popover) is deferred in [plans/31](../../plans/31-deferred.md#the-thread-list-and-account-status-bar).
 
+A rename, an archive or a mark pressed anywhere on the page shows in every thread list and tab title at the press
+(`ThreadGuesses`, `@notrecode/web-plugin/thread-guesses`): the rows stay the server's, the guess is drawn over them while
+its write is in flight, becomes the row when the server takes it, and is dropped when it refuses. A tab closes only on the
+feed's own removal. Several rows archived at once leave one by one, each on its own confirmation.
+
 Errors are typed and say how to recover: `ThreadNotFound`, `ThreadArchived`, `ThreadsInvalidCursor`, `ThreadsStorageFailure`, `MessageAttachmentFailed` (each has a `hint`). Over the wire they arrive as `OperationFailed` with the encoded error.
 
 ## Use
