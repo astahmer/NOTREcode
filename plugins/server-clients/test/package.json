@@ -15,7 +15,6 @@
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runs": "workspace:*",
-    "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/server-clients": "workspace:*",
     "@notrecode/storage": "workspace:*",
