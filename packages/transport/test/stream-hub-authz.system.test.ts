@@ -46,16 +46,6 @@ const start = (options: { readonly tokens: ReadonlyMap<string, Authenticated>; r
 /** One client's view of the shared feed, into the queue the test waits on. */
 const collector = (client: TransportClient, into: Queue.Queue<number>) => Stream.runForEach(client.stream(sharedFeed, {}), value => Queue.offer(into, value))
 
-/** Waits until the queue holds `count` elements: the subscribers deliver on their own fibers. */
-const atLeast = (queue: Queue.Queue<number>, count: number) =>
-  Effect.gen(function* () {
-    for (let turn = 0; turn < 2_000; turn += 1) {
-      if ((yield* Queue.size(queue)) >= count) return
-      yield* Effect.yieldNow
-    }
-    return yield* Effect.die(`only ${yield* Queue.size(queue)} of ${count} elements arrived`)
-  })
-
 /**
  * Offers elements until every subscriber received one: the feed is live, so a subscriber that attached while it runs
  * starts on the next element. Bounded, and driven by real progress rather than by a sleep.
@@ -108,7 +98,7 @@ describe('the stream hub authorizes each subscriber', () => {
         yield* Effect.forkScoped(collector(client, seen))
         yield* Deferred.await(installation.shared.started)
         yield* PubSub.publish(installation.shared.bus, 1)
-        yield* atLeast(seen, 1)
+        assert.strictEqual(yield* Queue.take(seen), 1)
 
         // Bounded: a caller that attached instead of being refused would wait for an element, and this names that.
         const outsider = yield* connect(installation.server.wsUrl, { token: 'bob-token' })
@@ -116,10 +106,8 @@ describe('the stream hub authorizes each subscriber', () => {
         assert.instanceOf(exitError(attempt), OperationDenied, 'the caller outside the exposure is refused before it attaches')
         assert.strictEqual(yield* Ref.get(installation.shared.runs), 1, 'the refused caller never entered the source')
 
-        yield* Queue.takeAll(seen)
         yield* PubSub.publish(installation.shared.bus, 2)
-        yield* atLeast(seen, 1)
-        assert.deepStrictEqual(Array.from(yield* Queue.takeAll(seen)), [2], 'the caller already on the run kept receiving')
+        assert.strictEqual(yield* Queue.take(seen), 2, 'the caller already on the run kept receiving')
       }),
     )
   })
@@ -157,7 +145,7 @@ describe('the stream hub drops only the subscriber that fell behind', () => {
       const publish = (output: number) =>
         Effect.gen(function* () {
           yield* Queue.offer(upstream, element(output))
-          yield* atLeast(fastSeen, output)
+          assert.strictEqual(yield* Queue.take(fastSeen), output, 'the subscriber that kept up received every element')
         })
       yield* publish(1)
       yield* Deferred.await(took)
@@ -169,7 +157,6 @@ describe('the stream hub drops only the subscriber that fell behind', () => {
       yield* publish(6)
       // The dropped subscriber left the run: the element after the one that dropped it still arrives.
       yield* publish(7)
-      assert.deepStrictEqual(Array.from(yield* Queue.takeAll(fastSeen)), [1, 2, 3, 4, 5, 6, 7], 'the subscriber that kept up received every element')
 
       yield* Deferred.succeed(release, undefined)
       const lag = exitError(yield* Deferred.await(slowExit))

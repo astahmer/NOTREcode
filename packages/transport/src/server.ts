@@ -2,7 +2,7 @@ import { InvalidInput, OperationDenied, OperationFailed, StreamStopped, WireErro
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type InvokeOptions, Kernel, type KernelShape, type PinRef } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
-import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Schema, Stream } from 'effect'
+import { Cause, Context, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated, type Presentation } from './authenticate.ts'
@@ -24,6 +24,7 @@ import {
   Frames,
   flowControlVersion,
   InternalError,
+  joinedFramesVersion,
   legacyProtocol,
   negotiate,
   type ProtocolRange,
@@ -32,6 +33,7 @@ import {
 } from './protocol.ts'
 import { SecureRandom } from 'effect/crypto'
 import { sha256Hex } from './sha256.ts'
+import { makeOutbox } from './outbox.ts'
 import { conditionalFields, withField } from './conditional-reads.ts'
 
 export interface TransportOptions {
@@ -68,6 +70,13 @@ export interface TransportOptions {
 }
 
 const defaultStreamBuffer = 256
+
+/**
+ * How long a stream's elements wait for others, so that they travel as one message: at most one message per window, and
+ * the first after a quiet moment goes at once. Zero, the default, sends each on its own: the installation chooses
+ * (`server.joinWindowMs`) and provides it once, so a device behind a relay is served as the page is.
+ */
+export const JoinWindow = Context.Reference<Duration.Duration>('notrecode/transport/JoinWindow', { defaultValue: () => Duration.zero })
 
 const defaultLimits: ConnectionLimits = { maxFrameBytes: 32 * 1024 * 1024, maxInFlight: 256 }
 
@@ -584,6 +593,7 @@ const serveConnection = (options: {
   readonly protocol: ProtocolRange
   readonly streamBuffer: number
   readonly limits: ConnectionLimits
+  readonly joinWindow: Duration.Duration
   /** One per listening server: the encoded streams every connection of it shares, fanned out to their subscribers. */
   readonly hub: StreamHubShape
   readonly connections?: ConnectionRegistry | undefined
@@ -599,7 +609,8 @@ const serveConnection = (options: {
     // A frame for a peer that already left has nowhere to go; the closed socket ends this connection right after.
     const sendText = (text: string) =>
       writer.write(text).pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
-    const send = (frame: ServerFrame) => sendText(encodeServerFrame(frame))
+    // The handshake: one frame per message, whatever the peer speaks.
+    const greet = (frame: ServerFrame) => sendText(encodeServerFrame(frame))
 
     const firstFrames = yield* pull.pipe(Effect.timeoutOption(options.helloTimeout))
     if (Option.isNone(firstFrames)) {
@@ -622,7 +633,7 @@ const serveConnection = (options: {
         })),
       ),
       Effect.catchTag('Unauthenticated', error =>
-        send({ _tag: 'Rejected', reason: error.reason }).pipe(
+        greet({ _tag: 'Rejected', reason: error.reason }).pipe(
           Effect.andThen(writer.write(new Socket.CloseEvent(rejectedCloseCode, 'unauthenticated'))),
           Effect.as(undefined),
         ),
@@ -631,7 +642,7 @@ const serveConnection = (options: {
     if (!opening) return
     const version = opening.version
     if (version === undefined) {
-      yield* send({ _tag: 'Incompatible', supported: options.protocol, hint: incompatibleHint(options.protocol, opening.client) })
+      yield* greet({ _tag: 'Incompatible', supported: options.protocol, hint: incompatibleHint(options.protocol, opening.client) })
       yield* writer.write(new Socket.CloseEvent(incompatibleCloseCode, 'no common protocol version'))
       return
     }
@@ -665,6 +676,11 @@ const serveConnection = (options: {
       limits: flow ? options.limits : undefined,
     })
     yield* sendText(contractsEtag === undefined ? welcomeFrame : withField({ frame: welcomeFrame, name: 'contractsEtag', value: contractsEtag }))
+    const outbox = yield* makeOutbox({
+      write: sendText,
+      window: version >= joinedFramesVersion ? options.joinWindow : Duration.zero,
+    })
+    const send = (frame: ServerFrame) => outbox.send(encodeServerFrame(frame))
     const runFork = Effect.runForkWith(yield* Effect.context<never>())
     // Ended by the owner: the close frame tells the peer why, and the read loop stops here, whatever the socket does next.
     const disconnected = yield* Deferred.make<void>()
@@ -710,14 +726,14 @@ const serveConnection = (options: {
     const answerConditionally = (options: { readonly id: string; readonly held: string; readonly output: string }) =>
       Effect.flatMap(etagOf(options.output), etag =>
         etag === options.held
-          ? sendText(`{"_tag":"NotModified","id":${JSON.stringify(options.id)},"etag":${JSON.stringify(etag)}}`)
-          : sendText(`{"_tag":"Result","id":${JSON.stringify(options.id)},"output":${options.output},"etag":${JSON.stringify(etag)}}`),
+          ? outbox.send(`{"_tag":"NotModified","id":${JSON.stringify(options.id)},"etag":${JSON.stringify(etag)}}`)
+          : outbox.send(`{"_tag":"Result","id":${JSON.stringify(options.id)},"output":${options.output},"etag":${JSON.stringify(etag)}}`),
       )
     // One payload per element, whatever the connection: the id and cursor are this subscriber's own.
     const element =
       (id: string) =>
       ({ encoded, cursor }: SharedElement) =>
-        sendText(Frames.encodeElement({ id, output: encoded, cursor }))
+        outbox.join(Frames.encodeElement({ id, output: encoded, cursor }))
     const gates = new Map<string, CreditGate>()
     /** Where a consumer the hub had to drop resumes, or a failure when nothing it was given carried a cursor. */
     const lagged = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>, error: StreamConsumerLagged): Effect.Effect<ServerFrame> => {
@@ -849,6 +865,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
   // One socket on its own: it shares its streams with nobody, but the path stays the same as a listening server's.
   const hub = yield* makeStreamHub({ buffer: streamBuffer })
+  const joinWindow = yield* JoinWindow
   yield* serveConnection({
     socket: options.socket,
     connectionId: options.connectionId,
@@ -860,6 +877,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     protocol: options.protocol ?? supportedProtocol,
     streamBuffer,
     limits: limitsOf(options),
+    joinWindow,
     hub,
     connections: options.connections,
     remoteAddress: options.remoteAddress,
@@ -1007,6 +1025,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
   // Every connection of this server shares one hub, so N watchers of one stream read it once.
   const hub = yield* makeStreamHub({ buffer: streamBuffer })
+  const joinWindow = yield* JoinWindow
 
   let nextConnection = 0
   return Effect.gen(function* () {
@@ -1036,6 +1055,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       protocol: options.protocol ?? supportedProtocol,
       streamBuffer,
       limits: limitsOf(options),
+      joinWindow,
       hub,
       connections: options.connections,
       remoteAddress: Option.getOrUndefined(request.remoteAddress),

@@ -40,16 +40,13 @@ const untilLate = (options: { readonly bus: PubSub.PubSub<number>; readonly late
     return next
   })
 
-const drain = <A>(queue: Queue.Queue<A>) => Queue.takeAll(queue).pipe(Effect.map(values => Array.from(values)))
-
-/** Waits for the elements already published to arrive: the subscribers deliver on their own fibers. */
-const settled = (queue: Queue.Queue<number>, count: number) =>
+/** What the queue holds up to `last`: elements sent close together land in one message, so the wait is on the element. */
+const through = (queue: Queue.Queue<number>, last: number) =>
   Effect.gen(function* () {
-    let turns = 0
-    while ((yield* Queue.size(queue)) < count) {
-      if (turns++ > 1_000) return yield* Effect.die(`only ${yield* Queue.size(queue)} of ${count} elements arrived`)
-      yield* Effect.yieldNow
-    }
+    const values = [yield* Queue.take(queue)]
+    while (values.at(-1) !== last) values.push(yield* Queue.take(queue))
+
+    return values
   })
 
 describe('a streamed read', () => {
@@ -67,9 +64,8 @@ describe('a streamed read', () => {
         const last = yield* untilLate({ bus: installation.shared.bus, late, from: 0 })
         assert.strictEqual(yield* Ref.get(installation.shared.runs), 1, 'one run and one encoding for both subscribers')
         const published = Array.from({ length: last }, (_, index) => index + 1)
-        yield* settled(early, last)
-        const earlyValues = yield* drain(early)
-        const lateValues = yield* drain(late)
+        const earlyValues = yield* Queue.takeN(early, last)
+        const lateValues = yield* through(late, last)
         assert.deepStrictEqual(earlyValues, published, 'the first subscriber received every element')
         assert.isAbove(lateValues.length, 0, 'the late subscriber received the next element')
         assert.deepStrictEqual(lateValues, published.slice(published.indexOf(lateValues[0] ?? 0)), 'and no gap after it')
