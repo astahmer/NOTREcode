@@ -107,7 +107,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const webAssets = web
     ? yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
     : undefined
-  if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.gzipBytes / 1024).toFixed(0)} KiB gz`)
+  if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.compressedBytes / 1024).toFixed(0)} KiB br`)
 
   // The `ui/` folder of every plugin this build ships rides along too, embedded like the UI's own files: a binary has no
   // folder to read, so without this map every panel said "This view could not load" (`ui.module` served nothing). Without

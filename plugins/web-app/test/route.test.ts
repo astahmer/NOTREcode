@@ -3,8 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
+import { embeddedWebAssets, loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
 import { webAppRoute } from '../src/route.ts'
 
 const indexHtml =
@@ -49,14 +50,14 @@ const readUiFile = (input: { readonly plugin: string; readonly path: string }) =
 }
 
 const serving = (
-  options: { readonly dist?: string },
+  options: { readonly dist?: string; readonly assets?: WebAssets },
   readUiFile?: (input: {
     readonly plugin: string
     readonly path: string
   }) => Effect.Effect<{ readonly source: string; readonly contentType: 'text/html' | 'text/javascript' | 'text/css' } | null, unknown>,
 ) =>
   Effect.gen(function* () {
-    const assets = options.dist === undefined ? Option.none<WebAssets>() : yield* loadAssetsFrom(options.dist)
+    const assets = options.dist === undefined ? Option.fromUndefinedOr(options.assets) : yield* loadAssetsFrom(options.dist)
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
     const routeOptions = { assets: Effect.succeed(assets) }
     yield* server.serve(webAppRoute(readUiFile === undefined ? routeOptions : Object.assign(routeOptions, { readUiFile })))
@@ -81,8 +82,15 @@ const raw = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClien
     return { status: response.status, headers: response.headers, bytes }
   })
 
-const gunzip = (bytes: Uint8Array) =>
-  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
+const decode = (bytes: Uint8Array, format: 'brotli' | 'gzip') =>
+  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream(format))).text())
+
+/** The map a binary carries: each file in brotli, as `apps/cli/build.ts` embeds it. */
+const embedded = Effect.gen(function* () {
+  const compressed = yield* Effect.promise(() => new Response(new Blob([bundleJs]).stream().pipeThrough(new CompressionStream('brotli'))).arrayBuffer())
+
+  return embeddedWebAssets({ '/assets/index-abc123.js': Base64.encode(new Uint8Array(compressed)) })
+})
 
 const scenario = (
   title: string,
@@ -159,7 +167,39 @@ describe('web app route', () => {
       assert.strictEqual(gzipped.headers['vary'], 'accept-encoding')
       assert.strictEqual(gzipped.bytes[0], 0x1f, 'the body starts with the gzip magic number')
       assert.strictEqual(gzipped.bytes[1], 0x8b)
-      assert.include(yield* gunzip(gzipped.bytes), 'served from the server')
+      assert.include(yield* decode(gzipped.bytes, 'gzip'), 'served from the server')
+    }),
+  )
+
+  it.effect('a file a binary carries goes out in the smallest coding the client takes: brotli, else gzip, else as it is', () =>
+    Effect.gen(function* () {
+      const { client, url } = yield* serving({ assets: yield* embedded })
+      const ask = (offer?: string) => {
+        const request = HttpClientRequest.get(`${url}/assets/index-abc123.js`)
+        return raw(client, offer === undefined ? request : HttpClientRequest.setHeader(request, 'accept-encoding', offer))
+      }
+      const https = yield* ask('gzip, deflate, br, zstd')
+      assert.strictEqual(https.headers['content-encoding'], 'br')
+      assert.strictEqual(yield* decode(https.bytes, 'brotli'), bundleJs)
+
+      // A browser on a plain HTTP address (a phone on the local network) offers no brotli.
+      const http = yield* ask('gzip, deflate')
+      assert.strictEqual(http.headers['content-encoding'], 'gzip')
+      assert.strictEqual(yield* decode(http.bytes, 'gzip'), bundleJs)
+      assert.strictEqual(http.headers['etag'], https.headers['etag'], 'one validator for the one file')
+
+      const refused = yield* ask('br;q=0, gzip;q=0')
+      assert.strictEqual(refused.headers['content-encoding'], undefined, 'a coding offered with q=0 is refused')
+      assert.strictEqual(new TextDecoder().decode(refused.bytes), bundleJs)
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeHttpClient.layerNodeHttp])),
+  )
+
+  scenario('the page itself, downloaded on every open, goes out in gzip', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const page = yield* raw(client, HttpClientRequest.get(`${url}/`).pipe(HttpClientRequest.setHeader('accept-encoding', 'gzip, br')))
+      assert.strictEqual(page.headers['content-encoding'], 'gzip')
+      assert.strictEqual(page.headers['cache-control'], 'no-store')
+      assert.include(yield* decode(page.bytes, 'gzip'), '<meta name="notrecode-served" content="1">')
     }),
   )
 
