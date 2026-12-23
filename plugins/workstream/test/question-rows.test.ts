@@ -8,7 +8,7 @@ import { askRowsOf } from '../src/question-rows.ts'
  * The workstream's half of the Questions list (`plugins/agent-loop/README.md`): an ask
  * reads as a row the questions list can hold, with its stage, the commits and the plan row it names as links, and the
  * missing-link flag only while it is not closed and no commit did it. The list itself, with the workstream loaded, is
- * `plugins/agent-loop/test/questions-asks.test.ts`.
+ * `plugins/workstream/test/questions-asks.test.ts`.
  */
 
 const row = (over: Partial<BoardRow> & Pick<BoardRow, 'id' | 'text' | 'stage' | 'stageText' | 'mark'>): BoardRow => ({

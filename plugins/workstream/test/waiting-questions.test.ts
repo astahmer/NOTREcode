@@ -6,7 +6,7 @@ import { waitingQuestionsOf } from '../src/waiting-questions.ts'
 /**
  * The reverse of a question's link (`plugins/agent-loop/README.md`): the item's side is
  * derived from the question's own record, so the Questions link stays the single source of truth and the item stores
- * nothing. The board with both plugins loaded is `plugins/agent-loop/test/questions-work-items.test.ts`.
+ * nothing. The board with both plugins loaded is `plugins/workstream/test/questions-work-items.test.ts`.
  */
 
 const question = (id: string, question: string, links: Question['links']): Question =>

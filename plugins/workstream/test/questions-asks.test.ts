@@ -12,7 +12,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workstreamPlugin } from '@notrecode/workstream'
 import { workstreamAsksCapture, workstreamBoard } from '@notrecode/workstream/contracts'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
-import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
+import { type GivenAnswer, QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import {
   questionOperations,
   questionsAsk,
@@ -21,8 +21,8 @@ import {
   questionsLink,
   questionsList,
   type QuestionsOptions,
-} from '../src/question-contracts.ts'
-import { questionContributions } from '../src/questions.ts'
+} from '@notrecode/agent-loop/questions'
+import { questionContributions } from '@notrecode/agent-loop/question-contributions'
 
 /**
  * Slice 2 of plugins/agent-loop/README.md, decision 1: `questions.board` projects the questions in

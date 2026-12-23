@@ -28,7 +28,6 @@
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/workspace": "workspace:*",
-    "@notrecode/workstream": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

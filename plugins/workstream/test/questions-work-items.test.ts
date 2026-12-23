@@ -20,8 +20,8 @@ import {
   questionsUnlink,
   type Question,
   type QuestionsOptions,
-} from '../src/question-contracts.ts'
-import { questionContributions } from '../src/questions.ts'
+} from '@notrecode/agent-loop/questions'
+import { questionContributions } from '@notrecode/agent-loop/question-contributions'
 
 /**
  * The reverse of a question's link (`plugins/agent-loop/README.md`): a work item names
