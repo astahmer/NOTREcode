@@ -13,12 +13,15 @@ export const ThreadFeedState = Schema.Struct({
   /** Per thread, the revision of the newest change applied and whether it removed the row. */
   seen: Schema.Record(Schema.String, Schema.Struct({ revision: Schema.Number, removed: Schema.Boolean })),
   /**
-   * How many removals came without a cursor. The access to a thread was taken away, the thread itself did not change, so
-   * no revision orders that removal and a page: a read says instead how many the list had when it asked.
+   * How many removals were applied. A revision orders a removal and a read only when both carry a cursor, and a removal
+   * for access taken away has none, nor has a search: a read says instead how many removals the list had when it asked.
    */
-  withdrawals: Schema.Number,
-  /** Per thread taken away like that and not sent again since, which of those removals took it. */
-  withdrawn: Schema.Record(Schema.String, Schema.Number),
+  removals: Schema.Number,
+  /**
+   * Per thread removed and not sent again since: which removal took it, and whether a revision dates it (archived or
+   * deleted) or not (access taken away, which an archive after it does not give back).
+   */
+  left: Schema.Record(Schema.String, Schema.Struct({ removal: Schema.Number, dated: Schema.Boolean })),
 })
 export type ThreadFeedState = typeof ThreadFeedState.Type
 
@@ -36,7 +39,14 @@ const inGeneration = (feed: ThreadFeedState, generation: string): ThreadFeedStat
 
 /** The feed after the server sent this thread: this person reads it again, so no earlier removal holds it back. */
 const restored = (feed: ThreadFeedState, thread: string): ThreadFeedState =>
-  feed.withdrawn[thread] === undefined ? feed : { ...feed, withdrawn: Record.remove(feed.withdrawn, thread) }
+  feed.left[thread] === undefined ? feed : { ...feed, left: Record.remove(feed.left, thread) }
+
+/** The feed after one more removal, which took this thread. */
+const departed = (feed: ThreadFeedState, thread: string, dated: boolean): ThreadFeedState => {
+  const removals = feed.removals + 1
+
+  return { ...feed, removals, left: { ...feed.left, [thread]: { removal: removals, dated: dated && feed.left[thread]?.dated !== false } } }
+}
 
 /**
  * A change to apply, or `undefined` for one the list already holds: a duplicate, a change older than the newest one for
@@ -44,32 +54,28 @@ const restored = (feed: ThreadFeedState, thread: string): ThreadFeedState =>
  */
 const acceptChange = (feed: ThreadFeedState, change: { readonly thread: string; readonly cursor?: string | undefined; readonly removed: boolean }) => {
   const at = parse(change.cursor)
-  if (at === undefined) {
-    if (!change.removed) return restored(feed, change.thread)
-    const withdrawals = feed.withdrawals + 1
-
-    return { ...feed, withdrawals, withdrawn: { ...feed.withdrawn, [change.thread]: withdrawals } }
-  }
+  if (at === undefined) return change.removed ? departed(feed, change.thread, false) : restored(feed, change.thread)
   const current = inGeneration(feed, at.generation)
   const newest = current.seen[change.thread]
   if (at.revision <= current.floor || (newest !== undefined && at.revision <= newest.revision)) return undefined
 
   const applied = { ...current, seen: { ...current.seen, [change.thread]: { revision: at.revision, removed: change.removed } } }
 
-  return change.removed ? applied : restored(applied, change.thread)
+  return change.removed ? departed(applied, change.thread, true) : restored(applied, change.thread)
 }
 
 /**
- * The rows of a read without the threads taken away after it was asked for (`asked`: the feed's `withdrawals` then). The
- * read may have been answered while this person could still see them, so it cannot bring them back; a read asked for
- * after the removal can.
+ * The rows of a read without the threads removed after it was asked for (`asked`: the feed's `removals` then). The read
+ * may have been answered before the removal, so it cannot bring them back; a read asked for after it can.
  */
-const withoutWithdrawn = (feed: ThreadFeedState, threads: ReadonlyArray<Thread>, asked = 0): ReadonlyArray<Thread> =>
-  threads.filter(thread => (feed.withdrawn[thread.id] ?? 0) <= asked)
+const withoutRemoved = (feed: ThreadFeedState, threads: ReadonlyArray<Thread>, asked = 0): ReadonlyArray<Thread> =>
+  threads.filter(thread => (feed.left[thread.id]?.removal ?? 0) <= asked)
 
 /**
  * The rows of a page read at `since`, as the feed has them: a thread removed after the page was read stays out, so a page
  * that answers after an archive never draws the archived row again, and one changed after it keeps the row it changed to.
+ * The page's cursor orders it against an archive better than `asked` does: a page asked for before the archive and read
+ * after it holds the archived row when the list shows archived threads.
  */
 const pageRows = (
   feed: ThreadFeedState,
@@ -77,8 +83,11 @@ const pageRows = (
   shown: ReadonlyArray<Thread>,
 ) => {
   const at = parse(page.since)
-  const read = withoutWithdrawn(feed, page.threads, page.asked)
-  if (at === undefined) return { feed, threads: read }
+  if (at === undefined) return { feed, threads: withoutRemoved(feed, page.threads, page.asked) }
+  const read = page.threads.filter(thread => {
+    const left = feed.left[thread.id]
+    return left === undefined || left.dated || left.removal <= (page.asked ?? 0)
+  })
   if (at.generation !== feed.generation) return { feed: inGeneration(feed, at.generation), threads: read }
   const newer = (thread: Thread) => (feed.seen[thread.id]?.revision ?? -1) > at.revision
   const rows = new Map(shown.map(thread => [thread.id, thread]))
@@ -112,10 +121,10 @@ const holds = (feed: ThreadFeedState, cursor: string | undefined): boolean => {
 
 /** The list's place in the `threads.watch` history and the rules that keep its rows to the newest change. */
 export class ThreadFeed {
-  static readonly empty: ThreadFeedState = { generation: '', floor: 0, seen: {}, withdrawals: 0, withdrawn: {} }
+  static readonly empty: ThreadFeedState = { generation: '', floor: 0, seen: {}, removals: 0, left: {} }
   static readonly accept = acceptChange
   static readonly page = pageRows
-  static readonly withoutWithdrawn = withoutWithdrawn
+  static readonly withoutRemoved = withoutRemoved
   static readonly relisted = relisted
   static readonly holds = holds
 }

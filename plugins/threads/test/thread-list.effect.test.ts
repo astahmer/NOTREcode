@@ -2271,6 +2271,26 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Archived elsewhere: that `Removed` has a cursor, and this read has none to order the two by. Planted fault: count
+  // only the removals without a cursor, and the archived subagent is back in Running.
+  it.effect('scene: an active subagent archived while Running reads it stays out when the read answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)])
+      const activeSubagents = ['one', 'two'].map(id => ({ thread: id, ancestors: ['lead'] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      const reading = Subscription.keyOf('active-subagents', 'one,two')
+      s.subscription(reading, ThreadListMessage.ReadingActiveSubagents({ ids: 'one,two' }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'one', cursor: 'g:5' } }))
+      s.subscription(reading, ThreadListMessage.LoadedActiveSubagents({ threads: [thread('one', 2), thread('two', 1)], gone: [] }))
+      readAtWork(s, ['one', 'two'])
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'two'))).toExist()
+      s.expect(Locator.attr('data-thread', 'one')).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a section holding a row a live run moved there is drawn, also before threads.counts reads it', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
@@ -2590,6 +2610,20 @@ describe('the thread list rows', () => {
       s.type(Locator.attr('id', 'thread-search'), 'plans')
       s.expectExact(SearchThreads.make({ query: 'plans', asked: 1 })).resolve(SearchThreads, ThreadListMessage.FoundHits({ hits, asked: 1 }))
       s.expect(hit('a')).toExist()
+    }),
+  )
+
+  // Archived elsewhere while the server searches (a `Removed` with a cursor). Planted fault: count only the removals
+  // without one, and the hit draws the thread as it was before the archive.
+  it.effect('scene: a thread archived while a search runs stays out of its hits', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const hits = ['a', 'b'].map(id => ({ thread: thread(id, 2), snippet: 'plan', matches: 1 }))
+      s.type(Locator.attr('id', 'thread-search'), 'plan')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'a', cursor: 'g:5' } }))
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits }))
+      s.expect(hit('b')).toExist()
+      s.expect(hit('a')).toBeAbsent()
     }),
   )
 
@@ -3582,6 +3616,24 @@ describe("a thread's sub-threads in the list", () => {
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'sub-a')).toHaveAttribute('data-child-of', 'lead')
+    }),
+  )
+
+  // Archived elsewhere while the page is read (a `Removed` with a cursor; a subagent page has none). Planted fault: count
+  // only the removals without a cursor, and the archived row is back.
+  it.effect('scene: a subagent archived while its page is read stays out when the page answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a', cursor: 'g:5' } }))
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
     }),
   )
 })
