@@ -21,6 +21,9 @@ import {
   draftsCreate,
   draftsCursor,
   draftsGet,
+  draftsKeep,
+  draftsKept,
+  draftsKeptWatch,
   draftsList,
   draftsOpen,
   draftsRemove,
@@ -29,11 +32,13 @@ import {
   type DraftSummary,
   draftsUpdate,
   draftsWatch,
+  type KeptDraft,
   operations,
 } from './contracts.ts'
 import { type DraftCoauthor, draftCoauthorsKind } from './coauthors.ts'
 import { defaultsOf, DraftsOptions, type DraftsOptions as DraftsOptionsType } from './settings.ts'
 import { DraftDocuments } from './document.ts'
+import { type KeptOwner, keptOwnerOf, type KeptStore, makeKeptStore } from './kept-store.ts'
 import { type DraftBounds, type DraftStore, makeStore, migrations } from './store.ts'
 import { composerBinder } from './ui-metadata.ts'
 
@@ -80,6 +85,25 @@ const SendShape = Schema.Struct({
   parts: Schema.Array(Schema.Struct({ _tag: Schema.String, text: Schema.optionalKey(Schema.String), kind: Schema.optionalKey(Schema.String) })),
 })
 const decodeSend = Schema.decodeUnknownOption(SendShape)
+
+/** What the kept draft reads of an `agent.queue.add` input: the words wait in the queue now, not in the composer. */
+const decodeQueued = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, text: Schema.String }))
+
+/** The words a person's message or queued message takes out of their composer, whichever operation carried them. */
+// oxlint-disable-next-line antislop/no-unknown-parameters -- the decoder entry: an observed call's input is decoded here, by the operation that carried it
+const wordsSent = (operationId: string, input: unknown): { readonly thread: string; readonly text: string } | undefined => {
+  if (operationId === 'agent.queue.add') {
+    const queued = Option.getOrUndefined(decodeQueued(input))
+    return queued === undefined ? undefined : { thread: queued.threadId, text: queued.text }
+  }
+  const sent = Option.getOrUndefined(decodeSend(input))
+  if (sent === undefined) return undefined
+  return { thread: sent.thread, text: sent.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : [])).join('\n') }
+}
+
+/** A kept draft changed: whose, on which thread and at which count, never its words. */
+const KeptNotice = Schema.Struct({ participant: Schema.String, installation: Schema.String, thread: Schema.String, seq: Schema.Number })
+const draftsKeptTopic = EventTopic.make({ name: 'drafts.kept', schema: KeptNotice })
 
 const DraftNotice = Schema.Struct({ draft: Schema.String, seq: Schema.Number, removed: Schema.Boolean })
 const draftsTopic = EventTopic.make({ name: draftsTopicName, schema: DraftNotice })
@@ -228,6 +252,25 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: [{ status: 'removed {removed.id}' }] },
     },
     {
+      _tag: 'Tool',
+      operation: draftsKept.id,
+      title: 'Show your unsent text in a thread',
+      cli: { positional: ['thread'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'change {seq}[[ · empty: {emptied}]]' }, '{text}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: draftsKeep.id,
+      title: 'Keep your unsent text in a thread',
+      cli: { positional: ['thread'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'kept: {kept|yes:yes}{kept|no:no, it changed since} · change {draft.seq}' }, '{draft.text}'] },
+    },
+    {
+      _tag: 'Internal',
+      operation: draftsKeptWatch.id,
+      reason: 'subscription: the thread composer follows it across a person’s devices; drafts.kept returns the same draft once',
+    },
+    {
       _tag: 'Internal',
       operation: draftsWatch.id,
       reason: 'subscription: the co-editing views and `notre drafts watch` follow it; drafts.get returns the same state once',
@@ -362,6 +405,39 @@ const follow = (options: {
     }),
   )
 
+/** Follows one person's kept draft: subscribe first, then the draft as it is, then each later state of it, never an older. */
+const followKept = (options: {
+  readonly owner: KeptOwner
+  readonly thread: string
+  readonly store: KeptStore
+  readonly bus: EventBusShape
+}): Stream.Stream<KeptDraft, DraftStorageFailure> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const subscription = yield* options.bus.subscribe(draftsKeptTopic)
+      const first = yield* options.store.read(options.owner, options.thread)
+      let seq = first.seq
+      const later = subscription.pipe(
+        Stream.filter(
+          delivery =>
+            delivery._tag === 'Lagged' ||
+            (delivery.value.thread === options.thread &&
+              delivery.value.participant === options.owner.participant &&
+              delivery.value.installation === options.owner.installation &&
+              delivery.value.seq > seq),
+        ),
+        Stream.mapEffect(() => options.store.read(options.owner, options.thread)),
+        Stream.filter(draft => {
+          if (draft.seq <= seq) return false
+          seq = draft.seq
+          return true
+        }),
+      )
+
+      return Stream.concat(Stream.succeed(first), later)
+    }),
+  )
+
 /**
  * Shared drafts over SQLite and Yjs. Setup needs the `SqlClient` the entry point provides and applies this plugin's
  * migrations; a reload rebuilds the document cache from the store.
@@ -376,11 +452,13 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'drafts', migrations })
       const store = makeStore({ sql, bounds: boundsOf(settings) })
+      const kept = makeKeptStore(sql)
       const bus = yield* busFor(sql)
       const pluginScope = yield* Effect.scope
       const writes = yield* Semaphore.make(1)
       const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
       const announce = (notice: { readonly draft: string; readonly seq: number; readonly removed: boolean }) => bus.publish(draftsTopic, notice)
+      const announceKept = (owner: KeptOwner, draft: KeptDraft) => bus.publish(draftsKeptTopic, { ...owner, thread: draft.thread, seq: draft.seq })
 
       const composer = settings.composer ?? defaultsOf.composer
       /** Live carets announced in this process, per draft and session: memory only, so a caret never reaches storage. */
@@ -684,8 +762,55 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
               leave: leaveCursor({ draft: input.draftId, session: input.session }),
             }),
         }),
+        contribute(draftsKept).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Effect.flatMap(CurrentInvocation, invocation => kept.read(keptOwnerOf(invocation.participant), input.thread)),
+        }),
+        contribute(draftsKeep).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const owner = keptOwnerOf((yield* CurrentInvocation).participant)
+              const at = yield* Clock.currentTimeMillis
+              const answer = yield* kept.keep({ ...input, owner, emptied: input.emptied ?? 'deleted', at })
+              if (answer.changed) yield* announceKept(owner, answer.draft)
+
+              return { kept: answer.kept, draft: answer.draft }
+            }),
+        }),
+        contribute(draftsKeptWatch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.map(CurrentInvocation, invocation => followKept({ owner: keptOwnerOf(invocation.participant), thread: input.thread, store: kept, bus })),
+            ),
+        }),
+        // The words left the composer once the message is stored (or waits in the queue), never before: a send that fails
+        // keeps them. The server empties the draft, so every device of the person learns it was sent. Best effort: a
+        // failure leaves the draft, and the page that sent it empties it a moment later.
+        contributeEach({
+          select: operation => operation.id === 'messages.send' || operation.id === 'agent.queue.add',
+          build: operation => ({
+            phase: 'observe',
+            name: 'drafts-kept-sent',
+            tap: event =>
+              event._tag === 'Succeeded'
+                ? Effect.gen(function* () {
+                    const words = wordsSent(operation.id, event.input)
+                    if (words === undefined || words.text.trim() === '') return
+                    const owner = keptOwnerOf((yield* CurrentInvocation).participant)
+                    const at = yield* Clock.currentTimeMillis
+                    const cleared = yield* kept.sent({ owner, ...words, at })
+                    if (cleared !== undefined) yield* announceKept(owner, cleared)
+                  }).pipe(Effect.ignore)
+                : Effect.void,
+          }),
+        }),
         whenLoaded(exposures),
-        // A composer that may not be shared draws no binder: the page never polls presence for it.
+        // With `off` the composer draws no binder: the page follows no presence and keeps its draft in the browser alone.
         contributeUi({ plugin: 'drafts', entries: composer === 'off' ? [] : [composerBinder] }),
       ]
     }),

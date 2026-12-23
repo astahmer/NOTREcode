@@ -151,6 +151,43 @@
       ]
     },
     {
+      "id": "kept-draft",
+      "title": "Your unsent text follows you to your other devices",
+      "summary": "While nobody else is on a thread, what you typed in its composer and did not send is kept on the server a second after you stop, so another browser or phone opens the thread with the same words, and a send clears them everywhere. Two devices edited apart are joined, no typed word dropped. Nobody else can read it: `notre drafts kept <thread>` shows your own. Attached pictures stay on the device that holds them.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["drafts.kept", "drafts.keep", "drafts.keptWatch"],
+      "settings": ["drafts.composer"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/drafts/artifacts/kept-draft.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-draft.test.ts",
+          "test": "another device reads what was kept, and nobody else can"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-draft.test.ts",
+          "test": "a stored message empties the draft it carried, and leaves other words alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-draft-field.test.ts",
+          "test": "typed text is kept once it stops changing, one write for a burst"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/kept-merge.test.ts",
+          "test": "edits in different places are both applied"
+        }
+      ]
+    },
+    {
       "id": "owned-drafts",
       "title": "Owned drafts stay out of the shared list",
       "summary": "A draft created with an `owner` belongs to another operation: it is left out of drafts.list and the draft count, keeps the project scope it was created in, and several owned drafts of one thread exist side by side so a page tree is not one draft per thread.",

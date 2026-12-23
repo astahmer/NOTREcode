@@ -112,7 +112,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'thread.composer.binder',
     params: ['threadId'],
-    what: "Inside the composer's form, after its field: an item that binds the field (a shared draft) and reports through the field's events.",
+    what: "Inside the composer's form, after its field: an item that binds the field (the draft kept for a person's devices, a shared draft) and reports through the field's events.",
   },
   { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
   {

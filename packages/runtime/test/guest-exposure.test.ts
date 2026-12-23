@@ -67,6 +67,10 @@ const guest = [
   'drafts.update',
   'drafts.cursor',
   'drafts.claim',
+  // The caller's own unsent text, never another person's.
+  'drafts.kept',
+  'drafts.keep',
+  'drafts.keptWatch',
   // People's comments on the thread's messages (multiplayer M7): the members guard decides read and comment per grant.
   'comments.list',
   'comments.watch',

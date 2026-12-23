@@ -109,7 +109,7 @@ export const push = (kernel: KernelShape, draft: string, client: TestClient, as:
   Effect.forEach(client.drain(), update => updateDraft(kernel, { draftId: draft, update }, as), { discard: true })
 
 /** Opens a subscription for the test's scope and hands back the first event plus a taker for the rest. */
-const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
+export const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<A, unknown>()
     yield* stream.pipe(

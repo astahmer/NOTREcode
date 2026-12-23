@@ -164,6 +164,9 @@ drafts.claim
 drafts.create
 drafts.cursor
 drafts.get
+drafts.keep
+drafts.kept
+drafts.keptWatch
 drafts.list
 drafts.open
 drafts.remove
