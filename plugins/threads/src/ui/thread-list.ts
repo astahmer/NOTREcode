@@ -393,7 +393,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
    * The active subagents and their ancestors no page held, and the ids the server answered not found for: those are
    * asked once, never again while the list is open.
    */
-  LoadedActiveSubagents: { threads: Schema.Array(Thread), gone: Schema.Array(Schema.String) },
+  LoadedActiveSubagents: {
+    threads: Schema.Array(Thread),
+    gone: Schema.Array(Schema.String),
+    /** As `ReceivedPage`'s. */
+    asked: Schema.optionalKey(Schema.Number),
+  },
   SubagentWindow: { shown: Schema.Number, more: Schema.Number },
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
@@ -764,7 +769,7 @@ const activeThreadsPerRead = 100
  * answers, so a counts change during it neither cancels it nor asks the same ids twice; a read that fails answers with
  * none, so the first paint never waits on it again.
  */
-export const readActiveSubagents = (ids: string) =>
+export const readActiveSubagents = (ids: string, asked?: number) =>
   Stream.concat(
     Stream.succeed(ThreadListMessage.ReadingActiveSubagents({ ids })),
     Stream.fromEffect(
@@ -777,6 +782,7 @@ export const readActiveSubagents = (ids: string) =>
           ThreadListMessage.LoadedActiveSubagents({
             threads: read.flatMap(answer => answer.threads),
             gone: read.flatMap(answer => answer.missing),
+            ...(asked === undefined ? {} : { asked }),
           }),
         ),
         // A read nobody asked a person for draws the section without it, as the facts read answers instead.
@@ -992,7 +998,7 @@ interface PageScope {
 }
 
 /** What a read says of the threads taken away before it was asked for; nothing until one was. */
-const askedAt = (feed: ThreadFeedState) => (feed.withdrawals === 0 ? {} : { asked: feed.withdrawals })
+const askedAt = (feed: ThreadFeedState): { readonly asked?: number } => (feed.withdrawals === 0 ? {} : { asked: feed.withdrawals })
 
 /** The project part of a request: the one picked project, else with none picked the bubbles' projects (`view`, `null`: every project). */
 const withProject = (request: PageRequest, project: string, view: ReadonlyArray<string> | null) => {
@@ -3596,7 +3602,13 @@ const makeThreadList = (compact: boolean) =>
       // A read that runs holds this key, so a counts push during it neither cancels it nor asks its ids again: each
       // restart cancelled every `threads.get` it had sent before any answered. An id the server says is gone leaves the
       // key for good (`activeGone`), so a later counts push that still names it asks nothing.
-      ...(activeKey($.model) === '' ? [] : [Subscription.make('active-subagents', activeKey($.model), readActiveSubagents)]),
+      ...[activeKey($.model)]
+        .filter(ids => ids !== '')
+        .map(ids => {
+          // Not in the key, as for the opened rows' pages above.
+          const { asked } = askedAt($.model.feed)
+          return Subscription.make('active-subagents', ids, () => readActiveSubagents(ids, asked))
+        }),
       // The server counts after each burst and pushes: a read per turn step cost 30 reads in 5 idle minutes (scratch
       // 2026-12-20), each the same input, and a restart on every step cancelled them (owner 2026-12-19, :7340).
       Subscription.make('counts', [soleProject($.model.project), openThreads($.model).join(','), creatorsKey($.model.by)] as const, watchCounts),
@@ -4165,7 +4177,8 @@ const makeThreadList = (compact: boolean) =>
         return $.evolve({ ...landed, painted: paintedAfter({ ...$.model, ...landed }) })
       },
       ReadingActiveSubagents: ($, { ids }) => $.evolve({ activeReading: ids }),
-      LoadedActiveSubagents: ($, { threads, gone }) => {
+      LoadedActiveSubagents: ($, { threads: answered, gone, asked }) => {
+        const threads = ThreadFeed.withoutWithdrawn($.model.feed, answered, asked)
         const read = new Set(threads.map(thread => thread.id))
         const loaded = {
           activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads],
@@ -4379,6 +4392,7 @@ const makeThreadList = (compact: boolean) =>
             feed,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
             childPages: withoutChildren($.model.childPages, new Set([event.thread])),
+            activeThreads: $.model.activeThreads.filter(thread => thread.id !== event.thread),
             hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
             activity: withRunState($.model.activity, event.thread, null),
           })

@@ -2218,6 +2218,56 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Access taken away (a `Removed` with no cursor). Planted fault: take the thread out of the pages only, and the row
+  // Running read by itself stays drawn.
+  it.effect('scene: an active subagent taken away leaves Running', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)])
+      const running = (id: string) => Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))
+      const activeSubagents = ['one', 'two'].map(id => ({ thread: id, ancestors: ['lead'] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'one,two'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [thread('one', 2), thread('two', 1)], gone: [] }),
+      )
+      readAtWork(s, ['one', 'two'])
+      s.expect(running('one')).toExist()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'one' } }))
+      s.expect(Locator.attr('data-thread', 'one')).toBeAbsent()
+      s.expect(running('two')).toExist()
+    }),
+  )
+
+  // Planted fault: draw what the read answers as it comes, and the thread taken away meanwhile is back in Running.
+  it.effect('scene: an active subagent taken away while Running reads it stays out when the read answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)])
+      const running = (id: string) => Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))
+      const activeSubagents = ['one', 'two'].map(id => ({ thread: id, ancestors: ['lead'] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents }) }),
+      )
+      const reading = Subscription.keyOf('active-subagents', 'one,two')
+      s.subscription(reading, ThreadListMessage.ReadingActiveSubagents({ ids: 'one,two' }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'one' } }))
+      s.subscription(reading, ThreadListMessage.LoadedActiveSubagents({ threads: [thread('one', 2), thread('two', 1)], gone: [] }))
+      readAtWork(s, ['one', 'two'])
+      s.expect(running('two')).toExist()
+      s.expect(Locator.attr('data-thread', 'one')).toBeAbsent()
+      // The next read asks after the removal: what it answers this person reads now. Planted fault: drop every thread
+      // ever taken away, and one shared again never shows.
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'one'),
+        ThreadListMessage.LoadedActiveSubagents({ threads: [thread('one', 2)], gone: [], asked: 1 }),
+      )
+      s.expect(running('one')).toExist()
+    }),
+  )
+
   it.effect('scene: a section holding a row a live run moved there is drawn, also before threads.counts reads it', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
