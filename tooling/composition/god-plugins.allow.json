@@ -535,6 +535,12 @@
       "reason": "It stores nothing: one page that shows who has access, read from the plugins that own links, invites, members, rules and tunnels, and revoked through their own operations. The size is that settings page and the decoding of five answers, any of which may be missing."
     },
     {
+      "plugin": "plugins/notreui",
+      "verdict": "keep",
+      "concerns": ["card language and rendering", "card state and saved cards"],
+      "reason": "One card format: the parser, the check and the evaluator read the program, the component catalog draws it, and the store keeps the state, answer and pinned copies of those same cards. About three quarters of the source is the drawing (`ui/`), over one registry with one renderer. The component advice already asks its judge through `decide.ask`, so that choice is another plugin's."
+    },
+    {
       "plugin": "plugins/share-links",
       "verdict": "keep",
       "concerns": ["share links"],
