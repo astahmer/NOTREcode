@@ -2619,6 +2619,43 @@ describe('the thread list rows', () => {
     }),
   )
 
+  // Archived on this page: the server answered, its `Removed` is still on its way. Planted fault: take the row out
+  // without telling the feed, and a page or a search asked for before the archive draws it again until the event comes.
+  it.effect('scene: a thread archived here stays out of a page and a search asked for before', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      const guess = { _tag: 'Archived', threadId: 'a' } as const
+      const hits = ['a', 'b'].map(id => ({ thread: thread(id, 2), snippet: 'plan', matches: 1 }))
+      s.type(Locator.attr('id', 'thread-search'), 'plan')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Snapshot', threads: [] } }))
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'held', at: 9 } }))
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({ threads: [thread('a', 2), thread('b', 1)], next: null, append: false, empty: [], since: 'g:4' }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits }))
+      s.expect(hit('b')).toExist()
+      s.expect(hit('a')).toBeAbsent()
+      // The page, once the search is cleared.
+      s.type(Locator.attr('id', 'thread-search'), '')
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+    }),
+  )
+
+  // Planted fault: leave `asked` out after a purge, and the page read right after it counts as asked for before.
+  it.effect('a purge confirmed here is a removal the next page is asked for after', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2), thread('b', 1)])
+      s.send(ThreadListMessage.Purged({ threadId: 'a', purged: true, reason: '' }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 1)], next: null, append: false, empty: [], asked: 1 }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    }),
+  )
+
   it.effect('scene: a search with no hit offers Clear search, which empties the field', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
@@ -2717,7 +2754,7 @@ describe('the thread list archives a selection', () => {
         .expectExact(ArchiveSelected.make({ threadIds: ['a', 'c'] }))
         // `threads.archive` refuses the second row (`ThreadNotFound`): the batch reports it instead of pretending.
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: 'c', refusedReason: 'ThreadNotFound: no thread c' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -2735,10 +2772,10 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'batch-undo'))
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
         .resolve(
           LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
+          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [], asked: 1 }),
         )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -2757,7 +2794,7 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -2767,7 +2804,7 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'batch-undo'))
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: [], refusedThreadId: 'a', refusedReason: 'ThreadNotFound: no thread a' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -2778,10 +2815,10 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'batch-undo'))
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
         .resolve(
           LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
+          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [], asked: 1 }),
         )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -2793,8 +2830,8 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['b'], refusedThreadId: null, refusedReason: '' }))
-        .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false, empty: [] }))
+        .expectExact(LoadThreadsPage.make({ append: false, asked: 2 }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false, empty: [], asked: 2 }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(notice)
@@ -3646,6 +3683,25 @@ describe("a thread's sub-threads in the list", () => {
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a', cursor: 'g:5' } }))
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
+    }),
+  )
+
+  // Archived from its own tab while its parent's page is read, before the feed says so. Planted fault: take the row out
+  // without telling the feed, and the page asked for before the archive draws it under its parent.
+  it.effect('scene: a subagent archived here while its page is read stays out when the page answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      const guess = { _tag: 'Archived', threadId: 'sub-a' } as const
+      s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'held', at: 30 } }))
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
     }),
   )
 })
