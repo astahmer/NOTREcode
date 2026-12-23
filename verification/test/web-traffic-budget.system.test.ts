@@ -56,8 +56,8 @@ describe('web traffic budget on a scratch instance', () => {
             out: path.join(root, 'idle-2min'),
           })
 
-          assert.isTrue(cold.passed, TrafficBudget.render(cold))
-          assert.isTrue(idle.passed, TrafficBudget.render(idle))
+          // One verdict for both: a red cold load must not hide what the idle tab sent.
+          assert.isTrue(cold.passed && idle.passed, [cold, idle].map(judged => TrafficBudget.render(judged)).join('\n'))
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     600_000,
