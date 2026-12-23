@@ -3484,6 +3484,34 @@ describe("a thread's sub-threads in the list", () => {
       ])
     }),
   )
+
+  // Access taken away while the subagents of an opened row are being read (a `Removed` with no cursor: the thread did
+  // not change, only who reads it). Planted fault: draw a subagent page's rows as they come, and the row is back.
+  it.effect('scene: a subagent taken away while its page is read stays out when the page answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a' } }))
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      // Opened again, the row asks after the removal: what that page holds this person reads now. Planted fault: leave
+      // `asked` out of the read, and a subagent shared again never shows.
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 200, asked: 1 })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null, asked: 1 }),
+      )
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'sub-a')).toHaveAttribute('data-child-of', 'lead')
+    }),
+  )
 })
 
 // Owner 2026-12-15: a reload opened every section again and folded every row's subagents.

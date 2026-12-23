@@ -7160,6 +7160,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/memory:
     dependencies:
