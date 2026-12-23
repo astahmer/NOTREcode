@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { fill, openMenu, openSession, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
@@ -143,9 +143,12 @@ describe('Terminal panel', () => {
             const runningReach = (count: number) =>
               running.pipe(Effect.repeat({ until: shells => shells.length === count, schedule: Schedule.spaced('250 millis'), times: 120 }))
             const before = yield* runningReach(1)
-            // The visible one: the layout also keeps a Close Terminal for the panel in a strip that is not drawn now.
+            // The visible one: the layout also keeps a Close Terminal for the panel in a strip that is not drawn now. A phone
+            // lists its open panels, each with its close, on the More sheet.
+            yield* openMenu(page, viewport)
             yield* Effect.promise(() => page.locator('button[aria-label="Close Terminal"]:visible').first().click())
             assert.deepStrictEqual(yield* runningReach(0), [], `closing the panel ends ${before[0]?.name ?? 'its shell'}`)
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click())
 
             yield* openTerminal(page)
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)

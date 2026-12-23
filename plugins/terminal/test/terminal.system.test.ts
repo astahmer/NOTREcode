@@ -1,9 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesList, processesShutdown } from '@notrecode/processes/contracts'
 import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
-import { Effect, FileSystem, Stream } from 'effect'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { ConfigProvider, Effect, FileSystem, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen } from '../src/contracts.ts'
 import { terminalPlugin } from '../src/plugin.ts'
 
@@ -53,6 +56,37 @@ describe('terminal on a real supervisor', () => {
               Stream.runHead,
             )
             assert.strictEqual(ended._tag === 'Some' && ended.value._tag === 'Ended' ? ended.value.status : '', 'stopped')
+          }),
+          kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'opens in the person’s home when the installation has no project for the thread',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-home-' })
+        const personHome = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-person-' }))
+        // What the workspace plugin answers on an installation without a project: a defect, `workspace.root` has no typed error.
+        const noProject = definePlugin({
+          id: 'no-project',
+          version: '0.0.0',
+          operations: [workspaceRoot],
+          setup: Effect.succeed([
+            contribute(workspaceRoot).impl({ name: 'missing', strength: 'default', run: () => Effect.die(new Error('no workspace for this thread')) }),
+          ]),
+        })
+        const kernel = yield* makeKernel([noProject, processesPlugin({ home }), processesSupervisorPlugin({ home }), terminalPlugin()]).pipe(
+          Effect.provide(ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ HOME: personHome }), { asPrimary: true })),
+        )
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const opened = yield* kernel.invoke(terminalOpen, { key: 'p1', size: { cols: 80, rows: 24 } })
+            assert.strictEqual(opened.cwd, personHome)
+            yield* kernel.invoke(terminalClose, { name: opened.name })
           }),
           kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore),
         )

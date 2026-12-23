@@ -33,7 +33,9 @@ export const pointAtServer = Effect.fn('page server point')(function* (page: Pag
  * own bar draws it the way a device with the column folded does, instead of reading whatever a restore left.
  */
 export const foldContextColumn = Effect.fn('page context column fold')(function* (page: Page) {
-  yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.setItem('notrecode.context-column', JSON.stringify({ open: false, folded: [] }))))
+  yield* Effect.promise(() =>
+    page.evaluate(() => globalThis.localStorage.setItem('notrecode.context-column', JSON.stringify({ open: false, cards: {}, width: null }))),
+  )
   yield* Effect.promise(() => page.reload({ waitUntil: 'domcontentloaded' }))
   // The shell marks a page whose plugins answered and whose layout is saved: the state this reload restored is read.
   yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')

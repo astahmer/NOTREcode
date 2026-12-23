@@ -6,6 +6,7 @@ import { clickable } from './rules/clickable.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, systemBoots } from './rules/composition.ts'
 import { copy } from './rules/copy.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
+import { godPlugins } from './rules/god-plugins.ts'
 import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { edges, imports } from './rules/imports.ts'
@@ -37,6 +38,7 @@ const rules: ReadonlyArray<TreeRule> = [
   labels,
   nativeTitles,
   glyphs,
+  godPlugins,
   maskNames,
   hoverRules,
   migrations,

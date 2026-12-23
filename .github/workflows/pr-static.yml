@@ -40,3 +40,8 @@ jobs:
 
       - name: Preflight
         run: node --run preflight
+
+      # Preflight does not judge the repository rules: #118 passed it and turned main red on one (2026-12-23).
+      - name: Repository rules
+        if: ${{ !cancelled() }}
+        run: node --run tree:check

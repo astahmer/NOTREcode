@@ -79,6 +79,7 @@ export const joins = (input: { readonly hosts: ReadonlyArray<HostStatus>; readon
 export interface Part {
   readonly workerId: string
   readonly files: ReadonlyArray<string>
+  /** The most workers its files can use. The host starts it with as many of these as it has room for then. */
   readonly workers: number
   readonly expectedSeconds: number
 }
@@ -121,6 +122,7 @@ export const planParts = (input: {
       Array.from({ length: Math.min(maxWorkersPerHost, Math.max(1, host.room)) }, (_, index) => ({
         host,
         index,
+        start: wait(host) + startSeconds * slow(host),
         end: wait(host) + startSeconds * slow(host),
         files: Array<string>(),
       })),
@@ -138,8 +140,15 @@ export const planParts = (input: {
   return input.hosts.flatMap(host => {
     const mine = lanes.filter(lane => lane.host === host && lane.files.length > 0)
     if (mine.length === 0) return []
+    const files = mine.flatMap(lane => lane.files)
+    const work = mine.reduce((sum, lane) => sum + lane.end - lane.start, 0)
     return [
-      { workerId: host.workerId, files: mine.flatMap(lane => lane.files), workers: mine.length, expectedSeconds: Math.max(...mine.map(lane => lane.end)) },
+      {
+        workerId: host.workerId,
+        files,
+        workers: Math.max(mine.length, Math.min(maxWorkersPerHost, files.length, Math.ceil(work / secondsPerWorker))),
+        expectedSeconds: Math.max(...mine.map(lane => lane.end)),
+      },
     ]
   })
 }

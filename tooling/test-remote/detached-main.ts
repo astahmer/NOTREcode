@@ -467,7 +467,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
               concat(mine, pack),
             )
             yield* Console.error(
-              `[remote] ${part.workerId}: ${String(part.files.length)} files on ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+              `[remote] ${part.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
             )
           }),
         { concurrency: 'unbounded' },

@@ -1,39 +1,21 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
-import { Effect, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { describe } from '@effect/vitest'
+
+import { stubParts } from './stub-parts.ts'
 
 /**
  * The repair of generated files (`land-git.sh` `derived_fix`): what it commits is typechecked again, and a refusal after it
- * records no repaired step as green. Ten real gates over a fake checkout, 40 s on a loaded laptop, so the limit is above
- * the default.
+ * records no repaired step as green. Real gates over a fake checkout.
  */
-const timeout = 180_000
-const stub = new URL('./derived-preflight-stub.sh', import.meta.url).pathname
-
-describe('land-git derived_fix', () => {
-  it.effect(
-    'repairs only what a generator owns, and typechecks the code it commits',
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-          const handle = yield* spawner.spawn(
-            ChildProcess.make('bash', [stub], {
-              stdin: 'ignore',
-              stdout: 'pipe',
-              stderr: 'pipe',
-              extendEnv: true,
-            }),
-          )
-          const [code, stdout, stderr] = yield* Effect.all(
-            [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
-            { concurrency: 'unbounded' },
-          )
-          assert.strictEqual(Number(code), 0, `${stdout}\n${stderr}`)
-          assert.match(stdout, /pass=[1-9]\d* fail=0/u)
-        }),
-      ).pipe(Effect.provide(NodeServices.layer)),
-    timeout,
-  )
+describe.concurrent('land-git derived_fix', () => {
+  stubParts('./derived-preflight-stub.sh', {
+    'repairs and commits what a generator owns, and typechecks the code again': { part: 'repair', checks: 5 },
+    'refuses a regenerated file that does not typecheck': { part: 'types', checks: 3 },
+    'typechecks once when only a json file was stale': { part: 'json', checks: 1 },
+    'refuses a map cell a person must fill': { part: 'map', checks: 2 },
+    'leaves a red no generator owns, with no commit': { part: 'types-red', checks: 3 },
+    'reruns the reader of a repaired file': { part: 'reader', checks: 2 },
+    'refuses a test red no generator explains': { part: 'test-red', checks: 2 },
+    'repairs beside a flake the rerun excuses': { part: 'flake', checks: 1 },
+    'knows which reds a generator owns': { part: 'owned', checks: 4 },
+  })
 })

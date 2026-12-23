@@ -447,7 +447,7 @@ export const testsRun = defineOperation({
 })
 
 export const FleetRunInput = Schema.Struct({
-  command: Schema.String.annotate({ description: 'Shell command, run through /bin/sh on the target.' }),
+  command: Schema.String.annotate({ description: 'Shell command, run through the shell of the target (/bin/sh, or cmd.exe on Windows).' }),
   cwd: Schema.optional(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
   workerId: Schema.optional(Schema.String.annotate({ description: 'Run on this worker. Unknown or disconnected ids fail instead of falling back.' })),
   labels: Schema.optional(

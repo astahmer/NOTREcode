@@ -10,8 +10,8 @@ const gib = 1024 * mib
 
 /**
  * What a worker reports before placement trusts it with work: the free bytes on the disk its runs land on and the memory
- * it could hand out. Two sources answer: `/proc/meminfo` and `df` on Linux, `vm_stat`/`df` on macOS. The parsers are pure
- * so a fixture proves what this build reads; `live` is what the running worker samples.
+ * it could hand out. Three sources answer: `/proc/meminfo` and `df` on Linux, `vm_stat`/`df` on macOS, `Host.freeMemory`
+ * and `statfs()` on Windows. The parsers are pure so a fixture proves what this build reads; `live` is what the running worker samples.
  */
 
 /** `/proc/meminfo` as a Linux box prints it, trimmed to the lines this build reads. */
@@ -49,7 +49,8 @@ describe('host reading fixtures', () => {
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-reading-' })
         const host = yield* Host
         const reading = yield* HostReadings.live(home)
-        if (host.platform !== 'darwin' && host.platform !== 'linux') return assert.isTrue(Option.isNone(reading), `answered on ${host.platform}`)
+        if (host.platform !== 'darwin' && host.platform !== 'linux' && host.platform !== 'win32')
+          return assert.isTrue(Option.isNone(reading), `answered on ${host.platform}`)
         assert.isTrue(Option.isSome(reading), `no reading on ${host.platform}`)
         if (Option.isNone(reading)) return
         assert.isAbove(reading.value.freeDiskBytes, 0)
@@ -57,6 +58,21 @@ describe('host reading fixtures', () => {
         // A machine that answers the disk but not the memory is no reading at all: placement would admit on half a fact.
         assert.isAtLeast(reading.value.freeMemoryBytes, 1 * mib)
         assert.isAtLeast(reading.value.sampledAtMs, 0)
+      }),
+    ),
+  )
+
+  it.live('reads a Windows worker through `Host.freeMemory` and `statfs`, which answer on any platform this suite runs on', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-reading-' })
+        const host = yield* Host
+        const reading = yield* HostReadings.live(home).pipe(Effect.provideService(Host, { ...host, platform: 'win32' }))
+        assert.isTrue(Option.isSome(reading), 'no reading on win32')
+        if (Option.isNone(reading)) return
+        assert.isAtLeast(reading.value.freeDiskBytes, 1 * mib)
+        assert.isAtLeast(reading.value.freeMemoryBytes, 1 * mib)
       }),
     ),
   )

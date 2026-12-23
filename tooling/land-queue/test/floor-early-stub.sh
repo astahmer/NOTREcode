@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# floor-early-stub.sh [<land-git.sh>] [order|settings]: the floor (the tree guards and the line's own test files) starts beside the selection
+# floor-early-stub.sh [<land-git.sh>] [<part>...]: the floor (the tree guards and the line's own test files) starts beside the selection
 # and the other hosts' shards start beside the floor (2026-12-23: the floor waited 69 and 74 s for the selection and the
 # cache plan, and the shards waited for the floor). Runs the real unit_tests against a fake selector, cache, shard and
 # vitest that wait for each other through files, never for a time: against a lander that runs them one after the other,
-# each wait ends at its bound and its case fails. The two parts run apart in floor-early.test.ts; neither named runs both.
+# each wait ends at its bound and its case fails. The parts share nothing, so floor-early.test.ts runs them side by side;
+# without one all run. One process answers a stub's lander calls (warm-lander.sh).
 set -u
-PART=${2:-all}
-LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
+PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
+LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
-REAL_NODE=$(command -v node)
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$SETUPDIR/test/warm-lander.sh"
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
@@ -39,20 +41,21 @@ EOF
 git add -A && git commit -qm base
 # The fake origin is a copy of the scratch repository, so nothing here pushes a branch.
 git clone -q --bare "$W" "$T/origin.git" && git remote add origin "$T/origin.git" && git fetch -q origin || exit 1
-"$REAL_NODE" "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+warm_lander_start "$T/lander" || exit 1
+(warm_lander "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
-  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
 printf 'guard.test.ts\nremoved.test.ts\n' >"$T/x/map/tree-guards.txt"
 # Over the 60 s a gate shards at, and slow.test.ts over the per-file cap.
 printf '%s' '{"projects":{"unit":{"files":{"extra1.test.ts":{"duration":5000000},"extra2.test.ts":{"duration":5000000},"slow.test.ts":{"duration":200000}}}}}' >"$T/x/map/results.json"
-cat >"$T/until" <<'EOF'
-#!/usr/bin/env bash
-for _ in $(seq 1 100); do [ -e "$1" ] && exit 0; sleep 0.05; done; exit 1
+# The bound is for a lander that never gives the signal, not a time to beat.
+fake_timeout "$T/bin" "$LG" || exit 1
+fake_command "$T" until <<'EOF'
+for _ in {1..600}; do [ -e "$1" ] && exit 0; sleep 0.05; done; exit 1
 EOF
-cat >"$T/bin/node" <<EOF
-#!/usr/bin/env bash
+fake_command "$T/bin" node <<EOF
 if [ "\$1" = --expose-gc ] && [ -e "$T/case.json" ]; then
   shift 2; "$T/until" "$T/floor-started"; exec "$REAL_NODE" --expose-gc "$SETUPDIR/test/select-stub.ts" "$W" "$T/case.json" "\$@"
 fi
@@ -67,8 +70,7 @@ case "\$1" in
 esac
 exec "$REAL_NODE" "\$@"
 EOF
-cat >"$T/bin/pnpm" <<EOF
-#!/usr/bin/env bash
+fake_command "$T/bin" pnpm <<EOF
 printf '%s\n' "\$*" >>"$T/runs"
 case " \$* " in *" guard.test.ts "*)
   if [ -e "$T/floor-writes" ]; then
@@ -83,13 +85,12 @@ for a in "\$@"; do case "\$a" in *.test.ts)
   if grep -qx "\$a" "$T/red" 2>/dev/null; then echo " FAIL  \$a > it > holds"; rc=1; else echo " ✓ \$a (1 test) 3ms"; fi ;; esac; done
 exit \$rc
 EOF
-chmod +x "$T/until" "$T/bin/"*
 run() { # run <selected file>... → RC, from the real unit_tests
   rm -rf "$G"/* "$T/runs" "$T/rc" "$T"/floor-started "$T"/floor-was-first "$T"/floor-wrote "$T"/*-read "$T"/shard-*
   "$REAL_NODE" -e 'console.log(JSON.stringify({_tag:"Selected",files:process.argv.slice(1),added:[]}))' -- "$@" >"$T/selection"
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
-    . "$1"; MEMBERS=(one); TESTS=" changed.test.ts own.system.test.ts $2"; NO_SHARD=${3:-0}; MAX_WORKERS=2
-    unit_tests; echo $? >"$4"' _ "$LG" "${OWN:-}" "${SINGLE:-0}" "$T/rc" >"$T/out" 2>&1
+    . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=" changed.test.ts own.system.test.ts $2"; NO_SHARD=${3:-0}; MAX_WORKERS=2
+    unit_tests; echo $? >"$4"' _ "$LG" "${OWN:-}" "${SINGLE:-0}" "$T/rc" >"$T/out" 2>&1 9>&-
   RC=$(cat "$T/rc" 2>/dev/null)
   [ "${STUB_DEBUG:-0}" = 1 ] && { cat "$T/out" "$T/runs" "$G/phases.tsv" "$G/tests.log"; echo "rc $RC"; }
   return 0
@@ -98,7 +99,7 @@ ran() { grep -c "[ ]$1\( \|\$\)" "$T/runs" 2>/dev/null; }
 # A red needs an answer: a step that died without one must not pass for a refusal.
 red() { [ -n "$RC" ] && [ "$RC" != 0 ]; }
 
-if [ "$PART" != settings ]; then
+if want order; then
 touch "$T/hold-floor"; run guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts; rm "$T/hold-floor"
 check "the floor starts before the selection answers" '[ -e "$T/floor-was-first" ]'
 check "the shards start while the floor runs, and this host's own waits for the floor's answer" '[ -e "$T/shard-was-beside" ] && [ "$(cat "$T/shard-started")" = "$G/floor.done" ]'
@@ -109,6 +110,9 @@ check "four files counted, and the deadline may end the rest" '[ "$(cat "$G/test
 check "with no likely-red file the rest is the shards' alone, each file once" '[ "$(cat "$T/shard-files")" = "extra1.test.ts extra2.test.ts" ] && ! grep -q "extra" "$T/runs"'
 check "the phases are written down" 'grep -q "	floor\$" "$G/phases.tsv" && grep -q "	shards\$" "$G/phases.tsv"'
 
+fi
+
+if want likely; then
 # The files earlier gates saw red (lander red-first) join the floor here, so no other host may take them too.
 mkdir -p "$T/x/logs/20261222-101500-one"; echo src/a.ts >"$T/x/logs/20261222-101500-one/changed.files"
 printf '%s\n' "extra2.test.ts > it > holds" "guard.test.ts > it > holds" >"$T/x/logs/20261222-101500-one/tests.failing"
@@ -117,15 +121,23 @@ check "a likely-red file of the rest runs here once and leaves the other hosts' 
 check "a likely-red file the early floor holds does not run twice, and four files are counted" '[ "$(ran guard.test.ts)" = 1 ] && [ "$(cat "$G/tests.ran")" = 4 ]'
 echo extra2.test.ts >"$T/red"; run guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts
 check "a red in a likely-red file beside green shards is red, and the deadline may not excuse it" 'red && [ ! -f "$G/tests.extra.start" ] && grep -q "FAIL  extra2.test.ts" "$G/tests.log"'
-rm -rf "$T/x/logs"/*
+rm -rf "$T/x/logs"/*; : >"$T/red"
+fi
 
+if want red; then
 echo guard.test.ts >"$T/red"
 run guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts
 check "a red floor beside green shards is red, and the deadline may not excuse it" 'red && [ ! -f "$G/tests.extra.start" ] && grep -q "FAIL  guard.test.ts" "$G/tests.log"'
 run
 check "a red floor under an empty selection is red" 'red && grep -q "FAIL  guard.test.ts" "$G/tests.log"'
+fi
+
+if want red-rest; then
+echo guard.test.ts >"$T/red"
 SINGLE=1 run guard.test.ts extra1.test.ts
 check "a red floor on an unsharded gate is red, and the rest still ran" 'red && [ "$(ran extra1.test.ts)" = 1 ]'
+echo extra1.test.ts >"$T/red"; SINGLE=1 run guard.test.ts extra1.test.ts
+check "a red in the rest of an unsharded gate is red under a green floor" 'red && grep -q "FAIL  extra1.test.ts" "$G/tests.log"'
 echo slow.test.ts >"$T/red"
 OWN=slow.test.ts run guard.test.ts changed.test.ts slow.test.ts extra1.test.ts
 check "the line's own file over the per-file cap runs after the early floor, uncut, and its red counts" 'red && [ "$(ran slow.test.ts)" -ge 1 ] && [ ! -f "$G/tests.extra.start" ]'
@@ -134,6 +146,9 @@ check "a floor file only the selection knows runs beside the shards too, before 
 touch "$T/red-shard"; run guard.test.ts changed.test.ts extra1.test.ts
 check "a red shard beside a green floor is red" 'red'; rm "$T/red-shard"
 
+fi
+
+if want record; then
 # The floor ends and writes its own record while the selection has not read one yet: both readers still see the whole one.
 echo whole-record >"$T/x/map/dependencies.json"; echo whole-reads >"$T/x/map/reads.json"; echo '// missFiles' >tooling/cache/cache.ts
 touch "$T/floor-writes"; run guard.test.ts changed.test.ts extra1.test.ts; rm "$T/floor-writes"
@@ -142,7 +157,7 @@ check "so does the cache plan" '[ "$(cat "$T/plan-read")" = whole-record ]'
 check "the floor's own record stays where Vitest keeps it" 'grep -qx floor-only node_modules/.vitest/vitest/*/dependencies.json'
 fi
 
-if [ "$PART" != order ]; then
+if want settings; then
 # LAND_RELATED and LAND_RED_BEFORE change what the selection answers, never what the early floor holds: with the real
 # budget and filter, every selected file still runs exactly once, here or on a shard. two.test.ts reads only the name that
 # did not move, and was red before; changed.test.ts reads the same name, but the line touched it.

@@ -3,7 +3,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
+import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   CommandLimitReached,
@@ -230,7 +230,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   const registry = yield* ShellJobs
   const { resolve, limits } = options
   /** `NOTRECODE_SHELL` names a POSIX shell to use instead of the platform default (cmd.exe on Windows): Git Bash there. */
-  const shell = options.shell?.shell ?? (globalThis.process?.env['NOTRECODE_SHELL'] || true)
+  const namedShell = yield* Config.option(Config.String('NOTRECODE_SHELL')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  const shell = options.shell?.shell ?? (Option.getOrElse(namedShell, () => '') || true)
   /**
    * Resolved per call: a shared server answers with the calling thread's terminal environment, this process's when it
    * has no session. An explicit `environment` option wins, so a test or an embedder can pin it.

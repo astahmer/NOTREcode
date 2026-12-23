@@ -1,32 +1,44 @@
 #!/usr/bin/env bash
-# triage-beside-stub.sh [<land-git.sh> [<part>]]: a red's rerun on main and its rerun alone go side by side, and the triage ends as
+# triage-beside-stub.sh [<land-git.sh>|-] [<part>...]: a red's rerun on main and its rerun alone go side by side, and the triage ends as
 # soon as one of them excuses every red (2026-12-23: 78 of 196 gates paid a rerun after their slowest step, and every tail
 # over 30 s with a kept log had one). A refusal still needs both answers. The fake reruns wait for files this stub
 # writes, never for a clock. Pass a path to check an older lander: against the one-after-the-other script the "beside"
-# cases fail. Parts (one, both, end, system, cap) share nothing, so the test runs them side by side; without one all run.
+# cases fail. The parts share nothing, so the test runs them side by side; without one all run. One process answers a
+# stub's lander calls (warm-lander.sh).
 set -u
-LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
-PART=${2:-}
-want() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
+PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
+LG=${1:--}; [ "$LG" = - ] && LG=$SETUPDIR/land-git.sh
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$SETUPDIR/test/warm-lander.sh"
 T=$(mktemp -d); trap 'touch "$T/go.main" "$T/go.alone" "$T/go.install"; rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 # The longest a signal may take, never a measure of speed: at load 19 both reruns had started after 8.7 s, at 24 after more than 10.
 START=60
-until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; sleep 0.1; n=$((n - 1)); done; return 1; }
+until_ok() { local n=$(($1 * 10)); while [ "$n" -gt 0 ]; do eval "$2" && return 0; warm_pause; n=$((n - 1)); done; return 1; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-export W=$T/work G=$T/x/gates T SETUPDIR
+export W=$T/work G=$T/x/gates T SETUPDIR LANDER_POLLS=$T/polled
 git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p apps && : >apps/a.test.ts && : >apps/b.test.ts && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 mkdir -p "$G" "$T/x/map" "$T/bin"
-node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+warm_lander_start "$T/lander" || exit 1
+(warm_lander "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
-  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 KR=$T/x/known-reds.txt FLAKES=$T/x/flakes.txt
 # main-check's record knows none of these files; everything else is the real node.
-printf '#!/usr/bin/env bash\ncase "${1:-}" in *rr.sh) exec bash "$@" ;; *lander-main.ts) exec %q "$@" ;; *system-plan-main.ts) exec %q "$SETUPDIR/system-plan-main.ts" "${@:2}" ;; esac\nfor a in "$@"; do case "$a" in *.test.ts) echo "unknown $a" ;; esac; done\nexit 0\n' "$(command -v node)" "$(command -v node)" >"$T/bin/node"
+fake_timeout "$T/bin" "$LG" || exit 1
+fake_command "$T/bin" node <<'EOF'
+case "${1:-}" in
+  *rr.sh) exec bash "$@" ;;
+  *lander-main.ts) exec "$REAL_NODE" "$@" ;;
+  *system-plan-main.ts) exec "$REAL_NODE" "$SETUPDIR/system-plan-main.ts" "${@:2}" ;;
+esac
+for a in "$@"; do case "$a" in *.test.ts) echo "unknown $a" ;; esac; done
+exit 0
+EOF
 cat >"$T/fake.sh" <<'EOF'
 # fake <main|alone> <log or -> <files…>: says it started, waits for go.<name>, fails the files red.<name> lists.
 fake() {
@@ -43,8 +55,7 @@ fake() {
 }
 EOF
 printf '#!/usr/bin/env bash\n. "$T/fake.sh"; echo "RERAN lander"; fake alone "$2" "${@:3}"\n' >"$T/rr.sh"
-cat >"$T/bin/pnpm" <<'EOF'
-#!/usr/bin/env bash
+fake_command "$T/bin" pnpm <<'EOF'
 . "$T/fake.sh"
 case "$*" in
   *system-rerun.vitest.json*) # one line per finished file, in the order asked for; the slow one waits for the deadline
@@ -58,14 +69,13 @@ case "$*" in
   *install*) : >"$T/started.install"; while [ -d "$T" ] && [ ! -e "$T/go.install" ]; do sleep 0.1; done ;;
 esac
 EOF
-chmod +x "$T/bin/"* "$T/rr.sh"
 A=apps/a.test.ts B=apps/b.test.ts
 # clean: the case before ends first, whatever it still waits for: a late gate would write into the next one's files.
 clean() {
   touch "$T/go.main" "$T/go.alone" "$T/go.install"
   [ -n "${GATE:-}" ] && wait "$GATE"
   until_ok $START '[ ! -e "$T/x/main.rerun.pid" ]'
-  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T"/queue.* "$T/order" "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
+  rm -f "$T"/started.* "$T"/ended.* "$T"/go.* "$T"/queue.* "$T"/polled.* "$T/order" "$T/done.gate" "$G"/* "$KR" "$FLAKES"; : >"$KR"
   touch "$T/go.install"
 }
 # begin <reds of the gate> / <red on main> / <red alone>: starts the triage in the background; done.gate marks its end.
@@ -76,8 +86,8 @@ begin() {
   { set -- $1; printf '⎯⎯⎯ Failed Tests %s ⎯⎯⎯\n' $#; printf ' FAIL  %s > works 42ms\n' "$@"; printf ' Test Files  %s failed\n' $#; } >"$G/tests.log"
   echo 1 >"$G/tests.rc"
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
-    . "$1"; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
-    triage tests; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
+    . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
+    triage tests; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 9>&- &
   GATE=$!
 }
 ended() { until_ok $START '[ -e "$T/done.gate" ]'; }
@@ -92,24 +102,27 @@ check "a red that passes alone passes the gate without main's answer" 'ended && 
 check "it is recorded as a flake" 'grep -q "$A > works" "$FLAKES"'
 check "main's rerun is stopped and leaves the worktree free" '[ ! -e "$T/x/main.rerun.pid" ] && [ ! -e "$G/main-rerun.pid" ]'
 touch "$T/go.main"
+fi
 
+if want main; then
 begin $A $A $A
 until_ok $START '[ -e "$T/started.main" ]'; touch "$T/go.main"
 check "a red main has too passes the gate without the rerun alone's answer" 'ended && passed && [ ! -e "$T/ended.alone" ]'
 check "main's red is recorded" 'grep -q "^red $A > works" "$KR"'
 touch "$T/go.alone"
+fi
 
+if want refusal; then
 begin $A "" $A
 until_ok $START '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"
-until_ok 3 '[ -e "$T/ended.alone" ]'
-check "a red that fails alone waits for main's answer" '[ ! -e "$T/done.gate" ]'
+check "a red that fails alone waits for main's answer" 'until_ok $START "[ -e $T/polled.known_reds_wait ]" && [ -e "$T/ended.alone" ] && [ ! -e "$T/done.gate" ]'
 touch "$T/go.main"
 check "a red main does not have, failing alone, refuses" 'ended && ! passed && grep -qx "$A > works" "$G/tests.new"'
 fi
 
 if want both; then
 begin $A $A $A
-until_ok $START '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"; until_ok 3 '[ -e "$T/ended.alone" ]'; touch "$T/go.main"
+until_ok $START '[ -e "$T/started.alone" ] || [ -e "$T/started.main" ]'; touch "$T/go.alone"; until_ok $START '[ -e "$T/ended.alone" ]'; touch "$T/go.main"
 check "main's answer after the rerun alone still excuses its red" 'ended && passed'
 
 begin "$A $B" $A $A; touch "$T/go.main" "$T/go.alone"
@@ -142,8 +155,8 @@ system_cut() { # system_cut <red alone>: the triage of the three, with the deadl
   { printf '⎯⎯⎯ Failed Tests 3 ⎯⎯⎯\n'; printf ' FAIL  %s > works 42ms\n' $L $P $M; printf ' Test Files  3 failed\n'; } >"$G/system.log"
   echo 1 >"$G/system.rc"
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
-    . "$1"; MEMBERS=(one); TESTS=""; TESTNOTE=""; SYSTEM_BOOK=$T/book.tsv
-    triage system; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
+    . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=""; TESTNOTE=""; SYSTEM_BOOK=$T/book.tsv
+    triage system; printf "%s\n" "$TESTNOTE" >"$T/note"; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 9>&- &
   GATE=$!
   until_ok $START '[ -e "$T/started.slow" ]'; touch "$G/landq.deadline"; ended; touch "$T/go.slow"
 }
@@ -167,19 +180,26 @@ begin $A $A $A
 check "the cap refuses a red nobody has answered, and names it" 'ended && ! passed && grep -qx "$A > works" "$G/tests.new" && [ -e "$G/tests.untriaged" ] && grep -q "cap on triage.*$A" "$T/note"'
 touch "$T/go.main"; until_ok $START '[ ! -e "$T/x/main.rerun.pid" ]'
 check "main's rerun goes on past the cap: the next gate finds its answer" 'grep -q "^red $A > works" "$KR"'
+fi
 
+if want known; then
+export LAND_TRIAGE_MAX=1
 KNOWN=$(printf 'red %s > works\nchecked %s' $A $A) begin $A $A $A
 check "a red recorded on this very main passes at once, with no rerun" 'ended && passed && [ ! -e "$T/started.main" ] && [ ! -e "$T/started.alone" ]'
 KNOWN=$(printf 'red %s > works\nchecked %s' $A $A) begin "$A $B" "$A" "$A $B"
 check "a new red beside it still refuses at the cap" 'ended && ! passed && [ "$(cat "$G/tests.new")" = "$B > works" ]'
 touch "$T/go.main" "$T/go.alone"
+fi
 
-# Two steps red in one gate share the cap: the second gets no rerun alone once the first has used it.
-clean; : >"$T/red.main"; : >"$T/red.alone"; echo none >"$T/slow"
+if want steps; then
+# Two steps red in one gate share the cap: the second gets no rerun alone once the first has used it. Main
+# answers at once: a rerun there still running would hold the second step to the end of a cap of its own, unseen.
+export LAND_TRIAGE_MAX=3
+clean; touch "$T/go.main"; : >"$T/red.main"; : >"$T/red.alone"; echo none >"$T/slow"
 for n in tests system; do { printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n'; printf ' FAIL  %s > works 42ms\n' $A; printf ' Test Files  1 failed\n'; } >"$G/$n.log"; echo 1 >"$G/$n.rc"; done
 PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
-  . "$1"; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
-  triage tests; triage system; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 &
+  . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; MEMBERS=(one); TESTS=""; RERUN_ALONE=$T/rr.sh; TESTNOTE=""
+  triage tests; triage system; : >"$T/done.gate"' _ "$LG" >"$T/out" 2>&1 9>&- &
 GATE=$!
 check "the cap covers every step of the gate together" 'ended && ! passed && ! passed_system && [ -e "$G/system.untriaged" ] && [ ! -e "$T/order" ]'
 touch "$T/go.main" "$T/go.alone"

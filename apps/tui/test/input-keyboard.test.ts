@@ -1,14 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@notrecode/sdk'
-import { type Message, messagesSend, type Thread, threadsCreate } from '@notrecode/threads/contracts'
+import { SceneKernel } from '@notrecode/cli-plugin/testing/scenes/kernel'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { sceneConnection } from '../sandbox/connection.ts'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
 import { runTui } from '../src/runtime.ts'
-import { makeFrames, makeRawDriver, makeTestTerminal, scratchHome } from './harness.ts'
+import { makeFrames, makeRawDriver, makeTestTerminal } from './harness.ts'
 
 /**
  * Raw keyboard and mouse bytes through the TUI's own decoder, `step` and view (no terminal): the kitty keyboard
@@ -261,11 +262,19 @@ describe('the raw stdin path', () => {
       'opens a seeded thread by a raw click and copies a drag with OSC 52',
       () =>
         Effect.gen(function* () {
-          const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: [] })
-          yield* Effect.addFinalizer(() => connection.close)
-          const seeded = yield* connection.invoke(threadsCreate, { title: 'Select me' })
-          yield* connection.invoke(messagesSend, { thread: seeded.id, parts: [{ _tag: 'Text', text: 'Alpha beta gamma' }] })
+          // One thread of one message, answered from fixtures: no agent runs, so no notice moves the rows under the drag.
+          const seeded = thread('t1', 'Select me', 5)
+          const kernel = yield* SceneKernel.make({
+            scene: 'raw-stdin',
+            fixtures: [
+              { operation: 'threads.watch', reply: { ok: true, output: { _tag: 'Snapshot', threads: [seeded] } } },
+              {
+                operation: 'messages.watch',
+                reply: { ok: true, output: { _tag: 'Snapshot', thread: 't1', messages: [message(1, 'Alpha beta gamma')], cursor: 1 } },
+              },
+            ],
+          })
+          const connection = sceneConnection({ kernel })
           const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
           const frames = yield* makeFrames
           const copied = yield* Deferred.make<string>()

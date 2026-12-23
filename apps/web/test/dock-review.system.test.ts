@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport, waitStep } from '@notrecode/web-testing'
+import { fill, openMenu, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * The lead's review of round 33 on the real page, at 1280 and 390 px: the status bar's layout chip names the shown
@@ -120,7 +120,9 @@ describe('web: the dock after the lead’s review of round 33', () => {
 
           const small = yield* open(phone)
           yield* waitStep({ page: small, step: 'the phone connects', locator: small.locator('#connection[data-status="connected"]'), state: 'attached' })
-          yield* click(small, '[data-wb-layout-chip]')
+          // A phone draws its status items on the More sheet instead of a bar.
+          yield* openMenu(small, phone)
+          yield* click(small, '[data-statusbar] [data-wb-layout-chip]')
           yield* seeVisible(small, '[data-wb-menu-popover] [role="menu"] [data-wb-preset="Review"]', 30_000)
           yield* paths.shoot(small, 'dock-review/layout-chip-menu-phone.png')
           assert.deepStrictEqual(pageErrors, [])

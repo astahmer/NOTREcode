@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { Visitor } from 'oxc-parser'
+import { parseOnce } from '../tree-rules/parse.ts'
 
 /**
  * `node tooling/composition/god-plugins.ts [--root <dir>] [--markdown]` ranks the plugins that carry more than one
@@ -86,9 +87,20 @@ const operationsIn = (file: SourceFile): number => {
       const callee = node.callee
       if (callee.type === 'Identifier' && callee.name === 'defineOperation') count += 1
     },
-  }).visit(parseSync(file.path, file.text, { lang: 'ts' }).program)
+  }).visit(parseOnce(file.path, file.text).program)
   return count
 }
+
+/** What one source file adds to its plugin's weight. */
+type FileWeight = Omit<PluginWeight, 'directory'>
+
+const weighFile = (file: SourceFile): FileWeight => ({ lines: linesOf(file.text), operations: operationsIn(file) })
+
+const sum = (directory: string, files: ReadonlyArray<FileWeight>): PluginWeight => ({
+  directory,
+  lines: files.reduce((total, file) => total + file.lines, 0),
+  operations: files.reduce((total, file) => total + file.operations, 0),
+})
 
 /** Every `src/` source of one plugin: its tests ask different questions, so they are not part of its weight. */
 const sourcesOf = Effect.fn('sources of')(function* (
@@ -117,11 +129,7 @@ const directories = Effect.fn('composition directories')(function* (
 
 /** One plugin's weight: the two numbers a threshold reads, from its sources. `directory` is a bare `plugins/` name. */
 const weigh = (root: string, directory: string): Effect.Effect<PluginWeight, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.map(sourcesOf(root, `plugins/${directory}`), files => ({
-    directory: `plugins/${directory}`,
-    lines: files.reduce((total, file) => total + linesOf(file.text), 0),
-    operations: files.reduce((total, file) => total + operationsIn(file), 0),
-  }))
+  Effect.map(sourcesOf(root, `plugins/${directory}`), files => sum(`plugins/${directory}`, files.map(weighFile)))
 
 /** Whether a plugin is past either threshold: the two questions the audit ranks on. */
 const measurable = (weight: PluginWeight): boolean => weight.lines >= maxSourceLines || weight.operations >= maxOperations
@@ -163,6 +171,15 @@ const table = (ranked: ReadonlyArray<Ranked>): string =>
     ...ranked.map((row, index) => `| ${index + 1} | \`${row.directory}\` | ${row.lines} | ${row.operations} | ${row.concerns.length} | ${row.verdict} |`),
   ].join('\n')
 
+/**
+ * The ranking rows of a markdown table as the audit pins them: plugin, concern count and verdict. Line and operation
+ * counts move with every landing (a batch grows its neighbours), so the table prints them as the snapshot the audit was
+ * written from and nothing compares them.
+ */
+const rankingRow = /\| \d+\s+\| `(plugins\/[a-z0-9-]+)`\s+\| \d+\s+\| \d+\s+\| (\d+)\s+\| (split|keep)\s+\|/gu
+const rowsOf = (text: string): ReadonlyArray<string> =>
+  [...text.matchAll(rankingRow)].map(match => `${match[1]} ${match[2]} ${match[3]}`).toSorted((left, right) => left.localeCompare(right))
+
 /** Reading the sources, and judging them against the allowlist. Pure apart from the reads the caller supplies. */
 export class GodPlugins {
   static readonly maxSourceLines = maxSourceLines
@@ -172,6 +189,10 @@ export class GodPlugins {
   static readonly judge = judge
   static readonly describe = describe
   static readonly table = table
+  static readonly weighFile = weighFile
+  static readonly sum = sum
+  static readonly directories = directories
+  static readonly rowsOf = rowsOf
 
   /** Every plugin's weight, in directory order: what the thresholds are read from. */
   static readonly weights = (root: string): Effect.Effect<ReadonlyArray<PluginWeight>, unknown, FileSystem.FileSystem | Path.Path> =>

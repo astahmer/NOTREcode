@@ -13,7 +13,7 @@ import { whyLines } from '../src/test-select.ts'
 
 const seconds = new Map([
   ['plugins/a/test/a.test.ts', 2],
-  ['apps/cli/test/contract.test.ts', 11],
+  ['apps/cli/test/command-table.test.ts', 11],
   ['plugins/a/test/b.test.ts', 5],
   ['apps/web/test/imports-thing.test.ts', 4],
   ['apps/web/test/far.test.ts', 6],
@@ -59,7 +59,7 @@ describe('a budgeted landing run', () => {
     Effect.gen(function* () {
       const answer = yield* cut({ budgetSeconds: 10 })
       expect(answer.files).toEqual([
-        'apps/cli/test/contract.test.ts',
+        'apps/cli/test/command-table.test.ts',
         'apps/web/test/imports-thing.test.ts',
         'plugins/a/test/a.test.ts',
         'plugins/a/test/b.test.ts',
@@ -79,7 +79,7 @@ describe('a budgeted landing run', () => {
       const answer = yield* cut({ budgetSeconds: 10, redBefore })
       // The far file (6 s) goes before the package's (5 s) and the importer (4 s): the first fits no more, the second does.
       expect(answer.files).toEqual([
-        'apps/cli/test/contract.test.ts',
+        'apps/cli/test/command-table.test.ts',
         'apps/web/test/far.test.ts',
         'apps/web/test/imports-thing.test.ts',
         'plugins/a/test/a.test.ts',
@@ -101,7 +101,7 @@ describe('a budgeted landing run', () => {
     Effect.gen(function* () {
       // b (5 s) fits 10 recorded seconds alone, but not with 6 s of import and setup on top of it.
       const answer = yield* cut({ budgetSeconds: 10, fileOverheadSeconds: 6 })
-      expect(answer.files).toEqual(['apps/cli/test/contract.test.ts', 'apps/web/test/imports-thing.test.ts', 'plugins/a/test/a.test.ts'])
+      expect(answer.files).toEqual(['apps/cli/test/command-table.test.ts', 'apps/web/test/imports-thing.test.ts', 'plugins/a/test/a.test.ts'])
       expect(answer.deferred?.files).toEqual(['apps/web/test/far.test.ts', 'docs/test/catalog-projection.test.ts', 'plugins/a/test/b.test.ts'])
       expect(answer.deferred?.seconds).toBe(307)
     }),
@@ -114,7 +114,7 @@ describe('a budgeted landing run', () => {
       const answer = yield* cut({ budgetSeconds: 10_000, wall: { seconds: startupSeconds + 10, hosts } })
       // The touched test (2 s) fits, the 11 s guard does not; then the package's other test (5 s), and nothing after it.
       expect(answer.files).toEqual(['plugins/a/test/a.test.ts', 'plugins/a/test/b.test.ts'])
-      expect(answer.deferred?.files).toContain('apps/cli/test/contract.test.ts')
+      expect(answer.deferred?.files).toContain('apps/cli/test/command-table.test.ts')
       expect(answer.estimate).toEqual({ wallSeconds: startupSeconds + 7, hosts: [{ name: 'solo', workers: 1, files: 2, seconds: 7 }] })
     }),
   )
@@ -163,7 +163,7 @@ describe('a budgeted landing run', () => {
         fileOverheadSeconds: 0,
         text: () => Effect.succeed(''),
       })
-      expect(answer.files).toEqual(['apps/cli/test/contract.test.ts', 'plugins/a/test/a.test.ts'])
+      expect(answer.files).toEqual(['apps/cli/test/command-table.test.ts', 'plugins/a/test/a.test.ts'])
       expect(answer.bounded).toEqual({ reason: 'toolchain', paths: ['vitest.config.ts'] })
       expect(whyLines(answer)).toContain('deferred apps/web/test/far.test.ts: over the bound (selected by bounded toolchain vitest.config.ts)')
     }),
@@ -174,7 +174,7 @@ describe('a budgeted landing run', () => {
       expect((yield* cut({ budgetSeconds: 10_000 })).files).toContain('apps/web/test/far.test.ts')
       const answer = yield* cut({ budgetSeconds: 10_000, deferOthers: true })
       expect(answer.files).toEqual([
-        'apps/cli/test/contract.test.ts',
+        'apps/cli/test/command-table.test.ts',
         'apps/web/test/imports-thing.test.ts',
         'plugins/a/test/a.test.ts',
         'plugins/a/test/b.test.ts',

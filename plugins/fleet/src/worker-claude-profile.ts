@@ -1,5 +1,6 @@
 import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Config, ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
+import { readableByOtherAccounts } from './owner-only.ts'
 
 /**
  * A worker-local Claude launch (VISION §9.6, [ai-accounts README](../../ai-accounts/README.md)
@@ -124,7 +125,7 @@ export class WorkerClaudeProfile {
           `this worker's ${registryName} is not a regular file`,
           `Replace ${registryFile} with a regular file (mode 0600) holding one entry per account, then restart the worker.`,
         )
-      if ((registryInfo.value.mode & 0o077) !== 0)
+      if (yield* readableByOtherAccounts(registryInfo.value.mode))
         return yield* refuse(
           `this worker's ${registryName} is readable by other accounts, not owner-only`,
           `Run chmod 600 ${registryFile}: it names the profile homes and the aliases this machine's Claude accounts use.`,
@@ -174,7 +175,7 @@ export class WorkerClaudeProfile {
           `the profile directory ${binding.profileDir} for ${input.selector} is not a directory`,
           `Fix the path in ${registryFile} and restart the worker.`,
         )
-      if ((profileInfo.value.mode & 0o077) !== 0)
+      if (yield* readableByOtherAccounts(profileInfo.value.mode))
         return yield* refuse(
           `the profile directory ${binding.profileDir} for ${input.selector} is not owner-only`,
           `Run chmod 700 ${binding.profileDir}: it holds this account's CLI login.`,

@@ -19,7 +19,7 @@ export const adapters: ReadonlyArray<string> = [
   "packages/host/src/compile-cache.ts: from 'node:fs",
   // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
-  // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
+  // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
@@ -75,6 +75,8 @@ export const adapters: ReadonlyArray<string> = [
   // The unwritable-directory test's `-e` program holds its run open until the test writes the release file, which it polls
   // for: `require("fs")` is the child's import, not this file's.
   'plugins/fleet/test/exec.test.ts: require("fs',
+  // A Windows worker's free disk: Windows has no `df`, and Effect's `FileSystem` has no `statfs`.
+  "plugins/fleet/src/host-reading.ts: import('node:fs/promises",
   // The setup test's two `-e` programs write and read `node_modules/.ready` in the snapshot, because an installed
   // dependency is what a setup program exists to produce; `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/exec.test.ts: require('fs",
@@ -329,7 +331,7 @@ export const hostAdapters: ReadonlyArray<string> = [
   'packages/host/src/compile-cache.ts',
   // `FileStamp`: a file's change stamp (ctime and mtime in nanoseconds), which Effect's file info lacks.
   'packages/host/src/file-stamp.ts',
-  // `Host.networkAddresses` and `Host.totalMemory`: the machine's interfaces and its physical memory.
+  // `Host.networkAddresses`, `Host.totalMemory` and `Host.freeMemory`: the machine's interfaces and its physical memory.
   'packages/host/src/node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',

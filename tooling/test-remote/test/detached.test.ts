@@ -31,6 +31,11 @@ describe('the plan of a detached run', () => {
     assert.strictEqual(planParts({ files, hosts: [status('busy', 0, times)] }).flatMap(part => part.files).length, 4)
   })
 
+  it('asks for the workers the files can use, not the room at submit: the host decides when the run starts', () => {
+    const asked = (room: number) => planParts({ files, hosts: [status('one', room, times)] }).map(part => part.workers)
+    assert.deepStrictEqual([asked(0), asked(1), asked(6)], [[4], [4], [4]])
+  })
+
   it('gives a file to the host that recorded it faster, when both are free', () => {
     const hosts = [status('slow', 2, ['ms 48000 a.test.ts']), status('fast', 2, ['ms 27000 a.test.ts'])]
     assert.deepStrictEqual(
@@ -126,6 +131,7 @@ const parts = {
   seat: 2,
   order: 4,
   hosts: 7,
+  workers: 5,
   limits: 4,
   verbs: 7,
   changed: 1,

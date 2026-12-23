@@ -109,8 +109,9 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
   const optional: Writable<Pick<TriggerSpec, 'once' | 'onMissed'>> = {}
   if (once !== undefined) optional.once = once
   if (input.onMissed !== undefined) optional.onMissed = input.onMissed
+  // A cut right after a space would store a name no reader decodes, and one such row fails the whole `triggers.list`.
   const spec: TriggerSpec = {
-    name: `wake ${threadId} on ${input.on}${target === '' ? '' : ` ${target}`}${input.event === undefined ? '' : ` (${input.event})`}`.slice(0, 120),
+    name: `wake ${threadId} on ${input.on}${target === '' ? '' : ` ${target}`}${input.event === undefined ? '' : ` (${input.event})`}`.slice(0, 120).trimEnd(),
     source: { type: picked.type, config: picked.config },
     action: { _tag: 'Wake', threadId, ...wake },
     ...optional,

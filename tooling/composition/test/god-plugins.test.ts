@@ -7,8 +7,9 @@ import { GodPlugins } from '../god-plugins.ts'
 /**
  * `node tooling/composition/god-plugins.ts [--root <dir>] [--markdown]` is the ranking of the plugins that may hold more
  * than one separately swappable concern (`tooling/composition/README.md`). These hold it to its three verdicts: a
- * plugin past a threshold with no reviewed row fails, a reviewed one passes, and a row the tree no longer needs fails —
- * and the plan's rows are the ranking the sources produce, so the audit cannot drift from the code it describes.
+ * plugin past a threshold with no reviewed row fails, a reviewed one passes, and a row the tree no longer needs fails.
+ * Each runs on a fixture; this repository and the plan's rows are the tree rule `god-plugins` (`tooling/tree-rules`),
+ * which weighs every plugin from the one reading all guards share.
  */
 const repo = new URL('../../../', import.meta.url).pathname
 
@@ -62,15 +63,6 @@ const grow = (root: string, name: string, count: number) =>
     const path = yield* Path.Path
     yield* fs.writeFileString(path.join(root, 'plugins', name, 'src', 'growth.ts'), filler(count))
   })
-
-/**
- * The plan's ranking rows as the audit pins them: plugin, concern count and verdict. Line and operation counts move with
- * every landing (a batch grows its neighbours), so the table prints them as the snapshot the audit was written from and
- * this never compares them.
- */
-const rankingRow = /\| \d+\s+\| `(plugins\/[a-z0-9-]+)`\s+\| \d+\s+\| \d+\s+\| (\d+)\s+\| (split|keep)\s+\|/gu
-const rowsOf = (text: string) =>
-  [...text.matchAll(rankingRow)].map(match => `${match[1]} ${match[2]} ${match[3]}`).toSorted((left, right) => left.localeCompare(right))
 
 const fixture = (input: {
   readonly plugins: Readonly<Record<string, number>>
@@ -171,11 +163,15 @@ describe('god plugin ranking', () => {
         const root = yield* fixture({ plugins: { 'fixture-wide': 0 }, lines: { 'fixture-wide': 1600 }, allow: [audited] })
         const plan = yield* check(['--root', root, '--markdown'])
         assert.strictEqual(plan.code, 0, plan.output)
-        assert.deepStrictEqual(rowsOf(plan.output), ['plugins/fixture-wide 2 keep'])
+        assert.deepStrictEqual(GodPlugins.rowsOf(plan.output), ['plugins/fixture-wide 2 keep'])
         yield* writeAllow(root, [{ ...audited, concerns: ['store'] }])
-        assert.notDeepEqual(rowsOf((yield* check(['--root', root, '--markdown'])).output), rowsOf(plan.output), 'a concern dropped from the row')
+        assert.notDeepEqual(
+          GodPlugins.rowsOf((yield* check(['--root', root, '--markdown'])).output),
+          GodPlugins.rowsOf(plan.output),
+          'a concern dropped from the row',
+        )
         yield* writeAllow(root, [{ ...audited, verdict: 'split' }])
-        assert.notDeepEqual(rowsOf((yield* check(['--root', root, '--markdown'])).output), rowsOf(plan.output), 'the verdict flipped')
+        assert.notDeepEqual(GodPlugins.rowsOf((yield* check(['--root', root, '--markdown'])).output), GodPlugins.rowsOf(plan.output), 'the verdict flipped')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -193,35 +189,8 @@ describe('god plugin ranking', () => {
         const grown = yield* check(['--root', root, '--markdown'])
         assert.strictEqual(grown.code, 0, grown.output)
         assert.notStrictEqual(grown.output, plan.output, 'the table prints the new line count')
-        assert.deepStrictEqual(rowsOf(grown.output), rowsOf(plan.output))
+        assert.deepStrictEqual(GodPlugins.rowsOf(grown.output), GodPlugins.rowsOf(plan.output))
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('reviews every plugin this repository has past a threshold', () =>
-    Effect.gen(function* () {
-      const result = yield* check([])
-      assert.strictEqual(result.code, 0, result.output)
-      assert.match(result.output, /god plugins: \d+ over 1500 source lines or 8 operations, \d+ with a seam worth cutting\./)
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('lists the plan’s rows with the verdicts the sources measure, so the audit cannot drift from the code', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const table = yield* check(['--markdown'])
-      assert.strictEqual(table.code, 0, table.output)
-      const measured = rowsOf(table.output)
-      // A table the check cannot read would pass whichever way the plan is written: say what it covered.
-      assert.isAbove(measured.length, 30, table.output)
-      const plan = yield* fs.readFileString(path.join(repo, 'tooling/composition/README.md'))
-      const documented = rowsOf(plan)
-      assert.deepStrictEqual(
-        documented,
-        measured,
-        'regenerate the ranking table in tooling/composition/README.md from `node tooling/composition/god-plugins.ts --markdown`',
-      )
-    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

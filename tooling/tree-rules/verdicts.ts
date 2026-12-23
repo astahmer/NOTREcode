@@ -11,6 +11,7 @@ import { copy } from './rules/copy.ts'
 import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
+import { godPlugins } from './rules/god-plugins.ts'
 import { imports } from './rules/imports.ts'
 import { islandParams, sharedReaders } from './rules/island-params.ts'
 import { migrations } from './rules/migrations.ts'
@@ -55,6 +56,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [nativeTitles, 300],
   [handEdits, 1000],
   [glyphs, 1000],
+  [godPlugins, 1000],
   [hoverRules, 200],
   [migrations, 1000],
   [notices, 50],

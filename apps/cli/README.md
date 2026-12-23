@@ -192,9 +192,9 @@ argument completes to. Four consumers read it, so they cannot disagree:
 3. **The REPL**: `/help` lists the REPL's own commands plus every table command; `/<command …>` runs that entry.
 4. **`notre guide commands [--json]`**: the table itself.
 
-`test/contract.test.ts` checks the invariants: every table entry's operations are registered contracts (plugin-host's
+`test/command-table.test.ts` checks the invariants, in every landing gate: every table entry's operations are registered contracts (plugin-host's
 `plugins.*` included), every parsed command is in the table (groups in `commandGroups`) and every table entry is
-parsed, and every visible command's `--help` shows its JSON shape.
+parsed, and every visible command's description ends with its JSON shape.
 
 ### Three help tiers
 
@@ -1010,8 +1010,9 @@ only imported by `-p`, the REPL and `chat`. The bundle keeps them as separate ch
 `pnpm exec vitest run apps/cli` (in-process tests drive `runCli`/`runMain` with explicit argv, a `ConfigProvider` temp
 environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for the REPL and the buffered `Output`):
 
-1. `test/contract.test.ts`: command-table invariants (operations registered, tree ⇄ table, `--help` shows the JSON
-   shape); the envelope and exit codes (2 for `--bogus`/unknown command/missing argument/invalid input, 4 for unknown
+1. `test/command-table.test.ts`: command-table invariants (operations registered, tree ⇄ table, every description ends
+   with the JSON shape), without starting a command. `test/contract.test.ts`: the same shape through three real `--help`
+   calls; the envelope and exit codes (2 for `--bogus`/unknown command/missing argument/invalid input, 4 for unknown
    ids and `*NotFound`, exactly one envelope line on stderr, empty stdout); bare `--json` output; `--quiet`; bare `notre`
    without a terminal prints help; `ops describe` JSON Schema (`threads.create` input title, `threads.list` output
    items); `ops list --kind`; `ops run -`/`--input -` from stdin; `ops explain`; `guide`; `NOTRE_THREAD_ID` as the default

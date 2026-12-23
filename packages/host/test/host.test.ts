@@ -14,6 +14,7 @@ describe('Host', () => {
       assert.strictEqual(host.script, globalThis.process.argv[1])
       assert.isAbove(yield* host.totalMemory, 0)
       assert.isAbove(yield* nodeHost.totalMemory, 0)
+      assert.isAbove(yield* host.freeMemory, 0)
     }),
   )
 

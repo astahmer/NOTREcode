@@ -224,6 +224,32 @@ id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/two.test.ts); echo 
 check "a run waits under a word an older process does not serve, and the run of an older checkout is served too" '[ "$first" = waiting ] && [ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
 fi
 
+if want workers; then
+# The host's own CPU stays out of these: the queue under test takes no reading of its own while they run.
+hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"
+long_files() { printf 't/one.test.ts\t20000\nt/two.test.ts\t20000\n' >>"$T/a/d/durations.tsv"; }
+long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
+id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "one busy second among idle ones does not leave a run with one worker" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
+check "and the run keeps what was measured when it started" 'grep -q "^idle 100 100 100 100 0 free-mb [0-9]" "$T/a/d/runs/$id/measured"'
+drained a; long_files; echo 0 >"$T/a/d/idle"; touch -t 202001010000 "$T/a/d/idle"; echo '// old reading' >t/one.test.ts
+id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "a reading from the queue's last time awake decides nothing" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
+drained a; long_files; echo 0 >"$T/a/d/idle"; echo '// one reading' >t/one.test.ts
+id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "the first second after the queue woke does not decide alone" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
+unset NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS; drained a
+echo '// HOLD killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+serving() { pgrep -f "^[^ ]*bash $T/a/d/host-[^ ]* drain$"; }
+all=" $(serving | tr '\n' ' ')"
+# The queue is the one whose parent is another program; a subshell that ended meanwhile has no parent to show.
+queue=; for pid in $all; do parent=$(ps -o ppid= -p "$pid" | tr -d ' '); [[ -z $parent || $all = *" $parent "* ]] || queue=$pid; done
+kill -9 "$queue"
+for _ in $(seq 1 60); do serving >/dev/null || break; sleep 0.1; done
+check "a killed queue leaves nothing that measures on" '[ -n "$queue" ] && ! serving'
+touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go"
+fi
+
 if want limits; then
 hosts a=a; export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=999999999; echo '// disk' >t/one.test.ts; remote submit unit t/one.test.ts >/dev/null; rc=$?
 check "no host with disk space left: refused with what to do" '[ $rc != 0 ] && grep -q "Make room there" "$T/err"'

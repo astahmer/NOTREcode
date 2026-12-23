@@ -1,11 +1,11 @@
-import { assert, describe, it } from '@effect/vitest'
+import { expect, assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Claude Code's subagent calls in the real app at 1280 and 390 px, as dshfiles draws them (owner 2026-12-14): a launch
  * reads as its task with its model and a live time, "Done · 1h 19m" or "Turn failed"; a message reads "Send message" with
- * the subagent it went to and "Message queued"; a group of them says "coordinated subagents". A turn holds on a gate
+ * the subagent it went to and "Message queued". A turn holds on a gate
  * while the calls Claude Code posts for it, imported as an agent's message, read it as still running.
  *
  * Screenshots under `plugins/delegation/artifacts/subagent-tool-rows/` with `NOTRECODE_SCREENSHOTS=1`.
@@ -157,16 +157,13 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: subThread, parentId: coordinatorId, kind: 'subagent' })])
             yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${coordinatorId}`))
             yield* seeText(page, '#messages', 'Refusal slice X1 post-merge backstop')
-            // A settled turn folds its work behind "Worked for …"; inside, calls side by side fold into one group line
-            // ("…, coordinated subagents") whose lines carry the metas.
+            // A settled turn folds its work behind "Worked for …"; one group of calls alone in it draws its lines, with their
+            // metas, directly under the fold.
             yield* seeVisible(page, '[data-part="fold"]', 30_000)
             yield* Effect.promise(async () => {
               for (const fold of await page.locator('[data-part="fold"][aria-expanded="false"]').all()) await fold.click()
             })
-            yield* seeText(page, '[data-part="calls-head"]', 'coordinated subagents')
-            yield* Effect.promise(async () => {
-              for (const head of await page.locator('[data-part="calls-head"][aria-expanded="false"]').all()) await head.click()
-            })
+            yield* seeVisible(page, `[data-call-line="${call('send')}"]`, 30_000)
             yield* seeVisible(page, `[data-call-subagent="${call('send')}"]`, 60_000)
             yield* seeText(page, `[data-call-subagent="${call('send')}"]`, 'Refusal slice X1 post-merge backstop')
             yield* seeText(page, `[data-call-subagent="${call('send')}"]`, 'Message queued')
@@ -180,7 +177,22 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             yield* Effect.promise(async () => {
               const line = page.locator(`[data-call-line="${call('land')}"]`)
               if ((await line.count()) > 0) await line.click()
-              await page.locator(`button[data-call-subagent="${call('land')}"]`).click({ timeout: 30_000 })
+              const opener = page.locator(`button[data-call-subagent="${call('land')}"]`)
+              await opener.waitFor({ state: 'visible', timeout: 30_000 })
+              // On a phone the turn's running subagents stay pinned over the lower half of the conversation: scroll the row
+              // clear of them, just below the turn's own header, as a person does before pressing it.
+              await opener.evaluate(button => {
+                const scroller = button.closest('#thread-scroll')
+                scroller?.scrollBy(0, button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 60)
+              })
+              // The name gives way to the meta beside it, so a press on the meta reaches it.
+              const [title, meta] = await Promise.all([
+                page.locator(`[data-call="${call('land')}"] [data-part="tool-title"]`).boundingBox(),
+                opener.boundingBox(),
+              ])
+              if (title === null || meta === null) throw new Error('the opened launch draws no title or no meta')
+              expect(title.x + title.width).toBeLessThanOrEqual(meta.x)
+              await opener.click({ timeout: 30_000 })
             })
             yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === subThread, { timeout: 30_000 }))
             yield* paths.shoot(page, `subagent-tool-rows/${viewport.name}-02-opened.png`)

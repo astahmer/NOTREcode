@@ -57,7 +57,8 @@ export const fleetRunCommand = defineCliCommand({
     // Optional so a bare `notre fleet run` says what it lacks in words, instead of effect/cli's "Missing required argument".
     command: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
-        description: 'The shell command, word by word (`notre fleet run -- pnpm test`); it runs through /bin/sh on the target.',
+        description:
+          'The shell command, word by word (`notre fleet run -- pnpm test`); it runs through the shell of the target (/bin/sh, or cmd.exe on Windows).',
       }),
     ),
   }),

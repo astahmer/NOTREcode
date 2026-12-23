@@ -642,10 +642,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         const entry = yield* Effect.try(() => new URL(import.meta.resolve('@notrecode/fleet/worker-main'))).pipe(
           Effect.flatMap(path.fromFileUrl),
           Effect.mapError(() =>
-            imageFailure(
-              'this build does not hold the fleet worker’s source, so it cannot bundle one',
-              'Set compute-microvm.workerBundle to a prebuilt worker bundle, or build the image from a source checkout.',
-            ),
+            imageFailure('this build does not hold the fleet worker’s source, so it cannot bundle one', 'Build the image from a source checkout.'),
           ),
         )
         return yield* Effect.tryPromise({

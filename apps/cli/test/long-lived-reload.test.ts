@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { GenerationInfo } from '@notrecode/kernel/kernel-service'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream, Terminal } from 'effect'
 import { longLived } from '../src/long-lived.ts'
 import { stdioOutput } from '../src/output.ts'
@@ -12,6 +13,13 @@ import { scratch } from '@notrecode/cli-testing/scratch'
  * a source directory, or a `config.json` written by another shell, reaches the running kernel as a new generation. The
  * long-lived profile is `{ pluginLoad: 'config' }`; the in-process boot used to load once, so both waits below timed out.
  */
+
+/**
+ * `start.ts` registers these before any command runs, and this test boots the runtime without it. Unregistered, the
+ * dropped file's `@notrecode/kernel` import resolves only where Vitest's module cache answers it, so the file was green
+ * everywhere except main's full run, which turns that cache off.
+ */
+registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 /** A plugin file as a person drops one into the installation's plugin directory: the public API, nothing else. */
 const droppedPlugin = `import { contribute } from '@notrecode/kernel/contribution'

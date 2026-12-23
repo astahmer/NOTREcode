@@ -575,6 +575,13 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it('a name cut right after a space ends without it: a stored name with one fails every trigger list', () => {
+    const lead = 'wake t1 on poll '
+    const command = 'x'.repeat(119 - lead.length)
+    const expanded = expandWake({ on: 'poll', target: `${command} tail` }, 't1')
+    assert.strictEqual(expanded._tag === 'Spec' ? expanded.spec.name : expanded.message, `${lead}${command}`)
+  })
+
   it('expands every `wake … on …` form into one trigger spec', () => {
     const spec = (input: Parameters<typeof expandWake>[0]) => {
       const expanded = expandWake(input, 't1')

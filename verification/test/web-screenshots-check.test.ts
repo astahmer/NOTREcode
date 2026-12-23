@@ -22,7 +22,7 @@ const checkpoints = [
   '02-conversation',
   '03-approval',
   '04-tool-expanded',
-  '06-settings',
+  '06-usage',
   '07-picker',
   '08-palette',
   '09-search',

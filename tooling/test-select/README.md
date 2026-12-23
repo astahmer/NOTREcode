@@ -144,7 +144,8 @@ So a change to any of these adds the fixed **table readers** set to the selectio
 The set is one named constant, `tableReaders`, in `plugins/project-checks/src/test-select.ts`, with the reason above it:
 
 ```
-apps/cli/test/contract.test.ts      apps/cli/test/w1.test.ts      apps/cli/test/render-parity.test.ts
+apps/cli/test/command-table.test.ts   apps/cli/test/contract.test.ts   apps/cli/test/w1.test.ts
+apps/cli/test/render-parity.test.ts
 tooling/plugin-boundaries/test/*.test.ts                          tooling/agents-md/test/*.test.ts
 ```
 

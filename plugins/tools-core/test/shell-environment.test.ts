@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Option } from 'effect'
+import { ConfigProvider, Effect, Option } from 'effect'
 import { shellEnvironment, shellRun } from '../src/contracts.ts'
 import { toolsPlugins } from '../src/tools-entry.ts'
 import { agentIn, workspace } from './harness.ts'
@@ -62,6 +62,23 @@ describe.concurrent('shell.environment', () => {
       const environment = yield* kernel.invoke(shellEnvironment, {})
       assert.isString(environment.env.PATH)
     }),
+  )
+
+  it.live(
+    'NOTRECODE_SHELL names the shell a command runs in, and an empty one keeps the default',
+    () =>
+      Effect.gen(function* () {
+        const shellWith = (named: string) =>
+          Effect.gen(function* () {
+            const { kernel } = yield* workspace().pipe(
+              Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { NOTRECODE_SHELL: named } })),
+            )
+            return yield* kernel.invoke(shellRun, { command: 'printf %s "$0"' }).pipe(withInvocation(agentIn('thread-a')))
+          })
+        assert.deepInclude(yield* shellWith('/bin/bash'), { _tag: 'Completed', stdout: '/bin/bash' })
+        assert.deepInclude(yield* shellWith(''), { _tag: 'Completed', stdout: '/bin/sh' })
+      }),
+    spawns(2),
   )
 
   it.live(

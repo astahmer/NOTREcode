@@ -8,8 +8,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 /**
  * What a worker reports about the machine it runs on: the free bytes on the volume its runs land on and the memory it
  * could hand out. Placement reads it to refuse a machine that cannot hold the next snapshot, and `fleet.workers` shows
- * it. Two sources answer the same shape: `/proc/meminfo` and `df` on Linux, `vm_stat` and `df` on macOS. Nothing here
- * reads a wall clock or inspects the owner's processes.
+ * it. Three sources answer the same shape: `/proc/meminfo` and `df` on Linux, `vm_stat` and `df` on macOS, `Host.freeMemory`
+ * and `statfs()` on Windows. Nothing here reads a wall clock or inspects the owner's processes.
  */
 
 /** A count of bytes or milliseconds a malformed frame cannot sneak a NaN or a negative into. */
@@ -122,7 +122,7 @@ export const HostReadings = {
   decode: (raw: Schema.Json): Option.Option<HostReading> => Schema.decodeUnknownOption(HostReading)(raw),
   /**
    * One reading of this machine, from the source its platform has: Linux reads `/proc/meminfo` and `df -P -k <home>`,
-   * macOS asks `DarwinProbes`. Never fails: a machine this build cannot measure reports `None`.
+   * macOS asks `DarwinProbes`, Windows asks `Host.freeMemory` and `statfs(<home>)`. Never fails: a machine this build cannot measure reports `None`.
    */
   live: (homeDirectory: string): Effect.Effect<Option.Option<HostReading>, never, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner> =>
     Effect.gen(function* () {
@@ -152,6 +152,17 @@ export const HostReadings = {
           freeMemoryBytes: memory.value.availableBytes,
           sampledAtMs,
         })
+      }
+      if (host.platform === 'win32') {
+        const freeMemoryBytes = yield* host.freeMemory
+        const volume = yield* Effect.tryPromise(async () => {
+          const { statfs } = await import('node:fs/promises')
+          return statfs(homeDirectory)
+        }).pipe(Effect.option)
+
+        return Option.flatMap(volume, value =>
+          Schema.decodeUnknownOption(HostReading)({ freeDiskBytes: value.bavail * value.bsize, freeMemoryBytes, sampledAtMs }),
+        )
       }
 
       return Option.none<HostReading>()

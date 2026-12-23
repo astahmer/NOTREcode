@@ -2,8 +2,10 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { bundleExternals } from '../build-externals.ts'
 import { classifyDependencies, CliDependencies } from '../composition/dependencies.ts'
 import { readDistribution } from '../composition/distribution.ts'
+import { GodPlugins } from '../composition/god-plugins.ts'
 import { CompositionImports, type ScannedFile } from '../composition/imports.ts'
 import { CompositionWorkspace } from '../composition/workspace.ts'
+import { godPlugins } from './rules/god-plugins.ts'
 import { imports } from './rules/imports.ts'
 import type { TreeReading } from './tree.ts'
 import type { Finding, TreeVerdict } from './verdict.ts'
@@ -215,5 +217,45 @@ const dependencies: TreeVerdict = {
   }),
 }
 
+const ranking = 'tooling/composition/README.md'
+const audited = 'tooling/composition/god-plugins.allow.json'
+
+/** The ranking of this repository and the rows the audit wrote for it; `god-plugins.ts` prints the same judgement. */
+const ranked: TreeVerdict = {
+  id: 'god-plugins',
+  title: 'every plugin past a size threshold has a reviewed row, and the README ranks the same plugins',
+  judge: Effect.fn('god plugins judge')(function* ({ root, tree }) {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const facts = [...tree.factsOf(godPlugins)]
+    const weights = (yield* GodPlugins.directories(root)).map(name =>
+      GodPlugins.sum(
+        `plugins/${name}`,
+        facts.filter(([file]) => file.startsWith(`plugins/${name}/`)).map(([, weight]) => weight),
+      ),
+    )
+    const judgement = GodPlugins.judge({ weights, allow: yield* GodPlugins.allowlist(root) })
+    const measured = GodPlugins.rowsOf(GodPlugins.table(judgement.ranked))
+    const documented = GodPlugins.rowsOf(yield* fs.readFileString(path.join(root, ranking)))
+    const regenerate = 'regenerate the table with `node tooling/composition/god-plugins.ts --markdown`'
+
+    return [
+      ...tooFew('ranked plugins', { file: 'tooling/composition/god-plugins.ts', count: measured.length, least: 30 }),
+      ...judgement.unlisted.map(weight => ({
+        file: audited,
+        message: `${GodPlugins.describe(weight)} is past a threshold with no reviewed row: add its concerns and a verdict here, and its row to ${ranking}`,
+      })),
+      ...judgement.stale.map(row => ({
+        file: audited,
+        message: `${row.plugin} is under both thresholds: drop its row here and its line from ${ranking}`,
+      })),
+      ...measured.filter(row => !documented.includes(row)).map(row => ({ file: ranking, message: `the ranking lacks "${row}": ${regenerate}` })),
+      ...documented
+        .filter((row, index) => !measured.includes(row) || documented.indexOf(row) !== index)
+        .map(row => ({ file: ranking, message: `the ranking says "${row}", which the sources do not or which it lists twice: ${regenerate}` })),
+    ]
+  }),
+}
+
 /** What the client and the core may import of a plugin, and what their manifests declare for it. */
-export const compositionVerdicts: ReadonlyArray<TreeVerdict> = [crossings, helpers, core, install, statics, loaders, dependencies]
+export const compositionVerdicts: ReadonlyArray<TreeVerdict> = [crossings, helpers, core, install, statics, loaders, dependencies, ranked]

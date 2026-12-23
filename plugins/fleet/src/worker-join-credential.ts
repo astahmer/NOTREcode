@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { readableByOtherAccounts } from './owner-only.ts'
 
 /**
  * The credential a worker keeps for itself between boots (VISION §11.31): the rejoin token its last `Welcome` handed out,
@@ -116,7 +117,7 @@ export class WorkerJoinCredential {
     if (Option.isNone(text)) return Option.none<string>()
     if (text.value.length > maxRecordBytes) return yield* Effect.fail(unreadable(`${text.value.length} bytes, past the ${maxRecordBytes} a record may take`))
     const mode = (yield* fs.stat(file).pipe(Effect.mapError(error => unreadable(error.reason._tag)))).mode & 0o777
-    if ((mode & 0o077) !== 0)
+    if (yield* readableByOtherAccounts(mode))
       return yield* Effect.fail(
         new JoinCredentialError({
           message: `${file} is readable by another account (mode ${mode.toString(8)}), so it is not a credential this worker can use`,

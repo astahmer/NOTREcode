@@ -167,13 +167,14 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               const invocation = yield* CurrentInvocation
               // The thread's own scope, so `processes.start` resolves that thread's workspace as the directory.
               const asThread = input.thread === undefined ? invocation : { ...invocation, scope: { ...invocation.scope, thread: input.thread } }
-              // The thread's workspace, else the person's home (a new terminal window's directory) when no project resolves.
+              // The thread's workspace, else the person's home (a new terminal window's directory) when no project resolves:
+              // `workspace.root` says so by dying, not by failing.
               const cwd =
                 input.cwd ??
                 (yield* invoke(workspaceRoot, {}).pipe(
                   withInvocation(asThread),
                   Effect.map(resolved => resolved.root),
-                  Effect.orElseSucceed(() => home),
+                  Effect.catchCause(() => Effect.succeed(home)),
                 ))
               const started = yield* invoke(processesStart, {
                 name: terminalName(input.thread, input.key ?? at.toString(36)),

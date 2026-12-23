@@ -1,46 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@notrecode/kernel/kernel'
-import { pluginsForget, pluginsHistory, pluginsRevert } from '@notrecode/plugin-host'
-import { definePlugin } from '@notrecode/kernel/plugin'
-import { CommandSpec } from 'effect/cli'
-import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
-import { cliTree } from '../src/cli.ts'
-import { commandGroups, commandTable, visibleCommands } from '../src/command-table.ts'
-import { replacedOperations } from '../src/replaced-operations.ts'
-import { contractsPlugin } from '../src/contracts.ts'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { commandTable, visibleCommands } from '../src/command-table.ts'
 import { runCliIn, runMainIn } from '@notrecode/cli-testing'
 import { scratch } from '@notrecode/cli-testing/scratch'
 
+/**
+ * What the commands print and exit with, each one run in this process. No tree guard: a gate runs it when a change
+ * reaches a module it loads or a command table (`tableReaders`). The table's own invariants are `command-table.test.ts`.
+ */
+
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
-
-/** The registry the CLI lists, plus the plugin-host contracts (`plugins.*`), which `notre ops` deliberately does not import. */
-const registeredIds = Effect.scoped(
-  Effect.gen(function* () {
-    const pluginHost = definePlugin({
-      id: 'plugin-host-contracts',
-      version: '0',
-      operations: [pluginsHistory, pluginsRevert, pluginsForget],
-      setup: Effect.succeed([]),
-    })
-    const kernel = yield* makeKernel([yield* contractsPlugin, pluginHost])
-
-    return new Set((yield* kernel.operations).map(operation => operation.id))
-  }),
-)
-
-/** Every command path in the parsed tree (`threads list`, …), groups included, root excluded. */
-const treePaths = (): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-  const tree = cliTree.handWritten()
-  const walk = (path: ReadonlyArray<string>): ReadonlyArray<{ readonly path: string; readonly leaf: boolean }> => {
-    const spec = Option.getOrUndefined(CommandSpec.resolve(tree, ['notre', ...path]))
-    if (spec === undefined) return []
-    const here = path.length === 0 ? [] : [{ path: path.join(' '), leaf: spec.subcommands.length === 0 }]
-    return [...here, ...spec.subcommands.flatMap(sub => walk([...path, sub.name]))]
-  }
-  return walk([])
-}
 
 const Envelope = Schema.Struct({
   schemaVersion: Schema.Literal(1),
@@ -54,42 +25,26 @@ const decodeEnvelope = (text: string) => {
   return Schema.decodeUnknownSync(Schema.fromJsonString(Envelope))(lines[0] ?? '')
 }
 
-describe('command table', () => {
-  it.effect('every command in the table maps to registered operations or a documented local action', () =>
+/**
+ * A process's first commands import over a thousand modules: 2 s alone, 12 s on a loaded landing host, all of it inside
+ * the first test's limit. Loaded here instead, so a test's limit measures its own commands.
+ */
+beforeAll(
+  () =>
     Effect.gen(function* () {
-      const registered = yield* registeredIds
-      for (const entry of commandTable) {
-        if (entry.target.kind === 'local') assert.isAbove(entry.target.action.length, 0, `${entry.path} documents its local action`)
-        if (entry.target.kind === 'operations') {
-          assert.isAbove(entry.target.operations.length, 0, entry.path)
-          for (const id of entry.target.operations) assert.isTrue(registered.has(id), `${entry.path || 'notre'} calls ${id}, which no contract registers`)
-        }
+      const dirs = yield* scratch
+      for (const args of [
+        ['threads', 'new', 'warm'],
+        ['threads', 'list'],
+      ]) {
+        const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+        assert.isTrue(run.success, run.output)
       }
-    }),
-  )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise),
+  60_000,
+)
 
-  it('the hint’s replaced-operation map is the table’s own rows', () => {
-    const fromTable = new Map<string, string>()
-    for (const entry of commandTable) {
-      for (const operation of entry.replaces ?? []) if (!fromTable.has(operation)) fromTable.set(operation, entry.path)
-    }
-    assert.deepStrictEqual(
-      Object.fromEntries(replacedOperations),
-      Object.fromEntries(fromTable),
-      'an invalid input’s hint names the command the table says replaced the operation',
-    )
-  })
-
-  it('the parsed command tree and the table agree in both directions', () => {
-    const inTree = treePaths()
-    const tablePaths = new Set(commandTable.map(entry => entry.path))
-    for (const node of inTree)
-      assert.isTrue(tablePaths.has(node.path) || (!node.leaf && commandGroups[node.path] !== undefined), `${node.path} is parsed but not in the command table`)
-    const treeSet = new Set(inTree.map(node => node.path))
-    for (const entry of commandTable)
-      if (entry.path !== '' && entry.hidden !== true) assert.isTrue(treeSet.has(entry.path), `${entry.path} is in the table but not parsed`)
-  })
-
+describe('command table', () => {
   live(
     'every --scope value a command summary promises is one the parser accepts',
     () =>
@@ -109,28 +64,23 @@ describe('command table', () => {
             assert.include(run.failure?.message ?? '', '--minutes must be between', `notre ${path} --scope ${value} reaches its own checks`)
           }
       }),
-    // Six in-process CLI boots, each importing the command tree and booting the runtime once: the first one pays for the
-    // module graph, the others reuse it.
+    // Six in-process CLI boots.
     20_000,
   )
 
-  live(
-    "every visible command's --help ends with its --json shape, from the table",
-    () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        for (const entry of visibleCommands) {
-          // The root's flags are under the full tree: `notre --help` is the tiered screen, which has no flags of its own.
-          const args = entry.path === '' ? ['--help', '--all'] : [...entry.path.split(' '), '--help']
-          const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
-          assert.isTrue(result.success, `${entry.path} --help`)
-          assert.include(result.stdout, `--json: ${entry.json}`, `notre ${entry.path} --help shows its JSON shape`)
-        }
-      }),
-    // ~113 in-process `--help` calls: the first imports and boots the runtime to build the exposed manifest (1.4-2.2 s
-    // under Node, more under Vite), each other one rebuilds the whole command tree (~22 ms median). 4.6-5.3 s alone at
-    // load 18 on an M4, the same at edc99a4d; 10 s timed out under full-suite load.
-    30_000,
+  live('--help prints the --json shape for the root, a command of the CLI and one a plugin contributes', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // One of each kind through the real renderer; `command-table.test.ts` holds every command's description to its row.
+      for (const path of ['', 'status', 'fleet hosts']) {
+        const entry = visibleCommands.find(each => each.path === path)
+        // The root's flags are under the full tree: `notre --help` is the tiered screen, which has no flags of its own.
+        const args = path === '' ? ['--help', '--all'] : [...path.split(' '), '--help']
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+        assert.isTrue(result.success, `${path} --help`)
+        assert.include(result.stdout, `--json: ${entry?.json ?? 'a row in the command table'}`, `notre ${path} --help shows its JSON shape`)
+      }
+    }),
   )
 })
 

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# capture-conflict-stub.sh: a capture conflict never refuses a line (2026-12-13: l-no-user-paths-b and l-ghsync-engine
+# capture-conflict-stub.sh [<land-git.sh>|-]: a capture conflict never refuses a line (2026-12-13: l-no-user-paths-b and l-ghsync-engine
 # were refused on 154 `.webp` captures main had retaken under them). The real stage() rebases a line that retook the
 # same pictures as main, and one that retook a PNG main had already replaced by its WebP; both stage, the pictures are
 # main's, and the line's stamp for that group is dropped so captures:check reads it stale and main retakes it after the
 # push (retake-main.ts). A conflict in source code still refuses.
 set -u
-LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+Q=$(cd "$(dirname "$0")/.." && pwd)
+LG=${1:--}; [ "$LG" = - ] && LG=$Q/land-git.sh
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$Q/test/warm-lander.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -41,12 +44,13 @@ mkdir -p apps/web/artifacts/generated && printf 'main-webp' >apps/web/artifacts/
 printf 'export const c = 1\n' >plugins/demo/src/ui/other.ts
 git add -A && git commit -qm "test(web): retake scene:demo, panels as WebP" && git push -q origin main
 git clone -q "$T/origin.git" "$T/clone"
-node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
+warm_lander_start "$T/lander" || exit 1
+(warm_lander "$Q/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$T/clone" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$T/gates" --gate-logs "$T/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
-  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 stage_lines() { # stage_lines <branch>... → the verdicts stage printed, then `MEMBERS <names>`
-  LAND_SOURCE_ONLY=1 LAND_W=$T/x/wt LAND_G=$T/gates bash -c '. "$1"; shift; stage "$@"; echo "MEMBERS ${MEMBERS[*]}"' _ "$LG" "$@" 2>&1
+  LAND_SOURCE_ONLY=1 LAND_W=$T/x/wt LAND_G=$T/gates bash -c '. "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick; shift; stage "$@"; echo "MEMBERS ${MEMBERS[*]}"' _ "$LG" "$@" 2>&1 9>&-
 }
 W=$T/x/wt
 out=$(stage_lines line-retake)
@@ -70,5 +74,5 @@ git checkout -q -b line-peer-a && printf 'a\n' >plugins/demo/src/ui/peer.ts && g
 git checkout -q main && git checkout -q -b line-peer-b && printf 'b\n' >plugins/demo/src/ui/peer.ts && git add -A && git commit -qm b && git push -q origin line-peer-b
 out=$(stage_lines line-peer-a line-peer-b)
 check "a conflict only with an earlier batch member is a peer conflict naming that member and the file" 'echo "$out" | grep -qF "VERDICT agent-imp-line-peer-b PEER_CONFLICT plugins/demo/src/ui/peer.ts (with line-peer-a)"'
-echo "--- $pass ok, $fail failed"
+echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

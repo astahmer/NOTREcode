@@ -678,6 +678,8 @@ const styles = {
     '&[data-status="interrupted"]': { color: 'fg-muted' },
   }),
   toolName: css.class({ flex: 'none', color: 'fg' }),
+  /** A title that is the call's own summary: it shortens, so the row's meta keeps its place beside it. */
+  toolTitle: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
   toolResult: css.class({ flex: 'none', maxWidth: '40%', color: 'fg-subtle', fontSize: 'xs' }),
   toolBody: css.class({
@@ -1225,6 +1227,7 @@ const styles = {
   }),
   callText: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
   callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
+  callTitle: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg', fontSize: 'sm' }),
   callFailed: css.class({ flex: 'none', minWidth: 0, maxWidth: '55%', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
   thoughtBody: css.class({
     margin: 0,
@@ -2026,7 +2029,7 @@ export const Timeline = TimelineDef.make({
           ...(waiting
             ? []
             : titled
-              ? [h.span.class(srOnly).children(label), h.span.class(classes(styles.toolName, truncate)).attr('data-part', 'tool-title').children(summary)]
+              ? [h.span.class(srOnly).children(label), h.span.class(classes(styles.toolTitle, truncate)).attr('data-part', 'tool-title').children(summary)]
               : [
                   h.span.class(styles.toolName).children(label),
                   ...(summary === ''
@@ -2179,7 +2182,7 @@ export const Timeline = TimelineDef.make({
                 .attr('data-part', 'call-icon')
                 .attr('aria-hidden', 'true'),
               ...(titled
-                ? [h.span.class(classes(styles.callKind, truncate)).attr('data-part', 'call-kind').children(summary)]
+                ? [h.span.class(classes(styles.callTitle, truncate)).attr('data-part', 'call-kind').children(summary)]
                 : [
                     h.span.class(styles.callKind).attr('data-part', 'call-kind').children(label),
                     ...(summary === ''

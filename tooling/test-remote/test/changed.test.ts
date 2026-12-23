@@ -4,7 +4,7 @@ import type { Selection } from '@notrecode/project-checks/contracts'
 import { ChangedFiles } from '../changed.ts'
 
 /** The unit files `--changed` and the preflight run for a given answer of the selector: in-process, no Vitest and no VCS. */
-const guard = 'apps/cli/test/contract.test.ts'
+const guard = 'apps/cli/test/command-table.test.ts'
 const rules = 'tooling/tree-rules/test/tree-rules.test.ts'
 const read = 'packages/kernel/test/hash.test.ts'
 const built = 'apps/web/test/styles.test.ts'
@@ -125,7 +125,7 @@ describe('the unit files a change needs', () => {
         seconds: { [guard]: 71, [rules]: 62, [near]: 5 },
       })
       assert.deepEqual(answer.files, [near, rules].sort())
-      assert.include(answer.left ?? '', 'the run would take too long: apps/cli/test: contract')
+      assert.include(answer.left ?? '', 'the run would take too long: apps/cli/test: command-table')
     }),
   )
 

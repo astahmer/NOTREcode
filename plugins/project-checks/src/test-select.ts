@@ -1061,6 +1061,7 @@ const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('
  * `tableChange` runs every file here.
  */
 const tableReaders: ReadonlyArray<string> = [
+  'apps/cli/test/command-table.test.ts',
   'apps/cli/test/contract.test.ts',
   'apps/cli/test/w1.test.ts',
   'apps/cli/test/render-parity.test.ts',
