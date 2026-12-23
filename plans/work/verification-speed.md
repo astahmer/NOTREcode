@@ -112,6 +112,15 @@ only for tests (Playwright). **What the closest case does differently from us**:
 them, longest file first, no trained selection, no Bazel migration. Two ideas were new: hash the paths a test looked for and did _not_ find
 (we do), and start verifying a snapshot while the agent still edits, so that the queue finds the answer ready.
 
+### Three repositories on our own stack (read 2026-12-24, nothing timed)
+
+Effect 4.1.0, opencode and t3code run tests by package, affected files, shards and a per-file result cache, all of which are above. Two things were new:
+
+| What they do | Where | For us | Status |
+| --- | --- | --- | --- |
+| A test belongs to one package and starts only the layers it provides; opencode even refuses a test run from its root | Effect's project per package, opencode's root `test` script | our tests started the whole distribution to check one plugin. They now name or record what they start (`onlyBuiltins`, `node --run test:boot`), and guards G17 and G20 keep a plugin's tests inside its declared packages | started |
+| Tests inside one file run at the same time (`sequence.concurrent`), switched off only where they share a container | Effect's shared `vitest.config.ts` | helps files that mostly wait, such as `delegation.test.ts` (59.7 s recorded on m1). Tests that share a home, a port or a clock must stay in order, so it is per file, never the default | `CANDIDATE`, not measured |
+
 ## 4. The eight mechanisms, ranked for us
 
 Seconds are per gate and overlap: do not add them. "Alone" is the replay over the 70 joined gates with only that change.
