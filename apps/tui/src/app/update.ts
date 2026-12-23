@@ -8,6 +8,7 @@ import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@notrecode/threads/contracts'
 import { ThreadTitles } from '@notrecode/threads/contracts'
+import { ThreadFeed, type ThreadFeedState } from '@notrecode/threads/thread-feed'
 import { Match, type Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -86,6 +87,16 @@ const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): Read
     Gone: () => threads,
     Bookmark: () => threads,
   })
+}
+
+/** The feed's own record after `event`; a change the last snapshot already holds still says where its thread went. */
+const applyFeed = (feed: ThreadFeedState, event: ThreadsEvent): ThreadFeedState => {
+  if (event._tag === 'Gone' || event._tag === 'Bookmark') return feed
+  if (event._tag === 'Snapshot') return ThreadFeed.relisted(feed, event.cursor)
+  const removed = event._tag === 'Removed'
+  const change = { thread: removed ? event.thread : event.thread.id, cursor: event.cursor, removed }
+
+  return ThreadFeed.accept(feed, change) ?? ThreadFeed.overtaken(feed, change) ?? feed
 }
 
 const upsertMessage = (messages: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> =>
@@ -657,7 +668,9 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
       const searching = startSearch(model)
       if (argument === '') return stay(searching)
       const next: Model = { ...searching, sidebar: { ...searching.sidebar, query: { text: argument, caret: argument.length } } }
-      return argument.length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: argument }) : stay(next)
+      return argument.length >= 2 && !model.unavailable.includes('search')
+        ? run(next, { _tag: 'SearchThreads', query: argument, asked: model.feed.removals })
+        : stay(next)
     }
     case 'model':
     case 'agent': {
@@ -1178,7 +1191,9 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
     const query = FieldEditor.key(sidebar.query, key, { multiline: false })
     if (query === undefined) return stay(model)
     const next: Model = { ...model, sidebar: { ...sidebar, query, index: 0 } }
-    return query.text.trim().length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: query.text.trim() }) : stay(next)
+    return query.text.trim().length >= 2 && !model.unavailable.includes('search')
+      ? run(next, { _tag: 'SearchThreads', query: query.text.trim(), asked: model.feed.removals })
+      : stay(next)
   }
   if (key.id === 'char' && key.text === '/') return stay(startSearch(model))
   // The keys a row answers: rename asks for the title, archive and restore act on the row, `v` swaps the rows listed.
@@ -1753,12 +1768,24 @@ const update = (model: Model, msg: Msg): Next => {
       return run(next, ...commands)
     },
     Threads: (msg): Next => {
-      const threads = applyThreads(model.threads, msg.event)
-      const index = Math.min(model.sidebar.index, Math.max(0, threads.length - 1))
-      return stay({ ...model, threads, sidebar: { ...model.sidebar, index } })
+      const gone = msg.event._tag === 'Removed' ? msg.event.thread : null
+      const hits = gone === null ? model.sidebar.hits : model.sidebar.hits.filter(hit => hit.thread.id !== gone)
+      const next: Model = {
+        ...model,
+        threads: applyThreads(model.threads, msg.event),
+        feed: applyFeed(model.feed, msg.event),
+        sidebar: { ...model.sidebar, hits },
+      }
+      // The rows drawn, which a search or the archived filter makes others than the listed threads.
+      const index = Math.min(model.sidebar.index, Math.max(0, Lists.sidebarThreads(next).length - 1))
+      return stay({ ...next, sidebar: { ...next.sidebar, index } })
     },
-    SearchHits: (msg): Next =>
-      msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model),
+    SearchHits: (msg): Next => {
+      if (msg.query !== model.sidebar.query.text.trim()) return stay(model)
+      // The search may have been answered before a removal the feed told since.
+      const hits = msg.hits.filter(hit => ThreadFeed.withoutRemoved(model.feed, [hit.thread], msg.asked).length > 0)
+      return stay({ ...model, sidebar: { ...model.sidebar, hits } })
+    },
     Messages: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a
