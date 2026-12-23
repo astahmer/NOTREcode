@@ -313,20 +313,24 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
   const only = options.only
   const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
   const enabled = hosted.filter(entry => kept.has(entry.id))
-  const attempted = yield* Effect.forEach(enabled, entry =>
-    BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
-      Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
-      // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
-      // not installed.
-      Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
-      Effect.mapError(error =>
-        invalidConfig({
-          file: null,
-          problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
-          hint: `Fix it with \`notre plugins configure ${entry.id}\`, or turn the entry off with \`notre plugins disable ${entry.id}\`.`,
-        }),
+  // Side by side: a load only imports its own package, and the list keeps its order.
+  const attempted = yield* Effect.forEach(
+    enabled,
+    entry =>
+      BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
+        Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
+        // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
+        // not installed.
+        Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
+        Effect.mapError(error =>
+          invalidConfig({
+            file: null,
+            problem: `plugins.builtin.${entry.id}.config is invalid: ${error.message}`,
+            hint: `Fix it with \`notre plugins configure ${entry.id}\`, or turn the entry off with \`notre plugins disable ${entry.id}\`.`,
+          }),
+        ),
       ),
-    ),
+    { concurrency: 'unbounded' },
   )
 
   // An entry that requires one left out is left out too, transitively, like a requirement switched off.
