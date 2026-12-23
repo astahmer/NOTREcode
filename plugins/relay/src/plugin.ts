@@ -1,4 +1,7 @@
-import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@notrecode/federation'
+import { FederationEvents, LocalInstallation } from '@notrecode/federation/services'
+import { KeyIdentities } from '@notrecode/federation/identity'
+import { loadInstallationIdentity } from '@notrecode/federation/store'
+import { makeFederationApp } from '@notrecode/federation'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'

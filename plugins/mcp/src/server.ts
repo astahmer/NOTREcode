@@ -2,7 +2,7 @@ import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approv
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Authenticate, type Authenticated } from '@notrecode/transport'
+import { Authenticate, type Authenticated } from '@notrecode/transport/server'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'

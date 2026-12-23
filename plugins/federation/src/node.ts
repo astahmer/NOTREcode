@@ -1,4 +1,4 @@
-import { EventBus, EventBuses } from '@notrecode/events-bus'
+import { EventBus, EventBuses } from '@notrecode/events-bus/bus'
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type Plugin } from '@notrecode/kernel/plugin'

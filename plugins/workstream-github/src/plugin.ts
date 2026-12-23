@@ -1,6 +1,6 @@
 import { makeGithubGh } from '@notrecode/backlog/trackers/github'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { defineWorkBackend } from '@notrecode/workstream'
+import { defineWorkBackend } from '@notrecode/workstream/backend'
 import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { makeGit } from '@notrecode/workspace/git'
 import { GithubWorkBackend } from './backend.ts'

@@ -1,6 +1,6 @@
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
-import { Template } from '@notrecode/triggers'
+import { Template } from '@notrecode/triggers/template'
 import { Duration, Effect, Schema } from 'effect'
 import { ConditionProbes } from './condition-probes.ts'
 import { type Condition, PlanKeys, type PlanRunInput, type Step } from './contracts.ts'

@@ -9,8 +9,8 @@ import {
   leftoversScan,
   type Outcome,
   type OwnedRecord,
-  type Owners,
-} from '@notrecode/leftovers'
+} from '@notrecode/leftovers/contracts'
+import type { Owners } from '@notrecode/leftovers/owners'
 import type { Leftover } from '@notrecode/leftovers/contracts'
 import { Effect, Schema } from 'effect'
 import type { Attention } from './attention.ts'

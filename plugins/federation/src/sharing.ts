@@ -3,7 +3,9 @@ import { type InvokeError, type OperationDenied, type WireError } from '@notreco
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { activity, runKind, runsGet, runsStart, runsWatch } from '@notrecode/runs'
+import { activity } from '@notrecode/runs/scope'
+import { runKind } from '@notrecode/runs/authoring'
+import { runsGet, runsStart, runsWatch } from '@notrecode/runs/contracts'
 import {
   type MessageAttachmentFailed,
   type ThreadArchived,

@@ -1,4 +1,4 @@
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'

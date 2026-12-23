@@ -1,5 +1,5 @@
 import type { Authenticated, Presentation } from '@notrecode/transport'
-import { Unauthenticated } from '@notrecode/transport'
+import { Unauthenticated } from '@notrecode/transport/client'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'

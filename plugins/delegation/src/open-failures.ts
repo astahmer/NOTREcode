@@ -1,5 +1,5 @@
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { type RunSummary, runsKinds, runsList } from '@notrecode/runs'
+import { type RunSummary, runsKinds, runsList } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'

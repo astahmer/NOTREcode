@@ -1,4 +1,5 @@
-import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
+import { KeyIdentities } from '@notrecode/federation/identity'
+import { loadInstallationIdentity } from '@notrecode/federation/store'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
