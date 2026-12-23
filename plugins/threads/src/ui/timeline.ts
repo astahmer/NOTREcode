@@ -14,8 +14,9 @@ import {
 } from '../contracts.ts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { withoutRepeats } from '../message-repeats.ts'
-import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
-import { MailTexts } from './mail-text.ts'
+import { ToolNames } from '../tool-names.ts'
+import { reasoningPartKind, TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
+import { MailTexts } from '../mail-text.ts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
@@ -26,12 +27,25 @@ import type { Json } from 'effect/Schema'
 const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'stopped', 'interrupted', 'idle'])
 type ToolStatus = typeof ToolStatus.Type
 
+/**
+ * How many bytes the page left out of what the row draws once opened (`dropped`): absent when it holds all of it. An open
+ * row that is still cut says the rest is being read, and never passes its first line off as the whole.
+ */
+const Cut = Schema.optionalKey(Schema.Number)
+
+/** The `cut` field of a row whose parts left out `dropped` bytes: none when nothing is missing. */
+const cutOf = (...dropped: ReadonlyArray<number | undefined>) => {
+  const total = dropped.reduce((sum: number, each) => sum + (each ?? 0), 0)
+  return total === 0 ? {} : { cut: total }
+}
+
 const toolRowFields = {
   callId: Schema.String,
   tool: Schema.String,
   input: Schema.Json,
   result: Schema.UndefinedOr(Schema.Struct({ output: Schema.Json, isError: Schema.Boolean })),
   status: ToolStatus,
+  cut: Cut,
 }
 export const ToolRow = Schema.TaggedStruct('Tool', toolRowFields)
 export type ToolRow = typeof ToolRow.Type
@@ -124,6 +138,9 @@ export const TimelineItem = Schema.Union([
     /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
     authorName: Schema.UndefinedOr(AuthorName),
     text: Schema.String,
+    cut: Cut,
+    /** How many lines a folded mail's body holds in all, when the page carries only its first ones. */
+    lines: Schema.optionalKey(Schema.Number),
     steer: Schema.UndefinedOr(SteerStatus),
     /** The call the turn it joined is in, while it waits: what its bubble names beside the words (10 s in). */
     wait: Schema.optionalKey(Schema.NullOr(SteerWait)),
@@ -171,7 +188,7 @@ export const TimelineItem = Schema.Union([
     key: Schema.String,
     open: Schema.Boolean,
     calls: Schema.Array(ToolItem),
-    thoughts: Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String, open: Schema.Boolean, before: Schema.Number })),
+    thoughts: Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String, cut: Cut, open: Schema.Boolean, before: Schema.Number })),
   }),
   /**
    * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
@@ -217,11 +234,12 @@ export const TimelineItem = Schema.Union([
     runId: Schema.String,
     label: Schema.String,
     text: Schema.String,
+    cut: Cut,
     at: Schema.Number,
     open: Schema.Boolean,
   }),
   /** A step's reasoning, posted: one collapsed "Thought" row the reader may open. */
-  Schema.TaggedStruct('Thought', { key: Schema.String, text: Schema.String, open: Schema.Boolean }),
+  Schema.TaggedStruct('Thought', { key: Schema.String, text: Schema.String, cut: Cut, open: Schema.Boolean }),
   /**
    * A quiet centered line above a person's message that starts a new day or follows more than 30 minutes of quiet, and
    * above the thread's first message: `at` is that message's time, the view words it ("Today 21:40", "Dec 1, 09:12").
@@ -337,7 +355,6 @@ const echoesSend = (
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
 const stepKind = 'agent.step'
 const compactionKind = 'agent.compaction'
-const reasoningKind = 'agent.reasoning'
 const ReasoningData = Schema.Struct({ text: Schema.String })
 const decodeReasoning = Schema.decodeUnknownOption(ReasoningData)
 /** The artifacts plugin's list of the paths an agent named that it could not copy, each with why. */
@@ -459,6 +476,19 @@ const callInFlight = (items: ReadonlyArray<Item>): SteerWait | undefined => {
 const withWaits = (items: ReadonlyArray<Item>, inFlight: SteerWait | undefined): ReadonlyArray<Item> =>
   inFlight === undefined ? items : items.map(item => (item._tag === 'User' && item.steer?.state === 'queued' ? { ...item, wait: inFlight } : item))
 
+/** A call's answer, with the bytes the page left out of it. */
+interface CallResult {
+  readonly answer: { readonly output: Json; readonly isError: boolean }
+  readonly dropped: number | undefined
+}
+
+/** What a folded mail's card needs beside its first lines: how much is missing, and how many lines there are. */
+const foldOf = (message: ThreadMessage) => {
+  const texts = message.parts.flatMap(part => (part._tag === 'Text' ? [part] : []))
+  const lines = texts.find(part => part.lines !== undefined)?.lines
+  return { ...cutOf(...texts.map(part => part.dropped)), ...(lines === undefined ? {} : { lines }) }
+}
+
 /**
  * What the posted half reads: every input but the ones a streamed word moves, so a caller can keep the half while a step
  * streams. Of the live step it reads the run alone.
@@ -473,11 +503,11 @@ export type PostedRows = ReturnType<typeof postedRows>
 /** The posted half of a timeline: it reads every message, and nothing of the running step but its run. */
 const postedRows = (input: PostedInput) => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
-  const stepResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const stepResults = new Map<string, CallResult>()
   // A CLI turn posts one message per line of its CLI, so a call's answer lands in a later step of the same run (QA rerun
   // 2026-12-12 N8: a settled subagent row read `Not run`): an answer posted without its call stands in for the run's call
   // of that id. One posted with its call stays that step's, as the native loop reuses a provider's call ids across steps.
-  const runResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const runResults = new Map<string, CallResult>()
   // A line two runs stored is drawn once, in the run that stored it first; the answer may be in the other run alone.
   const messages = withoutRepeats(input.messages)
   const repeatedCalls = new Set<string>()
@@ -489,7 +519,7 @@ const postedRows = (input: PostedInput) => {
       for (const part of message.parts) if (part._tag === 'ToolCall') repeatedCalls.add(part.callId)
     }
   }
-  const repeatedResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const repeatedResults = new Map<string, CallResult>()
   const resultOf = (key: string, callId: string, runId: string) =>
     stepResults.get(key) ?? (runId === '' ? undefined : (runResults.get(`${runId}:${callId}`) ?? repeatedResults.get(callId)))
   // A stopped run's last call that answered with an error was killed by the stop (Claude Code reports it as a failure).
@@ -501,7 +531,7 @@ const postedRows = (input: PostedInput) => {
     const called = new Set(message.parts.flatMap(part => (part._tag === 'ToolCall' ? [part.callId] : [])))
     for (const part of message.parts) {
       if (part._tag === 'ToolResult') {
-        const result = { output: part.output, isError: part.isError }
+        const result = { answer: { output: part.output, isError: part.isError }, dropped: part.dropped }
         stepResults.set(callKey(stamp, part.callId), result)
         if (repeatedCalls.has(part.callId)) repeatedResults.set(part.callId, result)
         if (stamp !== undefined && !called.has(part.callId)) runResults.set(`${stamp.runId}:${part.callId}`, result)
@@ -519,7 +549,7 @@ const postedRows = (input: PostedInput) => {
   const interrupted = (output: Json): boolean =>
     typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
   const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
-    const result = resultOf(key, callId, runId)
+    const result = resultOf(key, callId, runId)?.answer
     const stopped = runId !== '' && stoppedRuns.has(runId)
     if (result !== undefined) {
       if (!result.isError) return 'done'
@@ -600,6 +630,7 @@ const postedRows = (input: PostedInput) => {
           author,
           authorName,
           text,
+          ...foldOf(message),
           steer: input.steers?.[message.id],
           files,
           quotes,
@@ -623,22 +654,24 @@ const postedRows = (input: PostedInput) => {
         author = undefined
         authorName = undefined
       }
-      if (part._tag === 'Extension' && part.kind === reasoningKind) {
+      if (part._tag === 'Extension' && part.kind === reasoningPartKind) {
         const thought = Option.getOrUndefined(decodeReasoning(part.data))
         if (thought !== undefined && thought.text.trim() !== '')
-          items.push({ _tag: 'Thought', key: `thought:${key}`, text: thought.text, open: expanded.has(`thought:${key}`) })
+          items.push({ _tag: 'Thought', key: `thought:${key}`, text: thought.text, ...cutOf(part.dropped), open: expanded.has(`thought:${key}`) })
         if (runId !== '') runOfItem.set(`thought:${key}`, runId)
       }
       if (part._tag === 'ToolCall') {
         drawn.add(callKey(stamp, part.callId))
         if (runId !== '') runOfItem.set(toolKey(stamp, part.callId, key), runId)
+        const result = resultOf(callKey(stamp, part.callId), part.callId, runId)
         items.push({
           _tag: 'Tool',
           key: toolKey(stamp, part.callId, key),
           callId: part.callId,
           tool: part.tool,
           input: part.input,
-          result: resultOf(callKey(stamp, part.callId), part.callId, runId),
+          result: result?.answer,
+          ...cutOf(part.dropped, result?.dropped),
           status: statusOf(callKey(stamp, part.callId), part.callId, runId),
           at: message.at,
         })
@@ -652,6 +685,7 @@ const postedRows = (input: PostedInput) => {
             runId,
             label: TurnTriggers.label(trigger),
             text: trigger.text,
+            ...cutOf(part.dropped),
             at: message.at,
             open: expanded.has(`trigger:${key}`),
           })
@@ -763,7 +797,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
           callId: call.callId,
           tool: call.operationId,
           input: call.input,
-          result: resultOf(callKey(step, call.callId), call.callId, step.runId),
+          result: resultOf(callKey(step, call.callId), call.callId, step.runId)?.answer,
           status: statusOf(callKey(step, call.callId), call.callId, step.runId),
           at: 0,
         })
@@ -854,7 +888,7 @@ const groupCalls = (input: {
           before += 1
           return []
         }
-        return [{ key: item.key, text: item.text, open: item.open, before }]
+        return [{ key: item.key, text: item.text, ...cutOf(item.cut), open: item.open, before }]
       })
       const open = input.expanded.has(key) || calls.some(call => input.expanded.has(call.callId)) || placed.some(thought => thought.open)
       out.push({ _tag: 'Calls', key, open, calls, thoughts: placed })
@@ -1047,15 +1081,11 @@ const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
   return found.filter((image, index) => found.findIndex(other => other.uri === image.uri) === index)
 }
 
-/** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
-const codexSpelling = 'notrecode/'
-
 /** The conversation of each list of rows still held (`TimelineRead.conversation`). */
 const conversations = new WeakMap<ReadonlyArray<Item>, ReadonlyArray<Item>>()
 
 export class TimelineRead {
-  /** The kernel's name of a tool Codex calls through NOTREcode's MCP server (`notrecode/agents.send`): its view and card are under that name. */
-  static readonly kernelTool = (tool: string): string => (tool.startsWith(codexSpelling) ? tool.slice(codexSpelling.length) : tool)
+  static readonly kernelTool = ToolNames.kernel
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
@@ -1120,6 +1150,7 @@ export class TimelineRead {
   }
 }
 
+/** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
 export class CallGroups {
   /** The `expanded` entry that keeps the group led by the row `rowKey` open. */
   static readonly key = (rowKey: string) => `calls:${rowKey}`
@@ -1133,7 +1164,7 @@ export class CallGroups {
 /** A person's long message, folded to its first lines until "Show all N lines" opens it (DSH's r10-img8). */
 export class MessageLines {
   /** Past this many lines a message folds. */
-  static readonly fold = 12
+  static readonly fold = MailTexts.fold
   /** The `expanded` entry that keeps the message `messageId` open. */
   static readonly key = (messageId: string) => `lines:${messageId}`
 }

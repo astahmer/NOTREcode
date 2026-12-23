@@ -48,6 +48,7 @@ import {
   AuthorName,
   CallGroups,
   type Item,
+  MessageLines,
   type PostedRows,
   SteerStatus,
   type TimelineInput,
@@ -760,10 +761,12 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `Back to the newest message` while an older page is loaded: the newest page is read again. */
   ReturnedToNewest: {},
   /**
-   * One message read whole, for a call whose payload body the page left out (`dropped`): the person opened it. Carries
-   * the open it was asked under, so an answer for a tab that moved on is dropped.
+   * Messages the page held cut (`dropped`), read again from `seq` on: the person opened or copied one, or searches them.
+   * Carries the open it was asked under, so an answer for a tab that moved on is dropped.
    */
   ReceivedWhole: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number, messages: Schema.Array(ThreadMessageSchema) },
+  /** Copy pressed on a message the page holds cut: it is read whole, and the timeline copies it once it is here. */
+  NeededWhole: { messageId: Schema.String },
   /** The answers the pages of `threadId` held were dropped: the next read of any of them asks the server. */
   InvalidatedMessages: { threadId: Schema.String },
   /**
@@ -1079,6 +1082,14 @@ class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: 
 const messagesOnce = { keep: true } as const
 
 /**
+ * How much of each message a read brings: `folded`, what the timeline draws before a row is opened; `texts`, every
+ * message's words whole and the tool payloads folded; `whole`, everything.
+ */
+const Carries = Schema.Literals(['folded', 'texts', 'whole'])
+type Carries = typeof Carries.Type
+const viewOf = { folded: { view: 'page' }, texts: { view: 'page', texts: 'whole' }, whole: {} } as const satisfies Record.ReadonlyRecord<Carries, object>
+
+/**
  * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
  * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
  * `opened` is the open that asked (`ThreadViewModel.opened`): the answer is only this view's while that open is current.
@@ -1088,15 +1099,15 @@ const messagesOnce = { keep: true } as const
  * (`InvalidateMessages`), which is what makes the next read a fresh one.
  */
 class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
-  args: { threadId: Schema.String, cursor: Schema.Number, opened: Schema.Number },
+  args: { threadId: Schema.String, cursor: Schema.Number, opened: Schema.Number, carries: Carries },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, cursor, opened }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
+      return ({ threadId, cursor, opened, carries }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage, ...viewOf[carries] }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
@@ -1165,19 +1176,19 @@ class LoadTail extends Command.Service<LoadTail>()('LoadTail', { args: { threadI
 }
 
 /**
- * The one message a call's payload body was dropped from (`dropped`), read whole: the person opened the call, so the row
- * draws its body. A page keeps a body up to `pageBodyBytes`; this is the read that answers the rest.
+ * Messages the page holds cut (`dropped`), read again from `seq` on: the one whose row the person opened, copied or is
+ * asked to approve, or a window of them for the find bar, which searches what no row draws yet.
  */
 class LoadMessage extends Command.Service<LoadMessage>()('LoadMessage', {
-  args: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number },
+  args: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number, count: Schema.Number, carries: Carries },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, opened, seq }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: 1 }, messagesOnce).pipe(
+      return ({ threadId, opened, seq, count, carries }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'asc', cursor: seq - 1, limit: count, ...viewOf[carries] }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedWhole({ threadId, opened, seq, messages: [...page.messages] })),
           Effect.catch(failed),
         )
@@ -2242,20 +2253,42 @@ const upsertAll = (messages: ReadonlyArray<ThreadMessage>, arrived: ReadonlyArra
   return [...byId.values()].sort((left, right) => left.seq - right.seq)
 }
 
-/**
- * The messages of the calls a person opened whose payload body the page left out (`dropped`): a row draws its body only
- * once opened, so that one message is read whole then. A call the page holds whole asks for nothing, and `messagesOnce`
- * answers a second open of the same call from the client.
- */
-const wholeBodies = (model: ThreadViewModel) => {
-  const opened = new Set(model.expanded)
-  const seqs = new Set<number>()
-  for (const message of model.messages)
-    for (const part of message.parts)
-      if ((part._tag === 'ToolCall' || part._tag === 'ToolResult') && part.dropped !== undefined && opened.has(part.callId)) seqs.add(message.seq)
+/** How much a part says the page left out of it: `0` when it holds all of it. */
+const droppedFrom = (part: ThreadMessage['parts'][number]) => (part._tag === 'AttachmentRef' ? 0 : (part.dropped ?? 0))
 
-  return [...seqs].map(seq => LoadMessage.make({ threadId: model.threadId, opened: model.opened, seq }))
+/** How much the page left out of a message, over all its parts. */
+const droppedFromMessage = (message: ThreadMessage) => message.parts.reduce((total, part) => total + droppedFrom(part), 0)
+
+/** The `expanded` entries that open the row drawing the part at `index`: a call's id, or its row's own key (`timeline.ts`). */
+const opensPart = (opened: ReadonlySet<string>, message: ThreadMessage, index: number) => {
+  const part = message.parts[index]
+  if (part === undefined) return false
+  if (part._tag === 'ToolCall' || part._tag === 'ToolResult') return opened.has(part.callId)
+  if (part._tag === 'Text') return opened.has(MessageLines.key(message.id))
+  return opened.has(`thought:${message.id}:${index}`) || opened.has(`trigger:${message.id}:${index}`)
 }
+
+const readWhole = (model: ThreadViewModel, seq: number) => LoadMessage.make({ threadId: model.threadId, opened: model.opened, seq, count: 1, carries: 'whole' })
+
+/**
+ * The messages the page holds cut (`dropped`) whose row the person opened, or whose call waits for their approval: each
+ * is read whole then. A row the page holds whole asks for nothing, and `messagesOnce` answers a second open of the same
+ * row from the client. `among`: only the messages that just arrived, which the rows opened before them still need.
+ */
+const wholeBodies = (model: ThreadViewModel, among: ReadonlyArray<ThreadMessage> = model.messages) => {
+  if (model.expanded.length === 0 && model.approvalCallId === '') return []
+  const opened = new Set(model.approvalCallId === '' ? model.expanded : [...model.expanded, model.approvalCallId])
+  return among
+    .filter(message => message.parts.some((part, index) => droppedFrom(part) > 0 && opensPart(opened, message, index)))
+    .map(message => readWhole(model, message.seq))
+}
+
+/** What the find bar searches, so what the pages it reads must carry: a closed bar reads them folded, as scrolling does. */
+const carriedFor = (find: FindState): Carries => (!find.open ? 'folded' : find.kinds.includes('tools') ? 'whole' : 'texts')
+
+/** The page before the loaded messages, carrying what the open find bar searches. */
+const readEarlier = (model: ThreadViewModel, cursor: number) =>
+  LoadEarlier.make({ threadId: model.threadId, cursor, opened: model.opened, carries: carriedFor(model.find) })
 
 const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
 
@@ -2909,7 +2942,13 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   })
   return withTurns({
     model: seen.model,
-    commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })]), ...seen.commands],
+    commands: [
+      ...loaded.commands,
+      ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })]),
+      ...seen.commands,
+      // A playback reads nothing of its own: the recording holds the answers its reads got.
+      ...(loaded.model.replay ? [] : wholeBodies(seen.model, arrived)),
+    ],
   })
 }
 
@@ -2946,9 +2985,7 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
     const target = seek.seq
     // The page holding the place is read first; then the newest message the timeline draws at or before it.
     if ((model.messages[0]?.seq ?? 0) > target && model.earlier !== null)
-      return step.commands.some(command => command.name === 'LoadEarlier')
-        ? step
-        : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+      return step.commands.some(command => command.name === 'LoadEarlier') ? step : { ...step, commands: [...step.commands, readEarlier(model, model.earlier)] }
     const before = new Set(model.messages.filter(item => item.seq <= target).map(item => item.id))
     const drawn = rowsOf(model).findLast(item => (item._tag === 'User' || item._tag === 'Prose') && before.has(item.messageId))
     const messageId = drawn === undefined || (drawn._tag !== 'User' && drawn._tag !== 'Prose') ? undefined : drawn.messageId
@@ -2957,9 +2994,7 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   }
   const loaded = model.messages.some(item => item.id === seek.messageId)
   if (!loaded && model.earlier !== null)
-    return step.commands.some(command => command.name === 'LoadEarlier')
-      ? step
-      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+    return step.commands.some(command => command.name === 'LoadEarlier') ? step : { ...step, commands: [...step.commands, readEarlier(model, model.earlier)] }
   const rows = rowsOf(model)
   const at = rows.findIndex(item => (item._tag === 'User' || item._tag === 'Prose') && item.messageId === seek.messageId)
   const below = at === -1 ? 0 : rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
@@ -2995,24 +3030,57 @@ const locatedFind = (model: ThreadViewModel, find: FindState, anchor: FindMatch 
 }
 
 /** The bar's state as a page just landed: its matches recomputed, and the page before read while the thread has more. */
-const findAfterLoad = (step: ThreadViewStep): ThreadViewStep => {
+const findAfterLoad = (step: ThreadViewStep, answered?: number): ThreadViewStep => {
   const model = step.model
   if (!model.find.open) return step
   const anchor = model.find.matches[model.find.index]
   const find = locatedFind(model, { ...model.find, loading: model.earlier !== null }, anchor)
   const refreshed = anchor === undefined && find.matches.length > 0 ? findJump({ ...model, find }, find) : only({ ...model, find })
-  return findRead({ ...refreshed, commands: [...step.commands, ...refreshed.commands] })
+  return findRead({ ...refreshed, commands: [...step.commands, ...refreshed.commands] }, answered)
 }
 
-/** Reads the whole thread for the bar: one page before the loaded window at a time, shared with a seek's read. */
-const findRead = (step: ThreadViewStep): ThreadViewStep => {
+/** The first loaded message the bar searches while the page left part of it out, in the kinds the bar searches. */
+const firstCut = (model: ThreadViewModel): number | undefined => {
+  if (!model.find.open || model.find.query.trim() === '') return undefined
+  const kinds = new Set(model.find.kinds)
+  const searched = (part: ThreadMessage['parts'][number]) =>
+    part._tag === 'Text' ? kinds.has('agent') : (part._tag === 'ToolCall' || part._tag === 'ToolResult') && kinds.has('tools')
+  return model.messages.find(message => message.parts.some(part => droppedFrom(part) > 0 && searched(part)))?.seq
+}
+
+/**
+ * Reads the loaded messages the bar searches and the page left part of, a window at a time from the first one, so a
+ * match in a folded report or a tool's output counts before anyone opened its row. `answered`: the window that was just
+ * read; one still cut after its own answer (a server that keeps it so) is not asked for again.
+ */
+const findWhole = (step: ThreadViewStep, answered?: number): ThreadViewStep => {
+  const model = step.model
+  const seq = model.replay ? undefined : firstCut(model)
+  if (seq === undefined || seq === answered) return step
+  return {
+    ...step,
+    model: { ...model, find: { ...model.find, loading: true } },
+    commands: [
+      ...step.commands,
+      LoadMessage.make({ threadId: model.threadId, opened: model.opened, seq, count: timelinePage, carries: carriedFor(model.find) }),
+    ],
+  }
+}
+
+/**
+ * Reads the whole thread for the bar: the loaded messages it holds cut, then one page before the loaded window at a time,
+ * shared with a seek's read.
+ */
+const findRead = (from: ThreadViewStep, answered?: number): ThreadViewStep => {
+  const step = findWhole(from, answered)
+  if (step !== from) return step
   const model = step.model
   if (!model.find.open || model.earlier === null || model.replay) return step
   if (step.commands.some(command => command.name === 'LoadEarlier')) return step
   return {
     ...step,
     model: { ...model, find: { ...model.find, loading: true } },
-    commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })],
+    commands: [...step.commands, readEarlier(model, model.earlier)],
   }
 }
 
@@ -3036,9 +3104,7 @@ const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
   const oldest = model.messages[0]?.seq
   if (model.replay || oldest === undefined || seen.thread !== model.threadId || seen.seq === 0 || seen.line === 'follow') return step
   if (oldest > seen.seq && model.earlier !== null)
-    return model.messages.length >= lineReach
-      ? step
-      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+    return model.messages.length >= lineReach ? step : { ...step, commands: [...step.commands, readEarlier(model, model.earlier)] }
   const rows = rowsOf(model).length
   return rows > model.shown ? { ...step, model: { ...model, shown: rows } } : step
 }
@@ -3283,7 +3349,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
-      return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+      return { model, commands: [readEarlier(model, model.earlier)] }
     },
     SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')),
     ModifierHeld: (message): ThreadViewStep => only({ ...model, modifierHeld: message.held }),
@@ -3536,7 +3602,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ? reachLine(receivedMessages(model, message.event))
           : receivedMessages(othersFrom(model, message.event), message.event)
       const settled = next.model.find.open
-        ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
+        ? findWhole({
+            ...next,
+            model: { ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) },
+          })
         : next
       // Playback has no page cache. Even a no-op invalidation would emit an unrecorded InvalidatedMessages.
       if (model.replay) return settled
@@ -3615,7 +3684,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       )
       return seekMessage({
         model: { ...page.model, seek: { messageId: pressed.id, root: scopedId('thread-scroll'), wash: true } },
-        commands: page.commands,
+        commands: [...page.commands, ...wholeBodies(page.model)],
       })
     },
     ReceivedTail: (message): ThreadViewStep => {
@@ -3624,7 +3693,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         { ...model, messages: [...message.messages], earlier: message.next, shown: timelinePage, later: null, error: '' },
         message.messages,
       )
-      return only(page.model)
+      return { model: page.model, commands: wholeBodies(page.model) }
     },
     ReturnedToNewest: (): ThreadViewStep =>
       model.later === null || model.threadId === '' ? only(model) : { model, commands: [LoadTail.make({ threadId: model.threadId, opened: model.opened })] },
@@ -3633,14 +3702,23 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
       if (message.threadId !== model.threadId || message.opened !== model.opened || message.cursor !== model.earlier) return only(model)
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
-      return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }))
+      const commands = [...loaded.commands, ...wholeBodies(loaded.model, message.messages)]
+      return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands }))
     },
-    // The one message a call's body was dropped from, read whole: the same open's answer only, and it replaces the cut
-    // copy it was asked for so the row draws its body.
-    ReceivedWhole: (message): ThreadViewStep =>
-      message.threadId !== model.threadId || message.opened !== model.opened
-        ? only(model)
-        : findAfterLoad(withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), error: '' }, message.messages)),
+    // Messages the page held cut, read again: the same open's answer only. Each replaces the copy the page holds when it
+    // carries more of it, so a window read for its words never cuts a call the person has open, and a message the page
+    // does not hold (past the window a jump loaded) leaves no hole.
+    ReceivedWhole: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
+      const held = new Map(model.messages.map(item => [item.id, droppedFromMessage(item)]))
+      const fuller = message.messages.filter(item => droppedFromMessage(item) < (held.get(item.id) ?? 0))
+      const next = fuller.length === 0 ? only(model) : withThumbs({ ...model, messages: upsertAll(model.messages, fuller), error: '' }, fuller)
+      return findAfterLoad(next, message.seq)
+    },
+    NeededWhole: (message): ThreadViewStep => {
+      const held = model.messages.find(item => item.id === message.messageId)
+      return held === undefined ? only(model) : { model, commands: [readWhole(model, held.seq)] }
+    },
     // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
     InvalidatedMessages: (): ThreadViewStep => only(model),
     RestartedAgentEvents: (message): ThreadViewStep => only(readAgain(model, message.cursor)),
@@ -3652,7 +3730,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const event = message.event
       return !model.replay && event._tag === 'StepStarted' && event.runId !== '' && event.runId !== model.runId
         ? { model: { ...next, runId: event.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: event.runId } }
-        : only(next)
+        : { model: next, commands: event._tag === 'ApprovalNeeded' && !model.replay ? wholeBodies(next) : [] }
     },
     ReceivedContext: (message): ThreadViewStep =>
       only({
@@ -4577,7 +4655,14 @@ export const Recording = {
  */
 export const pendingCall = (
   model: ThreadViewModel,
-): { readonly tool: string; readonly summary: string; readonly target: string; readonly operation: string; readonly input: typeof Schema.Json.Type } | null => {
+): {
+  readonly tool: string
+  readonly summary: string
+  readonly target: string
+  readonly operation: string
+  readonly input: typeof Schema.Json.Type
+  readonly cut?: number
+} | null => {
   if (model.approvalCallId === '') return null
   const row = rowsOf(model).find(
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
@@ -4590,6 +4675,7 @@ export const pendingCall = (
     target: view === undefined ? '' : ToolViews.summary(view, row),
     operation: row.tool,
     input: row.input,
+    ...(row.cut === undefined ? {} : { cut: row.cut }),
   }
 }
 
@@ -4600,6 +4686,7 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
     RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
     ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
+    NeededWhole: (event): ThreadViewMessage => ThreadViewMessage.NeededWhole({ messageId: event.messageId }),
     OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: event.uri }),
     BrokeImage: (event): ThreadViewMessage => ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src }),
     PreviewedImage: (event): ThreadViewMessage => ThreadViewMessage.PreviewedImage({ uri: event.uri }),

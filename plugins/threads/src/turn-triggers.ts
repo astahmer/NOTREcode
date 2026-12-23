@@ -6,6 +6,9 @@ import { Option, Schema } from 'effect'
  */
 export const turnTriggerPartKind = 'agent.turn-trigger'
 
+/** The part a step's reasoning is stored as (`plugins/agent-loop`): the timeline's closed "Thought" row. */
+export const reasoningPartKind = 'agent.reasoning'
+
 const TurnTrigger = Schema.Struct({
   /** `task`: a background task or subagent reported; `agent`: another agent or session sent this one a message. */
   source: Schema.Literals(['task', 'agent']),
