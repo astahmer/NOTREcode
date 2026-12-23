@@ -41,6 +41,44 @@ export const packageLiterals = literals({
   reads: path => /^packages\/[^/]+\/src\//u.test(path) && isSource(path) && !path.endsWith('.gen.ts') && !path.includes('/generated/'),
 })
 
+/**
+ * The names one file uses as plugin ids: a key of the built-in configuration, a test of what is on, a `plugin:` field, and
+ * every string of a list of two or more. A list of other words is found too: the guard keeps the ids of real plugins.
+ */
+const pluginIdUses = (text: string): ReadonlyArray<ReadonlyArray<string>> => {
+  const code = text.replaceAll(/\/\*[\s\S]*?\*\//gu, '').replaceAll(/^\s*\/\/.*$/gmu, '')
+  const single = [
+    /\b(?:builtins?|configs)(?:\?\.)?\[['"]([\w-]+)['"]\]/gu,
+    /\b(?:builtins?|configs)\??\.([a-z][a-z0-9]*)\b(?!\()/gu,
+    /\b\w*(?:[pP]lugins?|[bB]uiltins?|[eE]nabled)\w*\.(?:has|includes|get)\(['"]([\w-]+)['"]\)/gu,
+    /\bplugin(?::|\s*[!=]==)\s*['"]([\w-]+)['"]/gu,
+  ].flatMap(pattern => [...code.matchAll(pattern)].map(match => [match[1] ?? '']))
+  const lists = [...code.matchAll(/\[\s*((?:['"][\w-]+['"]\s*,\s*)+(?:['"][\w-]+['"]\s*,?\s*)?)\]/gu)].map(match =>
+    [...(match[1] ?? '').matchAll(/['"]([\w-]+)['"]/gu)].map(name => name[1] ?? ''),
+  )
+  return [...single, ...lists.filter(list => list.length > 1)]
+}
+
+/** G21 */
+export const pluginIds = treeRule({
+  id: 'plugin-id-uses',
+  reads: path => /^(?:apps|packages)\/[^/]+\/src\//u.test(path) && isSource(path) && !path.endsWith('.gen.ts') && !path.includes('/generated/'),
+  scan: file => {
+    const found = pluginIdUses(file.text)
+    return found.length === 0 ? undefined : found
+  },
+})
+
+/** G21: the ids the built-in entries declare, which differ from the package's name for some (`tools` is `tools-core`). */
+export const builtinIds = treeRule({
+  id: 'builtin-ids',
+  reads: path => /^plugins\/[^/]+\/src\/[\w-]*builtins?\.ts$/u.test(path),
+  scan: file => {
+    const found = [...file.text.matchAll(/^\s*id:\s*['"]([\w-]+)['"],\n\s*description:/gmu)].map(match => match[1] ?? '')
+    return found.length === 0 ? undefined : found
+  },
+})
+
 /** G8: the core exposure tables, which name no plugin operation id. */
 export const coreExposure = literals({ id: 'exposure-ids', reads: path => path === 'packages/runtime-contracts/src/exposure-groups.ts' })
 
@@ -118,4 +156,5 @@ export const commentBlocks = counted({
 export class CompositionScan {
   static readonly stringLiterals = stringLiterals
   static readonly longCommentBlocks = longCommentBlocks
+  static readonly pluginIdUses = pluginIdUses
 }

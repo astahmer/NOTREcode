@@ -11,6 +11,7 @@ import { FanInGraph } from '../fan-in/graph.ts'
 import { FanInGuard } from '../fan-in/guard.ts'
 import {
   appLiterals,
+  builtinIds,
   commentBlocks as commentBlockRule,
   CompositionScan,
   coreExposure,
@@ -18,13 +19,14 @@ import {
   frameSources,
   operationIds,
   packageLiterals,
+  pluginIds,
   systemBoots as systemBootRule,
 } from '../tree-rules/rules/composition.ts'
 import { imports } from '../tree-rules/rules/imports.ts'
 import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
- * The composition guards (G1–G19, `README.md`): each one reads the tree, finds today's offenders of one
+ * The composition guards (G1–G19 and G21, `README.md`): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.
@@ -473,15 +475,14 @@ const directPictures: Guard = {
   scan: options => countsOf(options, directPictureRule),
 }
 
-const neighbours = ({ root, tree }: Scanned) =>
-  Effect.gen(function* () {
-    const [reading, packages, plugins] = yield* Effect.all([tree, manifestsOf({ root, group: 'packages' }), manifestsOf({ root, group: 'plugins' })])
+const neighbours = Effect.fn('composition neighbours read')(function* ({ root, tree }: Scanned) {
+  const [reading, packages, plugins] = yield* Effect.all([tree, manifestsOf({ root, group: 'packages' }), manifestsOf({ root, group: 'plugins' })])
 
-    return Neighbours.graph({
-      modules: [...reading.factsOf(imports)].map(([path, found]) => ({ path, specifiers: found.map(entry => entry.specifier) })),
-      packages: [...packages, ...plugins].map(entry => ({ directory: entry.directory, name: entry.manifest.name })),
-    })
+  return Neighbours.graph({
+    modules: [...reading.factsOf(imports)].map(([path, found]) => ({ path, specifiers: found.map(entry => entry.specifier) })),
+    packages: [...packages, ...plugins].map(entry => ({ directory: entry.directory, name: entry.manifest.name })),
   })
+})
 
 /** G18 */
 const testLoops: Guard = {
@@ -499,6 +500,30 @@ const pluginDependencies: Guard = {
   rule: `a plugin's own code imports at most ${Neighbours.maxPluginDependencies} other plugins, and none past that grows: contribute to an operation, or call it by id`,
   counted: true,
   scan: options => Effect.map(neighbours(options), Neighbours.crowded),
+}
+
+/** The plugins a file names: in a list, only when every string of it is a plugin's id. */
+const namedPlugins = (options: { readonly uses: ReadonlyArray<ReadonlyArray<string>>; readonly ids: ReadonlySet<string> }): ReadonlyArray<string> => [
+  ...new Set(options.uses.filter(names => names.every(name => options.ids.has(name))).flat()),
+]
+
+/** The web shell's own name, which its preferences built-in (`plugins/web-preferences`) shares: naming itself is no coupling. */
+const shellId = 'web'
+
+/** G21 */
+const hardCodedPlugins: Guard = {
+  id: 'hard-coded-plugins',
+  row: 'G21',
+  rule: 'apps/*/src and packages/*/src name no plugin by id: read the registry, or let the plugin declare the fact in its built-in entry',
+  counted: false,
+  scan: ({ root, tree }) =>
+    Effect.gen(function* () {
+      const [reading, plugins] = yield* Effect.all([tree, CompositionWorkspace.packages(root)])
+      const ids = new Set([...plugins.map(plugin => plugin.name.replace('@notrecode/', '')), ...[...reading.factsOf(builtinIds).values()].flat()])
+      ids.delete(shellId)
+
+      return tally([...reading.factsOf(pluginIds)].flatMap(([path, uses]) => namedPlugins({ uses, ids }).map(id => `${path} → ${id}`)))
+    }),
 }
 
 const guards: ReadonlyArray<Guard> = [
@@ -522,6 +547,7 @@ const guards: ReadonlyArray<Guard> = [
   directPictures,
   testLoops,
   pluginDependencies,
+  hardCodedPlugins,
 ]
 
 const frozenFile = (options: { readonly root: string; readonly guard: Guard }) => `${options.root}/tooling/composition/test/${options.guard.id}.allow.json`
@@ -552,6 +578,7 @@ export class CompositionGuards {
   static readonly longCommentBlocks = CompositionScan.longCommentBlocks
   static readonly crossRootImports = crossRootImports
   static readonly namedOperations = namedOperations
+  static readonly namedPlugins = namedPlugins
   static readonly stringLiterals = CompositionScan.stringLiterals
 }
 

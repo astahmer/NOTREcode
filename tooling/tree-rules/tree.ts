@@ -3,7 +3,18 @@ import { Tree } from '../composition/tree.ts'
 import type { TreeFile, TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
 import { clickable } from './rules/clickable.ts'
-import { appLiterals, commentBlocks, coreExposure, directPictures, frameSources, operationIds, packageLiterals, systemBoots } from './rules/composition.ts'
+import {
+  appLiterals,
+  builtinIds,
+  commentBlocks,
+  coreExposure,
+  directPictures,
+  frameSources,
+  operationIds,
+  packageLiterals,
+  pluginIds,
+  systemBoots,
+} from './rules/composition.ts'
 import { copy } from './rules/copy.ts'
 import { followedWatches } from './rules/followed-watches.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
@@ -38,6 +49,8 @@ const rules: ReadonlyArray<TreeRule> = [
   frameSources,
   operationIds,
   packageLiterals,
+  pluginIds,
+  builtinIds,
   systemBoots,
   errorHints,
   handEdits,

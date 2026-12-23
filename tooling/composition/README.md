@@ -194,6 +194,7 @@ a new offender fails, and so does a row that no longer offends. `--write <name>`
 | G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`     |
 | G18 | a test that imports a package whose own code needs the tested one ([neighbours](#neighbours-g18-g19))            |
 | G19 | a plugin that imports more than five others, past its recorded count ([neighbours](#neighbours-g18-g19))         |
+| G21 | a plugin named by id in an app or a library ([hard-coded plugins](#hard-coded-plugins-g21))                      |
 
 `test/server-start.test.ts` stands beside them with no list: a server's start loads no `@effect/ui`, `@effect/ui-kit` or
 `yumcss`. It follows the plugins that are on by default through their static imports and prints the chain of files that reaches one. A plugin's
@@ -584,3 +585,14 @@ What makes a plugin a hub is not how many depend on it but what they load: 53 pl
 is fine, while a plugin that imports another's root loads all of it. G4 refuses that; a name others need belongs in the
 target's `contracts`, or in a light subpath it lists in `notrecode.extends` (`runs/authoring`, `triggers/source`,
 `federation/installation-identity`). The ranking of 2026-12-23 is in `verification/quality/dependencies-2026-12-23.md`.
+
+## Hard-coded plugins (G21)
+
+An app or a library that names a plugin by id breaks, or quietly loses a feature, when that plugin is off, renamed or moved to
+another repository, and a third-party plugin can never join the list. The guard reads a key of `plugins.builtin`, a test of what
+is on (`enabledPlugins.has('webmcp')`), a `plugin:` field, and a list in which every string is a plugin's id. It freezes one
+row per file and id.
+
+Let the plugin state the fact in its built-in entry, as `people`, `profiles` and `serves` do, and read the registry. Lists that
+are a security decision (`approvalIssuers`, `contributionArrangers` in `packages/runtime/src/vocabulary.ts`) stay in the core on
+purpose: a plugin may not grant itself the right to approve.
