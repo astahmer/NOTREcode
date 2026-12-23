@@ -21,7 +21,7 @@ import {
   runsSignal,
   runsStart,
   runsWatch,
-} from '@notrecode/runs'
+} from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { guardsGet } from '@notrecode/guards/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'

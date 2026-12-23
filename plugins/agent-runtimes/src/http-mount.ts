@@ -1,7 +1,7 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { shellGuard } from '@notrecode/tools-core/contracts'
-import { Authenticate } from '@notrecode/transport'
+import { Authenticate } from '@notrecode/transport/server'
 import type { HttpMount, HttpMountContext, MountedRoute } from '@notrecode/transport/http-mount'
 import { Effect, type Layer } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'

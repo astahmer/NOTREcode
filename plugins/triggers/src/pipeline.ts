@@ -1,6 +1,6 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
+import { runsKinds, runsSignal, runsStart } from '@notrecode/runs/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {

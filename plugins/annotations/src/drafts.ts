@@ -1,7 +1,7 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
-import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import {
   type Annotation,

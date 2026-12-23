@@ -13,7 +13,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
+import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import {
   type Message,

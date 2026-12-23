@@ -2,18 +2,16 @@ import { invoke } from '@notrecode/kernel/kernel-service'
 import { runsRecover } from './contracts.ts'
 
 export type { ApprovalDecision } from './approval.ts'
-export { type ApprovalGrantsShape, makeApprovalGrants } from './approval-grants.ts'
+export type { ApprovalGrantsShape } from './approval-grants.ts'
 export {
   ActivityTimedOut,
   JournalError,
   RunWaits,
-  RunDetail,
   RunEventBody,
   RunState,
   RunStates,
   RunSummary,
   runsApprove,
-  runsAsked,
   runsDecideMany,
   runsChildren,
   runsCompensate,
@@ -46,7 +44,6 @@ export {
   WaitOutcome,
 } from './contracts.ts'
 export { runsHandover } from './handover.ts'
-export { runsRested } from './rested.ts'
 export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
 export { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'

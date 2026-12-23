@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./lineage": "./src/lineage.ts",
     "./contracts/turn-triggers": "./src/turn-triggers.ts",
     "./contracts/message-archive": "./src/message-archive-contracts.ts",
     "./portable": "./src/portable.ts",

@@ -1,4 +1,4 @@
-import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'

@@ -3,7 +3,7 @@ import { type InvokeError, OperationDenied, type WireError } from '@notrecode/ke
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { LineageVisibility } from '@notrecode/threads'
+import { LineageVisibility } from '@notrecode/threads/lineage'
 import {
   type Thread,
   ThreadDiff,
