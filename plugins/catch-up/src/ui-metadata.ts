@@ -1,15 +1,17 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * The catch-up bar of a thread's timeline (`thread.body`, after the timeline): it lands the reader on the "Since you
- * left" line when the thread opens, and pins a quiet row to the pane's foot while they read above the newest message.
+ * "Since you left" among the rows Status opens (plans/work/web-thread-ux.md RM-10): what happened after the line the
+ * timeline draws where the reader stopped. It has no `ThreadBand`: the line in the messages already says it is there.
+ * First of the rows, above what the turn does now (100).
  */
-export const catchUpBar = {
+export const sinceYouLeftRow = {
   _tag: 'SlotItem',
   plugin: 'catch-up',
-  slot: 'thread.body',
+  slot: 'thread.composer.dock',
   id: 'catch-up.bar',
-  after: ['core:timeline'],
-  title: 'Catch-up',
+  rank: 50,
+  folds: true,
+  title: 'Since you left',
   source: { _tag: 'Island', module: '@notrecode/catch-up/ui/bar' },
 } satisfies UiContribution

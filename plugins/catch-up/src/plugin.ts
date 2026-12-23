@@ -11,7 +11,7 @@ import { Effect, Schema } from 'effect'
 import { CatchUpUnavailable, catchUpInstallation, catchUpRecap, operations } from './contracts.ts'
 import { makeInstallationCheck } from './check.ts'
 import { foldRecap, TurnRow } from './fold.ts'
-import { catchUpBar } from './ui-metadata.ts'
+import { sinceYouLeftRow } from './ui-metadata.ts'
 
 const decodeTurns = Schema.decodeUnknownEffect(Schema.Struct({ turns: Schema.Array(TurnRow) }))
 const decodeChildren = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ state: Schema.String })))
@@ -60,8 +60,8 @@ const exposures = exposeTools({
 
 /**
  * Catch-up (Discord's new-messages line, Zulip's "where you land", Slack Catch Up): a thread opens at the first message
- * after the reader's place, and a quiet row says what happened since, counted from the messages, no model. The place
- * itself is the threads plugin's (`threads.seen`); this plugin adds the recap and the timeline bar. Off by default.
+ * after the reader's place, and a row in Status says what happened since, counted from the messages, no model. The place
+ * itself is the threads plugin's (`threads.seen`); this plugin adds the recap and its row. On by default.
  */
 export const catchUpPlugin = () =>
   definePlugin({
@@ -120,6 +120,6 @@ export const catchUpPlugin = () =>
           }).pipe(Effect.mapError(unavailable), Effect.withSpan('catch-up recap', { attributes: { threadId: input.threadId } })),
       }),
       whenLoaded(exposures),
-      contributeUi({ plugin: 'catch-up', entries: [catchUpBar] }),
+      contributeUi({ plugin: 'catch-up', entries: [sinceYouLeftRow] }),
     ]),
   })

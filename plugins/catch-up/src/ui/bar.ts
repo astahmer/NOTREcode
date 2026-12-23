@@ -2,54 +2,30 @@ import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
-import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes } from '@notrecode/web-plugin/design'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
 import { Effect, Match, Schema } from 'effect'
 import { catchUpRecap, Recap } from '../contracts.ts'
 import { Jump, Landing, LandingReport } from './landing.ts'
 
 /**
- * The catch-up bar (`thread.body`, after the timeline). Borrowed: Discord's "new messages" line and its "Jump to
- * present" bar, Zulip's landing on the first unread message, Slack Catch Up's one-line "what happened". The thread opens
- * on the "Since you left" line the timeline draws; while the reader is above the newest message a quiet row sticks to
- * the pane's foot with the recap (turns, tool calls, files, how it ended, the last answer's first line), New (J) back to
- * the line and Latest down to the end. Each panel keeps its own place: the row reads only its own pane.
+ * "Since you left" as one of the rows Status opens (`thread.composer.dock`, folded away with the other bands). Borrowed:
+ * Discord's "new messages" line, Zulip's landing on the first unread message, Slack Catch Up's one-line "what happened".
+ * The thread opens on the line the timeline draws, which says where the reader stopped; the row says what happened since
+ * (turns, tool calls, files, how it ended, the last answer's first line) and Show (J) goes back to the line. The way
+ * down to the newest message is the composer's own (`thread-edge.ts`). The row reads only its own panel.
  */
 
 export const BarMessage = UiSchema.TaggedEnum({
   Reported: { report: LandingReport },
-  /** `dismissed`: × was pressed for this place before (another mount, a reload). */
-  GotRecap: { recap: Recap, dismissed: Schema.Boolean },
+  GotRecap: { recap: Recap },
   RecapFailed: { message: Schema.String },
-  PressedNew: {},
-  PressedLatest: {},
-  Dismissed: {},
-  Remembered: {},
+  PressedShow: {},
 })
 type BarMessage = typeof BarMessage.Type
-
-/** × is remembered per thread for the place it hid, on this device: a newer place shows the row again. */
-const dismissedKey = (threadId: string) => `notrecode.catch-up.dismissed.${threadId}`
-
-export class RememberDismissed extends Command.Service<RememberDismissed>()('catch-up/RememberDismissed', {
-  args: { after: Schema.Number },
-  success: BarMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const threadId = (yield* IslandParams)['threadId'] ?? ''
-
-      return ({ after }) =>
-        Effect.sync(() => {
-          globalThis.localStorage?.setItem(dismissedKey(threadId), String(after))
-          return BarMessage.Remembered()
-        })
-    }),
-  )
-}
 
 /** The recap from the reader's place; a server without the plugin's operation leaves the row away. */
 export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap', { args: { after: Schema.Number }, success: BarMessage }) {
@@ -63,7 +39,7 @@ export class ReadRecap extends Command.Service<ReadRecap>()('catch-up/ReadRecap'
           ? Effect.succeed(BarMessage.RecapFailed({ message: 'no thread' }))
           : client.invoke(catchUpRecap, { threadId, after }).pipe(
               Effect.match({
-                onSuccess: recap => BarMessage.GotRecap({ recap, dismissed: globalThis.localStorage?.getItem(dismissedKey(threadId)) === String(recap.after) }),
+                onSuccess: recap => BarMessage.GotRecap({ recap }),
                 onFailure: error => BarMessage.RecapFailed({ message: describeError(error) }),
               }),
             )
@@ -76,9 +52,7 @@ const BarModel = Schema.Struct({
   phase: Schema.Literals(['opening', 'landed', 'quiet']),
   after: Schema.Number,
   recap: Schema.NullOr(Recap),
-  atBottom: Schema.Boolean,
   dividerAbove: Schema.Boolean,
-  dismissed: Schema.Boolean,
   jump: Schema.NullOr(Jump),
 })
 type BarModel = typeof BarModel.Type
@@ -124,56 +98,42 @@ const clampTwo = {
 
 const styles = {
   host: css.class({ display: 'contents' }),
-  // Sticky to the pane's foot: at the end of the column it rests under the newest message, above it it rides along.
-  bar: css.class({
-    position: 'sticky',
-    bottom: '0px',
-    zIndex: '5',
-    width: '100%',
-    marginBlockStart: '8px',
-    backgroundColor: 'bg-raised',
-    animation: 'enter 160ms cubic-bezier(0.23, 1, 0.32, 1)',
-  }),
   text: css.class(clampTwo),
   label: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   needs: css.class({ color: 'warning-ink' }),
   answer: css.class({ color: 'fg' }),
-  actions: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0 }),
   key: css.class({ fontFamily: 'mono', fontSize: '2xs', color: 'fg-subtle' }),
-  touch: css.class({ touch: { minHeight: '44px', minWidth: '44px' } }),
 }
 
 const statusClass = { done: styles.done, failed: styles.failed, 'needs-you': styles.needs, running: '', unknown: '' } satisfies Record<Recap['status'], string>
 
 const BarDef = Html.component({ name: 'CatchUpBar', model: BarModel, message: BarMessage, events: IslandEvents })
 
-const jumpTo = (model: BarModel, to: 'divider' | 'latest') => ({ to, at: (model.jump?.at ?? 0) + 1 })
+const nextJump = (model: BarModel) => ({ at: (model.jump?.at ?? 0) + 1 })
 
 export const CatchUpBarNoDeps = BarDef.make({
-  init: $ => $.set({ phase: 'opening', after: 0, recap: null, atBottom: true, dividerAbove: false, dismissed: false, jump: null }),
+  init: $ => $.set({ phase: 'opening', after: 0, recap: null, dividerAbove: false, jump: null }),
   update: {
     Reported: ($, { report }) => {
       return Match.valueTags(report, {
         Landed: report => $.evolve({ phase: 'landed', after: report.seq }).run(ReadRecap.make({ after: report.seq })),
         NothingNew: () => $.evolve({ phase: 'quiet' }),
-        Scrolled: report => $.evolve({ atBottom: report.atBottom, dividerAbove: report.dividerAbove }),
+        Scrolled: report => $.evolve({ dividerAbove: report.dividerAbove }),
         Grew: () => ($.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})),
-        PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: jumpTo($.model, 'divider'), dismissed: false }) : $.evolve({})),
+        PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: nextJump($.model) }) : $.evolve({})),
       })
     },
-    GotRecap: ($, { recap, dismissed }) => $.evolve({ recap, dismissed }),
+    GotRecap: ($, { recap }) => $.evolve({ recap }),
     // A recap that cannot be read (the server restarting) keeps the one drawn; with none, the row stays away.
     RecapFailed: $ => $.evolve({}),
-    Remembered: $ => $.evolve({}),
-    PressedNew: $ => $.evolve({ jump: jumpTo($.model, 'divider') }),
-    PressedLatest: $ => $.evolve({ jump: jumpTo($.model, 'latest') }),
-    Dismissed: $ => $.evolve({ dismissed: true }).run(RememberDismissed.make({ after: $.model.after })),
+    // The line is in the messages Status lies over: it closes, so the reader sees where they are taken.
+    PressedShow: $ => $.evolve({ jump: nextJump($.model) }).emit(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } })),
   },
   view: (h, model) => {
     const recap = model.recap
-    const shown = model.phase === 'landed' && recap !== null && hasNews(recap) && !model.dismissed
+    const shown = model.phase === 'landed' && recap !== null && hasNews(recap)
     const status = recap === null ? '' : statusWord[recap.status]
     const running = recap === null ? '' : stillRunning(recap)
     const bar =
@@ -181,11 +141,10 @@ export const CatchUpBarNoDeps = BarDef.make({
         ? null
         : h.div
             .key('bar')
-            .class(classes(stackCard, stackBanner.bar, styles.bar))
+            .class(classes(stackCard, stackBanner.bar))
             .attr('data-catch-up', 'bar')
-            .attr('role', 'status')
             .children(
-              h.span.class(stackBanner.lead).attr('aria-hidden', 'true'),
+              h.span.class(stackBanner.lead).attr('aria-hidden', 'true').children(h.span.class(iconMasks.history)),
               h.span
                 .class(styles.text)
                 .attr('data-catch-up', 'recap')
@@ -196,37 +155,17 @@ export const CatchUpBarNoDeps = BarDef.make({
                   running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),
                   recap.lastAnswer !== '' && h.span.children(' — ', h.span.class(styles.answer).children(recap.lastAnswer)),
                 ),
-              h.span
-                .class(styles.actions)
-                .children(
-                  model.dividerAbove &&
-                    h.button
-                      .key('new')
-                      .attr('type', 'button')
-                      .attr('data-catch-up', 'new')
-                      .attr('aria-keyshortcuts', 'J')
-                      .attr('data-tip', 'Back to the first new message (J)')
-                      .class(`${buttonClasses.ghostSm} ${styles.touch}`)
-                      .on('click', BarMessage.PressedNew())
-                      .children('New', h.span.class(styles.key).attr('aria-hidden', 'true').children('J')),
-                  !model.atBottom &&
-                    h.button
-                      .key('latest')
-                      .attr('type', 'button')
-                      .attr('data-catch-up', 'latest')
-                      .class(`${buttonClasses.ghostSm} ${styles.touch}`)
-                      .on('click', BarMessage.PressedLatest())
-                      .children('Jump to latest'),
-                  h.button
-                    .key('dismiss')
-                    .attr('type', 'button')
-                    .attr('data-catch-up', 'dismiss')
-                    .attr('aria-label', 'Hide the recap')
-                    .attr('data-tip', 'Hide')
-                    .class(`${buttonClasses.ghostSm} ${styles.touch}`)
-                    .on('click', BarMessage.Dismissed())
-                    .children('×'),
-                ),
+              model.dividerAbove &&
+                h.button
+                  .key('show')
+                  .attr('type', 'button')
+                  .attr('data-catch-up', 'show')
+                  .attr('aria-keyshortcuts', 'J')
+                  .attr('aria-label', 'Show the first new message')
+                  .attr('data-tip', 'Back to the first new message (J)')
+                  .class(classes(stackBanner.action, phoneTargets))
+                  .on('click', BarMessage.PressedShow())
+                  .children('Show ', h.span.class(styles.key).attr('aria-hidden', 'true').children('J')),
             )
     return h.div
       .class(styles.host)
@@ -237,6 +176,6 @@ export const CatchUpBarNoDeps = BarDef.make({
   },
 })
 
-export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer, RememberDismissed.layer], { local: true }))
+export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer], { local: true }))
 
 export default { component: CatchUpBar, events: IslandEvents } satisfies IslandModule

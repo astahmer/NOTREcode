@@ -2,19 +2,19 @@ import { Mount } from '@effect/ui'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /**
- * The timeline's side of the catch-up bar: it waits until the thread view read the reader's place (`data-seen="read"`)
+ * The timeline's side of the "Since you left" row: it waits until the thread view read the reader's place (`data-seen="read"`)
  * and drew its messages (the thread view itself opens the pane on the "Since you left" line), and reports where the
- * reader is. The bar's Model keeps only these reports; a jump the bar asks for comes back as an arg (`jump`).
+ * reader is. The row's Model keeps only these reports; a jump to the line it asks for comes back as an arg (`jump`).
  */
 
-export const Jump = Schema.Struct({ to: Schema.Literals(['divider', 'latest']), at: Schema.Number })
+export const Jump = Schema.Struct({ at: Schema.Number })
 
 export const LandingReport = Schema.Union([
   /** The pane opened on the line; `seq` is the reader's place it marks. */
   Schema.TaggedStruct('Landed', { seq: Schema.Number }),
-  /** The thread opened with nothing new: the bar stays away. */
+  /** The thread opened with nothing new: the row stays away. */
   Schema.TaggedStruct('NothingNew', {}),
-  Schema.TaggedStruct('Scrolled', { atBottom: Schema.Boolean, dividerAbove: Schema.Boolean }),
+  Schema.TaggedStruct('Scrolled', { dividerAbove: Schema.Boolean }),
   /** New messages arrived while this panel is in view and its window focused: the recap is read again. */
   Schema.TaggedStruct('Grew', {}),
   /** J pressed in this panel (or on the page, for the first panel). */
@@ -22,8 +22,6 @@ export const LandingReport = Schema.Union([
 ])
 export type LandingReport = typeof LandingReport.Type
 
-/** The flex column the timeline sits in runs bottom-up: scrollTop 0 is the newest message. */
-const bottomSlack = 40
 /** Room left above the line, so the last read message peeks in. */
 const peek = 48
 
@@ -43,7 +41,7 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
       let quiet = false
       let jumped = initial.jump?.at ?? 0
       let counted = 0
-      let last = ''
+      let last: boolean | null = null
 
       const divider = () => scroller.querySelector<HTMLElement>('[data-part="since"]')
       const messageCount = () => scroller.querySelectorAll('[data-message-id]').length
@@ -54,12 +52,10 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
       }
       const where = () => {
         const line = divider()
-        const atBottom = scroller.scrollTop > -bottomSlack
         const dividerAbove = line !== null && line.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top
-        const key = `${String(atBottom)}:${String(dividerAbove)}`
-        if (key === last) return
-        last = key
-        report({ _tag: 'Scrolled', atBottom, dividerAbove })
+        if (dividerAbove === last) return
+        last = dividerAbove
+        report({ _tag: 'Scrolled', dividerAbove })
       }
       const visible = () => element.ownerDocument.visibilityState === 'visible' && element.ownerDocument.hasFocus()
       const grow = () => {
@@ -124,8 +120,7 @@ export const Landing = Mount.makeStream('CatchUpLanding', { args: { jump: Schema
           Effect.sync(() => {
             if (next.jump === null || next.jump.at === jumped) return
             jumped = next.jump.at
-            if (next.jump.to === 'divider') toDivider()
-            else scroller.scrollTo({ top: 0 })
+            toDivider()
           }),
         ),
       )

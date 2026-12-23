@@ -315,12 +315,24 @@ export const stackBanner = {
     gap: 1,
     minWidth: 0,
     minHeight: '34px',
+    // A text of two lines keeps off the row's edges; one line sits in the 34 px as before.
+    paddingBlock: 0.5,
     paddingInline: 0.5,
     paddingRight: 1,
     fontSize: 'sm',
     color: 'fg-muted',
     phone: { minHeight: '46px', gap: 0.75 },
   }),
-  /** A banner without a fold keeps the fold's column, so its text starts on the same x as the others. */
-  lead: css.class({ flex: 'none', width: '28px', touch: { width: '44px' }, phone: { width: '44px' } }),
+  /** A banner without a fold keeps the fold's column for its glyph, so its text starts on the same x as the others. */
+  lead: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    color: 'fg-subtle',
+    '& > span': { width: '14px', height: '14px' },
+    touch: { width: '44px' },
+    phone: { width: '44px' },
+  }),
 }

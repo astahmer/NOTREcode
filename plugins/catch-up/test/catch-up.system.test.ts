@@ -1,20 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schedule, Schema } from 'effect'
 import type { Page } from '@playwright/test'
-import { DevSession, fill, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
+import { DevSession, fill, openStatus, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A thread whose turns ran while no page showed it, where only a real browser lays out and scrolls the pane. One session
  * holds every case; each reads a thread of its own, put in place through the server with the reader's place in it.
  *
- * The catch-up plugin (on by default): the thread opens on the "Since you left" line, not at its end; a row pinned to the
- * pane's foot says what happened (turns, tool calls, how it ended, the last answer's first line); Jump to latest goes to
- * the end and J comes back to the line. Nothing new, or a reply read as it arrives, draws no line, no row, and moves
- * nothing; replies that came while the tab was hidden get both when it is back; a reader away for 50 turns (more than the
- * loaded tail) lands on the line read back from older pages; a phone's row quotes a long answer's first line without
- * overflowing.
+ * The catch-up plugin (on by default): the thread opens on the "Since you left" line, not at its end, with nothing over
+ * the messages; its row in Status says what happened (turns, tool calls, how it ended, the last answer's first line); the
+ * composer's arrow goes to the end, and J or the row's Show comes back to the line. Nothing new, or a reply read as it
+ * arrives, draws no line, no row, and moves nothing; replies that came while the tab was hidden get both when it is back;
+ * a reader away for 50 turns (more than the loaded tail) lands on the line read back from older pages; a phone's row
+ * quotes a long answer's first line without overflowing.
  *
- * The turn rail's hover card opens over that row and stays inside the window.
+ * The turn rail's hover card opens over the open Status and stays inside the window.
  *
  * The line is the thread view's own (Discord's new-messages line, Zulip's "where you land"): with the plugin off, the
  * thread still opens on it and only the row goes. That case disables the plugin, so it runs last.
@@ -117,6 +117,52 @@ const place = (page: Page) =>
     }),
   )
 
+/** The last 100 px of the messages, read down their middle, are messages: no bar sticks to their foot (owner, 2026-12-24). */
+const nothingOverMessages = (page: Page) =>
+  Effect.gen(function* () {
+    const over = yield* Effect.promise(() =>
+      page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+        if (scroller === null) return ['no messages']
+        const box = scroller.getBoundingClientRect()
+        const found = new Set<string>()
+        // From 8 px up: the grip that resizes the message box reaches 4 px over its top edge.
+        for (let up = 8; up <= 100; up += 7) {
+          let node = document.elementFromPoint(box.left + box.width / 2, box.bottom - up)
+          if (node !== null && !scroller.contains(node)) found.add(`outside: ${node.outerHTML.slice(0, 120)}`)
+          for (; node !== null && node !== scroller; node = node.parentElement)
+            if (['sticky', 'absolute', 'fixed'].includes(getComputedStyle(node).position)) found.add(node.outerHTML.slice(0, 120))
+        }
+        return [...found]
+      }),
+    )
+    assert.deepStrictEqual(over, [], 'nothing lies over the end of the messages')
+  })
+
+/** The open Status holds the recap and the paused goal, and each row starts where the one before it ends. */
+const rowsAreOneStack = (page: Page) =>
+  Effect.gen(function* () {
+    yield* seeText(page, '[data-part="thread-status"][data-open] [data-goal-row]', 'Ship the one line')
+    const rows = yield* Effect.promise(() =>
+      page.locator('[data-part="thread-status"][data-open] [data-ui-region="thread.composer.dock"] > [data-ui-item]').evaluateAll(items =>
+        items
+          .map(item => {
+            // An item's host has no box of its own (`display: contents`): measure what it holds.
+            const held = document.createRange()
+            held.selectNodeContents(item)
+            return { item: item.getAttribute('data-ui-item') ?? '', box: held.getBoundingClientRect() }
+          })
+          .filter(({ box }) => box.height > 0)
+          .map(({ item, box }) => ({ item, top: box.top, bottom: box.bottom })),
+      ),
+    )
+    assert.isAtLeast(rows.length, 2, 'both rows are drawn')
+    for (const [index, row] of rows.entries()) {
+      const above = rows[index - 1]
+      if (above !== undefined) assert.isAtLeast(row.top, above.bottom - 1.5, `${row.item} does not cover ${above.item}`)
+    }
+  })
+
 /**
  * The page as a hidden tab sees itself, then back in view (`visibilitychange`, as the browser sends it). `awayMinutes`
  * is how long the tab stayed hidden: the page's clock reads that much later as it comes back, since only an absence of
@@ -144,27 +190,43 @@ describe('web: what ran while you were away', () => {
     timeout: '90 seconds',
   })(it => {
     it.effect(
-      'opens a thread with three unseen turns on the "Since you left" line, with the recap row, Jump to latest and J',
+      'opens a thread with three unseen turns on the "Since you left" line, with its row in Status, and J back to it',
       () =>
         Effect.gen(function* () {
-          const { openAt, pageErrors, paths } = yield* DevSession
+          const { invoke, openAt, pageErrors, paths } = yield* DevSession
           const thread = yield* readThread('First question')
+          // A paused goal, so Status holds a second row (the owner's picture of 2026-12-24 had both).
+          const goal = yield* Effect.flatMap(
+            invoke('goals.create', { threadId: thread, objective: 'Ship the one line above the composer', maxRounds: 5, start: false }),
+            Schema.decodeUnknownEffect(Created),
+          )
+          yield* invoke('goals.pause', { id: goal.id })
           yield* takeTurns(thread, away)
 
           const back = yield* openAt(desktop, at(thread))
           yield* seeAttached(back, '[data-catch-up-phase="landed"]')
+          yield* nothingOverMessages(back)
+          yield* paths.shoot(back, 'desktop-landed.png')
+          yield* openStatus(back)
           yield* seeText(back, '[data-catch-up="recap"]', '3 turns · 2 tool calls')
+          yield* rowsAreOneStack(back)
           yield* seeText(back, '[data-catch-up="recap"]', 'away: all three turns are done.')
           const landed = yield* place(back)
           assert.isNotNull(landed.line, 'the line is drawn')
           assert.isFalse(landed.atBottom, 'the pane did not open at its end')
           assert.isTrue(landed.offset >= 0 && landed.offset < 120, `the line sits at the top of the pane (${String(landed.offset)} px)`)
-          yield* paths.shoot(back, 'desktop-landed.png')
+          yield* paths.shoot(back, 'desktop-status.png')
 
-          yield* Effect.promise(() => back.locator('[data-catch-up="latest"]').click())
+          yield* Effect.promise(() => back.getByRole('button', { name: 'Back to the newest message' }).click())
           yield* Effect.promise(() => back.waitForFunction(() => (document.querySelector<HTMLElement>('[id^="thread-scroll"]')?.scrollTop ?? -1) > -40))
-          yield* seeAttached(back, '[data-catch-up="new"]')
-          yield* paths.shoot(back, 'desktop-latest.png')
+          // The row's Show goes back to the line, and Status is out of its way.
+          yield* openStatus(back)
+          yield* Effect.promise(() => back.locator('[data-catch-up="show"]').click())
+          yield* seeLineOnTop(back)
+          yield* seeAttached(back, '[data-part="thread-status"]:not([data-open])')
+          // So does J, right after the arrow: the focus is on no field and in no other panel.
+          yield* Effect.promise(() => back.getByRole('button', { name: 'Back to the newest message' }).click())
+          yield* Effect.promise(() => back.waitForFunction(() => (document.querySelector<HTMLElement>('[id^="thread-scroll"]')?.scrollTop ?? -1) > -40))
           yield* Effect.promise(() => back.keyboard.press('j'))
           yield* seeLineOnTop(back)
           yield* Effect.promise(() => back.close())
@@ -173,10 +235,15 @@ describe('web: what ran while you were away', () => {
           yield* takeTurns(thread, away)
           const onPhone = yield* openAt(phone, at(thread))
           yield* seeAttached(onPhone, '[data-catch-up-phase="landed"]')
+          yield* Effect.promise(() => onPhone.getByRole('button', { name: 'back to the newest message' }).waitFor())
+          yield* nothingOverMessages(onPhone)
+          yield* paths.shoot(onPhone, 'phone-landed.png')
+          yield* openStatus(onPhone)
           yield* seeText(onPhone, '[data-catch-up="recap"]', '3 turns')
           const phoneLanded = yield* place(onPhone)
           assert.isFalse(phoneLanded.atBottom, 'the phone opens on the line too')
-          yield* paths.shoot(onPhone, 'phone-landed.png')
+          yield* rowsAreOneStack(onPhone)
+          yield* paths.shoot(onPhone, 'phone-status.png')
           yield* Effect.promise(() => onPhone.close())
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
@@ -214,6 +281,7 @@ describe('web: what ran while you were away', () => {
           yield* seeText(first, '#messages', 'Arrived while hidden.')
           yield* setHidden(first, false, 3)
           yield* seeAttached(first, '[data-part="since"]')
+          yield* openStatus(first)
           yield* seeText(first, '[data-catch-up="recap"]', '1 turn')
           yield* seeText(first, '[data-catch-up="recap"]', 'Arrived while hidden.')
           yield* Effect.promise(() => first.close())
@@ -242,6 +310,7 @@ describe('web: what ran while you were away', () => {
             )
             return assert.fail(`the far thread did not land: ${JSON.stringify(state)}`)
           }
+          yield* openStatus(back)
           yield* seeText(back, '[data-catch-up="recap"]', `${String(awayCount)} turns`)
           yield* seeLineOnTop(back)
           const far = yield* place(back)
@@ -256,6 +325,7 @@ describe('web: what ran while you were away', () => {
           yield* turn(thread, 'One last thing')
           const onPhone = yield* openAt(phone, at(thread))
           yield* seeAttached(onPhone, '[data-catch-up-phase="landed"]')
+          yield* openStatus(onPhone)
           yield* seeText(onPhone, '[data-catch-up="recap"]', 'The last answer is one very long first line')
           const row = yield* Effect.promise(() =>
             onPhone.locator('[data-catch-up="bar"]').evaluate(bar => ({
@@ -278,7 +348,7 @@ describe('web: what ran while you were away', () => {
     )
 
     it.effect(
-      'a hovered mark card draws above the catch-up bar and inside the window',
+      'a hovered mark card draws above the open Status and inside the window',
       () =>
         Effect.gen(function* () {
           const { openAt, pageErrors, paths } = yield* DevSession
@@ -287,13 +357,13 @@ describe('web: what ran while you were away', () => {
 
           const back = yield* openAt(short, at(thread))
           yield* seeAttached(back, '[data-catch-up-phase="landed"]')
-          yield* seeText(back, '[data-catch-up="recap"]', 'Since you left')
           yield* Effect.promise(() => back.locator('[data-turn-mark]').first().waitFor({ state: 'attached', timeout: 10_000 }))
-          // A tall draft lifts the pane's foot (where the catch-up bar sticks) up to the rail, so a mark's card crosses it.
+          // A tall draft lifts the pane's foot (where Status opens) up to the rail, so a mark's card crosses it.
           yield* fill(back, '#message-draft', Array.from({ length: 20 }, (_, line) => `draft line ${String(line + 1)}`).join('\n'))
-          yield* Effect.promise(() => back.locator('[data-catch-up="bar"]').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* openStatus(back)
+          yield* seeText(back, '[data-catch-up="recap"]', 'Since you left')
 
-          // Hover the lowest mark whose card crosses the catch-up bar; the card's paint order is what the test reads.
+          // Hover the lowest mark whose card crosses Status; the card's paint order is what the test reads.
           const overlapped = yield* Effect.promise(async () => {
             const marks = back.locator('[data-turn-mark]')
             const count = await marks.count()
@@ -302,7 +372,7 @@ describe('web: what ran while you were away', () => {
               return card
                 .evaluate(element => {
                   const box = element.getBoundingClientRect()
-                  const bar = document.querySelector('[data-catch-up="bar"]')?.getBoundingClientRect()
+                  const bar = document.querySelector('[data-part="thread-status"][data-open]')?.getBoundingClientRect()
                   const overlap =
                     bar === undefined
                       ? null
@@ -338,11 +408,11 @@ describe('web: what ran while you were away', () => {
             return null
           })
           yield* paths.shoot(back, 'desktop-turn-card.png')
-          assert.isNotNull(overlapped, 'a hovered mark card crosses the catch-up bar')
+          assert.isNotNull(overlapped, 'a hovered mark card crosses Status')
 
           const paint = yield* Effect.promise(() =>
             back.evaluate(() => {
-              const bar = document.querySelector('[data-catch-up="bar"]')
+              const bar = document.querySelector('[data-part="thread-status"][data-open]')
               const card = [...document.querySelectorAll<HTMLElement>('[data-part="turn-card"]')].find(
                 element => getComputedStyle(element).visibility === 'visible',
               )
@@ -366,9 +436,9 @@ describe('web: what ran while you were away', () => {
               }
             }),
           )
-          assert.isNotNull(paint, 'the card and the catch-up bar are both drawn')
+          assert.isNotNull(paint, 'the card and Status are both drawn')
           if (paint === null) return
-          assert.isTrue(paint.cardAboveBar, `the preview card draws above the catch-up bar (card at ${String(paint.cardAt)}, bar at ${String(paint.barAt)})`)
+          assert.isTrue(paint.cardAboveBar, `the preview card draws above Status (card at ${String(paint.cardAt)}, bar at ${String(paint.barAt)})`)
           assert.isTrue(paint.inWindow, `the preview card stays inside the window (${JSON.stringify(paint.box)})`)
           yield* Effect.promise(() => back.close())
           assert.deepStrictEqual(pageErrors, [])

@@ -999,8 +999,8 @@ const styles = {
     '&[data-find-open]': { top: '100px' },
     right: '6px',
     bottom: '160px',
-    // Above the column handle (1), the back-to-bottom button (2) and the catch-up bar (5): a mark's card opens over
-    // them all, never under the bar that sticks to the transcript's foot.
+    // Above the column handle (1), the back-to-bottom button (2) and the open Status (3): a mark's card opens over
+    // them all, never under the rows at the transcript's foot.
     zIndex: 6,
     // A narrow pane gives it a row of its own. Each offset is reset by name: as atoms, `inset: auto` lost to `top: 20px`
     // and the bar sat 20 px down over the first transcript row (QA 2026-12-12 #4).
@@ -1441,8 +1441,8 @@ const styles = {
     // item's host is there before its island knows it has nothing to show: one that draws nothing takes no place, or the
     // gap would space it and the dock would grow and shrink under the card on every load.
     rowGap: 0.75,
-    '& [data-ui-item]:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
-    '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
+    '& [data-ui-item]:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
+    '&:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
   }),
   // The bands that fold into the thread's one line (owner 2026-12-22). Folded, only a band waiting on an approval shows, in
   // the flow above the card. Open, they lie over the end of the messages, which do not move, above the thread's one line,
@@ -1524,7 +1524,7 @@ const styles = {
     paddingInline: 1.5,
     color: 'fg-muted',
     fontSize: 'xs',
-    '[data-ui-region]:has(> [data-ui-item] :is(button, a, li)) ~ &': { display: 'none' },
+    '[data-ui-region]:has(> [data-ui-item] :is(button, a, li, [data-banner-title])) ~ &': { display: 'none' },
   }),
   // A desktop pane keeps the start controls whole: the model chip at the end truncates first (QA 2026-12-12 N3).
   barStart: css.class({

@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
-import { Story } from '@effect/ui/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Recap } from '@notrecode/catch-up/contracts'
-import { BarMessage, CatchUpBarNoDeps, ReadRecap, Recaps, recapFacts, RememberDismissed, stillRunning } from '@notrecode/catch-up/ui/bar'
+import { BarMessage, CatchUpBarNoDeps, ReadRecap, Recaps, recapFacts, stillRunning } from '@notrecode/catch-up/ui/bar'
+import { Landing } from '../src/ui/landing.ts'
+import { sinceYouLeftRow } from '../src/ui-metadata.ts'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 
 /**
- * The catch-up row: it keeps what it read while the server is away, stays hidden once dismissed for that place, and
- * comes back for a newer place.
+ * The "Since you left" row of Status: it keeps what it read while the server is away, says nothing when nothing worth
+ * reading came, and goes back to the line in the messages.
  */
 
 const recap = (overrides: Partial<Recap> = {}): Recap => ({
@@ -33,28 +37,26 @@ describe('the catch-up row', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(CatchUpBarNoDeps, {})
       s.send(landed(3)).expectExact(ReadRecap.make({ after: 3 }))
-      s.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap(), dismissed: false }))
+      s.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
       s.send(BarMessage.Reported({ report: { _tag: 'Grew' } })).expectExact(ReadRecap.make({ after: 3 }))
       s.resolve(ReadRecap, BarMessage.RecapFailed({ message: 'TransportError: socket closed' }))
       assert.strictEqual(s.model.recap?.lastAnswer, 'All done.')
     }),
   )
 
-  it.effect('× is remembered for that place: a remounted row stays away, a newer place shows again', () =>
+  it.effect('is a row of Status that says what happened, and Show goes back to the line as Status closes', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(CatchUpBarNoDeps, {})
-      s.send(landed(3))
-      s.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap(), dismissed: false }))
-      s.send(BarMessage.Dismissed()).expectExact(RememberDismissed.make({ after: 3 }))
-      s.resolve(RememberDismissed, BarMessage.Remembered())
-      assert.isTrue(s.model.dismissed)
-      const again = yield* Story.make(CatchUpBarNoDeps, {})
-      again.send(landed(3))
-      again.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap(), dismissed: true }))
-      assert.isTrue(again.model.dismissed, 'the same place stays dismissed')
-      again.send(landed(9))
-      again.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap({ after: 9 }), dismissed: false }))
-      assert.isFalse(again.model.dismissed, 'a newer place shows the row again')
+      assert.strictEqual(sinceYouLeftRow.slot, 'thread.composer.dock')
+      assert.isTrue(sinceYouLeftRow.folds, 'out of sight until Status is opened')
+      const s = yield* HtmlScene.make(CatchUpBarNoDeps, {})
+      const show = HtmlLocator.role('button', { name: 'Show the first new message' })
+      s.mounted(Landing, { _tag: 'Landed', seq: 3 })
+        .expectHas(ReadRecap.make({ after: 3 }))
+        .resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
+      s.expect(Locator.attr('data-catch-up', 'recap')).toHaveText('Since you left · 2 turns · 1 tool call · done — All done.')
+      s.expect(show).toBeAbsent()
+      s.mounted(Landing, { _tag: 'Scrolled', dividerAbove: true })
+      s.click(show).emitted(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } }))
     }),
   )
 

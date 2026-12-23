@@ -1,7 +1,7 @@
 # catch-up
 
-Open a thread where you stopped reading, not at its end, and see in one row what happened since. Borrowed from
-Discord's new-messages line and "Jump to present" bar, Zulip's landing on the first unread message, and Slack Catch
+Open a thread where you stopped reading, not at its end, and see in one row of Status what happened since. Borrowed from
+Discord's new-messages line, Zulip's landing on the first unread message, and Slack Catch
 Up's one-line summary.
 
 On by default: it spends no tokens or money. Turn it off with `notre plugins disable catch-up` (or Settings → Plugins);
@@ -13,11 +13,10 @@ the thread still opens on its "Since you left" line, without the row.
    tool calls, edited files, how the newest turn ended (`done`, `failed`, `needs-you`, `running`) and the first line of
    the last answer, after the caller's place (`threads.seen`) or `after`. Counted from the messages, no model; past
    10 000 new messages the counts are a floor (`complete: false`, shown `N+`) and the status and answer stay the newest.
-2. A `thread.body` island after the timeline (`@notrecode/catch-up/ui/bar`): when a thread opens on its "Since you left"
-   line (the thread view lands there itself, plugin or not), a row sticks to the pane's foot with the recap, **New** (J) back to the line, **Jump to
-   latest** while you read above the end, and × to hide it. It reads the recap again when new messages arrive while the
-   window is visible and focused, keeps what it drew while the server is away, and remembers × for that place on this
-   device.
+2. A row of Status (`thread.composer.dock`, `folds`, `@notrecode/catch-up/ui/bar`): when a thread opens on its "Since you
+   left" line (the thread view lands there itself, plugin or not), the row holds the recap, and **Show** (J) goes back to
+   the line and closes Status. Nothing lies over the messages (plans/work/web-thread-ux.md RM-10). It reads the recap
+   again when new messages arrive while the window is visible and focused, and keeps what it drew while the server is away.
 
 3. `catchUp.installation { full?, threadId? }` (query; agent tool, MCP tool, `notre catch-up installation`): the regular
    check of an installation in one call. It says what changed since the caller last asked: the landing queue and its last
@@ -37,9 +36,8 @@ restart, a handoff), and only an absence of two minutes or more that no other ta
 pane; the dock keeps one tab per thread (`instanceKey: 'threadId'`), so two panels never show the same thread.
 
 Proof: `test/fold.test.ts` (the recap fold), `test/installation.test.ts` (the regular check: unchanged, changed, a source down), `test/installation-cli.test.ts` (its command, recorded in `artifacts/installation.txt`), `test/recap.test.ts` (520 new messages, archived, purged, forked),
-`test/bar.effect.test.ts` (reconnect, ×, floors), `test/catch-up.system.test.ts` (three unseen turns, landing,
-Jump to latest, J; nothing new, a reply read live, replies missed while hidden, 50 turns away, a phone with a long answer; the
-turn rail's card over the row; the line with this plugin off); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.
+`test/bar.effect.test.ts` (reconnect, Show, floors), `test/catch-up.system.test.ts` (three unseen turns, landing,
+the row in Status, Show, J; nothing new, a reply read live, replies missed while hidden, 50 turns away, a phone with a long answer; the
+turn rail's card over Status; the line with this plugin off); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.
 Landing on the "Since you left" line is the thread view's own behaviour for every reader; this plugin adds the recap
-row, New (J) and Jump to latest. Open: the duplicate to-the-end control beside the timeline's back-to-bottom button, and
-J as a typed panel command.
+row and Show (J). Open: J as a typed panel command.

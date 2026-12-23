@@ -201,8 +201,8 @@ export const runBannerAlignment = (input: {
         yield* Effect.promise(() => page.locator(`[data-thread="${thread}"] button`).first().click())
       }
       yield* seeVisible(page, panel, 30_000)
-      yield* seeVisible(page, `${panel} [data-catch-up="bar"]`, 30_000)
       yield* openStatus(page, panel)
+      yield* seeVisible(page, `${panel} [data-catch-up="bar"]`, 30_000)
       yield* seeVisible(page, `${panel} [data-part="reminders"]`, 30_000)
       const goal = yield* decode(
         Schema.Struct({ id: Schema.String }),
