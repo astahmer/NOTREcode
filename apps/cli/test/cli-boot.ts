@@ -3,10 +3,13 @@ import type { CliBoot, CliMainResult, CliResult, CliRunOptions, CliStream } from
 import { recordingClock } from '@notrecode/cli-testing/clock'
 import { registerCliBoot } from '@notrecode/cli-testing/registry'
 import { scratch, withScript } from '@notrecode/cli-testing/scratch'
+import { bootScope } from '@notrecode/runtime/boot-scope'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Cause, Clock, ConfigProvider, Effect, Exit, Fiber, Layer, Option, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors } from '../src/errors.ts'
+import { generatedTable, type Manifest, manifestFile } from '../src/exposed/manifest-file.ts'
+import { pluginState } from '../src/exposed/plugin-state.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
 import { ProcessOwnership } from '../src/serve-exit.ts'
@@ -19,6 +22,36 @@ import { uncounted } from './uncounted-boots.ts'
  * resolve from a `node_modules` above it — true in the monorepo, not on a CI runner's install.
  */
 registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+
+/**
+ * The command table of a boot that left plugins out, with the commands of those that are on. Without them such a command
+ * is "unknown" to the next `notre` of the same home; with them it boots, reaches the plugin the boot left out, and the
+ * test fails naming it. The boot sets go: read from a partial boot, they would leave out a guard without a word.
+ */
+const withLeftOutCommands = Effect.fn('with left out commands')(function* (manifest: Manifest) {
+  const listed = new Set(manifest.operations.map(each => each.operation))
+  const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+  const { builtinContributors } = yield* Effect.promise(() => import('../src/exposed/builtin-boot-sets.gen.ts'))
+  const missing = builtinOperations.filter(each => !listed.has(each.operation))
+  const plugins = [...new Set(missing.flatMap(each => (each.origin === undefined ? [] : [each.origin.plugin])))]
+  const states = yield* Effect.forEach(plugins, plugin => Effect.map(pluginState(plugin), ({ state }) => [plugin, state] as const), { concurrency: 8 })
+  const on = new Set(states.filter(([, state]) => state === 'absent' || state === 'enabled').map(([plugin]) => plugin))
+  const leftOut = missing.filter(each => each.origin !== undefined && on.has(each.origin.plugin))
+  if (leftOut.length === 0) return manifest
+  if (yield* manifestFile.snapshotIsTheTable(true)) return { ...manifest, operations: builtinOperations, contributors: builtinContributors }
+
+  return { ...manifest, operations: manifestFile.unnarrowed([...manifest.operations, ...leftOut]), contributors: {} }
+})
+
+/**
+ * A unit test reads the generated command table, as the shipped CLI does: a source run boots every built-in to write a
+ * table of its own in each new home. `node --run regen -- --check` proves the table current. The full run on main
+ * (`NOTRECODE_TEST_BOOT=full`) leaves this off, so both paths are tested.
+ */
+if (bootScope.choose !== undefined) {
+  generatedTable.trusted = true
+  generatedTable.complete = manifest => withLeftOutCommands(manifest)
+}
 
 /**
  * In-process tests that run `notre serve` want a quiet server, not a development watcher on the checkout they share:
