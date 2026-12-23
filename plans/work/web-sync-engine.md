@@ -412,6 +412,11 @@ Lazy loading, all landed: catalogs `ff51475e`, shell remount `46b72800`, hover-c
 | HTTP wire          |                          731 kB |                         619 kB |
 | WebSocket received |                        2 059 kB |                         713 kB |
 
+Bytes on the wire (`net/minimal-bytes`, 2026-12-24): a folded page, live updates joined for 50 ms, brotli page files, the
+contract list only when it changed. An idle tab makes 54 calls in 5 minutes instead of 97, on a scratch home; the page of
+the 60 most recent real threads has a median of 18.5 kB deflated instead of 31.6 kB (calculated). Budgets and recordings:
+[web-traffic](../../verification/bench/web-traffic/README.md). What was left out: [31-deferred](../31-deferred.md#network-traffic-2026-12-23).
+
 Next, small and paying: the next writes onto the overlay (archive, rename, mark read).
 
 ## Left by the comparison with the localfirst.fm field (2026-12-24)
