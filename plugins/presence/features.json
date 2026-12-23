@@ -247,7 +247,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/presence/test/rows.system.test.ts",
+          "file": "plugins/presence/test/here-now.system.test.ts",
           "test": "the owner sees the teammate's avatar on the row of the thread she reads, and on no other, at 1280 and 390 px"
         },
         {
@@ -719,7 +719,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/presence/test/avatar.system.test.ts",
+          "file": "plugins/presence/test/here-now.system.test.ts",
           "test": "the owner sees the teammate's picture on the row, in Here now and in the header, at 1280 and 390 px"
         },
         {

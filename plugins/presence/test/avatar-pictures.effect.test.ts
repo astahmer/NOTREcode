@@ -33,7 +33,7 @@ import { LoadPicture as WatchingPicture, ResolveColors as WatchingColors, Watch,
  * and the reading marks draw a person's picture over their initials, inside their colour's ring. Initials stay while the
  * picture loads, when there is none and when it cannot be read; an agent keeps its square. Each picture is read once per
  * page, whatever the number of faces and islands (`avatar-pictures.ts`). The real page is proved in
- * `avatar.system.test.ts`.
+ * `here-now.system.test.ts`.
  */
 
 const url = (hash: string) => `data:image/png;base64,${hash}`
