@@ -6,8 +6,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
-import { audienceLabel } from '../audience.ts'
-import { threadsAccess } from '../contracts.ts'
+import { type Audience, audienceLabel, RuleShare } from '../audience.ts'
+import { threadsAccess, threadsRuleShared } from '../contracts.ts'
 import { ownThreadChanges } from './audience-signal.ts'
 
 /**
@@ -15,7 +15,7 @@ import { ownThreadChanges } from './audience-signal.ts'
  * rule" on its row in the list. Both stay quiet unless a rule shared the thread: "Private" and "Organization" are the
  * header's reach chip and Share's own icon (owner 2026-12-20: "Organization 2 fois et share, ça multiplie trop"), so the
  * header says who reaches the thread once. The words come from `audienceLabel`. Read when drawn and again when this page changes the thread's audience (Keep private):
- * nothing polls, and with no organization nothing is drawn.
+ * nothing polls, and with no organization nothing is drawn. The rows of a list ask one question together (`threads.ruleShared`), not one per row.
  */
 
 const Badge = Schema.Struct({
@@ -37,15 +37,39 @@ export class LoadBadge extends Command.Service<LoadBadge>()('members-audience-ba
         thread === ''
           ? Effect.succeed(AudienceBadgeMessage.Loaded({ badge: null }))
           : client.invoke(threadsAccess, { thread }).pipe(
-              Effect.map(access => {
-                const audience = audienceLabel(access)
-                return AudienceBadgeMessage.Loaded({ badge: { kind: audience.kind, label: audience.label, row: audience.row, detail: audience.detail } })
-              }),
+              Effect.map(access => AudienceBadgeMessage.Loaded({ badge: badgeOf(audienceLabel(access)) })),
               Effect.orElseSucceed(() => AudienceBadgeMessage.Loaded({ badge: null })),
             )
     }),
   )
+
+  /** A row's mark. The rows drawn together send identical reads, which the page's client joins into one. */
+  static readonly rowLayer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const thread = (yield* IslandParams).threadId ?? ''
+      const audience = onPairedServer(thread)
+        ? client.invoke(threadsAccess, { thread }).pipe(Effect.map(audienceLabel))
+        : client.invoke(threadsRuleShared, {}).pipe(
+            Effect.map(shared => {
+              const teams = shared.find(row => row.thread === thread)?.teams
+              return teams === undefined ? null : RuleShare.audience(teams)
+            }),
+          )
+
+      return () =>
+        audience.pipe(
+          Effect.map(found => AudienceBadgeMessage.Loaded({ badge: found === null ? null : badgeOf(found) })),
+          Effect.orElseSucceed(() => AudienceBadgeMessage.Loaded({ badge: null })),
+        )
+    }),
+  )
 }
+
+const badgeOf = ({ kind, label, row, detail }: Audience): typeof Badge.Type => ({ kind, label, row, detail })
+
+/** A thread of a paired server (`server:<name>/<id>`): that server answers for it, one thread at a time. */
+const onPairedServer = (thread: string) => thread.startsWith('server:')
 
 const styles = {
   row: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.25, color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
@@ -97,4 +121,4 @@ export const RowAudienceNoDeps = make('row')
 
 /** Each header and each row reads its own thread (`local`). */
 export const HeaderAudience = HeaderAudienceNoDeps.pipe(Component.provide([LoadBadge.layer], { local: true }))
-export const RowAudience = RowAudienceNoDeps.pipe(Component.provide([LoadBadge.layer], { local: true }))
+export const RowAudience = RowAudienceNoDeps.pipe(Component.provide([LoadBadge.rowLayer], { local: true }))

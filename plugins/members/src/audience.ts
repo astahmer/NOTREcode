@@ -1,4 +1,4 @@
-import type { ThreadAccess } from './contracts.ts'
+import type { AccessEntry, ThreadAccess } from './contracts.ts'
 
 /**
  * Who a thread reaches, in words (multiplayer D74): the one place the composer chip, the header chip and the thread
@@ -29,20 +29,29 @@ type AccessView = Pick<ThreadAccess, 'visibility' | 'enforced'> & Partial<Pick<T
 
 const list = (names: ReadonlyArray<string>) => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`)
 
+/** What a project rule's share says: the teams it named, and the words for them. */
+export class RuleShare {
+  /** The teams a project rule shared a thread with, by name. */
+  static readonly teams = (entries: ReadonlyArray<AccessEntry>): ReadonlyArray<string> => [
+    ...new Set(entries.filter(entry => entry.source === 'project-rule').map(entry => entry.name ?? entry.org ?? entry.subject)),
+  ]
+
+  static readonly audience = (teams: ReadonlyArray<string>): Audience => ({
+    kind: 'rule',
+    teams,
+    label: `${teams.join(', ')} · via project rule`,
+    composer: `Shared with ${teams.join(', ')}`,
+    row: 'via project rule',
+    detail: `A project rule shares this thread with ${list(teams)}. Keep private takes it back; it is never re-added.`,
+  })
+}
+
 export const audienceLabel = (access: AccessView): Audience => {
   if (!access.enforced)
     return { kind: 'local', teams: [], label: '', composer: '', row: '', detail: 'No organization exists, so only this installation reaches this thread.' }
   const entries = access.entries ?? []
-  const teams = [...new Set(entries.filter(entry => entry.source === 'project-rule').map(entry => entry.name ?? entry.org ?? entry.subject))]
-  if (teams.length > 0)
-    return {
-      kind: 'rule',
-      teams,
-      label: `${teams.join(', ')} · via project rule`,
-      composer: `Shared with ${teams.join(', ')}`,
-      row: 'via project rule',
-      detail: `A project rule shares this thread with ${list(teams)}. Keep private takes it back; it is never re-added.`,
-    }
+  const teams = RuleShare.teams(entries)
+  if (teams.length > 0) return RuleShare.audience(teams)
   if (access.visibility === 'private')
     return {
       kind: 'private',
