@@ -5042,6 +5042,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

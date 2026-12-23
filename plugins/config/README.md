@@ -296,7 +296,7 @@ disk applying through the watcher. Breaking the suggested-approvals rule or the 
 test. `plugins/config/test/profiles.test.ts` records
 the CLI session and validates a committed profile against the CLI's built-in Schemas.
 
-Also: `plugins/config/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `plugins/config/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
+Also: `plugins/config/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `plugins/config/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `plugins/config/test/config.system.test.ts` (desktop and phone, screenshots above).
 
 ## Open
 

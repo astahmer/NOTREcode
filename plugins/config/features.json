@@ -50,7 +50,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/config.system.test.ts",
+          "file": "plugins/config/test/config.system.test.ts",
           "test": "lists every Settings section in a vertical list, filters and walks it, and opens each one; a phone goes back to the list"
         },
         {
@@ -76,7 +76,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/config.system.test.ts",
+          "file": "plugins/config/test/config.system.test.ts",
           "test": "edits a setting from its Schema form, filters non-defaults and resets it"
         },
         {

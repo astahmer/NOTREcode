@@ -1,9 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
-import { openLiveSession } from './fixtures/live-app.ts'
+import {
+  click,
+  count,
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openSettings,
+  platform,
+  seeAttached,
+  seeText,
+  settingsTab,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
+
+/** The captures sit next to the plugin they prove. */
+const artifacts = `${import.meta.dirname}/../artifacts`
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -21,7 +34,7 @@ describe('Settings > General', () => {
       'edits a setting from its Schema form, filters non-defaults and resets it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openLiveSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `config-${viewport.name}-${name}.png`)
@@ -108,7 +121,7 @@ describe('Settings > General', () => {
     // The section list, not a horizontal tab strip: with the built-ins, the Settings islands and one tab per plugin
     // section, the strip hid 2 of 11 sections at 1280 px and 7 of 11 on a phone (QA 2026-11-26, B-fresh-settings-00 and
     // E-phone-05). Every section is reachable and its panel opens; a phone pushes the panel behind
-    // a Back control. Their boxes are `settings-boxes`'.
+    // a Back control. Their boxes are in `apps/web/test/settings-boxes.system.test.ts`.
     const sectionViewports: ReadonlyArray<Viewport> = [
       { name: 'desktop', width: 1280, height: 800 },
       { name: 'phone', width: 390, height: 844, touch: true },
@@ -118,7 +131,7 @@ describe('Settings > General', () => {
       'lists every Settings section in a vertical list, filters and walks it, and opens each one; a phone goes back to the list',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openLiveSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts })
           for (const viewport of sectionViewports) {
             const page = yield* open(viewport)
             const phone = viewport.touch === true
