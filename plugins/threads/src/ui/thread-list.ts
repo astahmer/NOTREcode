@@ -357,7 +357,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     refresh: Schema.optionalKey(Schema.Boolean),
     /** The `threads.watch` cursor the page was read at: a change the feed applied after it wins over the page's row. */
     since: Schema.optionalKey(Schema.String),
-    /** The feed's `withdrawals` when the page was asked for: a thread taken away after that stays out (`ThreadFeed`). */
+    /** The feed's `removals` when the page was asked for: a thread removed after that stays out (`ThreadFeed`). */
     asked: Schema.optionalKey(Schema.Number),
   },
   /** A next page still loading after `slowLoadMillis`: only then does the list say so. */
@@ -669,7 +669,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     by: Schema.optionalKey(Schema.String),
     /** A background re-read of the first page: the rows and pages already shown stay where they are. */
     refresh: Schema.optionalKey(Schema.Boolean),
-    /** The feed's `withdrawals` now, once there is one: the answer carries it back. */
+    /** The feed's `removals` now, once there is one: the answer carries it back. */
     asked: Schema.optionalKey(Schema.Number),
   },
   success: ThreadListMessage,
@@ -998,8 +998,8 @@ interface PageScope {
   readonly feed: ThreadFeedState
 }
 
-/** What a read says of the threads taken away before it was asked for; nothing until one was. */
-const askedAt = (feed: ThreadFeedState): { readonly asked?: number } => (feed.withdrawals === 0 ? {} : { asked: feed.withdrawals })
+/** What a read says of the threads removed before it was asked for; nothing until one was. */
+const askedAt = (feed: ThreadFeedState): { readonly asked?: number } => (feed.removals === 0 ? {} : { asked: feed.removals })
 
 /** The project part of a request: the one picked project, else with none picked the bubbles' projects (`view`, `null`: every project). */
 const withProject = (request: PageRequest, project: string, view: ReadonlyArray<string> | null) => {
@@ -4106,7 +4106,7 @@ const makeThreadList = (compact: boolean) =>
       },
       ReceivedChildren: ($, { parent, threads: read, next, facts = [], asked }) => {
         if (!opensChildren($.model, parent)) return $.evolve({})
-        const threads = ThreadFeed.withoutWithdrawn($.model.feed, read, asked)
+        const threads = ThreadFeed.withoutRemoved($.model.feed, read, asked)
         const page = $.model.childPages[parent]
         // The page's facts count as this facts version's read, so the list's own read does not ask for them again.
         const fresh = facts.filter(fact => $.model.factsAt[fact.thread] !== factsStale)
@@ -4122,7 +4122,7 @@ const makeThreadList = (compact: boolean) =>
       },
       ReadingActiveSubagents: ($, { ids }) => $.evolve({ activeReading: ids }),
       LoadedActiveSubagents: ($, { threads: answered, gone, asked }) => {
-        const threads = ThreadFeed.withoutWithdrawn($.model.feed, answered, asked)
+        const threads = ThreadFeed.withoutRemoved($.model.feed, answered, asked)
         const read = new Set(threads.map(thread => thread.id))
         const loaded = {
           activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads],
@@ -4388,7 +4388,7 @@ const makeThreadList = (compact: boolean) =>
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
       FoundHits: ($, { hits: found, asked }) => {
-        const hits = found.filter(hit => ThreadFeed.withoutWithdrawn($.model.feed, [hit.thread], asked).length > 0)
+        const hits = found.filter(hit => ThreadFeed.withoutRemoved($.model.feed, [hit.thread], asked).length > 0)
         return $.evolve({
           // Started by is the server's: `threads.search` searched the picked creators' threads only.
           hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits,
