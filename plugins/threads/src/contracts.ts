@@ -130,12 +130,12 @@ export const Thread = Schema.Struct({
 export type Thread = typeof Thread.Type
 
 /**
- * How much of a tool payload body a part left out: the bytes the page view cut (`MessageViews.page`), so a tab knows to
- * read that one message again when the person opens the call. Absent when the part is whole, which is every stored part.
+ * How much of its content a part left out: the bytes the page view cut (`MessageViews.page`), so a tab knows to read that
+ * one message again when the person opens the row. Absent when the part is whole, which is every stored part.
  */
 const droppedBytes = Schema.optionalKey(
   Schema.Int.annotate({
-    description: 'Bytes of this part’s payload a compact page left out; read the message again to draw it whole.',
+    description: 'Bytes of this part a compact page left out; read the message again to draw it whole.',
   }),
 )
 
@@ -148,7 +148,13 @@ export const MessagePart = Schema.Union([
    * `audience: 'agent'` is text the agent reads but the timeline does not draw: context a plugin adds to a person's
    * message (a card's unsent values), which would only clutter their own bubble.
    */
-  Schema.TaggedStruct('Text', { text: Schema.String, audience: Schema.optionalKey(Schema.Literal('agent')) }),
+  Schema.TaggedStruct('Text', {
+    text: Schema.String,
+    audience: Schema.optionalKey(Schema.Literal('agent')),
+    dropped: droppedBytes,
+    /** How many lines the whole body of a folded mail has, for "Show all N lines"; only beside `dropped`. */
+    lines: Schema.optionalKey(Schema.Int),
+  }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json, dropped: droppedBytes }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean, dropped: droppedBytes }),
   Schema.TaggedStruct('AttachmentRef', {
@@ -167,7 +173,7 @@ export const MessagePart = Schema.Union([
     height: Schema.optionalKey(Schema.Int),
     imageRef: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^@Image[1-9]\d*$/u))),
   }),
-  Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json }),
+  Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json, dropped: droppedBytes }),
 ])
 export type MessagePart = typeof MessagePart.Type
 
@@ -922,7 +928,11 @@ export const messagesList = defineOperation({
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: what a timeline draws before a row is opened: tool payloads, reasoning, reports and long agent mail cut to their first line or lines and counted (`dropped`), so a tab reads that one message again when the person opens the row. Default `full`.',
+    }),
+    texts: Schema.optionalKey(Schema.Literal('whole')).annotate({
+      description:
+        'With `view: "page"`, keeps every message text whole while tool payloads stay cut: for a search over what was said. Default: long agent mail is cut too.',
     }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
@@ -957,7 +967,7 @@ export const messagesWatch = defineOperation({
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
+        '`page`: what a timeline draws before a row is opened: the snapshot’s tool payloads, reasoning, reports and long agent mail cut to their first line or lines and counted (`dropped`), so a tab reads that one message again when the person opens the row; a delta cuts only a tool payload body over 2 kB. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,

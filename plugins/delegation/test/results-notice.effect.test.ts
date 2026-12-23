@@ -46,6 +46,7 @@ describe('the notice of a subagent report', () => {
         id: 'delegation.results',
         title: 'Subagent results',
         group: true,
+        brief: true,
         source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
       })
       assert.strictEqual(resultsNoticeIsland.component, ResultsNotice)
