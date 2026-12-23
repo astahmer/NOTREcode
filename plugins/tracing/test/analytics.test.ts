@@ -1,5 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Clock, Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -91,6 +92,7 @@ describe('analytics.operations', () => {
           failures: 2,
           failureRate: 0.2,
           callers: { unknown: 10 },
+          channels: {},
           topCallers: [{ caller: 'unknown', via: null, calls: 10, failures: 2, totalMs: 55 }],
           errors: { unknown: 2 },
           totalMs: 55,
@@ -110,6 +112,7 @@ describe('analytics.operations', () => {
           failures: 0,
           failureRate: 0,
           callers: { unknown: 4 },
+          channels: {},
           topCallers: [{ caller: 'unknown', via: null, calls: 4, failures: 0, totalMs: 8 }],
           errors: {},
           totalMs: 8,
@@ -128,6 +131,7 @@ describe('analytics.operations', () => {
           failures: 0,
           failureRate: 0,
           callers: { unknown: 1 },
+          channels: {},
           topCallers: [{ caller: 'unknown', via: null, calls: 1, failures: 0, totalMs: 3 }],
           errors: {},
           totalMs: 3,
@@ -419,5 +423,30 @@ describe('analytics.operations', () => {
         ],
       )
     }),
+  )
+
+  // Planted fault: drop `channel` from the span (tracing.ts) and the split below is empty.
+  it.effect('says through which channel an operation was called, after the spans are gone', () =>
+    Effect.gen(function* () {
+      const on = (channel?: 'web' | 'cli') =>
+        withInvocation({ participant: { id: 'ana', kind: 'human' }, scope: {}, correlationId: 'c', ...(channel === undefined ? {} : { channel }) })
+      const prompt = { prompt: 'hi', costMicros: 1 }
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([makeTracingPlugin({ store: { maxSpans: 1 } }), usagePlugin, chatPlugin])
+          yield* kernel.invoke(chatInvoke, prompt).pipe(on('web'))
+          yield* kernel.invoke(chatInvoke, prompt).pipe(on('web'))
+          yield* kernel.invoke(chatInvoke, prompt).pipe(on('cli'))
+          // Work a server does on its own names no channel: counted as such, never as unknown.
+          yield* kernel.invoke(chatInvoke, prompt).pipe(on())
+        }),
+      )
+      const kernel = yield* reader()
+      const { operations } = yield* kernel.invoke(analyticsOperations, {})
+      const rowOf = (operationId: string) => operations.find(row => row.operationId === operationId)
+      assert.deepStrictEqual(rowOf('chat.invoke')?.channels, { web: 2, background: 1, cli: 1 })
+      // `chat.invoke` records its cost through `usage.record`: a nested call keeps the channel.
+      assert.deepStrictEqual(rowOf('usage.record')?.channels, { web: 2, background: 1, cli: 1 })
+    }).pipe(Effect.provide(services())),
   )
 })

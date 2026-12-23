@@ -176,6 +176,20 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE trace_spans ADD COLUMN pid INTEGER`
     }),
   },
+  {
+    id: '009_trace_channels',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Calls per channel, beside the totals and the callers and not in their keys: there a channel would multiply every row.
+      yield* sql`CREATE TABLE trace_channels (
+        hour INTEGER NOT NULL,
+        operation_id TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        PRIMARY KEY (hour, operation_id, channel)
+      ) WITHOUT ROWID`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {
@@ -191,8 +205,8 @@ export interface TraceStoreOptions {
    */
   readonly maxTotalsAgeMillis?: number
   /**
-   * Hourly duration summaries per operation outlive the spans too, so p50/p95 cover the calls the totals count. Default
-   * 30 days: one row per operation and hour.
+   * Hourly duration summaries per operation outlive the spans too, so p50/p95 cover the calls the totals count, and so do
+   * the channels its calls came in through. Default 30 days: a few rows per operation and hour.
    */
   readonly maxDurationsAgeMillis?: number
   /**
@@ -296,6 +310,27 @@ const hourlyTotals = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyT
     })
   }
   return [...totals.values()]
+}
+
+interface HourlyChannel {
+  readonly hour: number
+  readonly operationId: string
+  readonly channel: string
+  readonly calls: number
+}
+
+/** A batch's calls per channel. A span that names none (an older process wrote it) adds no row. */
+const hourlyChannels = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyChannel> => {
+  const channels = new Map<string, HourlyChannel>()
+  for (const span of spans) {
+    const operationId = attributeOf(span.attributes, 'operation.id')
+    const channel = attributeOf(span.attributes, 'channel')
+    if (operationId === null || channel === null) continue
+    const hour = Math.floor(Number(span.startTimeNanos / 1_000_000n) / hourMillis)
+    const key = JSON.stringify([hour, operationId, channel])
+    channels.set(key, { hour, operationId, channel, calls: (channels.get(key)?.calls ?? 0) + 1 })
+  }
+  return [...channels.values()]
 }
 
 interface HourlyDurations {
@@ -516,6 +551,10 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         ON CONFLICT (hour, operation_id, caller, subject, error_tag) DO UPDATE SET calls = calls + excluded.calls,
           failures = failures + excluded.failures, last_us = MAX(last_us, excluded.last_us)`
 
+  const countChannel = (row: HourlyChannel) =>
+    sql`INSERT INTO trace_channels (hour, operation_id, channel, calls) VALUES (${row.hour}, ${row.operationId}, ${row.channel}, ${row.calls})
+        ON CONFLICT (hour, operation_id, channel) DO UPDATE SET calls = calls + excluded.calls`
+
   const summarize = (row: HourlyDurations) =>
     sql`INSERT INTO trace_durations (hour, operation_id, buckets) VALUES (${row.hour}, ${row.operationId}, ${JSON.stringify(row.buckets)})
         ON CONFLICT (hour, operation_id) DO UPDATE SET buckets = (
@@ -552,6 +591,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     yield* sql`DELETE FROM trace_spans WHERE id <= ${Math.min(first + deleteBatch - 1, last - maxSpans)}`
     yield* sql`DELETE FROM trace_hourly WHERE hour < ${Math.floor((now - maxTotalsAgeMillis) / hourMillis)}`
     yield* sql`DELETE FROM trace_durations WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
+    yield* sql`DELETE FROM trace_channels WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
     yield* sql`DELETE FROM trace_callers WHERE hour < ${Math.floor((now - maxCallersAgeMillis) / hourMillis)}`
   })
 
@@ -560,6 +600,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
       [
         Effect.forEach(spans, insert, { discard: true }),
         Effect.forEach(hourlyTotals(spans), total, { discard: true }),
+        Effect.forEach(hourlyChannels(spans), countChannel, { discard: true }),
         Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
         Effect.forEach(hourlyCallers(spans), countCaller, { discard: true }),
         retain,

@@ -531,6 +531,18 @@ const callerCells = (h: Html.H<UsageMsg>, row: OperationRow, kinds: ReadonlyArra
           )
       })
 
+/** Where an operation's calls came from, for the tip on its name; nothing when the window recorded no origin. */
+const originTip = (row: OperationRow) => {
+  const channels = Object.entries(row.channels ?? {})
+    .map(([name, calls]) => `${name} ${UsageFormat.count(calls)}`)
+    .join(', ')
+  const calledBy = (row.topCallers ?? [])
+    .map(({ caller, via, calls }) => `${caller}${via === null ? '' : ` via ${via}`} ${UsageFormat.count(calls)}`)
+    .join(', ')
+  const lines = [channels !== '' && `Through ${channels}`, calledBy !== '' && `Called by ${calledBy}`].filter(line => line !== false)
+  return lines.length === 0 ? undefined : lines.join(' · ')
+}
+
 /** One table of the Tools tab's operations, in the tab's order. */
 const operationsTable = (
   h: Html.H<UsageMsg>,
@@ -560,7 +572,7 @@ const operationsTable = (
             .key(row.operationId)
             .attr('data-part', 'usage-tool')
             .children(
-              h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
+              h.td.class(styles.td).children(h.span.class(styles.cellText).attr('data-tip', originTip(row)).children(row.operationId)),
               h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
               num(h, UsageFormat.count(row.calls)),
               h.td

@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { defaultFilters } from '../src/ui/usage-model.ts'
+import { defaultFilters, type OperationRow } from '../src/ui/usage-model.ts'
 import { LoadTools, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 
 /**
@@ -22,7 +22,7 @@ const operation = (operationId: string, callers: Readonly<Record<string, number>
   p95Ms: 2,
 })
 
-const tools = (operations: ReadonlyArray<ReturnType<typeof operation>>) =>
+const tools = (operations: ReadonlyArray<OperationRow>) =>
   Effect.gen(function* () {
     globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
     const s = yield* HtmlScene.make(UsageNoDeps, {})
@@ -74,6 +74,28 @@ describe('the Tools table callers', () => {
         ['agent', 'agent', 'An agent’s turn: its tools, and the CLI calls its shell makes'],
         ['service', 'service', 'A plugin’s own background work: timers, housekeeping, notices'],
       ])
+    }),
+  )
+
+  // Planted fault: drop `channels`/`topCallers` from the decoded row and the tip is gone.
+  it.effect('the name of an operation says through which channels it was called and who called it from which work', () =>
+    Effect.gen(function* () {
+      const s = yield* tools([
+        {
+          ...operation('messages.list', { human: 1_200 }),
+          channels: { web: 1_100, cli: 100 },
+          topCallers: [
+            { caller: 'ana', via: null, calls: 1_160 },
+            { caller: 'ana', via: 'op runs.start', calls: 40 },
+          ],
+        },
+        operation('runs.start', { human: 1 }),
+      ])
+      const tips = s
+        .all(Locator.attr('data-part', 'usage-tool'))
+        .flatMap(row => Locator.all(row, Locator.attr('data-tip')))
+        .flatMap(node => (Locator.textOf(node) === 'messages.list' ? [node.attrs?.['data-tip']] : []))
+      assert.deepStrictEqual(tips, ['Through web 1,100, cli 100 · Called by ana 1,160, ana via op runs.start 40'])
     }),
   )
 

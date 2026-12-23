@@ -270,6 +270,9 @@ export const OperationRow = Schema.Struct({
   failures: Schema.Number,
   /** Calls per caller kind (`agent`, `human`, `service`…); empty for an operation nobody called in the window. */
   callers: Schema.Record(Schema.String, Schema.Number),
+  /** Calls per channel, busiest first, and who called by name; absent from a server that does not record them yet. */
+  channels: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  topCallers: Schema.optionalKey(Schema.Array(Schema.Struct({ caller: Schema.String, via: Schema.NullOr(Schema.String), calls: Schema.Number }))),
   /** `null` once the window's spans are gone: the hourly totals keep counts, not durations. */
   p50Ms: Schema.NullOr(Schema.Number),
   p95Ms: Schema.NullOr(Schema.Number),
