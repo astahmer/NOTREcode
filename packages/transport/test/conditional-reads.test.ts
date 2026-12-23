@@ -5,11 +5,11 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Layer, Ref, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Layer, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
 import { type AnswerStore, type ConditionalReads, makeConditionalReads, type StoredAnswer } from '../src/conditional-reads.ts'
-import { type Authenticated, type Exposure, layerStaticTokens, type ProtocolRange, serve } from '../src/index.ts'
+import { type Authenticated, type Exposure, JoinWindow, layerStaticTokens, type ProtocolRange, serve } from '../src/index.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 
 /**
@@ -20,13 +20,16 @@ import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 
 const catalog = defineOperation({ id: 'catalog.list', kind: 'query', input: Schema.Struct({}), output: Schema.Array(Schema.String) })
 
+/** Two elements one after the other, and then nothing: the second waits for whatever leaves next. */
+const changes = defineOperation({ id: 'catalog.changes', kind: 'stream', input: Schema.Struct({}), output: Schema.Finite })
+
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const bob: Authenticated = { participant: { id: 'bob', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([
   ['alice-token', alice],
   ['bob-token', bob],
 ])
-const exposed: Exposure = ['catalog.list', 'extra.list']
+const exposed: Exposure = ['catalog.list', 'catalog.changes', 'extra.list']
 const legacyRange: ProtocolRange = { min: 1, max: 2 }
 
 /** A plugin that adds the one operation `id`. */
@@ -74,12 +77,13 @@ const start = () =>
     const plugin = definePlugin({
       id: 'catalog',
       version: '1.0.0',
-      operations: [catalog],
+      operations: [catalog, changes],
       setup: Effect.succeed([
         contribute(catalog).impl({
           name: 'impl',
           run: () => Ref.update(runs, count => count + 1).pipe(Effect.andThen(Ref.get(version)), Effect.map(entries)),
         }),
+        contribute(changes).impl({ name: 'impl', run: () => Stream.concat(Stream.make(1, 2), Stream.never) }),
       ]),
     })
     const kernel = yield* makeKernel([plugin])
@@ -122,6 +126,45 @@ describe('conditional reads', () => {
         assert.deepStrictEqual(second.value, first.value)
         assert.strictEqual(yield* Ref.get(t.runs), 2, 'the server computed both reads')
       }).pipe(Effect.scoped),
+    )
+
+    it.effect('an answer that travels behind another frame in one message is still read', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        /** One connection whose only read finds the stream's second element waiting to leave, and the message that carried both. */
+        const readBehindAnElement = Effect.gen(function* () {
+          const client = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+          const seen = yield* Queue.unbounded<number>()
+          yield* client.stream(changes, {}).pipe(
+            Stream.runForEach(element => Queue.offer(seen, element)),
+            Effect.forkScoped,
+          )
+          assert.strictEqual(yield* Queue.take(seen), 1)
+          const value = yield* client.invoke(catalog, {})
+          assert.strictEqual(yield* Queue.take(seen), 2)
+
+          return { value, message: t.received.frames.findLast(message => message.includes('\n')) ?? '' }
+        })
+
+        const first = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        yield* first.invoke(catalog, {})
+        yield* Effect.yieldNow
+        const unchanged = yield* readBehindAnElement
+        assert.match(unchanged.message, /^\{"_tag":"Element".*\n\{"_tag":"NotModified"/u)
+        assert.deepStrictEqual(unchanged.value, entries(1))
+
+        yield* Ref.set(t.version, 2)
+        const whole = yield* readBehindAnElement
+        assert.match(whole.message, /^\{"_tag":"Element".*\n\{"_tag":"Result"/u)
+        yield* Effect.yieldNow
+        assert.deepStrictEqual(
+          shared.reads().map(([, answer]) => answer.value),
+          [entries(2)],
+          'the whole answer is kept for the next read',
+        )
+        // Long enough that the second element never leaves on its own while the test runs.
+      }).pipe(Effect.provideService(JoinWindow, Duration.minutes(1)), Effect.scoped),
     )
 
     it.effect('a frame for a socket that is closing is dropped, at once or after its lookup in the store', () =>

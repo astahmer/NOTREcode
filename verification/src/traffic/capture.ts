@@ -1,3 +1,4 @@
+import { framesOf } from '@notrecode/transport/frames'
 import { modKey } from '@notrecode/web-testing'
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Path, Runtime, Schema } from 'effect'
@@ -126,15 +127,11 @@ const instrument = async (options: {
   const pushFrame =
     (direction: 'sent' | 'received') =>
     (event: { readonly timestamp: number; readonly response: { readonly opcode: number; readonly payloadData: string } }) => {
-      options.context.frames.push(
-        WebTraffic.classifyFrame({
-          atMs: options.clock.at(event.timestamp),
-          direction,
-          opcode: event.response.opcode,
-          payload: event.response.payloadData,
-          page: options.pageIndex,
-        }),
-      )
+      const { opcode, payloadData } = event.response
+      const atMs = options.clock.at(event.timestamp)
+      // The server joins frames sent close together into one text message; the summary counts each frame.
+      for (const payload of opcode === 1 ? framesOf(payloadData) : [payloadData])
+        options.context.frames.push(WebTraffic.classifyFrame({ atMs, direction, opcode, payload, page: options.pageIndex }))
     }
   cdp.on('Network.webSocketFrameSent', pushFrame('sent'))
   cdp.on('Network.webSocketFrameReceived', pushFrame('received'))

@@ -7,6 +7,7 @@ import {
   type Authenticated,
   browserWebSocketOptions,
   type ConnectionRegistry,
+  JoinWindow,
   makeNodeListener,
   makeTransportApp,
   type Presentation,
@@ -310,7 +311,11 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     maxFrameBytes: options.config.server.maxFrameBytes,
     maxInFlight: options.config.server.maxInFlight,
     connections: options.connections,
-  }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provide(authenticate))
+  }).pipe(
+    Effect.provideService(JoinWindow, Duration.millis(options.config.server.joinWindowMs)),
+    Effect.provideService(Kernel, options.kernel),
+    Effect.provide(authenticate),
+  )
   const app: MountedApp = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''

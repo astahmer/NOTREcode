@@ -84,6 +84,7 @@ describe('config merge', () => {
         lan: { enabled: false, host: '0.0.0.0' },
         tokens: [],
         expose: ['@default'],
+        joinWindowMs: 30,
         restartReadyMs: 120_000,
       })
       assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
