@@ -185,7 +185,8 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
           return watchOf(server, fresh, places.get(server.name)).pipe(
             Stream.flatMap((event): Stream.Stream<ThreadsEvent, E, R> => {
               if (event._tag === 'Gone') return Stream.empty
-              if (event.cursor !== undefined) places.set(server.name, event.cursor)
+              const place = event.resumeCursor ?? event.cursor
+              if (place !== undefined) places.set(server.name, place)
               if (event._tag === 'Bookmark') return bookmark()
               if (event._tag === 'Snapshot' && !opening) return relist
               if (event._tag === 'Snapshot') {

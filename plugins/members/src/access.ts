@@ -37,6 +37,7 @@ const changeWords = (operation: string): string => {
 import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
+import { WatchResumes, watchResumesOf } from './watch-resume.ts'
 
 /** Published after every membership or sharing change, so guards in every process re-read and live subscriptions re-check. */
 const changesTopic = EventTopic.make({ name: 'members.changes', schema: Schema.Struct({ at: Schema.Number }) })
@@ -303,6 +304,7 @@ export interface AccessOptions {
 /** The guards, filters and revocation watches that enforce membership on thread, message, agent and run operations. */
 export const makeAccess = (options: AccessOptions) => {
   const state = options.state
+  const resumes = watchResumesOf(state)
 
   const current: Effect.Effect<Snapshot, MembersFailure> = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
@@ -515,6 +517,9 @@ export const makeAccess = (options: AccessOptions) => {
     if (Policy.isGuest(subject)) return false
     return !Policy.enforced(snapshot) || options.installationOwners.has(subject)
   }
+
+  /** Whether the thread list is filtered for this caller: an installation owner reads every thread under any policy. */
+  const filteredCaller = (invocation: Invocation) => invocation.participant !== lookup && !options.installationOwners.has(subjectOf(invocation))
 
   /**
    * The thread and project a call names: directly, through its run, through its shared draft, through the scope a new
@@ -1187,7 +1192,14 @@ export const makeAccess = (options: AccessOptions) => {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
 
-            return { ...output, threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
+            const threads = output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id }))
+            // A page's rows are followed by a watch that sends no snapshot of them (`limit: 0`): what it takes back starts here.
+            if (filteredCaller(invocation)) {
+              const sent = resumes.sentTo(subjectOf(invocation))
+              for (const thread of threads) sent.add(thread.id)
+            }
+
+            return { ...output, threads }
           }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
       }),
     ),
@@ -1295,39 +1307,65 @@ export const makeAccess = (options: AccessOptions) => {
           Stream.unwrap(
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              if (invocation.participant === lookup) return next(input)
-              // An installation owner reads every thread under any policy: nothing to filter, so its watch resumes as is.
-              if (options.installationOwners.has(subjectOf(invocation))) return next(input)
+              // Nothing to filter, so the watch resumes as is.
+              if (!filteredCaller(invocation)) return next(input)
+              const subject = subjectOf(invocation)
               const changes = yield* state.bus.subscribe(changesTopic)
+              // Read fresh, and after the change feed opened: the access every event of this stream is stamped with is
+              // never newer than what filters it, so a change from here on makes the next reconnect list again.
+              yield* invalidate
+              const access = Option.getOrUndefined(yield* Effect.option(Effect.map(current, snapshot => resumes.accessOf(snapshot))))
 
-              const delivered = new Set<string>()
+              const { since, ...fresh } = input
+              const place = since === undefined ? undefined : Option.getOrUndefined(WatchResumes.decode(since))
+              // The history carries what changed in the threads, not who may read them: under another access, or when what
+              // this caller holds is not known here, only a snapshot is right.
+              const resumed = place !== undefined && place.access === access && resumes.knows(subject) ? { ...fresh, since: place.at } : fresh
+              const stamped = <Event extends Exclude<ThreadsEvent, { readonly _tag: 'Gone' }>>(event: Event): Event => {
+                const at = event.resumeCursor ?? event.cursor
+                return access === undefined || at === undefined ? event : { ...event, resumeCursor: WatchResumes.encode({ access, at }) }
+              }
+
+              // What this caller was sent, by any of its lists and watches, but for what this stream took back.
+              const sent = resumes.sentTo(subject)
+              const taken = new Set<string>()
+              // A whole snapshot replaces what the caller held; a bounded one leaves it the pages it read.
+              const whole = input.limit === undefined && input.project === undefined
+              if (whole && resumed === fresh) for (const id of sent) taken.add(id)
+              const give = (thread: string) => {
+                sent.add(thread)
+                taken.delete(thread)
+              }
               const readable = (thread: Thread) =>
                 Effect.map(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
                   Effect.orElseSucceed(() => false),
                 )
-              // What this caller was sent lives in this stream only, so a resume starts over from a snapshot it can filter.
-              const { since: _resumed, ...fresh } = input
-              const filtered = next(fresh).pipe(
+              const filtered = next(resumed).pipe(
                 Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>> =>
                   Effect.gen(function* () {
                     if (event._tag === 'Snapshot') {
                       const threads = yield* Effect.filter(event.threads, readable)
-                      delivered.clear()
-                      for (const thread of threads) delivered.add(thread.id)
-                      return [{ ...event, threads }]
+                      taken.clear()
+                      if (whole) for (const id of sent) taken.add(id)
+                      for (const thread of threads) give(thread.id)
+                      return [stamped({ ...event, threads })]
                     }
-                    if (event._tag === 'Gone' || event._tag === 'Bookmark') return [event]
+                    if (event._tag === 'Gone') return [event]
+                    if (event._tag === 'Bookmark') return [stamped(event)]
                     if (event._tag === 'Removed') {
-                      delivered.delete(event.thread)
-                      return [event]
+                      taken.add(event.thread)
+                      return [stamped(event)]
                     }
                     if (yield* readable(event.thread)) {
-                      delivered.add(event.thread.id)
-                      return [event]
+                      give(event.thread.id)
+                      return [stamped(event)]
                     }
 
-                    if (!delivered.delete(event.thread.id)) return []
-                    return [{ _tag: 'Removed' as const, thread: event.thread.id, ...(event.cursor === undefined ? {} : { cursor: event.cursor }) }]
+                    // Never sent: its id stays unsaid, and the place moves on with the next event this caller may see.
+                    if (!sent.has(event.thread.id) || taken.has(event.thread.id)) return []
+                    taken.add(event.thread.id)
+                    const { thread, _tag: _upserted, ...position } = event
+                    return [stamped({ _tag: 'Removed' as const, thread: thread.id, ...position })]
                   }),
                 ),
                 Stream.flatMap(events => Stream.fromIterable(events)),
@@ -1338,11 +1376,12 @@ export const makeAccess = (options: AccessOptions) => {
                   Effect.gen(function* () {
                     yield* invalidate
                     const snapshot = yield* current
-                    const lost = yield* Effect.filter([...delivered], id =>
+                    const held = [...sent].filter(id => !taken.has(id))
+                    const lost = yield* Effect.filter(held, id =>
                       Effect.map(factsOf(id), facts => facts !== undefined && !readableFacts({ facts, snapshot, invocation, operation: threadsGet.id })),
                     )
 
-                    for (const id of lost) delivered.delete(id)
+                    for (const id of lost) taken.add(id)
                     return lost.map(thread => ({ _tag: 'Removed' as const, thread }))
                   }).pipe(Effect.orElseSucceed(() => [])),
                 ),
