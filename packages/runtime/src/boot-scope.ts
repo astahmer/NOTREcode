@@ -1,12 +1,14 @@
 import type { KernelWatch } from '@notrecode/kernel/kernel-service'
 import type { Effect } from 'effect'
 
-/** The boot a runtime is about to compose. */
+/** The boot a runtime is about to compose, or composes again after its configuration changed. */
 export interface BootScopeRequest {
   /** Every entry this boot can load. `distributed` is false for one the entry point brought or replaced itself. */
   readonly entries: ReadonlyArray<{ readonly id: string; readonly distributed: boolean; readonly requires: ReadonlyArray<string> }>
   /** The ids the configuration turns on, requirements included: what the boot composes when nothing narrows it. */
   readonly enabled: ReadonlySet<string>
+  /** The ids the configuration turns on itself, by a switch or by settings a plugin loads for, not by default. */
+  readonly asked: ReadonlySet<string>
 }
 
 export interface BootScope {

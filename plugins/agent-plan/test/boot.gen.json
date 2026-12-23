@@ -1,0 +1,3 @@
+{
+  "test/todos-cli.test.ts": ["todos.get","todos.write","tools.exposed","tools.list"]
+}

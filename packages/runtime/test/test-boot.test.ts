@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { bootScope } from '../src/boot-scope.ts'
+import { type BuiltinSwitches, isBuiltinAsked } from '../src/builtin-enabled.ts'
 import { local, runtimeInfo } from '../src/index.ts'
 import { TestBoot } from '../src/test-boot.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -103,13 +104,18 @@ describe('who a boot keeps', () => {
     needs: { guard: ['needed'] },
   }
   const entry = (id: string, distributed = true) => ({ id, distributed, requires: id === 'needed' ? ['stranger'] : [] })
-  const keep = (operations: ReadonlyArray<string>, enabled: ReadonlyArray<string>) =>
+  const keep = (operations: ReadonlyArray<string>, enabled: ReadonlyArray<string>, asked: ReadonlyArray<string> = [], also: ReadonlyArray<string> = []) =>
     [
       ...TestBoot.scopeOf({
         index,
-        request: { entries: [...index.entries.map(id => entry(id)), entry('unindexed'), entry('own', false)], enabled: new Set(enabled) },
+        request: {
+          entries: [...index.entries.map(id => entry(id)), entry('unindexed'), entry('own', false)],
+          enabled: new Set(enabled),
+          asked: new Set(asked),
+        },
         subject: 'subject',
         operations,
+        also,
       }),
     ].toSorted()
 
@@ -117,6 +123,23 @@ describe('who a boot keeps', () => {
     const on = ['subject', 'owner', 'guard', 'needed', 'stranger', 'unindexed', 'own']
     assert.deepStrictEqual(keep([], on), ['own', 'subject', 'unindexed'])
     assert.deepStrictEqual(keep(['owner.call'], on), ['guard', 'needed', 'own', 'owner', 'stranger', 'subject', 'unindexed'])
-    assert.notInclude(keep(['owner.call'], on), 'off', 'an entry the configuration turns off stays off')
+    assert.deepStrictEqual(keep([], [...on, 'off'], ['off']), ['off', 'own', 'subject', 'unindexed'], 'the configuration of the test switches it on')
+    assert.deepStrictEqual(
+      keep([], on, [], ['needed']),
+      ['needed', 'own', 'stranger', 'subject', 'unindexed'],
+      'the written list names it, and it brings what it requires',
+    )
+    assert.notInclude(keep(['owner.call'], on, [], ['off']), 'off', 'an entry the configuration turns off stays off')
+  })
+
+  it('counts a plugin as asked for when its switch or its own settings turn it on, never when only its default does', () => {
+    const hooks = { id: 'hooks', enabledWhen: (config: Schema.Json) => typeof config === 'object' && config !== null && 'sources' in config }
+    const asked = (settings?: BuiltinSwitches['builtin'][string]) =>
+      isBuiltinAsked(hooks, { plugins: { builtin: settings === undefined ? {} : { hooks: settings } } })
+    assert.isFalse(asked())
+    assert.isTrue(asked({ enabled: true }))
+    assert.isTrue(asked({ config: { sources: ['claude'] } }), 'settings it loads for')
+    assert.isFalse(asked({ config: { other: 1 } }), 'settings it does not load for')
+    assert.isFalse(asked({ enabled: false, config: { sources: ['claude'] } }), 'the written switch wins')
   })
 })

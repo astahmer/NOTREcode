@@ -4,9 +4,6 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 /** One recorded test file: the operations it reached in the rounds so far. */
 export const Row = Schema.fromJsonString(Schema.Struct({ file: Schema.String, operations: Schema.Array(Schema.String) }))
 
-/** The reason of a `whole-set.json` row that only waits for its recording, which `record.ts` ignores and then deletes. */
-export const waiting = 'not recorded yet'
-
 const nameOf = (file: string) => `${file.replaceAll(/[^\w.-]/gu, '_')}.json`
 
 const read = Effect.fn('test boot row')(function* (directory: string, file: string) {

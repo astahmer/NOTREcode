@@ -1,3 +1,4 @@
 {
+  "test/activity-cli.test.ts": ["activity.list","activity.scan","health.list","runs.recover","runs.watch"],
   "test/builtin.test.ts": ["activity.list","activity.scan","health.list","tools.exposed"]
 }

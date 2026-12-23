@@ -1,0 +1,3 @@
+{
+  "test/first-message.test.ts": ["agent.run","agentPresets.resolve","health.list","integrations.watch","messages.list","messages.send","runs.recover","runs.watch","threads.create"]
+}

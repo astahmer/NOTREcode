@@ -2,7 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { runMain } from '../src/cli.ts'
+import { generatedTable } from '../src/exposed/manifest-file.ts'
 import { bufferedOutput } from '../src/output.ts'
+// Before the first case: loading it is what trusts the shipped table.
+import './cli-boot.ts'
 import { runCliIn } from '@notrecode/cli-testing'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
@@ -39,6 +42,16 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const notre = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
+/** A run from sources, which keeps its command list in the home: the unit suite reads the shipped table otherwise. */
+const withoutShippedTable = Effect.acquireRelease(
+  Effect.sync(() => {
+    const before = generatedTable.trusted
+    generatedTable.trusted = false
+    return before
+  }),
+  before => Effect.sync(() => (generatedTable.trusted = before)),
+)
+
 describe('notre --help boots nothing and writes nothing', () => {
   live('a hand-written command prints from the command table and leaves a fresh home byte-identical', () =>
     Effect.gen(function* () {
@@ -56,6 +69,7 @@ describe('notre --help boots nothing and writes nothing', () => {
   live('a generated command prints from the cached manifest, with no write and no new database', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      yield* withoutShippedTable
       // One generated command writes the manifest (and the database a runtime boot needs); help then reads it as is.
       const warmed = yield* notre(dirs, ['health', 'list', '--json'])
       assert.isTrue(warmed.success, warmed.output)

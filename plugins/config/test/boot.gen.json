@@ -1,0 +1,6 @@
+{
+  "test/config-cli.test.ts": ["secrets.backends","secrets.lookup"],
+  "test/config.test.ts": ["health.list","runs.recover","runs.watch","threads.list","ui.contributions"],
+  "test/profiles-cli.test.ts": ["health.list","integrations.watch","runs.recover","runs.watch","threads.list","tools.exposed","tools.list","ui.contributions"],
+  "test/profiles.test.ts": ["health.list","integrations.watch","runs.recover","runs.watch","threads.list","ui.contributions"]
+}

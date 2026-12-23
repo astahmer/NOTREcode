@@ -1,0 +1,3 @@
+{
+  "test/mcp-cli.test.ts": ["health.list","mcp.servers.add","mcp.servers.config","mcp.servers.list","mcp.servers.login","mcp.servers.logout","mcp.servers.refresh","mcp.servers.remove","runs.list","runs.recover","runs.watch","secrets.backends","secrets.lookup","secrets.remove","threads.create","threads.get","threads.list","tools.call","tools.describe","tools.exposed","tools.ids","tools.list","tools.search"]
+}
