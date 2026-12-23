@@ -107,9 +107,10 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const populated: BoardView = {
   projects: [
-    { root: '/dev/notrecode', name: 'notrecode', error: null },
-    { root: '/dev/site', name: 'site', error: null },
+    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null },
+    { root: '/dev/site', name: 'site', repository: null, error: null },
   ],
+  threads: [],
   rows,
   groups: WorkstreamBoard.groups(rows),
   changelog: [
@@ -143,7 +144,8 @@ const populated: BoardView = {
 }
 
 const empty: BoardView = {
-  projects: [{ root: '/dev/notrecode', name: 'notrecode', error: null }],
+  projects: [{ root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null }],
+  threads: [],
   rows: [],
   groups: [],
   changelog: [],

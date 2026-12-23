@@ -116,6 +116,8 @@ interface BoardProjection {
   readonly rows: ReadonlyArray<BoardRow>
   readonly groups: ReadonlyArray<BoardGroup>
   readonly changelog: ReadonlyArray<BoardChangelogEntry>
+  /** Each duplicate ask's id and the ask whose row stands for it: a duplicate has no row of its own. */
+  readonly duplicates: ReadonlyMap<string, string>
 }
 
 const compute = (input: {
@@ -142,9 +144,14 @@ const compute = (input: {
   const workstreams = new Map(input.files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
   const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
   const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
-  const threadsOf = (id: WorkId) => input.threads.get(id) ?? []
   const writtenAt = (path: string, line: number) => input.written?.get(path)?.get(line) ?? null
   const asks = input.files.flatMap(file => file.asks)
+  const duplicates = new Map(asks.flatMap(ask => (ask.dupe === null ? [] : [[ask.id, ask.dupe] as const])))
+  /** The threads linked to a row, the ones that captured a duplicate of it too, each once. */
+  const threadsOf = (id: WorkId) => {
+    const same = [id, ...[...duplicates].filter(([, canonical]) => canonical === id).map(([duplicate]) => duplicate)]
+    return [...new Map(same.flatMap(each => input.threads.get(each) ?? []).map(thread => [thread.id, thread])).values()]
+  }
   const stale = WorkstreamStale.compute({
     asks,
     messages: [],
@@ -279,7 +286,7 @@ const compute = (input: {
       ]
     })
     .toReversed()
-  return { rows: kept, groups: groups(kept), changelog }
+  return { rows: kept, groups: groups(kept), changelog, duplicates }
 }
 
 const counts = (rows: ReadonlyArray<BoardRow>) => ({

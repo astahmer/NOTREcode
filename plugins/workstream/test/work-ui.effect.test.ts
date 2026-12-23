@@ -108,8 +108,16 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const board: BoardView = {
   projects: [
-    { root: '/dev/notrecode', name: 'notrecode', error: null },
-    { root: '/dev/other', name: 'other', error: null },
+    { root: '/dev/notrecode', name: 'NOTREcode', repository: 'acme/NOTREcode', error: null },
+    { root: '/dev/other', name: 'other', repository: null, error: null },
+  ],
+  threads: [
+    { id: 't-1', title: 'Wrap lines', nodes: ['/dev/notrecode:tm000002'] },
+    { id: 't-2', title: 'Diff tree', nodes: ['/dev/other:ak000002'] },
+    { id: 't-3', title: 'Wait for the land', nodes: ['/dev/notrecode:ak000003'] },
+    // Linked to the plan, never to one of its items: the thread's card shows them, so the panel does too.
+    { id: 't-4', title: 'Highlight files', nodes: ['/dev/notrecode:pn000001'] },
+    { id: 't-5', title: 'Old spike', nodes: ['/dev/notrecode:zz000001'] },
   ],
   rows,
   groups: [],
@@ -199,6 +207,7 @@ describe('Workstreams panel', () => {
       assert.deepStrictEqual(workPanel.source, { _tag: 'Island', module: '@notrecode/workstream/ui/work' })
       assert.strictEqual(workPanel.multiple, true)
       assert.deepStrictEqual(workPanel.params, ['thread', 'item', 'project'])
+      assert.deepStrictEqual(workPanel.narrowedBy, ['thread', 'item'])
       assert.strictEqual(workIsland.component !== undefined, true)
       assert.deepStrictEqual(workCard.query, { operation: 'workstream.board', input: { threadId: '{threadId}' } })
       assert.deepStrictEqual(workCard.rows.open.input, { kind: 'workstream.work', params: { thread: '{threadId}', item: '{key}' } })
@@ -222,10 +231,52 @@ describe('Workstreams panel', () => {
       every.expect(Locator.attr('data-work-row', 'ak000002')).toExist()
       every.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
       // Its own filter moves it to every project, and it writes that into its params so a reload keeps the pick.
-      scoped.childEmit(SelectField, 'project', SelectFieldEvents.Changed({ value: '' })).emitted(IslandEvents.ParamsChanged({ params: { project: '' } }))
+      scoped.childEmit(SelectField, 'project', SelectFieldEvents.Changed({ value: '' })).emitted(IslandEvents.PanelMoved({ params: { project: '' } }))
       scoped.resolve(workUrl.writing, undefined)
       scoped.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
       every.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
+    }),
+  )
+
+  // Owner, 2026-12-23: opened from the rail, the panel still held the thread a card had opened it on, and showed nothing.
+  it.effect('opened from the rail, drops the thread and the item the address bar still names, and keeps the project', () =>
+    Effect.gen(function* () {
+      const left = { thread: 't-2', item: '/dev/other:ak000002', project: '/dev/notrecode' }
+      const s = yield* opened(left, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p1', asked: true }))
+      s.expectHas(workUrl.save({ ...workUrl.defaults, project: '/dev/notrecode' })).resolve(workUrl.writing, undefined)
+      s.expect(Locator.attr('data-work-thread-filter')).toBeAbsent()
+      s.expect(Locator.attr('data-work-row', 'tm000003')).toExist()
+      // A reload asks for nothing: the link's thread stands.
+      const reloaded = yield* opened({ thread: 't-2' }, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p1', asked: false }))
+      reloaded.expect(Locator.attr('data-work-thread-filter', 't-2')).toHaveText(/Diff tree/u)
+    }),
+  )
+
+  it.effect('a thread linked to a plan shows the plan\u2019s rows, and clearing its chip clears it from the panel too', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({}, WorkMessage.Opened({ thread: 't-4', item: '', project: '', instance: 'p1', asked: true }))
+      s.resolve(workUrl.writing, undefined)
+      s.expect(Locator.attr('data-work-row', 'tm000001')).toExist()
+      s.expect(Locator.attr('data-work-row', 'ak000003')).toBeAbsent()
+      s.click(Locator.attr('data-work-thread-filter', 't-4')).emitted(IslandEvents.PanelMoved({ params: { thread: '' } }))
+      s.resolve(workUrl.writing, undefined)
+      s.expect(Locator.attr('data-work-row', 'ak000003')).toExist()
+    }),
+  )
+
+  it.effect('filters that leave nothing name the one that did it and offer the whole project', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ project: '/dev/notrecode', thread: 't-5', kind: 'item' })
+      s.expect(Locator.attr('data-work-filtered')).toHaveText(/No work matches the thread “Old spike”/u)
+      s.expect(Locator.attr('data-work-filtered')).toHaveText(/Show all work in NOTREcode/u)
+      s.click(Locator.inside(Locator.attr('data-work-filtered'), Locator.tag('button')))
+        .emitted(IslandEvents.PanelMoved({ params: { thread: '' } }))
+        .resolve(workUrl.writing, undefined)
+      s.expect(Locator.attr('data-work-row', 'tm000003')).toExist()
+      s.expect(Locator.attr('data-work-row', 'ak000002')).toBeAbsent()
+      // Each filter alone keeps rows here; only the two together leave none, so both are named.
+      const both = yield* opened({ stage: 'queued', needs: 'yes' })
+      both.expect(Locator.attr('data-work-filtered')).toHaveText(/No work matches the stage Queued and Needs you/u)
     }),
   )
 
@@ -244,7 +295,7 @@ describe('Workstreams panel', () => {
     Effect.sync(() => {
       const base = { q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '' } as const
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, needs: 'yes' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, needs: 'yes' }).map(each => each.id),
         ['ak000003'],
         'a landed ask needs no one: only the un-landed decision is the person’s',
       )
@@ -254,29 +305,29 @@ describe('Workstreams panel', () => {
         'an ask is a request the owner made, not a question: the kind filter says Asks as the Asks source does',
       )
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, kind: 'ask', project: '/dev/other' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, kind: 'ask', project: '/dev/other' }).map(each => each.id),
         ['ak000002'],
       )
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, stage: 'landed' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, stage: 'landed' }).map(each => each.id),
         ['tm000001', 'ak000001'],
       )
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, thread: 't-1' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, thread: 't-1' }).map(each => each.id),
         ['tm000002'],
       )
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, q: 'LONG' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, q: 'LONG' }).map(each => each.id),
         ['tm000002'],
         'the query matches the title',
       )
       assert.deepStrictEqual(
-        WorkRows.visible(rows, { ...base, q: 'asks' }).map(each => each.id),
+        WorkRows.visible(board, { ...base, q: 'asks' }).map(each => each.id),
         ['ak000001'],
         'and the workstream',
       )
       assert.deepStrictEqual(
-        ['ak000002', '^AK000002'].map(q => WorkRows.visible(rows, { ...base, q }).map(each => each.id)),
+        ['ak000002', '^AK000002'].map(q => WorkRows.visible(board, { ...base, q }).map(each => each.id)),
         [['ak000002'], ['ak000002']],
         'an id finds its row, written bare or as a plan line anchors it',
       )
@@ -290,7 +341,7 @@ describe('Workstreams panel', () => {
         [[['aaaaaaaa1111']], [['cccccccc1111']]],
       )
       assert.strictEqual(
-        WorkRows.changelogMarkdown(board.changelog, ''),
+        WorkRows.changelogMarkdown(board, ''),
         '## Sun, Dec 6\n\n1. **Editor:** Highlighted lines stay lit\n\n## Fri, Nov 27\n\n1. **Files**\n\n   1. Reveal a file in Finder\n   2. Copy its path',
       )
     }),
@@ -648,6 +699,35 @@ describe('Workstreams panel', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('data-work-fact', 'id'), Locator.attr('data-work-fact-text')))
         .toHaveText('tm000003')
+    }),
+  )
+
+  // The panel redraws on a fresh read of its board and on a move of its address: neither folds what the person opened.
+  it.effect('scene: Details stays open when the panel redraws, on a changed item and on a new address', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const details = Locator.attr('data-work-details')
+      const moved: BoardView = { ...board, rows: rows.map(each => (each.id === 'tm000002' ? { ...each, title: 'Wrap every long line' } : each)) }
+      s.click(Locator.attr('data-work-row', 'tm000002'))
+        .resolve(workUrl.writing, undefined)
+        .expect(details)
+        .toBeAbsent()
+        .click(Locator.attr('data-work-section-toggle', 'details'))
+        .expect(details)
+        .toExist()
+        .click(Locator.attr('data-work-action', 'refresh'))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: moved, now: now + 60_000 }))
+        .expect(Locator.attr('data-work-detail-title'))
+        .toHaveText('Wrap every long line')
+        .expect(details)
+        .toExist()
+      s.subscription('workUrl', WorkMessage.ReadUrl({ values: { ...workUrl.defaults, item: '/dev/notrecode:tm000002', q: 'line' } }))
+      s.expect(details)
+        .toExist()
+        // One press still folds it: the redraws left nothing that swallows it.
+        .click(Locator.attr('data-work-section-toggle', 'details'))
+        .expect(details)
+        .toBeAbsent()
     }),
   )
 
@@ -1488,7 +1568,7 @@ describe('Workstreams panel', () => {
         .resolve(workUrl.writing, undefined)
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .click(Locator.attr('data-work-action', 'copy-changelog'))
-        .expectHas(CopyValue.make({ text: WorkRows.changelogMarkdown(board.changelog, ''), what: 'changelog' }))
+        .expectHas(CopyValue.make({ text: WorkRows.changelogMarkdown(board, ''), what: 'changelog' }))
         .resolve(CopyValue, WorkMessage.Copied({ what: 'changelog', ok: true }))
         .expect(Locator.attr('data-work-notice'))
         .toBeAbsent()

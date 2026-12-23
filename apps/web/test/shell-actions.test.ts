@@ -257,6 +257,33 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  // Workstreams left on one thread by that thread's card, then opened from the palette (owner, 2026-12-23).
+  it('a keyless open drops what only narrowed the open view, and keeps the rest', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({
+      id: 'test.work',
+      title: 'Work',
+      plugin: 'test',
+      multiple: true,
+      params: ['thread', 'item', 'project'],
+      instanceKey: 'thread',
+      narrowedBy: ['thread', 'item'],
+    })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const shell = withThread('')
+      const layout = Layouts.openPanel(shell.panels.layout, { kind: 'test.work', params: { thread: 't9', item: 'i1', project: '/app' } })
+      const open = Object.values(layout.panels).find(panel => panel.kind === 'test.work')?.id
+      assert.isDefined(open)
+      const model = { ...shell, panels: { ...shell.panels, layout } }
+      assert.deepStrictEqual(opener?.run({ m: ShellMessage, model, input: { kind: 'test.work' }, correlationId: '' }), [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.work', panel: open, params: { project: '/app' } } }),
+      ])
+    } finally {
+      remove()
+    }
+  })
+
   // The VCS graph's rail tab opens with no thread and follows the focused one. Its thread header icon and the Changes
   // card open it on the focused thread: they showed a second VCS graph beside the rail's (owner, 2026-12-13).
   it('an open on the focused thread shows the panel that follows focus instead of adding one beside it', async () => {
