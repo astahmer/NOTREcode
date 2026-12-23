@@ -3,7 +3,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import type { Caller } from '../caller.ts'
-import { type Contributors, type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
+import { type Contributors, type ExposedOperation, type Manifest, type ManifestInspection, generatedTable, manifestFile } from './manifest-file.ts'
 import { callsOf } from './calls-of.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -254,7 +254,7 @@ const record = (kernel: KernelShape, compared: Effect.Effect<ReadonlySet<string>
       })
       return builtins === undefined ? {} : { builtins }
     }
-    const manifest: Manifest = {
+    const booted: Manifest = {
       format: 12,
       key,
       generation: generation.identity,
@@ -278,6 +278,7 @@ const record = (kernel: KernelShape, compared: Effect.Effect<ReadonlySet<string>
       }),
       contributors: plans?.contributors ?? {},
     }
+    const manifest = generatedTable.complete === undefined ? booted : yield* generatedTable.complete(booted)
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
     // Write then rename: a concurrent `notre --help` reads the old manifest or the new one, never half of one.
     const temporary = `${where.file}.${generation.id}-${WallClock.randomFloat().toString(36).slice(2)}.tmp`

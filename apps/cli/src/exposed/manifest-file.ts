@@ -209,7 +209,16 @@ const snapshotIsTheTable = (bundled: boolean): Effect.Effect<boolean, never, Fil
     return !holdings.some(Boolean)
   }).pipe(Effect.orElseSucceed(() => false))
 
-const bundledBuild = () => globalThis.NOTRE_BUILD_ID !== undefined
+/** What the in-process test harness changes about the command table (`apps/cli/test/cli-boot.ts`); a product run sets neither. */
+interface GeneratedTable {
+  /** This process answers for the generated table being current although it runs from sources: it takes the shipped CLI's path. */
+  trusted: boolean
+  /** What a manifest becomes before it is written. A test's boot leaves plugins out, and their commands still exist. */
+  complete: ((manifest: Manifest) => Effect.Effect<Manifest, never, FileSystem.FileSystem | Path.Path>) | undefined
+}
+export const generatedTable: GeneratedTable = { trusted: false, complete: undefined }
+
+const bundledBuild = () => globalThis.NOTRE_BUILD_ID !== undefined || generatedTable.trusted
 
 /**
  * The boot sets a one-shot command may trust, or `undefined` when none is current: the shipped
