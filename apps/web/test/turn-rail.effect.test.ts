@@ -14,12 +14,11 @@ import { RailTurns } from '@notrecode/threads/web/rail-buckets'
  * turns it matches.
  */
 
-const turn = (id: string, index: number, summary: Partial<TurnSummary> = {}): TurnSummary => ({
-  id,
+const turn = (name: string, index: number, summary: Partial<TurnSummary> = {}): TurnSummary => ({
   seq: index,
   at: 1_796_000_000_000 + index * 60_000,
-  label: `Ask ${id}`,
-  preview: `Answer ${id}`,
+  label: `Ask ${name}`,
+  preview: `Answer ${name}`,
   state: 'answered',
   failed: false,
   question: false,
@@ -42,7 +41,7 @@ describe('the turn rail', () => {
       const s = yield* HtmlScene.make(TurnRail, railOf('all'))
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
-      s.expect(Locator.attr('data-turn-mark', 'msg-undefined')).toBeAbsent()
+      s.expect(Locator.attr('data-turn-mark', 'turn-undefined')).toBeAbsent()
       s.expect(Locator.attr('data-turn-seq', '2')).toHaveAttribute('aria-label', 'Edited files: Ask b')
       s.expect(Locator.inside(Locator.attr('data-turn-seq', '2'), Locator.attr('data-part', 'turn-card'))).toHaveText('Edited filesAsk bAnswer b')
       // One filter control: the scope menu, wearing the filter icon (owner 2026-12-14), no separate toggle beside it.
@@ -55,8 +54,8 @@ describe('the turn rail', () => {
       s.expect(Locator.attr('data-turn-seq', '1')).toHaveAttribute('tabindex', '0')
       s.expect(Locator.attr('data-turn-seq', '2')).toHaveAttribute('tabindex', '-1')
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
-      s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', messageId: 'c', seq: 3 })
-      s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', messageId: 'a', seq: 1 })
+      s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', seq: 3 })
+      s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', seq: 1 })
       // Each mark says which day it falls on, and the rail draws a rule where the day changes.
       s.expect(Locator.attr('data-turn-day', RailTurns.dayKey(turns[0]?.at ?? 0))).toExist()
     }),
@@ -64,20 +63,20 @@ describe('the turn rail', () => {
 
   it.effect('scope-specific arrows and cards use only matching turns', () =>
     Effect.gen(function* () {
-      for (const [turnScope, expected, seq] of [
-        ['errors', 'a', 1],
-        ['edits', 'b', 2],
-        ['questions', 'c', 3],
+      for (const [turnScope, seq] of [
+        ['errors', 1],
+        ['edits', 2],
+        ['questions', 3],
       ] as const) {
         const s = yield* HtmlScene.make(TurnRail, railOf(turnScope))
         s.expectMount(WatchTurns({}))
         s.expectMount(PlaceCard({}))
         for (const item of turns) {
-          const mark = s.expect(Locator.attr('data-turn-mark', `msg-${item.id}`))
-          if (item.id === expected) mark.toExist()
+          const mark = s.expect(Locator.attr('data-turn-mark', `turn-${String(item.seq)}`))
+          if (item.seq === seq) mark.toExist()
           else mark.toBeAbsent()
         }
-        s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', messageId: expected, seq })
+        s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', seq })
       }
       const users = yield* HtmlScene.make(TurnRail, railOf('users'))
       users.expectMount(WatchTurns({}))
@@ -97,7 +96,7 @@ describe('the turn rail', () => {
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
       // One mark for the thread's first slot, named with its first turn, and its card counts what it holds.
-      s.expect(Locator.inside(Locator.attr('data-turn-mark', 'msg-t0'), Locator.attr('data-part', 'turn-card'))).toHaveText(/turns[\s\S]*Ask t0/u)
+      s.expect(Locator.inside(Locator.attr('data-turn-mark', 'turn-0'), Locator.attr('data-part', 'turn-card'))).toHaveText(/turns[\s\S]*Ask t0/u)
     }),
   )
 })
