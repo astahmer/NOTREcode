@@ -61,13 +61,14 @@ describe('web-traffic budget judge', () => {
     }),
   )
 
-  it.effect('fails the idle total past 100 calls even when every operation is under its own ceiling', () =>
+  it.effect('fails the idle total one call past its ceiling even when every operation is under its own ceiling', () =>
     Effect.gen(function* () {
-      const operations = Array.from({ length: 101 }, (_, index) => ({ operation: `poll.${index}`, calls: 1, receivedBytes: 10 }))
+      const ceiling = (yield* committedBudgets).idle?.totals.calls ?? 0
+      const operations = Array.from({ length: ceiling + 1 }, (_, index) => ({ operation: `poll.${index}`, calls: 1, receivedBytes: 10 }))
       const verdict = yield* judged('idle', summaryJson(operations))
       assert.deepStrictEqual(
         verdict.red.map(row => `${row.subject} ${row.measure} ${row.measured} / ${row.ceiling}`),
-        ['total calls 101 / 100'],
+        [`total calls ${ceiling + 1} / ${ceiling}`],
       )
     }),
   )
