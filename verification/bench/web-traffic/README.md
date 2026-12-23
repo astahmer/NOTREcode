@@ -28,3 +28,11 @@ rounded up to a kB; `unlisted` is 2 calls and 16 kB. The scratch home is the def
 threads), so thread-list and thread-open bytes are far below a real home; the Targets table in
 `plans/work/web-sync-engine.md` keeps the seeded-home goals. When a slice lowers a number, re-record and lower its
 ceiling in the same revision.
+
+## What the byte work saved (2026-12-24)
+
+A folded page, brotli page files, and the contract list only when it changed. An idle tab makes 54 calls in 5 minutes instead
+of 97, on a scratch home (measured); the page of the 60 most recent real threads has a median of 18.5 kB deflated instead of
+31.6 kB (calculated). Live updates joined for 50 ms are a revision of their own (`net/joined-updates`), waiting for the
+measurement together with the 50 ms disk writes. What was left out:
+[31-deferred](../../../plans/31-deferred.md#network-traffic-2026-12-23).
