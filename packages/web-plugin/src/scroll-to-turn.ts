@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 
 /**
  * Scrolls the timeline row a turn's mark points at to the top of its pane, as the turn rail's own marks do: DSH's
- * minimap press, and the composer statistics' jump list. The row's element id is the thread panel's own (`msg-<id>`,
+ * minimap press, and the composer statistics' jump list. The row's element id is the thread panel's own (`turnRowId`,
  * scoped per tab), so the command needs nothing else and two thread tabs never scroll each other.
  *
  * It lives here because a plugin's island runs commands, not its host panel's: `Command.map` gives each caller its own

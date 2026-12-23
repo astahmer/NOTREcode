@@ -6,7 +6,7 @@ import { Schema } from 'effect'
  * rail draws instead of counting the messages again (one concern, one system: the rail already groups them).
  */
 export const TurnRef = Schema.Struct({
-  /** The timeline row that opened the turn (`msg-<id>`, scoped to its panel): what a jump scrolls to. */
+  /** The timeline row that opened the turn (`turnRowId`, scoped to its panel): what a jump scrolls to. */
   elementId: Schema.String,
   /** The person's words, one line, clipped, as the rail's card names the turn. */
   title: Schema.String,
@@ -16,6 +16,9 @@ export const TurnRef = Schema.Struct({
   kind: Schema.String,
 })
 export type TurnRef = typeof TurnRef.Type
+
+/** The element id of the timeline row that opened the turn at `seq`, before its panel scopes it. */
+export const turnRowId = (seq: number): string => `turn-${String(seq)}`
 
 /** The rail's name for a person's message that carried no words (files or a command alone). */
 const unnamed = 'User message'

@@ -412,9 +412,9 @@ const threadOf = Effect.fn('workstream thread resolve')(function* (input: { read
 })
 
 const TurnsAnswer = Schema.Struct({
-  turns: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, at: Schema.Int, label: Schema.String, preview: Schema.String })),
+  turns: Schema.Array(Schema.Struct({ seq: Schema.Int, at: Schema.Int, label: Schema.String, preview: Schema.String })),
 })
-const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, parts: Schema.Array(Schema.Json) })) })
+const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: Schema.Int, parts: Schema.Array(Schema.Json) })) })
 /** The words of a message its reader sees: text meant for the agent only is not the person's. */
 const PersonText = Schema.Struct({ _tag: Schema.Literal('Text'), text: Schema.String, audience: Schema.optionalKey(Schema.Undefined) })
 /** What the person said about a passage they quoted; the passage itself is not their request. */
@@ -453,7 +453,7 @@ const personMessages = Effect.fn('workstream asks read thread')(function* (input
         Effect.flatMap(decodeMessagesAnswer),
         Effect.mapError(() => threadUnread(input.thread)),
         Effect.map(page => {
-          const parts = page.messages.filter(message => message.id === turn.id).flatMap(message => message.parts)
+          const parts = page.messages.filter(message => message.seq === turn.seq).flatMap(message => message.parts)
           return {
             seq: turn.seq,
             text: parts

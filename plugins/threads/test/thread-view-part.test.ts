@@ -699,7 +699,6 @@ const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:
 
 describe('thread view turns', () => {
   const turn = (seq: number, preview = ''): TurnSummary => ({
-    id: `m${seq}`,
     seq,
     at: seq,
     label: `#${seq}`,
@@ -743,6 +742,21 @@ describe('thread view turns', () => {
     const reopened = arrives(threadViewInitial('t1', 'Fix login'), 3)
     const stale = send(reopened.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: 't1:3:1', from: 1, turns: [turn(3)] })
     assert.deepStrictEqual([stale.model.turns, stale.model.turnsReading], [[], 't1:3:0'])
+  })
+
+  it('lands on a turn by its place in the thread: the loaded row at once, else the page that starts there', () => {
+    const open = ThreadViewPart.update(
+      threadViewInitial('t1', 'Fix login'),
+      received({ _tag: 'Snapshot', thread: 't1', messages: [message(8), message(9)], cursor: 9, earlier: 8 }),
+    ).model
+    const reveals = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'RevealMessage').map(argsOf)
+    const near = send(open, { _tag: 'OpenedTurn', seq: 9 })
+    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: true })
+
+    const far = send(open, { _tag: 'OpenedTurn', seq: 3 })
+    assert.deepStrictEqual([reveals(far), far.commands.map(argsOf)], [[], [{ threadId: 't1', opened: open.opened, seq: 3 }]])
+    const landed = send(far.model, { _tag: 'ReceivedTurnPage', threadId: 't1', opened: open.opened, cursor: 3, messages: [message(3), message(4)], next: 5 })
+    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: true })
   })
 })
 
