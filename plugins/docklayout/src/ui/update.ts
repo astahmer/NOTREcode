@@ -848,7 +848,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
     const key = identity(message)
     const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
-    const existing = key === undefined ? docked : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    // A keyless view can still be reopened by id. Keep its dock and focus its search on every open.
+    const named = message.panel === undefined ? undefined : model.layout.panels[message.panel]
+    const reuse = named?.kind === message.kind && identity(named) === undefined && registry.kind(message.kind)?.instanceKey !== undefined
+    const existing = key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key)
     const moved =
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout

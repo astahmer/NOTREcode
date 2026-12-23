@@ -612,7 +612,9 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
   if (typeof shown === 'string' && shown !== '') return undefined
   const panels = Object.values(model.panels.layout.panels)
   const wanted = panels.filter(panel => panel.kind === kind.id && (params['threadId'] === undefined || panel.params['threadId'] === params['threadId']))
-  return wanted.find(panel => panel.id === model.currentPanel) ?? wanted[0]
+  const unnamed = wanted.filter(panel => !panel.params[key])
+  const candidates = unnamed.length > 0 ? unnamed : wanted
+  return candidates.find(panel => panel.id === model.currentPanel) ?? candidates[0]
 }
 
 /**
@@ -669,6 +671,8 @@ const openPanel = (
       call.m.GotPanelsMessage({
         message: LayoutMessage.OpenedPanel({
           kind: kind.id,
+          // An explorer without a path has no instance key for the layout to match.
+          ...(kind.instanceKey !== undefined && !reused.params[kind.instanceKey] ? { panel: reused.id } : {}),
           params: { ...reused.params, ...params },
           ...(extra.background === true ? { background: true } : {}),
         }),
