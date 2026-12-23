@@ -116,7 +116,7 @@ export const turnSteps = Stream.unwrap(
   KernelClient.use(client =>
     Effect.sync(() => {
       const threads = new Map<string, string>()
-      const turns = client.stream(agentEvents, {}).pipe(
+      const turns = client.stream(agentEvents, { detail: 'steps' }).pipe(
         Stream.filter(isAgentProgress),
         Stream.map(delivery => {
           threads.set(delivery.event.runId, delivery.event.threadId)
