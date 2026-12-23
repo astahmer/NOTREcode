@@ -261,7 +261,6 @@ const CountRow = Schema.Struct({ thread_id: Schema.String, messages: Schema.Numb
 
 /** One row of the turns read: the person's words, the start of the answer and the tools it called, never a body. */
 const TurnRow = Schema.Struct({
-  id: Schema.String,
   seq: Schema.Number,
   at: Schema.Number,
   label: Schema.NullOr(Schema.String),
@@ -272,7 +271,7 @@ const TurnRow = Schema.Struct({
 /** A turn's title: the person's words in one line, clipped where the rail stops reading. */
 const maxLabel = 120
 /** The start of a turn's answer, clipped as the rail's card shows two lines of it. */
-const maxPreview = 240
+const maxPreview = 120
 
 /** One line out of a message's text, or `''`: every run of space, tab and newline becomes a single space. */
 const oneLine = (text: string | null): string => (text ?? '').replace(/\s+/gu, ' ').trim()
@@ -296,7 +295,6 @@ const toTurn = (row: typeof TurnRow.Type): TurnSummary => {
   const tools = row.calls.tools.flatMap(tool => (tool === null ? [] : [tool]))
   const label = oneLine(row.label)
   return {
-    id: row.id,
     seq: row.seq,
     at: row.at,
     label: label === '' ? 'User message' : clipped(label, maxLabel),
@@ -1133,7 +1131,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      *
      * No message body goes through a temporary table or a sort: SQLite keeps 2 MB of those in memory and writes the rest to
      * disk while the whole server waits, and a thread's bodies are its size (2026-12-23: 98 MB in one thread, 317 MB written
-     * by each read). Only `asked`'s ids are held; each body is parsed where it is read, and the finished rows
+     * by each read). Only `asked`'s places are held; each body is parsed where it is read, and the finished rows
      * are put in order here. The `LIKE`s skip parsing the JSON of the messages that carry no words or name no tool.
      */
     listTurns: (input: {
@@ -1151,11 +1149,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               ORDER BY seq DESC LIMIT 1 OFFSET ${input.last - 1}), ${from})`
 
       return sql`WITH asked AS (
-            SELECT id, seq, at, LEAD(seq, 1, ${Number.MAX_SAFE_INTEGER}) OVER (ORDER BY seq) AS until
+            SELECT seq, at, LEAD(seq, 1, ${Number.MAX_SAFE_INTEGER}) OVER (ORDER BY seq) AS until
             FROM messages
             WHERE thread_id = ${input.thread} AND seq >= ${first} AND json_extract(author, '$.kind') = 'human'
           )
-          SELECT asked.id AS id, asked.seq AS seq, asked.at AS at,
+          SELECT asked.seq AS seq, asked.at AS at,
             (SELECT replace(replace(group_concat(json_extract(part.value, '$.text'), ' '), char(10), ' '), char(9), ' ')
               FROM messages m, json_each(m.parts) part
               WHERE m.thread_id = ${input.thread} AND m.seq = asked.seq AND json_extract(part.value, '$._tag') = 'Text') AS label,

@@ -112,7 +112,7 @@ export class RailTurns {
     // A thread the rail carries whole draws one mark per turn, as DSH's pill did: two turns a minute apart stay two marks.
     if (turns.length <= most)
       return turns.map(turn => ({
-        key: turn.id,
+        key: String(turn.seq),
         day: RailTurns.dayKey(turn.at),
         first: turn,
         turns: 1,

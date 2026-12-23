@@ -33,7 +33,7 @@ const TurnRailProps = Schema.Struct({
 })
 
 const TurnRailMessage = UiSchema.TaggedEnum({
-  Pressed: { messageId: Schema.String, seq: Schema.Number },
+  Pressed: { seq: Schema.Number },
   Scrolled: { current: Schema.String },
   ScopePicked: { scope: TurnScope },
   MenuToggled: {},
@@ -43,7 +43,7 @@ const TurnRailMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Number },
 })
 
-const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { messageId: Schema.String, seq: Schema.Number }, ScopePicked: { scope: TurnScope } })
+const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { seq: Schema.Number }, ScopePicked: { scope: TurnScope } })
 
 /**
  * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the middle of the transcript,
@@ -290,7 +290,7 @@ export const TurnRail = TurnRailDef.make({
   subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
-    Pressed: ($, { messageId, seq }) => $.emit(TurnRailEvents.Pressed({ messageId, seq })),
+    Pressed: ($, { seq }) => $.emit(TurnRailEvents.Pressed({ seq })),
     Scrolled: ($, { current }) => $.evolve({ current }),
     ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
@@ -300,7 +300,7 @@ export const TurnRail = TurnRailDef.make({
       const at = marks.findIndex(mark => mark.elementId === $.model.current)
       // From the mark in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
       const next = at === -1 ? (delta < 0 ? marks.at(-1) : marks[0]) : marks[at + delta]
-      return next === undefined ? $ : $.emit(TurnRailEvents.Pressed({ messageId: next.messageId, seq: next.seq }))
+      return next === undefined ? $ : $.emit(TurnRailEvents.Pressed({ seq: next.seq }))
     },
   },
   view: (h, model) => {
@@ -415,7 +415,7 @@ export const TurnRail = TurnRailDef.make({
                   .attr('aria-label', scope === 'users' ? mark.title : `${mark.kind}: ${mark.title}`)
                   .attr('aria-description', mark.at > 0 ? TextKit.fullDate({ at: mark.at }) : undefined)
                   .attr('aria-current', mark.elementId === model.current ? 'true' : undefined)
-                  .on('click', TurnRailMessage.Pressed({ messageId: mark.messageId, seq: mark.seq }))
+                  .on('click', TurnRailMessage.Pressed({ seq: mark.seq }))
                   .children(
                     h.span
                       .class(styles.card)
