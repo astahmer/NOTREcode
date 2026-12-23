@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/pools": "workspace:*",

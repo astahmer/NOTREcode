@@ -22,6 +22,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "effect": "catalog:",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "@playwright/test": "catalog:"
   }
 }

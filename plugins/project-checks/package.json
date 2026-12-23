@@ -36,6 +36,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "@notrecode/workspace": "workspace:*"
+    "@notrecode/workspace": "workspace:*",
+    "vitest": "catalog:"
   }
 }

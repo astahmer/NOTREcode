@@ -194,7 +194,9 @@ a new offender fails, and so does a row that no longer offends. `--write <name>`
 | G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`     |
 | G18 | a test that imports a package whose own code needs the tested one ([neighbours](#neighbours-g18-g19))            |
 | G19 | a plugin that imports more than five others, past its recorded count ([neighbours](#neighbours-g18-g19))         |
+| G20 | a path that leaves its plugin ([a plugin on its own](#a-plugin-on-its-own-g20-g22))                              |
 | G21 | a plugin named by id in an app or a library ([hard-coded plugins](#hard-coded-plugins-g21))                      |
+| G22 | a package a plugin or its tests import without declaring it ([a plugin on its own](#a-plugin-on-its-own-g20-g22)) |
 
 `test/server-start.test.ts` stands beside them with no list: a server's start loads no `@effect/ui`, `@effect/ui-kit` or
 `yumcss`. It follows the plugins that are on by default through their static imports and prints the chain of files that reaches one. A plugin's
@@ -585,6 +587,16 @@ What makes a plugin a hub is not how many depend on it but what they load: 53 pl
 is fine, while a plugin that imports another's root loads all of it. G4 refuses that; a name others need belongs in the
 target's `contracts`, or in a light subpath it lists in `notrecode.extends` (`runs/authoring`, `triggers/source`,
 `federation/installation-identity`). The ranking of 2026-12-23 is in `verification/quality/dependencies-2026-12-23.md`.
+
+## A plugin on its own (G20, G22)
+
+Every test loads only what it needs, and a plugin can live in another repository (`DECIDED`, owner, 2026-12-23). No plugin
+moves for real: the two guards (`apart.ts`) keep the move possible.
+
+1. **G22, undeclared packages.** A plugin and its tests import only packages their own `package.json` declares, and `src/`
+   loads no dev dependency. Before it, 69 of 145 plugins leaned on the repository root. Its list is empty and stays so.
+2. **G20, paths out of the plugin.** No import, `new URL` or `path.join` of a plugin file or test reaches outside its
+   plugin. Import the package by name, or keep the file in the plugin. The frozen list only shrinks.
 
 ## Hard-coded plugins (G21)
 

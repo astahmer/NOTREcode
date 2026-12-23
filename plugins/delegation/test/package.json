@@ -22,6 +22,8 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "@notrecode/workspace": "workspace:*"
+    "@notrecode/workspace": "workspace:*",
+    "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:"
   }
 }

@@ -22,6 +22,7 @@
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "vitest": "catalog:"
   }
 }

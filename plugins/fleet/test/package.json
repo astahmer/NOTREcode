@@ -19,6 +19,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "vitest": "catalog:"
   }
 }

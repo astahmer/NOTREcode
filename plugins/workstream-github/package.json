@@ -24,6 +24,10 @@
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:"
+  },
   "notrecode": {
     "id": "workstream-github",
     "name": "GitHub",

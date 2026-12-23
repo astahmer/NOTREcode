@@ -20,5 +20,8 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
   }
 }

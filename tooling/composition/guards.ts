@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { type Declared, PluginApart } from './apart.ts'
 import { Frozen, type Offenders, type Reported } from './frozen.ts'
 import type { PluginPackage } from './imports.ts'
 import { Neighbours } from './neighbours.ts'
@@ -23,10 +24,11 @@ import {
   systemBoots as systemBootRule,
 } from '../tree-rules/rules/composition.ts'
 import { imports } from '../tree-rules/rules/imports.ts'
+import { pathClimbs } from '../tree-rules/rules/path-climbs.ts'
 import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
- * The composition guards (G1–G19 and G21, `README.md`): each one reads the tree, finds today's offenders of one
+ * The composition guards (G1–G22, `README.md`): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.
@@ -526,6 +528,55 @@ const hardCodedPlugins: Guard = {
     }),
 }
 
+const declaredBy = (manifest: PackageManifest): Declared => ({
+  name: manifest.name,
+  runtime: new Set(declaredDependencies(manifest, runtimeSections)),
+  all: new Set(declaredDependencies(manifest, allSections)),
+})
+
+/** G22 */
+const pluginDeclares: Guard = {
+  id: 'plugin-declares',
+  row: 'G22',
+  rule: 'a plugin and its tests import only packages their own package.json declares: the repository root is not there in another repository',
+  counted: false,
+  scan: ({ root, tree }) =>
+    Effect.gen(function* () {
+      const [reading, plugins] = yield* Effect.all([tree, manifestsOf({ root, group: 'plugins' })])
+      const tests = yield* Effect.forEach(plugins, plugin => manifestsOf({ root, group: plugin.directory }))
+      const byDirectory = new Map([...plugins, ...tests.flat()].map(entry => [entry.directory, declaredBy(entry.manifest)]))
+
+      return tally(
+        [...reading.factsOf(imports)]
+          .filter(([path]) => path.startsWith('plugins/') && isSource(path))
+          .flatMap(([path, found]) => {
+            const directory = path.split('/').slice(0, 2).join('/')
+            const plugin = byDirectory.get(directory)
+            if (plugin === undefined) return []
+            const test = path.startsWith(`${directory}/test/`) ? byDirectory.get(`${directory}/test`) : undefined
+            return PluginApart.undeclared({ path, imports: found, plugin, test }).map(name => `${path} → ${name}`)
+          }),
+      )
+    }),
+}
+
+/** G20 */
+const pluginStaysInside: Guard = {
+  id: 'plugin-stays-inside',
+  row: 'G20',
+  rule: 'no plugin file or test reaches outside its plugin by path: import the package by name, or keep the file in the plugin',
+  counted: false,
+  scan: ({ root, tree }) =>
+    Effect.gen(function* () {
+      const [reading, plugins] = yield* Effect.all([tree, Tree.directories({ root, directory: 'plugins' })])
+      const directories = new Set(plugins)
+
+      return tally(
+        [...reading.factsOf(pathClimbs)].flatMap(([path, climbs]) => PluginApart.outside({ path, climbs, directories }).map(target => `${path} → ${target}`)),
+      )
+    }),
+}
+
 const guards: ReadonlyArray<Guard> = [
   appsNoPlugin,
   appsNoPluginLiterals,
@@ -548,6 +599,8 @@ const guards: ReadonlyArray<Guard> = [
   testLoops,
   pluginDependencies,
   hardCodedPlugins,
+  pluginDeclares,
+  pluginStaysInside,
 ]
 
 const frozenFile = (options: { readonly root: string; readonly guard: Guard }) => `${options.root}/tooling/composition/test/${options.guard.id}.allow.json`

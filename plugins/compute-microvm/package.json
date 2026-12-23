@@ -11,17 +11,17 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@notrecode/compute": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/health": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*"
   }
 }

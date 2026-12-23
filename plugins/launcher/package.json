@@ -20,6 +20,8 @@
   },
   "devDependencies": {
     "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {

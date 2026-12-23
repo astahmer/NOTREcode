@@ -27,8 +27,10 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {

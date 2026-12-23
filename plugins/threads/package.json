@@ -138,7 +138,10 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "@notrecode/transport": "workspace:*",
+    "@playwright/test": "catalog:",
+    "vitest": "catalog:"
   },
   "notrecode": {
     "id": "threads",

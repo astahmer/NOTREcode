@@ -46,7 +46,8 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "vitest": "catalog:"
   },
   "notrecode": {
     "id": "config",

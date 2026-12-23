@@ -34,6 +34,9 @@
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  },
   "notrecode": {
     "id": "replay",
     "name": "Replay",

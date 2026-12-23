@@ -36,6 +36,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   }
 }

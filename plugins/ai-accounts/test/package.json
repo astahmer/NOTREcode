@@ -30,6 +30,7 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/web-testing": "workspace:*"
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:"
   }
 }

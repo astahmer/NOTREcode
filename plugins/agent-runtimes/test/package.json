@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/config": "workspace:*",
@@ -24,6 +25,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/usage": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "vitest": "catalog:"
   }
 }

@@ -20,6 +20,8 @@
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workstream": "workspace:*",
-    "effect": "catalog:"
+    "@playwright/test": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
   }
 }

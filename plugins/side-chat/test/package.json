@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
@@ -14,6 +15,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/side-chat": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

@@ -28,6 +28,7 @@ import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { pathClimbs } from './rules/path-climbs.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { scrollWrites } from './rules/scroll-writes.ts'
 import { pagePolls } from './rules/page-polls.ts'
@@ -73,6 +74,7 @@ const rules: ReadonlyArray<TreeRule> = [
   paneRecipes,
   readMarks,
   scrollWrites,
+  pathClimbs,
   serveOwner,
   askingGuards,
   setupLoops,

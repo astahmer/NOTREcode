@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
@@ -19,6 +20,7 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   }
 }

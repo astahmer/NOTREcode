@@ -11,6 +11,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/timestamps": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:"
   }
 }

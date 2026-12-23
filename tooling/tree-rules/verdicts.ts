@@ -21,6 +21,7 @@ import { notices } from './rules/notices.ts'
 import { pagePolls } from './rules/page-polls.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { pathClimbs } from './rules/path-climbs.ts'
 import { readMarks, unmarkedReads } from './rules/read-marks.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { scrollWrites } from './rules/scroll-writes.ts'
@@ -76,6 +77,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [pagePolls, 300],
   [paneRecipes, 1],
   [scrollWrites, 50],
+  [pathClimbs, 3000],
   [serveOwner, 100],
   [askingGuards, 500],
   [setupLoops, 500],

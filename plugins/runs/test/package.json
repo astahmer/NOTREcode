@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/activity": "workspace:*",
     "@notrecode/backup": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
@@ -22,6 +23,7 @@
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:",
+    "vitest": "catalog:",
     "yumcss": "catalog:"
   }
 }

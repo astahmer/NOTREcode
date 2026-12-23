@@ -28,6 +28,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:",
     "@types/three": "0.187.0",
     "happy-dom": "catalog:"
   },

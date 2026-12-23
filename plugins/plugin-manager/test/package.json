@@ -13,6 +13,7 @@
     "@notrecode/config": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

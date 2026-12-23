@@ -31,7 +31,8 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "@effect/vitest": "catalog:"
   },
   "notrecode": {
     "id": "disk",

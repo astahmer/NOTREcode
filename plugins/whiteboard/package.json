@@ -26,6 +26,7 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/react": "18.3.31",

@@ -8,8 +8,10 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/activity": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runs": "workspace:*",
@@ -20,6 +22,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:"
   }
 }

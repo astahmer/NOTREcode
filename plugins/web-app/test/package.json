@@ -13,6 +13,7 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-app": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/web-testing": "workspace:*"
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:"
   }
 }

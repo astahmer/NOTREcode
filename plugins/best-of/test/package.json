@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/best-of": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -17,6 +18,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace": "workspace:*"
+    "@notrecode/workspace": "workspace:*",
+    "@playwright/test": "catalog:"
   }
 }

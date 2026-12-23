@@ -24,6 +24,7 @@
     "@notrecode/web-testing": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",
-    "happy-dom": "catalog:"
+    "happy-dom": "catalog:",
+    "vitest": "catalog:"
   }
 }

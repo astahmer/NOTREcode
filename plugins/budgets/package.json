@@ -32,6 +32,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/usage": "workspace:*"
   },

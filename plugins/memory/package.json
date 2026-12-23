@@ -28,7 +28,9 @@
     "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "happy-dom": "catalog:"
+    "@playwright/test": "catalog:",
+    "happy-dom": "catalog:",
+    "vitest": "catalog:"
   },
   "notrecode": {
     "id": "memory",

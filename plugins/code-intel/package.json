@@ -25,6 +25,9 @@
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
+  },
   "notrecode": {
     "id": "code-intel",
     "tui": [

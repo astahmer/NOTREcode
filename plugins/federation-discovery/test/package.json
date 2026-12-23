@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/federation": "workspace:*",
     "@notrecode/federation-discovery": "workspace:*",
     "@notrecode/storage": "workspace:*",

@@ -24,6 +24,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*"
   },
   "notrecode": {
