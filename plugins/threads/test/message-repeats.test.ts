@@ -67,4 +67,24 @@ describe('a line two runs stored', () => {
     )
     assert.strictEqual(JSON.stringify(items).split(answer).length - 1, 1)
   })
+
+  it('says what the page left out of an answer only the other run stored, so opening its row reads the rest', () => {
+    const items = timelineItems({
+      messages: [
+        line(1, 'wake-s-3392:3402.0/1', [step('wake-s-3392'), call]),
+        line(2, 'wake-s-3380:3402.0/1', [step('wake-s-3380'), call]),
+        line(3, 'wake-s-3380:3403.0/1', [step('wake-s-3380'), { ...answered, dropped: 900 }]),
+      ],
+      live: { runId: '', step: 0, text: '', calls: [] },
+      toolStatus: {},
+      me: 'web-dev',
+      defaultAuthor: claude.id,
+      busy: false,
+      foldsOpen: true,
+    })
+    assert.deepStrictEqual(
+      items.flatMap(item => (item._tag === 'Tool' ? [[item.callId, item.status, item.cut]] : [])),
+      [[call.callId, 'done', 900]],
+    )
+  })
 })

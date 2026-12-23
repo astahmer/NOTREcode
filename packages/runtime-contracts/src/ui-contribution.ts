@@ -797,6 +797,12 @@ export const UiContribution = Schema.Union([
      */
     group: Schema.optionalKey(Schema.Boolean),
     /**
+     * On a `timeline.part:<kind>` item: it draws one line per text of the part, never a whole one, so a thread opens with
+     * the first 500 bytes of each instead of a report nobody reads there. An item that draws the part whole leaves it out,
+     * and one such item on the slot keeps the part whole for all.
+     */
+    brief: Schema.optionalKey(Schema.Boolean),
+    /**
      * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */

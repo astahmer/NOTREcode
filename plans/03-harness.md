@@ -77,7 +77,7 @@ interned-string columnar is 6.56 MB plain and 837 kB compressed, and leaving the
 with a 5.4–5.7 ms decode. The paging half of this is no longer a candidate — `messages.watch`'s `tail` landed and is
 measured in [`verification/bench/thread-open`](../verification/bench/thread-open/README.md) — so what stays open is narrower: `perMessageDeflate`
 (or a protocol v3 binary codec) for a frame that must stay large, rejected for today's sizes by these numbers, and
-`previews` for a thread that must arrive whole. Since then the Node host
+`previews` for a thread that must arrive whole (a page folds since 2026-12-23: `view: 'page'`, [plans/09](09-decisions.md)). Since then the Node host
 negotiates `permessage-deflate` with every peer (`packages/transport/src/node-server.ts`), the only compression the socket has.
 
 **Event bus wait: one index lookup, not a read (2026-11-29, perf G11).** The `sqlite` backend's follower noticed

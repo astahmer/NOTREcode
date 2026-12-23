@@ -1,4 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import {
   draftThreadFallback,
   messagesPaletteScope,
@@ -106,6 +107,14 @@ import { checkRemoteProject, projectContributions, projectsMigrations } from './
 import { projectOperations } from './projects-contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
+
+/** What this installation's plugins draw from a message before it is opened; a kernel without the layout plugin declares nothing. */
+const pageFolds = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const entries = yield* kernel.invoke(uiContributions, {})
+
+  return MessageViews.folds(entries)
+}).pipe(Effect.orElseSucceed(() => MessageViews.folds([])))
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
@@ -1373,18 +1382,13 @@ export const makePortableThreadsPlugin = (
         // Keyed by thread, so a burst queued on one thread does not hold another thread's first page behind all of it.
         contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.withPermit(input.thread)(next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text and page views the
-        // same way. `page` cuts a tool payload body over `pageBodyBytes` and counts what it left out, which is what a tab
-        // draws from before the person opens a call.
+        // same way. `page` is what a tab draws before a row is opened, and counts what it left out.
         contribute(messagesList).finalize({
           name: 'text-view',
           map: (page, input) =>
-            Effect.succeed(
-              input.view === 'text'
-                ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) }
-                : input.view === 'page'
-                  ? { ...page, messages: page.messages.map(message => MessageViews.page(message)) }
-                  : page,
-            ),
+            input.view === 'page'
+              ? Effect.map(pageFolds, folds => ({ ...page, messages: MessageViews.page(page.messages, folds, { wholeTexts: input.texts === 'whole' }) }))
+              : Effect.succeed(input.view === 'text' ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) } : page),
         }),
         // A reader that says how many bytes it can hold gets a page that weighs that: a page of 500 messages of 20 kB
         // answers 10 MB, and a caller that only wants a tail has no other way to bound what it receives.
@@ -1480,15 +1484,17 @@ export const makePortableThreadsPlugin = (
             ),
         }),
 
-        // The same page view on the live stream: a tab that opens on the newest page (and every delta after it) carries no
-        // tool payload body over the bound, so one message is read again when the person opens the call. `outline` is the
-        // page's second watch, which asks only whether the thread changed.
+        // The same page view on the live stream: a tab opens on the newest page folded, and a delta keeps what a person
+        // watching reads as it arrives, a tool payload body over the bound left out. `outline` is the page's second watch,
+        // which asks only whether the thread changed.
         contribute(messagesWatch).finalize({
           name: 'watch-view',
           map: (event, input) => {
             if (input.view === undefined || input.view === 'full') return Effect.succeed(event)
-            const view = input.view === 'page' ? MessageViews.page : MessageViews.outline
-            return Effect.succeed(event._tag === 'Snapshot' ? { ...event, messages: event.messages.map(view) } : { ...event, message: view(event.message) })
+            if (event._tag === 'Delta')
+              return Effect.succeed({ ...event, message: input.view === 'page' ? MessageViews.arriving(event.message) : MessageViews.outline(event.message) })
+            if (input.view === 'outline') return Effect.succeed({ ...event, messages: event.messages.map(MessageViews.outline) })
+            return Effect.map(pageFolds, folds => ({ ...event, messages: MessageViews.page(event.messages, folds) }))
           },
         }),
         contribute(presenceGet).impl({

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { MailTexts } from '../src/ui/mail-text.ts'
+import { MailTexts } from '../src/mail-text.ts'
 
 describe('mail text', () => {
   it('reads the mail the mail plugin posts: id, sender, the mail it answers and the body', () => {
