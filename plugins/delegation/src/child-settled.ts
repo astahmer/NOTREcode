@@ -1,6 +1,6 @@
 import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsGet } from '@notrecode/runs'
+import { runsGet } from '@notrecode/runs/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { RunStates } from '@notrecode/runs/contracts'

@@ -4,8 +4,6 @@ export {
   agentEvents,
   AgentInfo,
   agentInterrupt,
-  AgentLoopFailure,
-  AgentNotFound,
   agentRun,
   agentsGet,
   agentSteer,
@@ -14,7 +12,6 @@ export {
   agentTools,
   contextCompact,
   isAgentProgress,
-  NothingToRun,
   turnRunKind,
 } from './contracts.ts'
 export { AgentLoopSettings } from './settings-contracts.ts'

@@ -1,27 +1,18 @@
-import { type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun, publishAgentEvent } from '@notrecode/agent-loop'
+import { type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop/contracts'
+import { publishAgentEvent } from '@notrecode/agent-loop'
 import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { EventBus } from '@notrecode/events-bus'
+import { EventBus } from '@notrecode/events-bus/bus'
 import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import {
-  awaitEvent,
-  makeApprovalGrants,
-  runKind,
-  RunScope,
-  runsCancel,
-  runsGet,
-  runsList,
-  runsRecord,
-  runsSignal,
-  runsStart,
-  runsWatch,
-  type RunSummary,
-} from '@notrecode/runs'
+import { awaitEvent, runKind } from '@notrecode/runs/authoring'
+import { makeApprovalGrants } from '@notrecode/runs/approval-grants'
+import { RunScope } from '@notrecode/runs/scope'
+import { runsCancel, runsGet, runsList, runsRecord, runsSignal, runsStart, runsWatch, type RunSummary } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'

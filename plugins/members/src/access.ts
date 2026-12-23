@@ -4,7 +4,7 @@ import { CurrentInvocation, type Invocation, type Participant, withInvocation } 
 import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { type EventBusShape, EventTopic } from '@notrecode/events-bus/bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import {
   type messagesList,

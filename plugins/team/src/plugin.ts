@@ -1,4 +1,5 @@
-import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
+import { KeyIdentities } from '@notrecode/federation/identity'
+import { LocalInstallation } from '@notrecode/federation/services'
 import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { teamPanel } from './ui-metadata.ts'

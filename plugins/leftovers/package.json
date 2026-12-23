@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./owners": "./src/owners.ts",
+    "./owner": "./src/owner.ts",
     "./reason": "./src/reason.ts",
     "./settings": "./src/settings.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",

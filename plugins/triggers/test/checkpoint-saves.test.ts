@@ -4,7 +4,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Layer, Option, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type SourceEvent, triggersCreate, triggersHistory, triggerSource } from '../src/index.ts'
+import { type SourceEvent, triggersCreate, triggersHistory } from '../src/index.ts'
+import { triggerSource } from '../src/source.ts'
 import { as, boot, type Recorded, scratch, supervise } from './harness.ts'
 
 /**

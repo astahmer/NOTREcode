@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { type RunState, runsGet, runsKinds, runsList, runsWatch, RunStates } from '@notrecode/runs'
-import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
+import { type RunState, runsGet, runsKinds, runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { type SourceEvent, SourceFailed } from '@notrecode/triggers/contracts'
+import { triggerSource } from '@notrecode/triggers/source'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Store } from './store.ts'
 
