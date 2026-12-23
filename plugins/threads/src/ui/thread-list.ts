@@ -484,7 +484,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   CommittedViewName: {},
   CancelledViewName: {},
   LeftViewName: {},
-  FoundHits: { hits: Schema.Array(ThreadSearchHit) },
+  FoundHits: {
+    hits: Schema.Array(ThreadSearchHit),
+    /** As `ReceivedPage`'s. */
+    asked: Schema.optionalKey(Schema.Number),
+  },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
   Ticked: { now: Schema.Number },
@@ -1095,7 +1099,12 @@ const crossesPage = (
  * list's Started by: the server searches the picked creators' threads only (multiplayer M77), so a pick searches again.
  */
 export class SearchThreads extends Command.Service<SearchThreads>()('thread-list-island/SearchThreads', {
-  args: { query: Schema.String, by: Schema.optionalKey(Schema.String) },
+  args: {
+    query: Schema.String,
+    by: Schema.optionalKey(Schema.String),
+    /** As `LoadThreadsPage`'s. */
+    asked: Schema.optionalKey(Schema.Number),
+  },
   success: ThreadListMessage,
   mode: 'switch',
 }) {
@@ -1103,11 +1112,11 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ query, by }: { readonly query: string; readonly by?: string }) => {
+      return ({ query, by, asked }: { readonly query: string; readonly by?: string; readonly asked?: number }) => {
         const startedBy = ListScope.startedBy(by ?? '', viewer.installation)
         return Effect.sleep(Duration.millis(150)).pipe(
           Effect.andThen(client.invoke(threadsSearch, { query, limit: 20, ...(startedBy === undefined ? {} : { startedBy }) })),
-          Effect.map(result => ThreadListMessage.FoundHits({ hits: result.hits })),
+          Effect.map(result => ThreadListMessage.FoundHits({ hits: result.hits, ...(asked === undefined ? {} : { asked }) })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.SearchFailed({ message: describeError(error) }))),
         )
       }
@@ -1115,17 +1124,17 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
   )
 }
 
-/** The search of `query` under Started by's `by`: what `SearchThreads` runs for the list's scope. */
-const searchOf = (query: string, by: string) => SearchThreads.make(by === '' ? { query } : { query, by })
+/** The search of `query` under Started by's `by`, asked where the list's `feed` stands: what `SearchThreads` runs for the list's scope. */
+const searchOf = (query: string, by: string, feed: ThreadFeedState) => SearchThreads.make({ query, ...(by === '' ? {} : { by }), ...askedAt(feed) })
 
 /**
  * What a Started by change does to a resting query (multiplayer M77): `threads.search` narrows to the creators picked, so
  * other creators search again, and the hits read for the ones before wait for that answer.
  */
-const searchAgain = (model: { readonly query: string; readonly by: string }, by: string) =>
+const searchAgain = (model: { readonly query: string; readonly by: string; readonly feed: ThreadFeedState }, by: string) =>
   model.query.trim() === '' || creatorsKey(model.by) === creatorsKey(by)
     ? { fields: {}, search: [] }
-    : { fields: { hits: [], searching: true }, search: [searchOf(model.query, by)] }
+    : { fields: { hits: [], searching: true }, search: [searchOf(model.query, by, model.feed)] }
 
 const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread'])
 type RowMark = typeof RowMark.Type
@@ -3574,7 +3583,7 @@ const makeThreadList = (compact: boolean) =>
           .run(
             LoadThreadsPage.make(pageRequest({ ...ListUrl.read(), feed: ThreadFeed.empty }, opening.project, opening.view)),
             ReadClock.make(),
-            ...(ListUrl.read().q.trim() === '' ? [] : [searchOf(ListUrl.read().q, ListUrl.read().by)]),
+            ...(ListUrl.read().q.trim() === '' ? [] : [searchOf(ListUrl.read().q, ListUrl.read().by, ThreadFeed.empty)]),
           )
       )
     },
@@ -4049,7 +4058,7 @@ const makeThreadList = (compact: boolean) =>
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
         return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '', selected: [] }).run(
-          value.trim() === '' ? ReadClock.make() : searchOf(value, $.model.by),
+          value.trim() === '' ? ReadClock.make() : searchOf(value, $.model.by, $.model.feed),
         )
       },
       ClearedQuery: $ => {
@@ -4075,7 +4084,7 @@ const makeThreadList = (compact: boolean) =>
         // A chosen project is unaffected; All reads the new bubbles' projects, and the search runs again over them.
         if ($.model.project !== '') return next
         const reloaded = next.run(LoadThreadsPage.make(pageRequest($.model, '', projects)))
-        return $.model.query.trim() === '' ? reloaded : reloaded.run(searchOf($.model.query, $.model.by))
+        return $.model.query.trim() === '' ? reloaded : reloaded.run(searchOf($.model.query, $.model.by, $.model.feed))
       },
       UrlState: ($, { q, sort, filter, by, ...url }) => {
         searchWriter.cancel()
@@ -4099,7 +4108,7 @@ const makeThreadList = (compact: boolean) =>
         const reloaded = crossesPage($.model, { filter, project, by })
           ? next.run(LoadThreadsPage.make(pageRequest({ filter, by, feed: $.model.feed }, project, $.model.layoutProjects)))
           : next
-        return q.trim() === '' ? reloaded : reloaded.run(searchOf(q, by))
+        return q.trim() === '' ? reloaded : reloaded.run(searchOf(q, by, $.model.feed))
       },
       ToggledFilters: ($, { open }) => {
         // Closing with a name being typed keeps it when it can be kept, as a field left by a press elsewhere does; one
@@ -4445,13 +4454,15 @@ const makeThreadList = (compact: boolean) =>
           : next
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
-      FoundHits: ($, { hits }) =>
-        $.evolve({
+      FoundHits: ($, { hits: found, asked }) => {
+        const hits = found.filter(hit => ThreadFeed.withoutWithdrawn($.model.feed, [hit.thread], asked).length > 0)
+        return $.evolve({
           // Started by is the server's: `threads.search` searched the picked creators' threads only.
           hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits,
           searching: false,
           error: '',
-        }),
+        })
+      },
       SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
       ReachedEnd: $ =>
         $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
