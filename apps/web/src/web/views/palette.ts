@@ -131,9 +131,9 @@ export const PaletteContext = Schema.Struct({
   canSend: Schema.Boolean,
   /** It takes another file now (no turn running, under the file limit). */
   canAttach: Schema.Boolean,
-  /** Plugin ids `plugins.list` reports enabled. */
+  /** The ids of the plugins the current generation loaded. */
   enabledPlugins: Schema.Array(Schema.String),
-  /** Whether `plugins.list` has answered; before it has, no row is hidden. */
+  /** Whether the plugins' UI has loaded; before it has, no row is hidden. */
   pluginsLoaded: Schema.Boolean,
   /** How many phone quick actions are bound (`web.quickActions`); a row action names the slots taken before it runs. */
   boundQuickActions: Schema.optionalKey(Schema.Number),
