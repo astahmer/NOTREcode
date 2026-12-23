@@ -1,8 +1,0 @@
-$ notre compute microvm probe
-host  via  reachable  os            kvm  engine  isolation  fork
-box   ssh  yes        Linux x86_64  yes  smolvm  microvm    yes
-
-$ notre compute fork base --count 2
-machine      forked from  state  isolation  worker
-base-f633-0  base         ready  microvm    base-f633-0
-base-f633-1  base         ready  microvm    base-f633-1

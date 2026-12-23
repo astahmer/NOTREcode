@@ -280,7 +280,7 @@ Until then it is a provider an installation must switch on with all of the above
    firecracker/smolvm/msb/runsc) and VPS (Linux x86_64, no KVM, docker, no runsc)
    (results written to `verification/results/`, machine-local). With the secure default both now refuse until
    gVisor is installed or `allowPlainDocker: true` is set.
-7. `plugins/compute/test/microvm-lifecycle.system.test.ts` (with `NOTRECODE_VERIFY_FC_FORK=1` also a fork; it logs each
+7. `plugins/compute-microvm/test/microvm-lifecycle.system.test.ts` (with `NOTRECODE_VERIFY_FC_FORK=1` also a fork; it logs each
    machine's console tail before destroying it) via `pnpm run verify:periodic --only
    compute/microvm-lifecycle` (ledger CP6): **a real Firecracker microVM**. Passed 2026-11-25 on the Raspberry Pi 4
    (no passwordless sudo, so rootless): resource gate (5197 MB available memory, 3428 MB free disk, load 0.86 on 4

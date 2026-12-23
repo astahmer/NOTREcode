@@ -10,10 +10,10 @@ import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { healthPlugin } from '@notrecode/health'
 import { healthReport } from '@notrecode/health/contracts'
-import { decisionRing } from '../src/decisions.ts'
-import { makeDecisionsPlugin } from '../src/decisions-plugin.ts'
-import { makeTracingPlugin } from '@notrecode/tracing/plugin'
-import { chatInvoke, chatPlugin } from './fixtures.ts'
+import { decisionRing } from '@notrecode/decisions'
+import { makeDecisionsPlugin } from '@notrecode/decisions/plugin'
+import { makeTracingPlugin } from '../src/tracing-plugin.ts'
+import { chatInvoke, chatPlugin } from './decisions-fixtures.ts'
 
 /**
  * The observability adapters: `decision` over `decisions.recent`, `health` over `health.list` and `trace` over

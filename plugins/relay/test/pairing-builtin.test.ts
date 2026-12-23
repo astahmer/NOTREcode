@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { relayBuiltin } from '@notrecode/relay/builtin'
 import { Effect, Schema } from 'effect'
-import { pairingBuiltin } from '../src/builtin.ts'
-import { pairingAccept, pairingDecide, pairingMethods, pairingOffer, pairingRequests, pairingWatch } from '../src/contracts.ts'
+import { pairingBuiltin } from '@notrecode/pairing/builtin'
+import { pairingAccept, pairingDecide, pairingMethods, pairingOffer, pairingRequests, pairingWatch } from '@notrecode/pairing/contracts'
 
 describe('the pairing built-in', () => {
   it.effect('stays off by default, owns pairing.* and loads the pairing plugin from its own package', () =>

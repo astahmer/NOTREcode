@@ -17,11 +17,6 @@
           "kind": "unit",
           "file": "plugins/pairing/test/contracts.test.ts",
           "test": "refuses an unknown method with a typed failure naming the installed ones, and the fallback stays out of the way"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
         }
       ]
     },
@@ -39,11 +34,6 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "pairs a link through pairing.accept, follows it with pairing.watch and lists the device it became"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/pairing/test/join-team-link.test.ts",
           "test": "a solo home without the team plugin turns sharing, federation and the team plugin on, then joins and picks the team"
         },
@@ -51,54 +41,6 @@
           "kind": "unit",
           "file": "plugins/pairing/test/join-team-link.test.ts",
           "test": "a bare invite code says to paste the whole link, and reaches neither the team nor the relay"
-        }
-      ]
-    },
-    {
-      "id": "owner-decision",
-      "title": "The owner compares the code and decides who gets in",
-      "summary": "pairing.requests lists the joiners waiting for the owner, oldest first, each with the code both screens show. pairing.decide answers one with `confirm: true`, because the person who compared the code is the one who decides; a refused request pairs nothing and burns the door after five tries, and the joiner that disconnects before the answer leaves no device token at rest.",
-      "surfaces": ["agent"],
-      "operations": ["pairing.requests", "pairing.decide"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-code.test.ts",
-          "test": "an unapproved code admits nothing: the joiner shows a code, no device exists, and the approval pairs it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-code.test.ts",
-          "test": "a door that was refused five times is burned: the sixth request is refused before a device or a request exists"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "a joiner that disconnects before the owner approves leaves no device token at rest"
-        }
-      ]
-    },
-    {
-      "id": "no-escalation",
-      "title": "A paired device cannot use pairing to let someone else in",
-      "summary": "Letting a device in is an owner decision: a device granted `pairing.decide` and `devices.confirm` without the approval capability is refused both, and a paired device cannot use the pairing family to widen its own access.",
-      "surfaces": ["agent", "server"],
-      "operations": ["pairing.decide", "pairing.offer"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "letting a device in is an owner decision: a device granted pairing.decide and devices.confirm without the approval capability is refused both"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/pairing/test/pairing-methods.test.ts",
-          "test": "a paired device cannot use the pairing family to let someone else in"
         }
       ]
     },

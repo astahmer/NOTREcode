@@ -33,6 +33,11 @@
           "kind": "screenshot",
           "desktop": "plugins/config/artifacts/settings/settings-desktop-01-general.png",
           "phone": "plugins/config/artifacts/settings/settings-phone-01-list.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/notrecode-version.effect.test.ts",
+          "test": "scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown"
         }
       ]
     },

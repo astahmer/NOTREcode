@@ -349,11 +349,6 @@
           "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
           "test": "names the version, the checkout commit with the page of the remote it follows, and its time"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/plugin-manager/test/notrecode-version.effect.test.ts",
-          "test": "scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown"
         }
       ]
     },

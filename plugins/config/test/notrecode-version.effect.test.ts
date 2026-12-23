@@ -5,7 +5,7 @@ import { describe, it } from '@effect/vitest'
 import type { EffectiveSetting, SettingInfo } from '@notrecode/config/contracts'
 import { ConfigEvents, ConfigMessage, ConfigNoDeps } from '@notrecode/config/settings-form'
 import { Effect, Schema } from 'effect'
-import type { UpdateCheckout, UpdateStatus } from '../src/contracts.ts'
+import type { UpdateCheckout, UpdateStatus } from '@notrecode/plugin-manager/contracts'
 
 const jsonOf = (schema: Schema.Top): Schema.Json =>
   Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))

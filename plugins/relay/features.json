@@ -6,7 +6,7 @@
       "title": "Pair a phone with a QR code",
       "summary": "Pair a device in one scan: a single-use link and its QR code carry the relay, the rendezvous and the installation key, scoped to the operations the pairing grants, and the same link also pairs an installation peer. Nothing is typed by hand and no port is opened.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["devices.pair"],
+      "operations": ["devices.pair", "pairing.methods", "pairing.accept"],
       "settings": ["relay.url", "relay.appUrl", "relay.pairingTtlSeconds"],
       "proof": [
         {
@@ -27,6 +27,16 @@
         {
           "kind": "cli",
           "recording": "plugins/relay/artifacts/relay-pair.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "pairs a link through pairing.accept, follows it with pairing.watch and lists the device it became"
         }
       ]
     },
@@ -267,6 +277,54 @@
           "kind": "screenshot",
           "desktop": "plugins/relay/artifacts/relay-desktop-03-ask-answered.png",
           "phone": "plugins/relay/artifacts/relay-phone-05-ask-ended.png"
+        }
+      ]
+    },
+    {
+      "id": "owner-decision",
+      "title": "The owner compares the code and decides who gets in",
+      "summary": "pairing.requests lists the joiners waiting for the owner, oldest first, each with the code both screens show. pairing.decide answers one with `confirm: true`, because the person who compared the code is the one who decides; a refused request pairs nothing and burns the door after five tries, and the joiner that disconnects before the answer leaves no device token at rest.",
+      "surfaces": ["agent"],
+      "operations": ["pairing.requests", "pairing.decide"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-code.test.ts",
+          "test": "an unapproved code admits nothing: the joiner shows a code, no device exists, and the approval pairs it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-code.test.ts",
+          "test": "a door that was refused five times is burned: the sixth request is refused before a device or a request exists"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a joiner that disconnects before the owner approves leaves no device token at rest"
+        }
+      ]
+    },
+    {
+      "id": "no-escalation",
+      "title": "A paired device cannot use pairing to let someone else in",
+      "summary": "Letting a device in is an owner decision: a device granted `pairing.decide` and `devices.confirm` without the approval capability is refused both, and a paired device cannot use the pairing family to widen its own access.",
+      "surfaces": ["agent", "server"],
+      "operations": ["pairing.decide", "pairing.offer"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "letting a device in is an owner decision: a device granted pairing.decide and devices.confirm without the approval capability is refused both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a paired device cannot use the pairing family to let someone else in"
         }
       ]
     }

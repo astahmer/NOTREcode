@@ -129,7 +129,7 @@ const valueOf = (text: string, key: string) => new RegExp(`^${key}=(\\S+)`, 'mu'
  * `~/.cache/notrecode-fc-check` (no system package, no sudo, no profile change): the firecracker release binary, the CI
  * guest kernel, the bundled relay, and (CP7) a rootfs built by `compute.microvm.image.build` on the host
  * (`plugins/compute-microvm/test/image-real.system.test.ts`). It runs
- * `plugins/compute/test/microvm-lifecycle.system.test.ts` (rootless network: provision → enroll through MMDS →
+ * `plugins/compute-microvm/test/microvm-lifecycle.system.test.ts` (rootless network: provision → enroll through MMDS →
  * fleet.run in the guest → release), then removes the directory and checks that no process, tap or file is left.
  */
 export const microvmLifecycle: Check = {
@@ -209,7 +209,7 @@ export const microvmLifecycle: Check = {
 
         const result = yield* Commands.run({
           command: 'pnpm',
-          args: ['exec', 'vitest', 'run', 'plugins/compute/test/microvm-lifecycle.system.test.ts', '--project', 'system'],
+          args: ['exec', 'vitest', 'run', 'plugins/compute-microvm/test/microvm-lifecycle.system.test.ts', '--project', 'system'],
           cwd: context.repoRoot,
           env: { ...env, NOTRECODE_VERIFY_FC: '1', NOTRECODE_VERIFY_FC_CALLBACK_HOST: client },
           timeoutMs: 420_000,

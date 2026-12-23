@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ScreenRow, ScreenSpec } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import decisionsScreen, { makeDecisionsScreen } from '../src/tui/decisions.ts'
-import tracesScreen, { makeTracesScreen } from '@notrecode/tracing/tui/traces'
+import decisionsScreen, { makeDecisionsScreen } from '@notrecode/decisions/tui/decisions'
+import tracesScreen, { makeTracesScreen } from '../src/tui/traces.ts'
 
 /**
  * A screen's view state is its own: the term a filter was narrowed by and the entry Enter was pressed on are read by the

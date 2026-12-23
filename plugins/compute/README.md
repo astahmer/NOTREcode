@@ -139,7 +139,7 @@ list | show | release` against `notre serve` ([recorded session](../../plugins/c
    through MMDS, tap/NAT torn down), its gVisor fallback (released by the idle reaper) and smolvm with `compute.fork`
    (two copies made by one batch branch, each its own worker and token) and its warm pool (refilled after the fork
    returns, failures to health), Firecracker `compute.fork` by snapshot/restore; `test/microvm-real.system.test.ts` is
-   the read-only real-host probe, `test/microvm-lifecycle.system.test.ts` a real Firecracker VM and fork (CP6).
+   the read-only real-host probe, `../compute-microvm/test/microvm-lifecycle.system.test.ts` a real Firecracker VM and fork (CP6).
 4. `compute-microvm/test/docker-real.system.test.ts`: a real container worker (the microvm `docker` engine on a local
    host); runs only from `pnpm run verify:periodic --only compute/docker-real` (`verification/src/checks/compute.ts`,
    ledger CP1).

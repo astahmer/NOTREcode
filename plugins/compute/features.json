@@ -74,24 +74,6 @@
       ]
     },
     {
-      "id": "fork",
-      "title": "Copy a ready machine instead of provisioning from scratch",
-      "summary": "compute.fork copies a ready machine `count` times, prepared tools, caches and checkouts included: each copy is a new machine with its own worker, token and enrollment run. Only providers with the `fork` capability appear in compute.providers as able to fork.",
-      "surfaces": ["cli", "agent"],
-      "operations": ["compute.fork"],
-      "proof": [
-        {
-          "kind": "cli",
-          "recording": "plugins/compute/artifacts/compute-microvm-fork.txt"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/compute/test/microvm-lifecycle.system.test.ts",
-          "test": "boots a rootless Firecracker VM over ssh, its worker enrolls through MMDS, runs fleet.run in the guest, and release removes it"
-        }
-      ]
-    },
-    {
       "id": "on-demand",
       "title": "A labeled run can provision the worker it needs",
       "summary": "With `compute.onDemand` enabled, a `fleet.run { labels }` that finds no matching worker provisions one with the spec's labels plus the requested ones and runs there, reusing it next time; off (the default) the run fails naming the switch instead of spending money silently.",

@@ -5,9 +5,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Config, Duration, Effect } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '../src/contracts.ts'
-import { Shell } from '../src/shell.ts'
-import { boot, platformLayer, scratch } from './harness.ts'
+import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
+import { boot, platformLayer, scratch } from '@notrecode/compute/testing'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**

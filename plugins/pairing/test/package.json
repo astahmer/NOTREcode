@@ -8,13 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/federation": "workspace:*",
     "@notrecode/pairing": "workspace:*",
-    "@notrecode/relay": "workspace:*",
-    "@notrecode/storage": "workspace:*",
-    "@notrecode/threads": "workspace:*",
-    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   }
 }

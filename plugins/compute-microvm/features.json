@@ -112,6 +112,11 @@
           "test": "smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own"
         },
         {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/microvm-lifecycle.system.test.ts",
+          "test": "boots a rootless Firecracker VM over ssh, its worker enrolls through MMDS, runs fleet.run in the guest, and release removes it"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/compute-microvm/artifacts/compute-microvm-fork.txt"
         }

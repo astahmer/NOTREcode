@@ -115,7 +115,7 @@ then **no device exists**, so an unapproved code has nothing to admit.
 The door stops answering when its offer expires, when five requests have been refused (`maxRefusedRequests`), or when
 five joiners are parked at once (`maxPendingRequests`); the joiner gives up at the door's own `expiresAt`. Every method
 scoped operation is owner-side: `pairing.*` is in no exposure group, so a paired phone granted `@default` cannot mint an
-offer, read the requests, decide one or join as someone else (`../pairing/test/pairing-methods.test.ts` proves each refusal with
+offer, read the requests, decide one or join as someone else (`test/pairing-methods.test.ts` proves each refusal with
 `OperationDenied`). The decision reaches a serving process that may not be the one the owner typed in: the host polls
 its request row (`requestDecisionCheck`, default 1 s, as the revocation check already does), so `notre serve` and
 `notre pairing decide` can be two processes.
@@ -318,12 +318,12 @@ plugins/relay/test/pair-browser.system.test.ts deploy/test/relay.system.test.ts`
    is refused (`Unauthenticated`, the hint names `notre devices confirm`) until the owner retypes it, a code that differs
    admits nothing, the code may be typed without its dash and in any case, and a pairing that did not ask for
    confirmation still admits its device at once.
-9. `../pairing/test/pairing-code.test.ts` (Node relay, loopback): the door round-trips through its prefix only; the joiner reads a
+9. `test/pairing-code.test.ts` (Node relay, loopback): the door round-trips through its prefix only; the joiner reads a
    Crockford code off its own handshake and the owner sees that same code on its request; **no device exists before the
    approval**, and the approval creates a confirmed one whose token the channel mints and hands to the joiner (no token is ever written to
-   the request row; `../pairing/test/pairing-methods.test.ts` checks a joiner that hung up before the approval); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
+   the request row; `test/pairing-methods.test.ts` checks a joiner that hung up before the approval); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
    a joiner pinning another installation's key.
-10. `../pairing/test/pairing-methods.test.ts` (through `@notrecode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
+10. `test/pairing-methods.test.ts` (through `@notrecode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
     `code` (one code, owner decides); a link offer pairs through `pairing.accept` and `pairing.watch` reports the device;
     `grant.confirm` holds a link device until `devices.confirm`; a code offer parks the joiner until `pairing.decide`,
     which creates the device and whose `Paired` event carries the same code; five refusals burn it; and a paired phone is

@@ -10,8 +10,6 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/compute": "workspace:*",
     "@notrecode/compute-local": "workspace:*",
-    "@notrecode/compute-microvm": "workspace:*",
-    "@notrecode/compute-ssh": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

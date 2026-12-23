@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { SshScripts, sshComputePlugin } from '@notrecode/compute-ssh'
 import { Effect, FileSystem, Path, Redacted } from 'effect'
-import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computeProvision } from '../src/contracts.ts'
-import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'
+import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computeProvision } from '@notrecode/compute/contracts'
+import { boot, coordinator, platformLayer, type Scratch, scratch } from '@notrecode/compute/testing'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))
 
