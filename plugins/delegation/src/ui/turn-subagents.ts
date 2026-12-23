@@ -467,22 +467,33 @@ const styles = {
     phone: { display: 'none' },
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', minWidth: 0 }),
-  // A group's quiet heading (Claude Code's agents list): the state in words, over the rows in it.
+  // An open list scrolls in its own box, so a long one never fills the thread and each group's heading can stay at its
+  // top. A row reached by keyboard stops under that heading, not behind it.
+  scroller: css.class({ maxHeight: 'min(40dvh, 400px)', overflowY: 'auto', $raw: { scrollPaddingTop: '30px' } }),
+  // A group's quiet heading (Claude Code's agents list): the state in words and how many are in it, held at the top of
+  // the list's box while its rows scroll under it, so it is opaque and keeps its own line below.
   groupHeading: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    backgroundColor: 'bg',
     margin: 0,
     paddingInline: 1.5,
-    paddingTop: 1,
-    paddingBottom: 0.5,
+    paddingBlock: 0.5,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
-    color: 'fg-subtle',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    color: 'fg-muted',
     fontSize: 'xs',
     fontWeight: 'medium',
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
-  // Under its heading, a group's first row needs no rule of its own.
-  groupRows: css.class({ '& > li:first-child > [data-part="line"]': { borderTopWidth: 0 } }),
+  groupCount: css.class({ marginInlineStart: '4px', color: 'fg-subtle', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  // The heading's line stands for the first row's own.
+  groupRows: css.class({ '& > li:first-child > div:first-child': { borderTopWidth: 0 } }),
   // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
   line: css.class({
     display: 'flex',
@@ -1113,11 +1124,11 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
   if (groups.length < 2)
     return h.ul
       .attr('id', listId)
-      .class(styles.list)
+      .class(classes(styles.list, styles.scroller))
       .children(...turnOwn(model.rows).map(row => rowView(h, model, row)))
   return h.ul
     .attr('id', listId)
-    .class(styles.list)
+    .class(classes(styles.list, styles.scroller))
     .children(
       ...groups.map(group =>
         h.li
@@ -1125,7 +1136,11 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
           .attr('data-part', 'group')
           .attr('data-state', group.state)
           .children(
-            h.p.class(styles.groupHeading).attr('id', `${listId}-${group.state}`).attr('data-state', group.state).children(groupWord[group.state]),
+            h.p
+              .class(styles.groupHeading)
+              .attr('id', `${listId}-${group.state}`)
+              .attr('data-state', group.state)
+              .children(groupWord[group.state], ' ', h.span.class(styles.groupCount).attr('data-part', 'group-count').children(String(group.rows.length))),
             h.ul
               .class(classes(styles.list, styles.groupRows))
               .attr('aria-labelledby', `${listId}-${group.state}`)
