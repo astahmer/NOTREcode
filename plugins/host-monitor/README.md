@@ -15,6 +15,7 @@ temperatures, disk I/O and per-process network need per-platform tools the sampl
 | `host.metrics`         | query    | CPU, load against the cores, memory used (macOS: app + wired + compressed, as Activity Monitor), the home volume, network rates, the history, and notrecode's usage per owner, heaviest first. |
 | `host.status`          | stream   | CPU, load, memory and disk only, without listing a process: one reading at once, then one each time a shown value changes. `worker` follows a fleet worker (the Fleet panel's rows).           |
 | `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: notrecode`, `sort`, `query`, `limit`.                                             |
+| `host.watch`           | stream   | Internal: the open Host panel’s feed, the two readings and the limits as one, sending only what changed since the last.                                                                        |
 | `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with what it last reported.                                                     |
 | `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
 | `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count and the older `surplus` past `max`. Read-only.                                            |
@@ -28,13 +29,18 @@ operations. This plugin adds both peer operations to `peers.operations` when fed
 
 The panel's header picks the machine (Grafana's instance picker, Netdata's node filter) from `host.targets`, and the pick
 is in the URL (`p.host-monitor.host`). A paired host that does not answer shows "not reachable" with its error and
-Retry, and polling stops until Retry. `worker` on the two readings names a connected fleet worker: the call goes
+Retry, and is not followed until Retry. `worker` on the two readings names a connected fleet worker: the call goes
 through fleet's `fleet.readHost`, and the worker samples its own machine over the channel it already holds, without
 pairing. A worker that does not answer shows its error, how to check it and Retry. End is offered only on this machine.
 
-The panel reads every 2 s while it is on screen and in use, every 10 s once nobody touched the page for 30 s (the next
-input reads at once), and not at all while the page is hidden or the panel sits behind another tab. `host.limits` is
-read with the poll only while limits are configured.
+The open panel follows `host.watch` instead of asking: a reading every 2 s while it is on screen and in use, every 10 s
+once nobody touched the page for 30 s (the next input brings the 2 s back), and nothing at all while the page is hidden,
+paused or behind another tab. Opening the panel, a new sort, scope or filter, and End read once at once. The feed reads
+through `host.metrics`, `host.processes` and (while a limit is configured) `host.limits`, on this machine, a paired host or
+a worker alike, and sends only the history points and the process rows that changed; `watch-feed.ts` holds both ends.
+The feed is served to the owner, and to a client granted `@admin` that is also served those three reads (`@tools`): it
+hands out nothing they would refuse. A page refused the feed asks for its readings at the same pace instead, and gets what
+they answer it.
 
 ## Owners
 

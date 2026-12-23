@@ -89,8 +89,13 @@
       "title": "Host panel",
       "summary": "Tiles with live history for CPU, memory, load, disk and network, notrecode's usage per owner, and a sortable, filterable process table, on desktop and phone.",
       "surfaces": ["web"],
-      "operations": ["host.metrics", "host.processes", "host.kill"],
+      "operations": ["host.watch", "host.metrics", "host.processes", "host.kill"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/host-monitor/test/host-follow.effect.test.ts",
+          "test": "ten untouched minutes: one feed at 2 s, then one at 10 s that picks up the history, and no read of its own"
+        },
         {
           "kind": "unit",
           "file": "plugins/host-monitor/test/ui.effect.test.ts",

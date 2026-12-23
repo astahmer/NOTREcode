@@ -69,15 +69,11 @@ const pageInput: Stream.Stream<void> = Stream.callback<void>(queue =>
   ),
 )
 
-/**
- * A poll's pace for someone watching: a tick every `every` while the person used the page in the last `idleAfter`, else
- * every `idleEvery`, back to `every` at their next input (a slow wait ends at once). Ticks only while the page is
- * visible; the first comes after one wait, not at once.
- */
-const activeTick = (options: { readonly every: Duration.Input; readonly idleEvery: Duration.Input; readonly idleAfter: Duration.Input }): Stream.Stream<void> =>
-  Stream.callback<void>(queue =>
+/** Whether the person used this page in the last `idleAfter`: true at once, then each change. */
+const inUse = (idleAfter: Duration.Input): Stream.Stream<boolean> =>
+  Stream.callback<boolean>(queue =>
     Effect.gen(function* () {
-      const idleAfter = Duration.toMillis(Duration.fromInputUnsafe(options.idleAfter))
+      const quietMs = Duration.toMillis(Duration.fromInputUnsafe(idleAfter))
       const lastInput = yield* Ref.make(yield* Clock.currentTimeMillis)
       const woken = yield* Queue.sliding<void>(1)
       yield* pageInput.pipe(
@@ -89,19 +85,41 @@ const activeTick = (options: { readonly every: Duration.Input; readonly idleEver
         ),
         Effect.forkScoped,
       )
-      const wait = Effect.gen(function* () {
-        const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastInput)) >= idleAfter
-        if (!quiet) return yield* Effect.sleep(options.every)
-        yield* Queue.clear(woken)
-        yield* Effect.raceFirst(Effect.sleep(options.idleEvery), Queue.take(woken))
+      const left = Effect.gen(function* () {
+        return quietMs - ((yield* Clock.currentTimeMillis) - (yield* Ref.get(lastInput)))
       })
-      return yield* wait.pipe(Effect.andThen(Effect.sync(() => (pageVisible() ? Queue.offerUnsafe(queue, undefined) : false))), Effect.forever)
+      const untilQuiet: Effect.Effect<void> = Effect.gen(function* () {
+        // Emptied before the look at the clock: an input that lands after it is either counted or still in the queue.
+        yield* Queue.clear(woken)
+        const wait = yield* left
+        if (wait <= 0) return
+        yield* Effect.sleep(wait)
+        return yield* untilQuiet
+      })
+
+      return yield* Effect.gen(function* () {
+        Queue.offerUnsafe(queue, true)
+        yield* untilQuiet
+        Queue.offerUnsafe(queue, false)
+        yield* Queue.take(woken)
+      }).pipe(Effect.forever)
     }),
   )
+
+/**
+ * A pushed feed at the pace of someone watching: `source` is followed at `every` while the person used the page in the
+ * last `idleAfter`, opened anew at `idleEvery` once they have not, and at `every` again at their next input. A hidden tab
+ * follows nothing.
+ */
+const whileInUse = <A, E, R>(
+  pace: { readonly every: Duration.Input; readonly idleEvery: Duration.Input; readonly idleAfter: Duration.Input },
+  source: (every: Duration.Duration) => Stream.Stream<A, E, R>,
+): Stream.Stream<A, E, R> =>
+  whileVisible(inUse(pace.idleAfter).pipe(Stream.switchMap(used => source(Duration.fromInputUnsafe(used ? pace.every : pace.idleEvery)))))
 
 /** Streams paced by whether the person is looking at this page. */
 export class PageVisibility {
   static readonly tick = visibleTick
-  static readonly activeTick = activeTick
+  static readonly followInUse = whileInUse
   static readonly follow = whileVisible
 }

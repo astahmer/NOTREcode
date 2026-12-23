@@ -32,6 +32,18 @@ describe('the exposure audiences', () => {
     assert.notInclude(expand(['@guest']), 'delegation.subagentsWatch')
   })
 
+  // It declared no audience, so a page signed in with a client token was refused the feed and its Host panel stood still.
+  it('serves the open Host panel’s feed to @admin, and to no smaller client: it lists the machine’s processes', () => {
+    assert.include(expand(['@admin']), 'host.watch')
+    assert.notInclude(expand(['@default', '@ui', '@guest']), 'host.watch')
+  })
+
+  // The feed's own guard refuses a client one of these is missing from, so `@admin` alone still never lists the processes.
+  it('serves the reads the Host panel’s feed carries through @tools only, not to @admin', () => {
+    const groups = expand(['@default', '@ui', '@admin', '@guest'])
+    for (const read of ['host.metrics', 'host.processes', 'host.limits']) assert.notInclude(groups, read)
+  })
+
   // Owner decision 2026-12-23: a phone paired as a full client reads plans, the keep-awake sign and a thread's subagents.
   // What a device or a guest may call is its expanded grant: the transport refuses everything outside it.
   describe('plans, keep-awake and a thread’s subagents', () => {

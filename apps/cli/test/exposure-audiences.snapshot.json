@@ -609,6 +609,7 @@
     "harness.updateNow",
     "harness.updatePlan",
     "harness.versions",
+    "host.watch",
     "improve.apply",
     "improve.dismiss",
     "improve.review",

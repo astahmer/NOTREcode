@@ -165,18 +165,18 @@ describe('Host panel', () => {
     }),
   )
 
-  it.effect('scene: a panel behind a tab or folded away stops polling, and reads at once when drawn again', () =>
+  it.effect('scene: a panel behind a tab or folded away ends its feed, and reads at once when drawn again', () =>
     Effect.gen(function* () {
       const s = yield* opened
-      const polling = 'poll:"|notrecode|cpu|"'
-      assert.include(s.subscriptions, polling)
+      const following = 'readings:"|notrecode|cpu|"'
+      assert.include(s.subscriptions, following)
       s.mounted(panelDrawn, false)
-      assert.notInclude(s.subscriptions, polling)
+      assert.notInclude(s.subscriptions, following)
       s.expectNone()
         .mounted(panelDrawn, true)
         .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
         .resolve(LoadHost, loaded)
-      assert.include(s.subscriptions, polling)
+      assert.include(s.subscriptions, following)
     }),
   )
 
