@@ -1863,6 +1863,35 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       query.threadId === '' ? [] : [{ label: 'Find in thread', icon: 'search', keywords: 'find search thread message history text tool output', input: {} }],
   }),
   action({
+    name: 'thread.status',
+    affects: [WebPaths.overlays],
+    webmcpLocal: true,
+    title: 'Show or hide Status',
+    description:
+      "Shows the focused thread's Status over the end of its messages (`open: true`), or hides it (`false`; left out, it flips), as its one line and the Status button do: what runs, waits or is queued in the thread, one row per band (goals, automations, processes, queued messages; ui.threadBands lists them). Nothing is sent.",
+    input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has no Status: open a thread first (page.thread.open).'
+      if (thread.threadView.scrub !== null) return 'A replay has no Status: go back to live first (page.replay.close).'
+      const toggled = call.input.open === undefined ? { opener: '' } : { opener: '', open: call.input.open }
+      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.ToggledStatus(toggled) })]
+    },
+    palette: query =>
+      query.threadId === '' || query.replaying === true
+        ? []
+        : [
+            {
+              label: 'Show or hide Status',
+              icon: 'list',
+              keywords: 'status goal automations reminders queue queued messages working background bands',
+              input: {},
+              onQuery: true,
+            },
+          ],
+  }),
+  action({
     name: 'replay.seek',
     affects: [WebPaths.items(WebItems.replay)],
     when: WebWhen.listed(WebItems.replay),

@@ -1024,7 +1024,17 @@ const styles = {
       borderBottomWidth: 0,
       borderRadius: 0,
       backgroundColor: 'bg',
+      paddingInlineStart: '4px',
     },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { gap: 0.75, backgroundColor: 'transparent' },
+  }),
+  /** The mark; in the open Status box it stands in the rows' fold column, so every title starts on one x (`stackBanner.lead`). */
+  stripLead: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { width: '28px', touch: { width: '44px' }, phone: { width: '44px' } },
   }),
   stripLine: css.class({ display: 'flex', flex: 1, minWidth: 0, whiteSpace: 'nowrap' }),
   stripText: css.class({ flex: '0 1 auto', minWidth: 0 }),
@@ -2209,7 +2219,9 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
         .children(
           // A card that declares its work done (`settled`, the Questions card once every one is answered) gives the strip the
           // answered check, not the hollow pending ring.
-          h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true'),
+          h.span
+            .class(styles.stripLead)
+            .children(h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true')),
           // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
           h.span
             .class(styles.stripLine)

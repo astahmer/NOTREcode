@@ -103,7 +103,10 @@ describe('web: the bands above the composer are one line', () => {
           yield* seeVisible(page, `${open} [data-part="reminders"]`, 10_000)
           assert.deepStrictEqual(yield* places(page), before, 'the bands open over the messages and move nothing')
           const over = yield* boxOf(page, open)
-          assert.isAtMost(over.y + over.height, (yield* boxOf(page, line)).y + 1, 'the line that opened them stays in sight')
+          if (viewport.touch === true) {
+            const close = yield* boxOf(page, `${open} [aria-label="Close Status"]`)
+            assert.isAtLeast(Math.min(close.width, close.height), 44, 'a 44 px close button')
+          } else assert.isAtMost(over.y + over.height, (yield* boxOf(page, line)).y + 1, 'the line that opened them stays in sight')
           assert.isAtMost(over.x + over.width, viewport.width, 'they fit the screen')
           yield* shoot('02-open')
 
@@ -112,8 +115,18 @@ describe('web: the bands above the composer are one line', () => {
           assert.isTrue(yield* Effect.promise(() => page.locator(line).evaluate(element => element === document.activeElement)), 'Escape returns to the line')
           yield* Effect.promise(() => page.keyboard.press('Enter'))
           yield* seeVisible(page, open, 10_000)
-          yield* Effect.promise(() => page.locator('[data-ui-item="core:status"] button').click())
+          // The phone's sheet lies over the Status button, so its own close button folds it.
+          const closer = viewport.touch === true ? `${open} [aria-label="Close Status"]` : '[data-ui-item="core:status"] button'
+          yield* Effect.promise(() => page.locator(closer).click())
           yield* seeGone(page, open)
+
+          // The key, from the message field: Status takes the focus, Escape gives it back.
+          yield* Effect.promise(() => page.locator('#message-draft').focus())
+          yield* Effect.promise(() => page.keyboard.press('Control+Alt+KeyI'))
+          yield* seeVisible(page, `${open}:focus`, 10_000)
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* seeGone(page, open)
+          yield* seeVisible(page, '#message-draft:focus', 10_000)
 
           // A turn held on its approval: what waits behind it is counted, and the request stays whole.
           yield* fill(page, '#message-draft', 'Write a note')

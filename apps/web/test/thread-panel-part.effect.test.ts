@@ -48,6 +48,11 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
               .attr('id', 'show-other')
               .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
               .children('Other'),
+            // What `page.thread.status` and its key send.
+            h.button
+              .attr('id', 'toggle-status')
+              .on('click', HostMessage.Panel({ message: ThreadPanelMessage.ToggledStatus({ opener: '' }) }))
+              .children('Status'),
           ),
         launchers: () => null,
         context: part => h.span.attr('data-context-part', part),
@@ -228,6 +233,39 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     assert.deepStrictEqual(shown(open, 't1').status, { open: true, opener: 'status-button' })
     assert.deepStrictEqual(shown(open, 't2').status, { open: false, opener: '' }, 'another thread starts folded')
   })
+
+  it.effect('Status opened by a key takes the focus and gives it back, but never takes it from the message field', () =>
+    Effect.gen(function* () {
+      const element = yield* mountWith(Host, 'thread-panel-status-key')
+      yield* appeared(element, '[data-ui-item="core:status"] button')
+      const draft = yield* appeared(element, '#message-draft')
+      const toggle = yield* appeared(element, '#toggle-status')
+      assert.instanceOf(draft, HTMLElement)
+      assert.instanceOf(toggle, HTMLElement)
+      const status = element.querySelector('[data-part="thread-status"]')
+      draft.focus()
+      toggle.click()
+      yield* appeared(element, '[data-part="thread-status"][data-open]:focus')
+      status?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      yield* appeared(element, '[data-part="thread-status"]:not([data-open])')
+      yield* appeared(element, '#message-draft:focus')
+
+      toggle.click()
+      yield* appeared(element, '[data-part="thread-status"][data-open]:focus')
+      const search = yield* appeared(element, '#show-other')
+      assert.instanceOf(search, HTMLElement)
+      search.focus()
+      toggle.click()
+      yield* appeared(element, '[data-part="thread-status"]:not([data-open])')
+      assert.strictEqual(document.activeElement, search, 'closing leaves the focus where the person put it')
+
+      toggle.click()
+      const close = yield* appeared(element, '[data-part="thread-status"][data-open] [aria-label="Close Status"]')
+      assert.instanceOf(close, HTMLElement)
+      close.click()
+      yield* appeared(element, '[data-part="thread-status"]:not([data-open])')
+    }).pipe(Effect.scoped),
+  )
 
   // Council rounds 6 and 7 (codex-ask15, ask16): the sidebar group and the tab dot say it waits; the header keeps the words
   // for screen readers and the composer steps back.

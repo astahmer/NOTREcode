@@ -80,6 +80,13 @@ export const openStatus = Effect.fn('page thread status open')(function* (page: 
   )
 })
 
+/** Closes a phone's Status sheet by its own button: the sheet lies over the message box and the end of the messages. */
+export const closeStatus = Effect.fn('page thread status close')(function* (page: Page, within = '') {
+  const open = `${within} [data-part="thread-status"][data-open]`.trim()
+  yield* Effect.promise(() => page.locator(`${open} [aria-label="Close Status"]`).click())
+  yield* waitStep({ page, step: 'Status closes', locator: page.locator(open), state: 'detached' })
+})
+
 /** Fills a field once it is drawn; a field that never comes fails naming it, with the page's state. */
 export const fill = (page: Page, selector: string, value: string) =>
   waitStep({ page, step: `fill ${selector}`, locator: page.locator(selector) }).pipe(Effect.andThen(Effect.promise(() => page.fill(selector, value))))

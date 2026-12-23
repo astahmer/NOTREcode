@@ -1,6 +1,7 @@
 export {
   centerGroup,
   click,
+  closeStatus,
   composerValue,
   fill,
   foldContextColumn,

@@ -297,8 +297,8 @@ describe("web: DSH's top bar chips", () => {
               // Each chip's code is loaded now: one still drawn in the header would show there.
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* waitStep({ page, step: 'the ⋯ menu closes', locator: page.locator('[data-tab-menu]'), state: 'detached' })
-              // The context strip ("2 to land" on a phone) is a row of Status and shows whole above the composer card, even
-              // under two Working rows and the plan's step: nothing scrolls it out or under the card (owner round 44).
+              // The context strip ("2 to land" on a phone) is a row of Status, a sheet there, and shows whole, even under two Working
+              // rows and the plan's step: nothing scrolls it out (owner round 44) and nothing lies over it.
               const inPanel = `[data-thread-panel="${thread}"]`
               yield* openStatus(page, inPanel)
               yield* waitStep({ page, step: 'the strip shows in Status', locator: page.locator(`${inPanel} [data-context-strip]`) })
@@ -306,14 +306,16 @@ describe("web: DSH's top bar chips", () => {
                 page.evaluate(scope => {
                   const panel = document.querySelector(`[data-thread-panel="${scope}"]`)
                   const box = (selector: string) => panel?.querySelector(selector)?.getBoundingClientRect() ?? null
-                  return { strip: box('[data-context-strip]'), status: box('[data-part="thread-status"]'), card: box('[data-part="composer-card"]') }
+                  const strip = panel?.querySelector('[data-context-strip]') ?? null
+                  const at = strip?.getBoundingClientRect()
+                  const front = at === undefined ? null : document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
+                  return { strip: box('[data-context-strip]'), status: box('[data-part="thread-status"]'), inFront: strip?.contains(front) ?? false }
                 }, thread),
               )
               assert.isNotNull(strip.strip)
               assert.isNotNull(strip.status)
-              assert.isNotNull(strip.card)
-              if (strip.strip === null || strip.status === null || strip.card === null) return
-              assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.card.top), 'the strip ends above the card')
+              if (strip.strip === null || strip.status === null) return
+              assert.isTrue(strip.inFront, 'nothing lies over the strip')
               assert.isAtMost(Math.round(strip.strip.bottom), Math.round(strip.status.bottom), 'the strip is not scrolled out of Status')
               assert.isAtLeast(Math.round(strip.strip.top), Math.round(strip.status.top), 'the strip shows whole')
               // Folded again: the rest reads the thread as it opens.

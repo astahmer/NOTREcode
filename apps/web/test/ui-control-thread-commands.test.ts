@@ -195,6 +195,22 @@ describe('the thread’s click-only rows as commands', () => {
     }),
   )
 
+  it.effect('shows and hides Status on the focused thread, and the frame says whether it is open', () =>
+    Effect.gen(function* () {
+      const id = WebCommands.id('thread.status')
+      const view = yield* driver(page({}))
+      const overlays = () => webUiSnapshot(view.model(), place, 1).overlays.map(overlay => overlay.id)
+      yield* view.controller.run(id, {}, { _tag: 'human' })
+      assert.isTrue(view.model().threads.p1?.status.open)
+      assert.deepStrictEqual(overlays(), ['thread-status'])
+      yield* view.controller.run(id, { open: true }, { _tag: 'human' })
+      assert.isTrue(view.model().threads.p1?.status.open, 'asked to show it twice, it stays')
+      yield* view.controller.run(id, {}, { _tag: 'human' })
+      assert.isFalse(view.model().threads.p1?.status.open)
+      assert.deepStrictEqual(overlays(), [])
+    }),
+  )
+
   it('sends the message the row under a long thread sends, so a driver reaches the same update', () => {
     assert.deepEqual(commandMessages('timeline.earlier', page({ earlier: 41 })), [
       ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ShowedEarlier() }) }),

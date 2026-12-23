@@ -359,26 +359,32 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const processRow = `${panel} [data-process-row="${processName}"]`
 
             // The running child is listed under the thread's line, so the line is high: the open box sits right on it and
-            // covers neither the line nor the child.
-            const onLine = yield* Effect.promise(() =>
-              page.evaluate(async panel => {
-                const read = () => {
-                  const edges = (selector: string) => {
-                    const box = document.querySelector(`${panel} ${selector}`)?.getBoundingClientRect()
-                    return box === undefined ? null : { top: Math.round(box.top), bottom: Math.round(box.bottom) }
+            // covers neither the line nor the child. A phone's is a sheet from the foot of the screen, over the message box.
+            const placed = yield* Effect.promise(() =>
+              page.evaluate(
+                async ({ panel, sheet }) => {
+                  const read = () => {
+                    const edges = (selector: string) => {
+                      const box = document.querySelector(`${panel} ${selector}`)?.getBoundingClientRect()
+                      return box === undefined ? null : { top: Math.round(box.top), bottom: Math.round(box.bottom) }
+                    }
+                    const status = edges('[data-part="thread-status"][data-open]')
+                    const line = edges('[data-part="working"] [data-part="thread-line"]')
+                    const gap = status === null || line === null ? null : line.top - status.bottom
+                    const composer = edges('[data-part="composer-card"]')
+                    const onLine = gap !== null && gap >= 0 && gap <= 8
+                    const overComposer = status !== null && composer !== null && status.bottom >= composer.bottom
+                    return { ok: sheet ? overComposer : onLine, gap, status, line, composer }
                   }
-                  const status = edges('[data-part="thread-status"][data-open]')
-                  const line = edges('[data-part="working"] [data-part="thread-line"]')
-                  const gap = status === null || line === null ? null : line.top - status.bottom
-                  return { ok: gap !== null && gap >= 0 && gap <= 8, gap, status, line, composer: edges('[data-part="composer-card"]') }
-                }
-                // The box follows on the next frames: a reading that fits ends the wait, the last one says what is wrong.
-                const until = performance.now() + 5_000
-                while (!read().ok && performance.now() < until) await new Promise(resolve => requestAnimationFrame(resolve))
-                return read()
-              }, panel),
+                  // The box follows on the next frames: a reading that fits ends the wait, the last one says what is wrong.
+                  const until = performance.now() + 5_000
+                  while (!read().ok && performance.now() < until) await new Promise(resolve => requestAnimationFrame(resolve))
+                  return read()
+                },
+                { panel, sheet: viewport.touch === true },
+              ),
             )
-            assert.isTrue(onLine.ok, `${viewport.name}: Status sits on the thread's line: ${JSON.stringify(onLine)}`)
+            assert.isTrue(placed.ok, `${viewport.name}: Status is in its place: ${JSON.stringify(placed)}`)
 
             // Folded: the command line and a duration that grows.
             assert.match(yield* innerText(page, `${processRow} [data-process-row-part="command"]`), /^i=0; while/u)

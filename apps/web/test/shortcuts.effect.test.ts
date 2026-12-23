@@ -28,6 +28,7 @@ const search = () => Locator.attr('id', 'shortcuts-search')
 const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string; readonly source: string }> = [
   { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "plainMod && (event.key.toLowerCase() === 'k'" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Mod+F', source: 'such as Mod+F for' },
+  { file: 'ui-control/key-bindings.ts', binding: 'Mod+Alt+I', source: "keys: 'Mod+Alt+I'" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Mod+.', source: "event.key === '.' && !open.palette" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
   { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },

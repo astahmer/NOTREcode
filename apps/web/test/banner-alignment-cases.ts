@@ -126,7 +126,9 @@ const geometry = (page: Page, panel: string) =>
     }, panel),
   )
 
-const assertGeometry = (label: string, measured: BannerGeometry | null) => {
+/** `sheet`: a phone's Status lies over the message box, so its rows are not held above the composer. */
+const assertGeometry = (label: string, measured: BannerGeometry | null, sheet: boolean) => {
+  const composer = sheet ? null : (measured?.composer ?? null)
   assert.isNotNull(measured, `${label}: the thread panel is drawn`)
   if (measured === null) return
   const titles = measured.titles
@@ -153,12 +155,11 @@ const assertGeometry = (label: string, measured: BannerGeometry | null) => {
   assert.isAtMost(Math.abs(dotCentre - rowCentre), 1, `${label}: the goal dot is centred on its row`)
   for (const banner of measured.banners) {
     if (measured.strip !== null) assert.isFalse(intersects(banner.box, measured.strip), `${label}: ${banner.name} is not covered by the context strip`)
-    if (measured.composer !== null) assert.isFalse(intersects(banner.box, measured.composer), `${label}: ${banner.name} is not covered by the composer`)
+    if (composer !== null) assert.isFalse(intersects(banner.box, composer), `${label}: ${banner.name} is not covered by the composer`)
   }
   const automations = measured.banners.find(banner => banner.name === 'Automations')
   assert.isDefined(automations, `${label}: the Automations banner is drawn`)
-  if (automations !== undefined && measured.composer !== null)
-    assert.isAtMost(automations.box.bottom, measured.composer.y, `${label}: Automations sits fully above the composer`)
+  if (automations !== undefined && composer !== null) assert.isAtMost(automations.box.bottom, composer.y, `${label}: Automations sits fully above the composer`)
 }
 
 export const runBannerAlignment = (input: {
@@ -215,7 +216,7 @@ export const runBannerAlignment = (input: {
       yield* seeVisible(page, `${panel} [data-goal-row][data-phase="paused"]`, 30_000)
 
       const collapsed = yield* geometry(page, panel)
-      assertGeometry(`${viewport.name} collapsed`, collapsed)
+      assertGeometry(`${viewport.name} collapsed`, collapsed, viewport.touch === true)
       if (viewport.touch === true)
         assert.strictEqual(collapsed?.stripText.includes('paused') ?? false, false, `${viewport.name}: no paused Goal strip repeats the row`)
       yield* input.paths.shoot(page, `banner-align/${viewport.name}-collapsed.png`)
@@ -224,7 +225,7 @@ export const runBannerAlignment = (input: {
       yield* Effect.promise(() => page.locator(`${panel} [data-goal-action="fold"]`).click())
       yield* seeVisible(page, `${panel} [data-goal-part="body"]`, 10_000)
       const opened = yield* geometry(page, panel)
-      assertGeometry(`${viewport.name} open`, opened)
+      assertGeometry(`${viewport.name} open`, opened, viewport.touch === true)
       yield* input.paths.shoot(page, `banner-align/${viewport.name}-open.png`)
       if (collapsed?.dot !== null && collapsed?.dot !== undefined && opened?.dot !== null && opened?.dot !== undefined) {
         assert.strictEqual(Math.round(opened.dot.x), Math.round(collapsed.dot.x), `${viewport.name}: the dot keeps its x open and collapsed`)

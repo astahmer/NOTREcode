@@ -15,6 +15,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -249,8 +250,13 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   CommittedTitle: {},
   /** Escape: the title stays as it was. */
   CancelledTitle: {},
-  /** The one line or the Status button was pressed: the bands show, or fold again. `opener` is that control's element id. */
-  ToggledStatus: { opener: Schema.String },
+  /**
+   * The one line or the Status button was pressed, or its key or palette row ran: the bands show, or fold again. `opener`
+   * is that control's element id, `''` for a key or a palette row; `open` says which way, left out it flips.
+   */
+  ToggledStatus: { opener: Schema.String, open: Schema.optionalKey(Schema.Boolean) },
+  /** The bands a key opened took the focus from this element. */
+  EnteredStatus: { opener: Schema.String },
   /** Escape on the bands or on what opened them: they fold, and the focus goes back to the opener. */
   ClosedStatus: {},
 })
@@ -320,6 +326,37 @@ const FocusDraft = Command.make('FocusDraft', { args: { elementId: Schema.String
     const folded = element?.checkVisibility({ visibilityProperty: true }) === false
     const menu = folded ? element.closest('[data-thread-panel]')?.querySelector<HTMLElement>('[data-ui-item="core:more"] button') : null
     ;(menu ?? element)?.focus()
+    return ThreadPanelMessage.ScrolledToTurn()
+  }),
+)
+
+/**
+ * Status opened from a key or the palette: the focus goes to it once it is drawn, so Tab reaches its rows and Escape
+ * closes it, and what had the focus is kept (a closing palette has given its own back by then). It is kept before the
+ * focus moves (`FocusStatus`), so an Escape as quick as the focus still knows where to go back.
+ */
+const EnterStatus = Command.make('EnterStatus', { args: { statusId: Schema.String, fallback: Schema.String } }, ({ statusId, fallback }) =>
+  Effect.callback<ThreadPanelMessage>(resume => {
+    const frame = requestAnimationFrame(() => {
+      const from = document.activeElement?.id ?? ''
+      resume(Effect.succeed(ThreadPanelMessage.EnteredStatus({ opener: from === '' || from === statusId ? fallback : from })))
+    })
+    return Effect.sync(() => cancelAnimationFrame(frame))
+  }),
+)
+
+const FocusStatus = Command.make('FocusStatus', { args: { statusId: Schema.String } }, ({ statusId }) =>
+  Effect.sync(() => {
+    document.getElementById(statusId)?.focus({ preventScroll: true })
+    return ThreadPanelMessage.ScrolledToTurn()
+  }),
+)
+
+/** Status closed: the focus goes back to what opened it, unless the person has moved it elsewhere (the message field). */
+const LeaveStatus = Command.make('LeaveStatus', { args: { statusId: Schema.String, opener: Schema.String } }, ({ statusId, opener }) =>
+  Effect.sync(() => {
+    const at = document.activeElement
+    if (at === null || at === document.body || document.getElementById(statusId)?.contains(at) === true) document.getElementById(opener)?.focus()
     return ThreadPanelMessage.ScrolledToTurn()
   }),
 )
@@ -563,6 +600,11 @@ const threadViewStepped = (model: ThreadPanelModel, step: ThreadViewStep): Threa
   return { model: step.out === undefined ? next : onThreadViewOut(next, step.out), commands: wrapped(step.commands, fromThreadView) }
 }
 
+const closedStatus = (model: ThreadPanelModel): ThreadPanelStep => ({
+  model: { ...model, status: { open: false, opener: '' } },
+  commands: [LeaveStatus.make({ statusId: scopedId('thread-status'), opener: model.status.opener || scopedId('status-button') })],
+})
+
 const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadPanelStep => {
   const model: ThreadPanelModel = { ...current, outbox: null }
   return Match.valueTags(message, {
@@ -677,14 +719,20 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...settled, outbox: { _tag: 'RenameThread', threadId: model.threadView.threadId, title } }, commands: [] }
     },
     CancelledTitle: (): ThreadPanelStep => (model.titleDraft === null ? { model, commands: [] } : { model: { ...model, titleDraft: null }, commands: [] }),
-    ToggledStatus: (message): ThreadPanelStep => ({
-      model: { ...model, status: { open: !model.status.open, opener: message.opener } },
-      commands: [],
-    }),
-    ClosedStatus: (): ThreadPanelStep =>
+    ToggledStatus: (message): ThreadPanelStep => {
+      const open = message.open ?? !model.status.open
+      if (open === model.status.open) return { model, commands: [] }
+      if (!open) return closedStatus(model)
+      return {
+        model: { ...model, status: { open, opener: message.opener } },
+        commands: message.opener === '' ? [EnterStatus.make({ statusId: scopedId('thread-status'), fallback: scopedId('status-button') })] : [],
+      }
+    },
+    EnteredStatus: (message): ThreadPanelStep =>
       model.status.open
-        ? { model: { ...model, status: { open: false, opener: '' } }, commands: [FocusDraft.make({ elementId: model.status.opener })] }
+        ? { model: { ...model, status: { open: true, opener: message.opener } }, commands: [FocusStatus.make({ statusId: scopedId('thread-status') })] }
         : { model, commands: [] },
+    ClosedStatus: (): ThreadPanelStep => (model.status.open ? closedStatus(model) : { model, commands: [] }),
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -1425,9 +1473,49 @@ const styles = {
       backgroundColor: 'bg',
     },
     '@container (inline-size < 768px)': { '&[data-open]:not(:has([data-dock-approval]))': { insetInline: '16px' } },
-    // On a phone it is as wide as the composer, over the turn arrows' gutter, so a row still reads what the turn waits for.
-    // The context strip's sheet is drawn inside, so Status sits over the turn rail (30) for the sheet to.
-    phoneLayout: { '&[data-open]:not(:has([data-dock-approval]))': { zIndex: 41 } },
+    // A phone gets a sheet over the message box: the overlay's few lines above it left no room for a row's actions.
+    phoneLayout: {
+      '&[data-open]:not(:has([data-dock-approval]))': {
+        bottom: 0,
+        insetInline: 0,
+        // Under the page's dialogs and the palette (40), which open from it and over it.
+        zIndex: 39,
+        maxHeight: '70dvh',
+        padding: 2,
+        paddingTop: 0,
+        borderInlineWidth: 0,
+        borderBottomWidth: 0,
+        borderBottomLeftRadius: 0,
+        borderBottomRightRadius: 0,
+        backgroundColor: 'bg-raised',
+      },
+    },
+    // It takes the focus only as the place Tab starts from: its rows draw their own rings.
+    outline: 'none',
+  }),
+  /** Behind the phone's Status sheet: a press on it closes the sheet. */
+  statusScrim: css.class({
+    display: 'none',
+    phoneLayout: {
+      '&:has(+ [data-open]:not(:has([data-dock-approval])))': { display: 'block', position: 'fixed', inset: 0, zIndex: 38, backgroundColor: 'backdrop' },
+    },
+  }),
+  /** The phone sheet's title and its close button, in sight while the rows scroll; the desktop overlay has neither. */
+  statusHead: css.class({
+    display: 'none',
+    // Spelled whole: nested under `phoneLayout`, the open Status would land before `[data-phone]`, not inside it.
+    '[data-phone] [data-open]:not(:has([data-dock-approval])) > &': {
+      display: 'flex',
+      position: 'sticky',
+      top: 0,
+      zIndex: 1,
+      flex: 'none',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: 'bg-raised',
+      fontSize: 'sm',
+      fontWeight: 'semibold',
+    },
   }),
   /** Said when Status is open and no band has a row, so the button is never a dead end. */
   statusEmpty: css.class({
@@ -1790,6 +1878,11 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .attr('data-part', 'composer-dock')
                             .children(inputs.region(ThreadRegions.composerDock, {}, undefined, false)),
                           h.div
+                            .class(styles.statusScrim)
+                            .attr('data-part', 'thread-status-scrim')
+                            .attr('aria-hidden', 'true')
+                            .on('click', inputs.wrap(ThreadPanelMessage.ClosedStatus())),
+                          h.div
                             .class(classes(styles.dock, styles.status))
                             .attr('id', scopedId('thread-status'))
                             .attr('data-part', 'thread-status')
@@ -1797,8 +1890,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .attr('role', 'group')
                             .attr('aria-label', 'Status')
                             .onMount(FollowLine({}).pipe(Mount.map(() => Component.noop)))
+                            .attr('tabindex', '-1')
                             .on('keydown', ({ key, editable }) => (key === 'Escape' && !editable ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined))
                             .children(
+                              h.div
+                                .class(classes(styles.statusHead, phoneTargets))
+                                .children(
+                                  h.span.children('Status'),
+                                  closeButton(h, { onPress: inputs.wrap(ThreadPanelMessage.ClosedStatus()), label: 'Close Status' }),
+                                ),
                               inputs.region(
                                 ThreadRegions.composerDock,
                                 {

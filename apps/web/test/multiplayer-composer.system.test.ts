@@ -3,7 +3,17 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { letGuestIn, openStatus, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import {
+  closeStatus,
+  letGuestIn,
+  openStatus,
+  openThreads,
+  platform,
+  servedBundle,
+  setupLeft,
+  stopSupervisorOnClose,
+  type Viewport,
+} from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -340,6 +350,8 @@ describe('web: the shared composer’s etiquette', () => {
           yield* openStatus(sam)
           yield* Effect.promise(() => lee.locator('[data-queued]', { hasText: 'Also run the tests' }).waitFor({ state: 'visible', timeout: 30_000 }))
           assert.deepStrictEqual(yield* queued, ['Also run the tests'])
+          // Lee's phone draws Status as a sheet over the message box.
+          yield* closeStatus(lee)
 
           // Sam's steer right after Lee's edit of the shared draft asks the same way.
           yield* Effect.promise(() => lee.locator('#message-draft').fill('And update the changelog'))
@@ -352,6 +364,7 @@ describe('web: the shared composer’s etiquette', () => {
 
           // Both press Queue on that one revision at once: it queues once.
           yield* Effect.promise(() => Promise.all([sam.locator('#steer-queue').click(), lee.locator('#send').click()]))
+          yield* openStatus(lee)
           // The page whose claim won reads the queue again; the other one sent nothing.
           yield* Effect.promise(() =>
             Promise.any(

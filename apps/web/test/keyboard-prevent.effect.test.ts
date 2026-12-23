@@ -10,7 +10,7 @@ import { bootShell, shellRegistry } from './fixtures/shell-root.ts'
  * not in a later stream step, so `defaultPrevented` is already true when `dispatchEvent` returns.
  */
 describe('app-bound Cmd/Ctrl shortcuts cancel the browser default', () => {
-  it.effect('preventDefault is true synchronously for Mod+K, Mod+F and a plugin command’s Mod+P', () =>
+  it.effect('preventDefault is true synchronously for Mod+K, Mod+F, Mod+Alt+I and a plugin command’s Mod+P', () =>
     Effect.gen(function* () {
       const registry = shellRegistry()
       const remove = registry.registerPageCommand({
@@ -34,6 +34,8 @@ describe('app-bound Cmd/Ctrl shortcuts cancel the browser default', () => {
         }
         assert.isTrue(press({ key: 'k', code: 'KeyK', metaKey: true }).defaultPrevented, 'Mod+K')
         assert.isTrue(press({ key: 'f', code: 'KeyF', metaKey: true }).defaultPrevented, 'Mod+F')
+        // A Mac composes Ctrl+Alt+I into another character: the physical key names the chord.
+        assert.isTrue(press({ key: 'ˆ', code: 'KeyI', ctrlKey: true, altKey: true }).defaultPrevented, 'Mod+Alt+I')
         assert.isTrue(press({ key: 'p', code: 'KeyP', metaKey: true }).defaultPrevented, 'Mod+P')
       } finally {
         remove()

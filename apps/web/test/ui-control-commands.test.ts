@@ -259,6 +259,8 @@ describe('the web command catalog', () => {
       'thread.previous',
       'thread.rename',
       'thread.replay',
+      // Status: what runs, waits or is queued, shown over the messages; it decides nothing.
+      'thread.status',
       'thread.turns.filter',
       'thread.width',
       'threads.search.focus',

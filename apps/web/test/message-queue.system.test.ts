@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { closeStatus, fill, openSession, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's stack above the composer on the real dev app (owner round 5): while a turn waits on its tool's approval, the
@@ -183,6 +183,7 @@ describe('web: the composer stack and its queue', () => {
               }
             yield* shoot('03-steered')
 
+            if (viewport === phone) yield* closeStatus(page)
             // Up the timeline, the round ↓ appears; it brings the reader back to the newest message.
             yield* Effect.promise(() => page.locator('#thread-scroll').evaluate(element => element.scrollTo({ top: -2000 })))
             yield* seeVisible(page, '#to-bottom', 10_000)

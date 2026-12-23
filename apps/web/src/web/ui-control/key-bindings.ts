@@ -21,6 +21,8 @@ const bindings: ReadonlyArray<PlainBinding> = [
   { keys: 'Mod+K', command: pageCommandId('palette.open') },
   // Find in thread (dshfiles' ⌘F): the page answers it with the focused thread's own find bar.
   { keys: 'Mod+F', command: pageCommandId('thread.find') },
+  // The thread's Status, from anywhere in it: Mod+I alone is a text field's italic.
+  { keys: 'Mod+Alt+I', command: pageCommandId('thread.status') },
   // `?` is the sheet's own row (`views/shortcuts-list.ts`), answered by the shell (`shell/chrome-parts.ts`).
   { keys: '?', command: pageCommandId('shortcuts.open') },
   // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).

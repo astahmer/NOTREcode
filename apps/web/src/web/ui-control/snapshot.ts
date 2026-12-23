@@ -45,6 +45,8 @@ interface WebThreadTab {
   /** The conversation column's width the reader chose (`page.thread.width`); `null` is the default. */
   readonly columnWidth: number | null
   readonly turnScope: TurnScope
+  /** Its Status, open over the end of the messages (`page.thread.status`). */
+  readonly status: { readonly open: boolean }
   readonly threadView: {
     readonly threadId: string
     readonly draft: string
@@ -134,6 +136,8 @@ export class WebOverlays {
   static readonly shortcuts = 'shortcuts'
   static readonly drawer = 'drawer'
   static readonly dialog = 'dialog'
+  /** The focused thread's Status, open over the end of its messages (`page.thread.status`). */
+  static readonly status = 'thread-status'
 }
 
 /** The state paths a command's `affects` names: the controller checks the next frame moved along them. */
@@ -170,6 +174,10 @@ export class WebWhen {
     left(snapshot) && right(snapshot)
 }
 
+/** Whether a thread tab draws its Status open. */
+const statusShown = (tab: WebShellFace['threads'][string] | undefined) =>
+  tab !== undefined && tab.status.open && tab.threadView.threadId !== '' && tab.threadView.scrub === null
+
 /** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
 const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   // A question is on top of everything else while it waits for its answer.
@@ -180,6 +188,8 @@ const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
   ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
   ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),
+  // Not modal, so last: the thread under it stays in use. A replay draws none.
+  ...(statusShown(model.threads[model.currentPanel]) ? [{ id: WebOverlays.status, kind: 'panel' }] : []),
 ]
 
 /** The rows of one list: an id per row, and which one is selected. */
