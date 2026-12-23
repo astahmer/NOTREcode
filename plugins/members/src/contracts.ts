@@ -649,6 +649,17 @@ export const threadsAccess = defineOperation({
   error: MembersFailure,
 })
 
+export const threadsRuleShared = defineOperation({
+  id: 'threads.ruleShared',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The threads a project rule shares with a team, with the names of those teams: only threads the caller reads. Empty while no organization exists. What a thread list draws its "via project rule" mark from, in one read. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ thread: Schema.String, teams: Schema.Array(Schema.String) })),
+  error: MembersFailure,
+})
+
 export const threadsShare = defineOperation({
   id: 'threads.share',
   kind: 'mutation',
@@ -848,6 +859,7 @@ export const operations = [
   membersWithdraw,
   membersHire,
   threadsAccess,
+  threadsRuleShared,
   threadsShare,
   threadsUnshare,
   threadsApprovalsSet,
