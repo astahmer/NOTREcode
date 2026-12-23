@@ -48,6 +48,9 @@ const applied = (titles: Titles, event: ThreadsEvent): Titles | undefined => {
   return { ...titles, listed: [...others, { id: threadId, title: event.thread.title, updatedAt: event.thread.updatedAt }], feed }
 }
 
+/** Whether this renamed thread is older than the page: it has no row here, and not because the server removed it. */
+const isUnlisted = (titles: Titles, threadId: string) => !titles.listed.some(each => each.id === threadId) && !ThreadFeed.hasLeft(titles.feed, threadId)
+
 /**
  * The titles after one step of a rename or an archive pressed on this page. A renamed thread older than the page has no row
  * here: the server moves it to the top, so it takes its place there at once.
@@ -56,7 +59,7 @@ const guessed = (titles: Titles, event: ThreadGuessEvent): Titles => {
   const guess = event.guess
   const guesses = ThreadGuesses.pendingAfter(titles.guesses, event)
   if (event.step !== 'held') return { ...titles, guesses }
-  const unlisted = guess._tag === 'Renamed' && !titles.listed.some(each => each.id === guess.threadId)
+  const unlisted = guess._tag === 'Renamed' && isUnlisted(titles, guess.threadId)
   return {
     ...titles,
     guesses,
@@ -69,9 +72,7 @@ const guessed = (titles: Titles, event: ThreadGuessEvent): Titles => {
 /** The rows the shell shows: the newest page, with every change in flight drawn over it. */
 const drawn = (titles: Titles): ReadonlyArray<Listed> => {
   const unlisted = titles.guesses.flatMap(({ guess }) =>
-    guess._tag === 'Renamed' && !titles.listed.some(each => each.id === guess.threadId)
-      ? [{ id: guess.threadId, title: guess.title, updatedAt: Number.MAX_SAFE_INTEGER }]
-      : [],
+    guess._tag === 'Renamed' && isUnlisted(titles, guess.threadId) ? [{ id: guess.threadId, title: guess.title, updatedAt: Number.MAX_SAFE_INTEGER }] : [],
   )
   return [...ThreadGuesses.drawn(titles.listed, titles.guesses), ...unlisted].toSorted(newestFirst).slice(0, kept)
 }
