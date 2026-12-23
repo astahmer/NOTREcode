@@ -21,7 +21,7 @@ export const FilterFields = {
   kind: Schema.optionalKey(Schema.Literals(['item', 'ask']).annotate({ description: 'Only items, or only asks.' })),
   workstream: Schema.optionalKey(Words('Only a workstream, by id or title.')),
   plan: Schema.optionalKey(Words('Only a plan, by id or title.')),
-  project: Schema.optionalKey(Words('Only a project, by root, directory name or path suffix.')),
+  project: Schema.optionalKey(Words('Only a project, by root, repository name (`NOTREcode`, `owner/NOTREcode`), directory name or path suffix.')),
   query: Schema.optionalKey(Words('Only rows whose title, id, path, workstream or plan names this text.')),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The most rows to answer, after the filters.' })),
 }
@@ -44,18 +44,52 @@ interface Filterable {
 
 const lower = (value: string) => value.toLowerCase()
 
+/** The last part of a path or of `owner/name`; undefined when it has none. */
+const lastPart = (path: string) =>
+  path
+    .split(/[/\\]/u)
+    .filter(part => part !== '')
+    .at(-1)
+
 /** A node filter matches the id exactly or the title as a case-insensitive substring. */
 const namesNode = (node: Filterable['workstream'], wanted: string) => node !== null && (node.id === wanted || lower(node.title).includes(lower(wanted)))
+
+/**
+ * Whether a thread linked to `nodes` (`<project>:<id>`) works on the row: linked to the row itself, or to the plan or
+ * workstream it is part of. The server's `threadId` and the panel's thread filter both ask this, so they keep the same rows.
+ */
+const worksOn = (nodes: ReadonlySet<string>, row: Pick<Filterable, 'id' | 'project' | 'plan' | 'workstream'>) =>
+  [row.id, row.plan?.id, row.workstream?.id].some(id => id !== undefined && nodes.has(`${row.project}:${id}`))
 
 /** A project filter matches the root exactly, its directory name, or any path suffix (`/dev/notrecode`). */
 const namesProject = (root: string, wanted: string) => {
   if (root === wanted) return true
-  const name =
-    root
-      .replace(/[/\\]+$/u, '')
-      .split(/[/\\]/u)
-      .at(-1) ?? ''
-  return lower(name) === lower(wanted) || lower(root).endsWith(`/${lower(wanted.replace(/^[/\\]+/u, ''))}`)
+  return lower(lastPart(root) ?? '') === lower(wanted) || lower(root).endsWith(`/${lower(wanted.replace(/^[/\\]+/u, ''))}`)
+}
+
+interface NamedProject {
+  readonly root: string
+  readonly name: string
+  readonly repository: string | null
+}
+
+/**
+ * What each project is called: its repository's name, the way people know it, else its folder's. Two projects of one name
+ * (a clone beside the original) add their folder, so a person can tell them apart.
+ */
+const nameProjects = (projects: ReadonlyArray<Pick<NamedProject, 'root' | 'repository'>>): ReadonlyArray<NamedProject> => {
+  const folderOf = (root: string) => lastPart(root) ?? root
+  const short = projects.map(({ root, repository }) => ({ root, repository, name: lastPart(repository ?? '') ?? folderOf(root) }))
+  const twice = (name: string) => short.filter(each => each.name === name).length > 1
+  return short.map(each => (twice(each.name) && each.name !== folderOf(each.root) ? { ...each, name: `${each.name} (${folderOf(each.root)})` } : each))
+}
+
+/** The filter with a project given by the name people read (`NOTREcode`, `owner/NOTREcode`) turned into its root. */
+const byRoot = (filter: BoardFilter, projects: ReadonlyArray<NamedProject>): BoardFilter => {
+  const wanted = filter.project
+  if (wanted === undefined) return filter
+  const named = projects.find(each => lower(each.name) === lower(wanted) || lower(each.repository ?? '') === lower(wanted))
+  return named === undefined ? filter : { ...filter, project: named.root }
 }
 
 const namesText = (row: Filterable, wanted: string) => {
@@ -125,4 +159,4 @@ const parse = (query: string): BoardFilter => {
   return filter
 }
 
-export const WorkstreamFilters = { stages, BoardFilter, apply, parse }
+export const WorkstreamFilters = { stages, BoardFilter, apply, parse, worksOn, nameProjects, byRoot }

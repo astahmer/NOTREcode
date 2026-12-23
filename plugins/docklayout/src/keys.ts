@@ -1,4 +1,4 @@
-import type { KeyCommand } from './ui/model.ts'
+import type { KeyCommand, LayoutMessage } from './ui/model.ts'
 
 /** Modifier state, as a keyboard event carries it. */
 export interface Modifiers {
@@ -120,4 +120,40 @@ export class KeyHints {
   /** The keys printed beside the entry its mark names (`['data-wb-action', 'zen']`), when a key runs it. */
   static readonly entry = entryKeys
   static readonly layoutIndex = layoutIndexFor
+}
+
+/** What the layout shows that Escape leaves. */
+export interface KeyState {
+  readonly menuOpen: boolean
+  readonly zen: boolean
+  readonly closing: boolean
+}
+
+const editable = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
+
+/** Escape answers the close question first, then an open layout menu, then zen. */
+const escaped = (state: KeyState): LayoutMessage | undefined => {
+  if (state.closing) return { _tag: 'CancelledClose' }
+  if (state.menuOpen) return { _tag: 'ToggledMenu', menu: null }
+  return state.zen ? { _tag: 'Pressed', command: 'zen' } : undefined
+}
+
+/**
+ * What a key press on the page asks of the layout: nothing while typing in a field (the composer keeps Enter, ⌘Enter and
+ * Escape) and nothing on ⌘ (⌘K stays the shell's).
+ */
+const messageFor = (event: KeyboardEvent, state: KeyState): LayoutMessage | undefined => {
+  if (event.defaultPrevented || editable(event.target)) return undefined
+  if (event.key === 'Escape') return escaped(state)
+  const command = commandFor(event.code, event)
+  if (command !== undefined) return { _tag: 'Pressed', command }
+  const index = layoutIndexFor(event.code, event)
+  return index === undefined ? undefined : { _tag: 'ChosePreset', name: '', index }
+}
+
+/** The layout's answer to a key press, loaded with the key table. */
+export class KeyPress {
+  static readonly messageFor = messageFor
 }

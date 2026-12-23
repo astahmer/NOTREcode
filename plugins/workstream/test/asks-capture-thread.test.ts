@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
-import { workstreamAsksCapture } from '../src/contracts.ts'
+import { workstreamAsksCapture, workstreamThread } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -67,6 +67,7 @@ describe('workstream.asks.capture from a thread', () => {
       assert.strictEqual(view.written.length, 2)
       const fs = yield* FileSystem.FileSystem
       assert.include(yield* fs.readFileString(file), 'Show the landing queue in the sidebar')
+      assert.deepStrictEqual([...view.linked].sort(), view.written.map(entry => entry.id).sort(), 'the calling thread works on them')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 
@@ -92,6 +93,27 @@ describe('workstream.asks.capture from a thread', () => {
         view.proposed.map(proposal => proposal.text),
         ['Make the thread list denser', 'Add a filter for archived threads'],
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('links the asks to the thread it read, not to the thread that called', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* setup
+      yield* post([said('Add a filter for archived threads')], alice)
+      const caller = yield* kernel.invoke(threadsCreate, { title: 'Triage' }).pipe(withInvocation(alice))
+      const capture = kernel.invoke(workstreamAsksCapture, { root, thread, apply: true }).pipe(withInvocation({ ...agent, scope: { thread: caller.id } }))
+      const nodesOf = (threadId: string) => Effect.map(kernel.invoke(workstreamThread, { threadId }), view => view.nodes.map(node => node.id))
+
+      const first = yield* capture
+      const ids = first.written.map(entry => entry.id)
+      assert.strictEqual(ids.length, 1)
+      assert.deepStrictEqual(first.linked, ids)
+      assert.strictEqual(first.read?.thread, thread)
+      assert.deepStrictEqual(yield* nodesOf(thread), ids)
+      assert.deepStrictEqual(yield* nodesOf(caller.id), [])
+
+      const again = yield* capture
+      assert.deepStrictEqual([again.written, again.linked, again.read?.thread], [[], [], thread], 'a second read adds nothing and still says what it read')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 

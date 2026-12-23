@@ -17,6 +17,7 @@ import {
   type SplitNode,
 } from '@notrecode/runtime-contracts/layout'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
+import type { KeyState } from '../keys.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, sameParams } from './model.ts'
 
@@ -327,47 +328,24 @@ const groupPresses = callbackStream<{ readonly group: string; readonly opens: nu
   return () => document.removeEventListener('pointerdown', listener, true)
 })
 
-const editable = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
-
 /**
- * The layout's keyboard commands, from the document: never while typing in a field (the composer keeps Enter,
- * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu. The listener is on from
- * the start while the key table loads lazily: a press made before the table arrives waits for it instead of being lost.
+ * The layout's keyboard commands, from the document (`KeyPress.messageFor` says which). The listener is on from the
+ * start while the key table loads lazily: a press made before the table arrives waits for it instead of being lost.
  */
-const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean; readonly closing: boolean }): Stream.Stream<LayoutMessage> =>
+const keyCommands = (dependencies: KeyState): Stream.Stream<LayoutMessage> =>
   Stream.callback<LayoutMessage>(queue =>
     Effect.gen(function* () {
       const early: Array<KeyboardEvent> = []
       let keys: typeof import('../keys.ts') | undefined
-      const emit = (message: LayoutMessage) => Queue.offerUnsafe(queue, message)
       const listener = (event: KeyboardEvent) => {
-        if (event.defaultPrevented || editable(event.target)) return
-        if (event.key === 'Escape' && dependencies.closing) {
-          event.preventDefault()
-          emit(LayoutMessage.CancelledClose())
-          return
-        }
-        if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
-          event.preventDefault()
-          emit(LayoutMessage.Pressed({ command: 'zen' }))
-          return
-        }
-        if (event.key === 'Escape' && dependencies.menuOpen) {
-          event.preventDefault()
-          emit(LayoutMessage.ToggledMenu({ menu: null }))
-          return
-        }
         if (keys === undefined) {
           early.push(event)
           return
         }
-        const command = keys.commandFor(event.code, event)
-        const index = keys.KeyHints.layoutIndex(event.code, event)
-        if (command === undefined && index === undefined) return
+        const message = keys.KeyPress.messageFor(event, dependencies)
+        if (message === undefined) return
         event.preventDefault()
-        emit(command === undefined ? LayoutMessage.ChosePreset({ name: '', index: index ?? 1 }) : LayoutMessage.Pressed({ command }))
+        Queue.offerUnsafe(queue, message)
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => document.addEventListener('keydown', listener)),
@@ -824,19 +802,25 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * an existing preview tab of the kind takes the instance, a `replace` target of the kind becomes the preview tab, else
    * a new preview tab opens. A phone has one tab visible, so it keeps its replace behaviour and opens no preview.
    */
-  const open = (opened: LayoutModel, asked: Opened): LayoutStep => {
-    const next = placeOpened(opened, asked)
-    const before = opened.layout.panels
-    // The panel this open made, or gave other params: its body mounts on them, whatever it showed or the address bar says.
+  const open = (opened: LayoutModel, asked: Opened): LayoutStep => remounted(opened, placeOpened(opened, asked))
+
+  /** A panel `next` made, or gave other params: its body mounts on them, whatever it showed or the address bar says. */
+  const remounted = (before: LayoutModel, next: LayoutStep): LayoutStep => {
     const given = Object.values(next.model.layout.panels).filter(panel => {
-      const was = before[panel.id]
+      const was = before.layout.panels[panel.id]
       return was === undefined || !sameParams(was.params, panel.params)
     })
     if (given.length === 0) return next
     const mounts = Object.fromEntries(
-      given.map(panel => [panel.id, { params: panel.params, now: panel.params, asked: true, turn: (opened.mounts[panel.id]?.turn ?? 0) + 1 }]),
+      given.map(panel => [panel.id, { params: panel.params, now: panel.params, asked: true, turn: (before.mounts[panel.id]?.turn ?? 0) + 1 }]),
     )
     return { ...next, model: { ...next.model, mounts: { ...next.model.mounts, ...mounts } } }
+  }
+
+  /** The rail's icon means the whole view: a panel an opener narrowed to one thing (`PanelKind.narrowedBy`) drops that. */
+  const widened = (panel: Panel): Panel => {
+    const narrowing = registry.kind(panel.kind)?.narrowedBy
+    return narrowing === undefined ? panel : { ...panel, params: Record.filter(panel.params, (value, param) => value === '' || !narrowing.includes(param)) }
   }
 
   const placeOpened = (opened: LayoutModel, asked: Opened): LayoutStep => {
@@ -1151,10 +1135,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const side = group === undefined ? undefined : Layouts.dockOf(model.layout, group.id)
         if (group === undefined || side === undefined) return step(model)
         const shown = group.active === message.panel && !Layouts.docksOf(model.layout)[side].collapsed
-        return commit(
-          { ...model, menu: null },
-          shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel: message.panel }),
-        )
+        const layout = shown
+          ? Layouts.toggleDock(model.layout, { side, collapsed: true })
+          : Layouts.activatePanel(
+              { ...model.layout, panels: Record.map(model.layout.panels, panel => (panel.id === message.panel ? widened(panel) : panel)) },
+              { panel: message.panel },
+            )
+        return remounted(model, commit({ ...model, menu: null }, layout))
       },
       CopiedTab: message => copiedTab({ ...model, menu: null }, message.panel),
       EditedRail: message => {

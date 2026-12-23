@@ -110,13 +110,13 @@
         "web": {
           "scenes": ["workstream-work-populated", "workstream-work-phone"],
           "screenshots": [
-            "plugins/workstream/artifacts/work-desktop-01-list.png",
-            "plugins/workstream/artifacts/work-phone-01-list.png",
-            "plugins/workstream/artifacts/work-desktop-02-peek.png",
-            "plugins/workstream/artifacts/work-phone-02-peek.png",
-            "plugins/workstream/artifacts/work-desktop-03-needs-you.png",
-            "plugins/workstream/artifacts/work-desktop-04-board.png",
-            "plugins/workstream/artifacts/work-desktop-05-changelog.png",
+            "plugins/workstream/artifacts/work-desktop-01-list.webp",
+            "plugins/workstream/artifacts/work-phone-01-list.webp",
+            "plugins/workstream/artifacts/work-desktop-02-peek.webp",
+            "plugins/workstream/artifacts/work-phone-02-peek.webp",
+            "plugins/workstream/artifacts/work-desktop-03-needs-you.webp",
+            "plugins/workstream/artifacts/work-desktop-04-board.webp",
+            "plugins/workstream/artifacts/work-desktop-05-changelog.webp",
             "plugins/workstream/artifacts/work-desktop-12-day-rail.webp",
             "plugins/workstream/artifacts/work-phone-12-day-jump.webp"
           ],
@@ -149,8 +149,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/workstream/artifacts/work-desktop-01-list.png",
-          "phone": "plugins/workstream/artifacts/work-phone-01-list.png"
+          "desktop": "plugins/workstream/artifacts/work-desktop-01-list.webp",
+          "phone": "plugins/workstream/artifacts/work-phone-01-list.webp"
         }
       ]
     },
