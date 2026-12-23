@@ -13,7 +13,6 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   type RunDetail,
-  type RunState,
   runsApprove,
   runsCancel,
   runsGet,
@@ -22,8 +21,9 @@ import {
   runsResume,
   runsSignal,
   runsStart,
+  type RunState,
   runsWatch,
-} from '@notrecode/runs'
+} from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { guardsGet } from '@notrecode/guards/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'

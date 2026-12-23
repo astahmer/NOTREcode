@@ -14,7 +14,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsPool, runsWatch } from '@notrecode/runs'
+import { runsPool } from '@notrecode/runs/pool'
 import { type Migration, migrate } from '@notrecode/storage'
 import {
   type Message,
@@ -95,7 +95,7 @@ import {
   threadSubagentsItem,
 } from './ui-metadata.ts'
 import { SubagentLabels } from './ui/subagent-labels.ts'
-import { type RunDetail, RunStates } from '@notrecode/runs/contracts'
+import { type RunDetail, runsChildren, runsGet, runsKinds, runsList, RunStates, type RunSummary, runsWatch } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'

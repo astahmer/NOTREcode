@@ -1,6 +1,7 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogList, backlogMove, backlogReady, backlogRelease } from '@notrecode/backlog/contracts'
-import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
+import { KeyIdentities } from '@notrecode/federation/identity'
+import { loadInstallationIdentity } from '@notrecode/federation/installation-identity'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'

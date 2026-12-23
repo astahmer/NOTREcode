@@ -1,7 +1,6 @@
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { modelsLimits } from '@notrecode/models'
-import type { ModelMessage, ModelRequest, PromptCache, ToolSpec } from '@notrecode/models/contracts'
+import { type ModelMessage, type ModelRequest, modelsLimits, type PromptCache, type ToolSpec } from '@notrecode/models/contracts'
 import { Effect } from 'effect'
 import { assemblePrompt, threadMessages } from './context.ts'
 import type { AgentMode, CompactResult } from './contracts.ts'

@@ -3,6 +3,7 @@
  * runs engine and its state machine: the engine is a built-in the runtime loads on demand, so a plugin that imports
  * this entry keeps XState out of its own bundle chunk.
  */
+export { type ApprovalGrantsShape, makeApprovalGrants } from './approval-grants.ts'
 export { runKind } from './run-kind.ts'
 export type { RunControl } from './run-control.ts'
 export { runChild } from './children.ts'

@@ -30,16 +30,16 @@ import {
   runsApprove,
   runsAsked,
   runsCancel,
+  runsList,
   runsPause,
   runsRecover,
   runsReject,
-  runsRested,
-  runsList,
   runsResume,
   runsRetry,
   runsStart,
   type RunSummary,
-} from '@notrecode/runs'
+} from '@notrecode/runs/contracts'
+import { runsRested } from '@notrecode/runs/rested'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'

@@ -13,10 +13,12 @@
     "./hosted": "./src/hosted.ts",
     "./redaction": "./src/redaction.ts",
     "./settings": "./src/settings.ts",
+    "./services": "./src/services.ts",
     "./tui/federation": "./src/tui/federation.ts",
     "./cli/federation": "./src/cli/federation.ts",
     "./cli/identity": "./src/cli/identity.ts",
-    "./cli/threads": "./src/cli/threads.ts"
+    "./cli/threads": "./src/cli/threads.ts",
+    "./installation-identity": "./src/installation-identity.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -33,6 +35,13 @@
   },
   "notrecode": {
     "id": "federation",
+    "extends": [
+      "./hosted",
+      "./identity",
+      "./installation-identity",
+      "./node",
+      "./services"
+    ],
     "cli": [
       {
         "path": [
@@ -166,10 +175,6 @@
           "capabilities.revoke"
         ]
       }
-    ],
-    "extends": [
-      "./node",
-      "./hosted"
     ]
   }
 }

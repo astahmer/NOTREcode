@@ -3,7 +3,7 @@ import { type InvokeError, type OperationDenied, type WireError } from '@notreco
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { activity, runKind, runsGet, runsStart, runsWatch } from '@notrecode/runs'
+import { activity, runKind } from '@notrecode/runs/authoring'
 import {
   type MessageAttachmentFailed,
   type ThreadArchived,
@@ -61,7 +61,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import type { FederationStore } from './store.ts'
-import { RunStates } from '@notrecode/runs/contracts'
+import { runsGet, runsStart, RunStates, runsWatch } from '@notrecode/runs/contracts'
 
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000

@@ -1,4 +1,4 @@
-import type { KeyIdentities } from '@notrecode/federation'
+import type { KeyIdentities } from '@notrecode/federation/identity'
 import { Effect, Option, Schema } from 'effect'
 import type { SignedDiscoveryRevocation, SignedEntry } from './contracts.ts'
 import { SignedDiscoveryRevocation as RevocationSchema, SignedEntry as EntrySchema } from './contracts.ts'

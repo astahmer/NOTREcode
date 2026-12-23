@@ -17,7 +17,9 @@
     "./ui/thread-reminders": "./src/ui/thread-reminders.ts",
     "./ui/trigger-chip": "./src/ui/trigger-chip.ts",
     "./ui/trigger-card": "./src/ui/trigger-card.ts",
-    "./ui/triggers": "./src/ui/triggers.ts"
+    "./ui/triggers": "./src/ui/triggers.ts",
+    "./source": "./src/source.ts",
+    "./template": "./src/template.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -41,6 +43,10 @@
   },
   "notrecode": {
     "id": "triggers",
+    "extends": [
+      "./source",
+      "./template"
+    ],
     "mounts": [
       {
         "prefix": "/hooks/",

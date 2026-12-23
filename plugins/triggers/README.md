@@ -173,7 +173,7 @@ nothing), `quietLimitMillis` (86400000, a day: how long a one-time wait may see 
 
 1. **One primitive, extensible sources.** A source is an `impl` of the internal `triggers.source` subscription matched on
    its type (like run kinds), plus `triggers.check` (config decoding, summary, one-shot default) and a `triggers.sources`
-   entry. A plugin registers more with `triggerSource({ type, config, describe, events })`.
+   entry. A plugin registers more with `triggerSource({ type, config, describe, events })` from `@notrecode/triggers/source`, and fills a message with `Template` from `@notrecode/triggers/template`: neither loads the plugin.
 2. **Supervisor = a subscription.** Nothing runs in one-shot CLI commands; `triggers.run` is opened by long-lived
    entries: `notre serve` (and the web dev server, both on the server profile), the REPL while it is open, `notre triggers run`. A process-wide semaphore keeps one supervisor across generations; the others follow its fires. It reconciles
    on every local change and every `reconcileInterval` (another process's changes), restarts a source that ended or

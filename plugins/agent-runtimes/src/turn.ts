@@ -11,7 +11,8 @@ import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { reportHealth } from '@notrecode/health/contracts'
-import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord, WaitRequests } from '@notrecode/runs'
+import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, WaitRequests } from '@notrecode/runs/authoring'
+import { runsRecord } from '@notrecode/runs/contracts'
 import {
   type MessagePart,
   type ModelChange,

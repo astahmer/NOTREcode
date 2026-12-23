@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
+import { runsGet, RunState, RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
 import { Clock, Duration, Effect, Option, Record, Ref, Schedule, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'

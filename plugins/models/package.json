@@ -44,6 +44,8 @@
     "id": "models",
     "extends": [
       "./picker-contracts",
+      "./providers-contracts",
+      "./routes-contracts",
       "./ui/picker"
     ],
     "tui": [

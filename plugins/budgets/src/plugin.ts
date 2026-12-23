@@ -7,7 +7,7 @@ import { ApprovedChanges } from '@notrecode/runtime-contracts/approved-changes'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageCorrectCopies, usageRecord, UsageStoreError } from '@notrecode/runtime-contracts/usage'
-import { runsStart } from '@notrecode/runs'
+import { runsStart } from '@notrecode/runs/contracts'
 import { Clock, Effect, Option, PubSub, Ref, type Schema, Stream } from 'effect'
 import {
   type AlertRecipients,

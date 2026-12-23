@@ -4,8 +4,9 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
+import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, providerOf } from '@notrecode/models/contracts'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
+import { modelsPayers } from '@notrecode/models/routes-contracts'
 import { Clock, Effect, Option, Ref, Result, Stream } from 'effect'
 import {
   type Account,

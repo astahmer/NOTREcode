@@ -13,6 +13,8 @@
     "./client-contracts": "./src/client-contracts.ts",
     "./contracts": "./src/contracts.ts",
     "./follow-contracts": "./src/follow-contracts.ts",
+    "./pool": "./src/pool.ts",
+    "./rested": "./src/rested.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
     "./slot-place": "./src/slot-place.ts",
@@ -55,8 +57,11 @@
   "notrecode": {
     "id": "runs",
     "extends": [
+      "./authoring",
       "./continued-elsewhere",
       "./follow-contracts",
+      "./pool",
+      "./rested",
       "./rights-contracts",
       "./run-control",
       "./run-states",
