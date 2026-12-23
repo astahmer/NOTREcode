@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Cause, Deferred, Effect, Queue } from 'effect'
+import { Cause, Deferred, Duration, Effect, Queue } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
@@ -10,9 +10,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeConnectionRegistry, type ConnectionRegistry, type SessionRecord } from '../src/connections.ts'
 import { connect } from '../src/client.ts'
-import { layerStaticTokens, serve, serveSocket } from '../src/index.ts'
+import { JoinWindow, layerStaticTokens, serve, serveSocket } from '../src/index.ts'
+import { framesOf } from '../src/frames.ts'
 import { type ClientFrame, decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
-import { hang, makeFixtures, ticks, whoami } from './fixtures.ts'
+import { burst, hang, makeFixtures, ticks, whoami } from './fixtures.ts'
 
 const alice: Participant = { id: 'alice', kind: 'human' }
 
@@ -46,6 +47,8 @@ const socketPair = Effect.gen(function* () {
   return {
     server,
     send: (frame: ClientFrame) => Queue.offer(toServer, encodeClientFrame(frame)).pipe(Effect.orDie),
+    /** One message as it travelled, with every frame it holds. */
+    message: () => Queue.take(toClient).pipe(Effect.flatMap(message => Effect.forEach(framesOf(message), frame => decodeServerFrame(frame)))),
     read: () => Queue.take(toClient).pipe(Effect.flatMap(decodeServerFrame)),
     close: () => Effect.sync(() => void Queue.endUnsafe(toServer)),
   }
@@ -354,5 +357,43 @@ describe('http client header', () => {
       assert.strictEqual(anonymous?.participant.id, 'alice')
       assert.strictEqual(records.find(record => record.client !== null)?.calls, 2, 'the named client is untouched')
     }).pipe(Effect.provide(FetchHttpClient.layer)),
+  )
+})
+
+describe('frames joined into one message', () => {
+  const streamed = (protocol: number) =>
+    Effect.gen(function* () {
+      const connection = yield* servePair({}).pipe(Effect.provideService(JoinWindow, Duration.millis(50)))
+      yield* connection.send({ _tag: 'Hello', token: 'alice-token', protocol: { min: protocol, max: protocol } })
+      assert.strictEqual((yield* connection.read())._tag, 'Welcome')
+      yield* connection.send({ _tag: 'Stream', id: 's1', operation: burst.id, input: { count: 5 }, credit: 64 })
+      const messages: Array<ReadonlyArray<string>> = []
+      while (messages.at(-1)?.at(-1) !== 'Complete') {
+        const frames = yield* connection.message()
+        messages.push(frames.map(frame => (frame._tag === 'Element' ? `Element ${JSON.stringify(frame.output)}` : frame._tag)))
+      }
+
+      return messages
+    })
+
+  it.effect('the first element goes at once, and the end of the stream takes the waiting ones along, in order', () =>
+    Effect.gen(function* () {
+      const messages = yield* streamed(3)
+      const elements = messages.flat().slice(0, -1)
+      assert.strictEqual(messages.length, 2)
+      assert.strictEqual(messages[0]?.length, 1)
+      assert.deepStrictEqual(messages.flat(), [...elements.toSorted(), 'Complete'])
+      assert.strictEqual(new Set(elements).size, 5)
+    }),
+  )
+
+  it.effect('a peer of an earlier protocol version still gets one frame per message', () =>
+    Effect.gen(function* () {
+      const messages = yield* streamed(2)
+      assert.deepStrictEqual(
+        messages.map(frames => frames.length),
+        [1, 1, 1, 1, 1, 1],
+      )
+    }),
   )
 })

@@ -1,8 +1,11 @@
+import { framesOf } from '@notrecode/transport/frames'
 import type { WebSocketRoute } from '@playwright/test'
 
 /**
  * The page's connections, as Playwright hands them to a test: `page.on('websocket')` hears the frames of the real
  * connection, and `page.routeWebSocket` stands between the page and the server, to hold, drop, change or cut them.
+ * Unlike Playwright, a server message that joins several frames is told one frame at a time, so a test that holds one
+ * answer holds nothing else.
  */
 
 type Payload = string | Uint8Array<ArrayBuffer>
@@ -24,6 +27,8 @@ export interface SocketRoute {
 
 const matches = (route: SocketRoute, url: string) =>
   typeof route.matches === 'function' ? route.matches(new URL(url)) : route.matches instanceof RegExp ? route.matches.test(url) : route.matches === url
+
+const framesIn = <Data>(data: Data): ReadonlyArray<Data | string> => (typeof data === 'string' ? framesOf(data) : [data])
 
 const message = (data: Payload) => Object.assign(new Event('message'), { data })
 const closed = (code: number, reason: string) => Object.assign(new Event('close'), { code, reason, wasClean: code === 1000 })
@@ -48,7 +53,9 @@ const dialed = (url: string, protocols: ReadonlyArray<string>, heard: (socket: H
   const socket = new WebSocket(url, [...protocols])
   const frames = new Heard(url)
   heard(frames)
-  socket.addEventListener('message', event => frames.tell('framereceived', { payload: event.data }))
+  socket.addEventListener('message', event => {
+    for (const payload of framesIn(event.data)) frames.tell('framereceived', { payload })
+  })
   socket.addEventListener('close', () => frames.tell('close', frames))
   const send = socket.send.bind(socket)
   socket.send = data => {
@@ -105,7 +112,9 @@ class RoutedSocket implements PageSocket {
         this.#fromPage ??= toServer
         this.#fromServer ??= toPage
         server.addEventListener('open', () => this.#opened())
-        server.addEventListener('message', event => this.#fromServer?.(event.data))
+        server.addEventListener('message', event => {
+          for (const frame of framesIn(event.data)) this.#fromServer?.(frame)
+        })
         server.addEventListener('close', event => this.#end(event.code, event.reason))
         return {
           url: () => url,

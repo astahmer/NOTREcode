@@ -26,6 +26,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/serve-testing": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",

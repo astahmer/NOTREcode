@@ -40,6 +40,7 @@ import {
   type ServerFrame,
   supportedProtocol,
 } from './protocol.ts'
+import { framesOf } from './frames.ts'
 
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 export { ClientInfo } from './protocol.ts'
@@ -763,7 +764,7 @@ export const connect = Effect.fn('client connect')(function* (
       }),
     )
     yield* send({ _tag: 'Hello', token, protocol: range, client: options.client })
-    const readRaw = pull.pipe(Effect.mapError(error => dropped(error.message)))
+    const readRaw = pull.pipe(Effect.mapBoth({ onSuccess: messages => messages.flatMap(framesOf), onFailure: error => dropped(error.message) }))
     const [firstRaw, ...rest] = yield* readRaw
     const first = yield* decodeServerFrame(firstRaw).pipe(Effect.mapError(invalidValue('handshake')))
     if (first._tag === 'Rejected') {

@@ -52,9 +52,12 @@ const probe = () => {
       this.addEventListener('message', event => {
         state.firstMessageAt ??= performance.now()
         state.messages += 1
-        const id = typeof event.data === 'string' ? /"id":"([^"]+)"/u.exec(event.data)?.[1] : undefined
-        const call = id === undefined ? undefined : state.calls[id]
-        if (call !== undefined) call.answered ??= performance.now()
+        // One line per frame: the server joins frames it sends close together.
+        for (const frame of typeof event.data === 'string' ? event.data.split('\n') : []) {
+          const id = /"id":"([^"]+)"/u.exec(frame)?.[1]
+          const call = id === undefined ? undefined : state.calls[id]
+          if (call !== undefined) call.answered ??= performance.now()
+        }
       })
     }
     override send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
