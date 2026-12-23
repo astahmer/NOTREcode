@@ -128,7 +128,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/delegation.turnChildren.txt"
+          "recording": "plugins/delegation/artifacts/generated/delegation.turnChildren.txt"
         },
         {
           "kind": "screenshot",
@@ -181,7 +181,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/delegation.running.txt"
+          "recording": "plugins/delegation/artifacts/generated/delegation.running.txt"
         },
         {
           "kind": "screenshot",

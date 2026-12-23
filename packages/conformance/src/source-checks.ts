@@ -37,7 +37,7 @@ const bareBuiltins = [
 ].join('|')
 
 // Static imports and re-exports, dynamic `import()` and `require()`, also inside template strings that become child
-// scripts (the same reach as packages/transport/test/no-node-imports.test.ts).
+// scripts (the same reach as tooling/tree-rules/node-adapters.ts).
 const nodeSpecifier = new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)["'\`](node:[\\w/]+|(?:${bareBuiltins})["'\`])`, 'gu')
 
 const walk = Effect.fn('conformance walk')(function* (directory: string): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> {

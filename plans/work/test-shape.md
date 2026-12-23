@@ -184,8 +184,8 @@ plus a dev server, so ~3 shards (6 workers) each is the practical ceiling; m1 ha
 | the fleet| 34    | 5     | 8 (16 if 4/shard) | 56 min (28 at 16) | ~38 workers, i.e. about 4 more 12-core hosts       |
 
 **The files that block first**, once there are ~38 slots — all of them `apps/web` except the last:
-`served-hot-reload` 711 s, `polish-r13` 401, `shell-docks` 356, `panels-look` 350, `redesign` 318, `dock-fit` 280,
-`served-view-swap` 258, `inspect` 243, `islands` 234, then `plugins/evals/test/evals` 232. Every one of the first nine is
+`served-hot-reload` 711 s, `polish-r13` 401, `shell-docks` 356, `redesign` 318, `dock-fit` 280,
+`served-view-swap` 258, `inspect` 243, `islands` 234, then `plugins/evals/test/evals` 232. Every one of the first eight is
 a browser file that builds or boots repeatedly, which is why S3 and S4 come before S7.
 
 Sharding more is therefore worth doing *only after* the boot gets cheaper: at today's numbers going from 8 to 16 file

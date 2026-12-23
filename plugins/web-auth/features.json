@@ -155,12 +155,12 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/web-requests.system.test.ts",
-          "test": "a browser asks the running `notre serve`; another CLI process lists it and runs `notre approve <match code>`; the browser gets a session"
+          "file": "plugins/web-auth/test/web-requests.system.test.ts",
+          "test": "a browser asks the running `notre serve`; another CLI process runs `notre approve <match code>`; the browser gets a session"
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/serve-once.system.test.ts",
+          "file": "plugins/web-auth/test/serve-once.system.test.ts",
           "test": "a second `notre serve` on the same home refuses and names the running one; a different home starts"
         },
         {
@@ -331,7 +331,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/serve-token.test.ts",
+          "file": "plugins/web-auth/test/serve-token.test.ts",
           "test": "with web-auth off it refuses a bind other machines reach, and on loopback prints the address with no link"
         },
         {
@@ -426,6 +426,45 @@
           "kind": "unit",
           "file": "plugins/web-auth/test/guest-join-ui.effect.test.ts",
           "test": "says Sam did not let this browser in on Deny, and that Sam never answered after ten minutes"
+        }
+      ]
+    },
+    {
+      "id": "phone-lock",
+      "title": "Lock an unused phone behind a four-digit PIN",
+      "summary": "Optional and off until set: in Settings › Phone lock a person types a four-digit PIN and how many minutes a phone may sit unused. After that, or on Lock now, the server refuses the phone's session and its page shows only the PIN screen until the PIN is typed. Computers never lock; a forgotten PIN is changed from one, or removed with `notre web pin remove`. Wrong PINs make the next try wait.",
+      "surfaces": ["web", "cli", "server"],
+      "operations": ["web.pinStatus", "web.pinSave", "web.pinClear", "web.pinUnlock", "web.pinActivity", "web.pinRemove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/phone-lock-route.test.ts",
+          "test": "a phone sets, locks and unlocks over the routes; a stranger, another origin and a bad PIN are refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/phone-lock-watch.test.ts",
+          "test": "with no network the page stays covered past the delay, and locks once the server answers"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/phone-lock-ui.effect.test.ts",
+          "test": "a phone proves the current PIN before turning it off"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/web-auth/test/phone-lock.system.test.ts",
+          "test": "a phone nobody touches locks by itself after the chosen minute, and its PIN opens it where it was"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/web-auth/test/phone-lock.system.test.ts",
+          "test": "Lock now stands across a reload and a wrong PIN; a computer never locks and turns a forgotten PIN off"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/web-auth/artifacts/desktop-04-phone-lock-settings.png",
+          "phone": "plugins/web-auth/artifacts/phone-04-phone-lock-settings.png"
         }
       ]
     }

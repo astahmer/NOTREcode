@@ -1,6 +1,6 @@
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Duration, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Duration, Effect, Exit, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { BrowserRefused } from './contracts.ts'
 import { type SidecarBody, SidecarReply } from './protocol.ts'
 
@@ -47,6 +47,8 @@ interface Session {
   readonly scope: Scope.Closeable
   readonly outbox: Queue.Queue<string>
   readonly lines: Queue.Queue<string>
+  /** Fails once the process has ended, with its last words: a call waiting on it is refused then, not at its bound. */
+  readonly ended: Effect.Effect<never, BrowserRefused>
   readonly lock: Semaphore.Semaphore
   readonly nextId: Ref.Ref<number>
 }
@@ -69,6 +71,21 @@ export interface BrowserSupervisorOptions {
 }
 
 /**
+ * How this build starts the sidecar, before the profile directory: the source file in a checkout, else the running bundle or
+ * binary re-entered by its hidden command. `undefined` when it can do neither.
+ */
+const sidecarCommand = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const source = yield* path.fromFileUrl(new URL('./sidecar.ts', import.meta.url)).pipe(Effect.option)
+  if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false))))
+    return [host.execPath, '--no-warnings', source.value] as const
+
+  return OwnEntry.reenter({ execPath: host.execPath, script: yield* OwnEntry.of(host.script), args: ['__browser-sidecar'] })
+})
+
+/**
  * The supervisor. It captures the platform services once, so a caller never threads them through: the plugin setup is
  * the only place that provides them.
  */
@@ -76,9 +93,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
   const callTimeout = Duration.fromInputUnsafe(options.callTimeout ?? '60 seconds')
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const host = yield* Host
-  const sidecar = yield* path.fromFileUrl(new URL('./sidecar.ts', import.meta.url))
+  const sidecar = yield* sidecarCommand
   const sessions = yield* Ref.make<ReadonlyMap<string, Session>>(new Map())
   const opening = yield* Semaphore.make(1)
 
@@ -89,6 +104,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           `the browser profile root "${options.profileRoot}" is a browser people sign in to`,
           'Leave agent-browser.profileRoot unset (the system temp directory is used), or name a directory of its own: a worker browser never borrows your profile.',
         )
+      if (sidecar === undefined) return yield* refused('this installation has no browser sidecar to start', 'Run `notre upgrade`, then restart the server.')
       // The profile belongs to the session's own scope from the moment it exists, so a launch that fails or is
       // interrupted before the registry takes the session removes it instead of leaving it for nobody to own.
       const scope = yield* Scope.make()
@@ -108,7 +124,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           )
         const handle = yield* spawner
           .spawn(
-            ChildProcess.make(host.execPath, ['--no-warnings', sidecar, profileDir], {
+            ChildProcess.make(sidecar[0], [...sidecar.slice(1), profileDir], {
               extendEnv: true,
               stdin: 'pipe',
               stdout: 'pipe',
@@ -120,13 +136,31 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
             Effect.mapError(
               error =>
                 new BrowserRefused({
-                  message: `the browser sidecar (${host.execPath} ${path.basename(sidecar)}) could not start: ${describe(error)}`,
+                  message: `the browser sidecar (${sidecar.join(' ')}) could not start: ${describe(error)}`,
                   hint: 'Install the Chromium Playwright uses with `pnpm exec playwright install chromium`, then retry.',
                 }),
             ),
           )
-        // A sidecar that writes to stderr must not block on a full pipe; the answers come on stdout only.
-        yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped)
+        // Read to its end, so a sidecar that writes to stderr never blocks on a full pipe; its last line explains an early exit.
+        const lastWords = yield* handle.stderr.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.runFold(
+            () => '',
+            (last, line) => (line.trim() === '' ? last : line.trim().slice(0, 300)),
+          ),
+          Effect.orElseSucceed(() => ''),
+          Effect.forkScoped,
+        )
+        const ended = Effect.gen(function* () {
+          const code = yield* handle.exitCode.pipe(Effect.option)
+          const words = yield* Fiber.join(lastWords)
+
+          return yield* refused(
+            `the browser sidecar for thread ${threadId} ended${Option.isSome(code) ? ` with code ${code.value}` : ''}${words === '' ? '' : `: ${words}`}`,
+            "Close this thread's browser with `browser.close` and navigate again; if it ends again, run `notre upgrade`.",
+          )
+        })
         const outbox = yield* Queue.unbounded<string>()
         const lines = yield* Queue.unbounded<string>()
         yield* Stream.fromQueue(outbox).pipe(
@@ -158,6 +192,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           info: { threadId, pid: Number(handle.pid), profileDir } satisfies BrowserSessionInfo,
           outbox,
           lines,
+          ended,
           lock: yield* Semaphore.make(1),
           nextId: yield* Ref.make(0),
         }
@@ -231,7 +266,7 @@ export const makeBrowserSupervisor = Effect.fn('browser supervisor make')(functi
           Effect.gen(function* () {
             const id = yield* Ref.updateAndGet(session.nextId, current => current + 1)
             yield* Queue.offer(session.outbox, JSON.stringify({ id, ...input.body }))
-            const answered = yield* answerTo(session, id).pipe(Effect.timeoutOption(callTimeout))
+            const answered = yield* answerTo(session, id).pipe(Effect.raceFirst(session.ended), Effect.timeoutOption(callTimeout))
             if (Option.isNone(answered))
               return yield* refused(
                 `the browser for thread ${input.threadId} did not answer within ${Duration.format(callTimeout)}`,

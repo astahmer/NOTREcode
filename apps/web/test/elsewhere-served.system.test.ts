@@ -99,8 +99,8 @@ const textOf = (page: Page, selector: string) => Effect.promise(() => page.locat
 
 /**
  * The palette action that opens a registered island's panel, by its own title. A row's text is its label plus the key
- * caps the palette prints at its far end (`[data-row-keys]`, `aria-hidden`), so the label is read without them. Bounded,
- * and it lists what it did show: a stale label fails in seconds instead of stalling to the test's own deadline.
+ * caps (`[data-row-keys]`) and the kind (`[data-kind]`) the palette prints at its far end, so the label is read without
+ * them. Bounded, and it lists what it did show: a stale label fails in seconds instead of stalling to the test's own deadline.
  */
 const palette = (page: Page, label: string) =>
   Effect.promise(async () => {
@@ -114,7 +114,7 @@ const palette = (page: Page, label: string) =>
           if (row === null) return false
           const copy = row.cloneNode(true)
           if (!(copy instanceof Element)) return false
-          for (const caps of copy.querySelectorAll('[data-row-keys]')) caps.remove()
+          for (const extra of copy.querySelectorAll('[data-row-keys], [data-kind]')) extra.remove()
           return (copy.textContent ?? '').replace(/\s+/gu, ' ').trim() === expected
         },
         label,
@@ -156,7 +156,9 @@ describe('web: the Elsewhere panel on `notre serve`', () => {
             const page = yield* open(browser, viewport)
             page.on('pageerror', error => pageErrors.push(error.message))
             page.on('console', message => {
-              if (message.type() === 'error') pageErrors.push(message.text())
+              // A browser with no session first asks whether its cookie names one: the 401 is the answer "no", and the page
+              // then opens with this machine's own credential.
+              if (message.type() === 'error' && !message.location().url.endsWith('/web/resume')) pageErrors.push(message.text())
             })
             // Before the first document, so the panel's own read is already on the record.
             const frames = yield* recordFrames(page)

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const files = {
   'notrecode.plugin.json': JSON.stringify({
@@ -72,6 +74,7 @@ describe('empty plugin onboarding', () => {
         assert.isTrue(result.success, result.output)
         assert.include(result.stdout, 'No onboarding steps for trophy.')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'plugins-onboarding-empty',
           command: 'notre plugins onboarding trophy',
           text: result.output,

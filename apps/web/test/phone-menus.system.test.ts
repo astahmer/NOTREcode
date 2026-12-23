@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, pickFolded, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Every menu a small phone opens stays on its screen (owner, 2026-12-16: the Threads filter menu ran off the left edge
@@ -37,14 +37,16 @@ const offScreen = (page: Page) =>
     }),
   )
 
-/** Taps `trigger`, checks the menu it opens stays on screen, and closes it again. */
-const checkMenu = (page: Page, trigger: string) =>
+const tap = (page: Page, trigger: string) => Effect.promise(() => page.locator(trigger).first().tap())
+
+/** Opens a menu with `open`, checks it stays on screen, and closes it again. */
+const checkMenu = (page: Page, name: string, open: Effect.Effect<void>) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => page.locator(trigger).first().tap())
+    yield* open
     yield* Effect.promise(() => page.waitForFunction(() => document.querySelector(':popover-open:not([role="tooltip"])') !== null))
     yield* Effect.promise(() => page.waitForTimeout(400))
     const seen = yield* offScreen(page)
-    assert.deepStrictEqual(seen.out, [], `${trigger} opens a menu past the screen's edge`)
+    assert.deepStrictEqual(seen.out, [], `${name} opens a menu past the screen's edge`)
     yield* Effect.promise(() => page.keyboard.press('Escape'))
     yield* Effect.promise(() => page.waitForFunction(() => document.querySelector(':popover-open:not([role="tooltip"])') === null))
   })
@@ -65,12 +67,12 @@ describe('the phone menus', () => {
             await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
 
-          yield* checkMenu(page, '#thread-menu')
-          yield* checkMenu(page, '[id$="context-meter"]')
+          yield* checkMenu(page, '#thread-menu', tap(page, '#thread-menu'))
+          yield* checkMenu(page, 'the context entry of ⋯', pickFolded(page, 'page:context'))
 
           yield* Effect.promise(() => page.locator('#phone-nav-threads').tap())
           yield* seeVisible(page, '#thread-filters')
-          yield* checkMenu(page, '#thread-filters')
+          yield* checkMenu(page, '#thread-filters', tap(page, '#thread-filters'))
 
           assert.deepStrictEqual(pageErrors, [])
         }),

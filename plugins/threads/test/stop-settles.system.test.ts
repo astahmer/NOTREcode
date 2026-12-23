@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, notreCli, openLiveSession, platform, press, seeAttached, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * After Stop/Force stop cancels a turn, its interrupted tool row and the composer's running-tool chip settle to a stopped
@@ -41,7 +41,7 @@ describe('web: a cancelled turn settles its tool row and running chip', () => {
             })),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'stop-settles'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, {
+          const { open, paths, pageErrors, home } = yield* openLiveSession(script, {
             devArgs: ['--project', project],
             artifacts: path.join(project, 'artifacts'),
           })
@@ -106,7 +106,7 @@ describe('web: a cancelled turn settles its tool row and running chip', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      240_000,
+      liveTimeout,
     )
   })
 })

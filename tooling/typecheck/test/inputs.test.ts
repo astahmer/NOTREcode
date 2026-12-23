@@ -17,6 +17,8 @@ describe('typecheck inputs', () => {
       'pnpm-lock.yaml',
       'tsconfig.base.json',
       'tsconfig.json',
+      'tooling/**/*.ts',
+      'tooling/**/*.json',
     ])
   })
 
@@ -27,5 +29,9 @@ describe('typecheck inputs', () => {
   it('always reads what pins the compiler and the manifests, so a dependency bump reruns the gate', () => {
     const globs = typecheckInputs([])
     for (const pinned of ['package.json', 'pnpm-lock.yaml', 'tsconfig.base.json', 'tsconfig.json']) assert.include(globs, pinned)
+  })
+
+  it('reads the tooling folders the include list leaves out, which its files import from', () => {
+    assert.include(typecheckInputs(['vitest.config.ts']), 'tooling/**/*.ts')
   })
 })

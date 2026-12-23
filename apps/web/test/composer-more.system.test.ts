@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * DSH's composer row (owner round 5, r5-img7/8): a ⋯ beside the model lists the thread's plugins' actions (Ask a side
@@ -22,7 +24,7 @@ describe("web: the composer's more actions and running tool", () => {
       'offers the plugins’ actions and Reuse, and shows no working clock while a call waits for approval',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(
+          const { open, paths, pageErrors } = yield* openLiveSession(
             JSON.stringify([{ text: ['Hi.'] }, { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
           )
           const page = yield* open(desktop)
@@ -55,8 +57,7 @@ describe("web: the composer's more actions and running tool", () => {
           yield* seeText(page, '#messages', 'Writing.')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium and two scripted turns.
-      90_000,
+      liveTimeout,
     )
   })
 })

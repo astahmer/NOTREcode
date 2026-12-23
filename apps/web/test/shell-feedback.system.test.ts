@@ -76,7 +76,7 @@ describe('the shell across a dropped connection and around the palette', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill(title)
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
 
           // The focus the palette came from: the composer the person types in.

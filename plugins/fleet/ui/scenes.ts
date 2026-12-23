@@ -126,7 +126,23 @@ const readings = [
   ),
 ]
 
-const thread = { operation: 'threads.get', reply: { ok: true as const, output: { title: 'Shard the web system tests' } } }
+const thread = {
+  operation: 'threads.get',
+  reply: {
+    ok: true as const,
+    output: {
+      id: 't1',
+      title: 'Shard the web system tests',
+      project: '/Users/me/dev/notrecode',
+      createdBy: { id: 'local', kind: 'human', installation: null },
+      createdAt: at - 90 * minute,
+      updatedAt: at - 90 * minute,
+      archivedAt: null,
+      forkedFrom: null,
+      importedFrom: null,
+    },
+  },
+}
 
 export default defineScenes({
   plugin: 'fleet',

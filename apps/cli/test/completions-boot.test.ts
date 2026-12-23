@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Effect, Schema, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Every Tab in a shell runs `notre __complete`, so what that call boots is what a person waits for between keystrokes.

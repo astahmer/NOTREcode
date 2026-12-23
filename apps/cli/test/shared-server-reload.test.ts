@@ -7,7 +7,7 @@ import { threadsList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Option, Path, Schedule, SubscriptionRef } from 'effect'
 import { makeProjectRuntimes } from '../src/shared-server/projects.ts'
 import { makeSessionRegistry } from '../src/shared-server/sessions.ts'
-import { type Scratch, scratch } from './harness.ts'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const token = 'scratch-token'
 

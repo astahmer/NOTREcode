@@ -2,10 +2,11 @@ import { distributionBuiltins } from '@notrecode/runtime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { fixedClock } from './clock.ts'
+import { fixedClock } from '@notrecode/cli-testing/clock'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */

@@ -13,7 +13,7 @@ import {
   serverSession,
   serverUnload,
 } from '@notrecode/runtime-contracts/shared-server'
-import { Duration, Effect, Option, Ref, Stream, SubscriptionRef } from 'effect'
+import { Effect, Option, Ref, Stream, SubscriptionRef } from 'effect'
 import type { SessionRegistryShape } from './sessions.ts'
 
 /**
@@ -41,7 +41,11 @@ export interface SharedServerHost {
   readonly drain: Effect.Effect<void>
   readonly reload: (options: { readonly project: string; readonly now: boolean }) => Effect.Effect<void, SharedServerRefused>
   readonly unload: (project: string) => Effect.Effect<void, SharedServerRefused>
-  readonly grace: Duration.Duration
+  /**
+   * Runs `end` once a closed terminal's grace passed, without holding its connection's teardown. The daemon owns the
+   * wait: it outlives the project's reload, and it ends with the daemon instead of keeping a stopped process alive.
+   */
+  readonly afterGrace: <R>(end: Effect.Effect<void, never, R>) => Effect.Effect<void, never, R>
 }
 
 /** The operations `notre` and the router expose: everything but the runs plugin's internal trio (plan §2.3). */
@@ -100,7 +104,7 @@ export const sharedServerPlugin = (options: { readonly project: string; readonly
               const sessionId = yield* Ref.get(opened)
               if (Option.isNone(sessionId)) return
               // The terminal may be reconnecting: give it the grace period to call server.detach before its runs stop.
-              yield* Effect.forkDetach(Effect.andThen(Effect.sleep(host.grace), endSession(sessionId.value)))
+              yield* host.afterGrace(endSession(sessionId.value))
             }),
           ),
         )

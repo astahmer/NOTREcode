@@ -121,7 +121,14 @@ export const jjRepository = (directory: string, files: Readonly<Record<string, s
       Effect.flatMap(run('jj', args, { cwd: directory, env: jjEnvironment }), ran => succeeded(ran, `jj ${args.join(' ')}`))
     yield* fs.makeDirectory(directory, { recursive: true })
     yield* jj(['git', 'init'])
-    yield* Effect.forEach(Object.entries(files), ([name, text]) => fs.writeFileString(path.join(directory, name), text), { discard: true })
+    yield* Effect.forEach(
+      Object.entries(files),
+      ([name, text]) => {
+        const file = path.join(directory, name)
+        return Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text))
+      },
+      { discard: true },
+    )
     yield* jj(['describe', '-m', 'base'])
     yield* jj(['bookmark', 'create', 'main', '-r', '@'])
     yield* jj(['new'])

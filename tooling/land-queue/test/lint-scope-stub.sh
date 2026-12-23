@@ -23,9 +23,9 @@ node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
-# PLANNER: fail (exit 1) or a canned steps.sh; PLAN: the regate plan. The whole lint is red (main's own cast elsewhere),
+# PLANNER: fail (exit 1), a canned steps.sh, or `real` for the planner beside land-git.sh; PLAN: the regate plan. The whole lint is red (main's own cast elsewhere),
 # a lint on the changed files is green.
-export CALLS=$T/calls PLAN=$T/plan PLANNER=$T/planner REAL_NODE=$(command -v node)
+export CALLS=$T/calls PLAN=$T/plan PLANNER=$T/planner REAL_NODE=$(command -v node) REAL_PLANNER=$(dirname "$LG")/gate-steps-main.ts
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
@@ -33,7 +33,8 @@ case "$*" in
   *landing-regate-main.ts\ plan*) cat "$PLAN"; exit 0 ;;
   *landing-regate-main.ts\ *) echo "regate $*" >>"$CALLS"; exit 0 ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
-  tooling/land-queue/gate-steps-main.ts*) [ -s "$PLANNER" ] || { echo "planner: cannot read the graph" >&2; exit 1; }; cat "$PLANNER"; echo plugins/a/src/a.ts >"${@: -1}"; exit 0 ;;
+  tooling/land-queue/gate-steps-main.ts*) [ "$(cat "$PLANNER")" = real ] && exec "$REAL_NODE" "$REAL_PLANNER" "${@:2}"
+    [ -s "$PLANNER" ] || { echo "planner: cannot read the graph" >&2; exit 1; }; cat "$PLANNER"; echo plugins/a/src/a.ts >"${@: -1}"; exit 0 ;;
   "--run lint") echo "node $*" >>"$CALLS"; echo "apps/server/src/history.ts:424 no-as-cast (main's own)"; exit 1 ;;
   tooling/lint-all/main.ts*) echo "node $* files=$(tr '\n' ' ' <"${@: -1}")" >>"$CALLS"; exit 0 ;;
 esac
@@ -65,18 +66,31 @@ whole() { grep -qx "node --run lint" "$CALLS"; }
 line plugins/a/src/a.ts
 : >"$PLANNER"
 gate
-check "planner failed: the lint runs on the line's changed code files, every lint step" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles,unused,boundaries,toolchain-pin,plans,commands" && called "files=plugins/a/src/a.ts " && ! whole'
+check "planner failed: the lint runs on the line's changed code files, every lint step" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && called "files=plugins/a/src/a.ts " && ! whole'
 check "planner failed: main's red elsewhere does not refuse the line" '[ "$(val RC)" = 0 ]'
 check "planner failed: the note names the scope and why" 'val GATETIME | grep -qF "lint scope: 1 changed file(s) (planner failed: planner: cannot read the graph)"'
 check "planner failed: its error is kept with the gate logs" 'grep -q "^GATE_KEEP_FILES=.*steps.err" "$LG"'
 
 line plans/p.md
 gate
-check "planner failed, no changed code file: no oxlint, never the whole tree" 'called "node tooling/lint-all/main.ts --steps cycles,unused,boundaries,toolchain-pin,plans,commands" && ! called "--steps oxlint" && ! whole && val GATETIME | grep -qF "lint scope: 0 changed file(s) (planner failed"'
+check "planner failed, no changed code file: no oxlint, never the whole tree" 'called "node tooling/lint-all/main.ts --steps cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && ! called "--steps oxlint" && ! whole && val GATETIME | grep -qF "lint scope: 0 changed file(s) (planner failed"'
 
 line package.json plugins/a/src/a.ts
 gate
 check "planner failed on a toolchain change: the whole tree is linted" 'whole && val GATETIME | grep -qF "lint scope: whole tree (toolchain change; planner failed"'
+
+# The planner itself reads the diff of the three version files: only a line about oxlint lints the whole tree.
+echo real >"$PLANNER"
+line package.json plugins/a/src/a.ts
+gate
+check "a manifest line that leaves oxlint alone: oxlint on the changed file, every other lint step" 'called "node tooling/lint-all/main.ts --steps oxlint,cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && called "files=plugins/a/src/a.ts " && ! whole && val GATETIME | grep -qF "lint scope: 1 changed file(s) (planner ok)"'
+line package.json
+gate
+check "a manifest line alone: no oxlint, never the whole tree" 'called "node tooling/lint-all/main.ts --steps cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands" && ! whole'
+line package.json plugins/a/src/a.ts
+echo '// "oxlint": "1.0.0"' >>package.json && git commit -qam oxlint
+gate
+check "a manifest line about oxlint: the whole tree is linted" 'whole && val GATETIME | grep -qF "lint scope: whole tree (planner ok)"'
 
 line plugins/a/src/a.ts
 printf "GATE_STEPS='typecheck lint fmt'\nGATE_LINT_STEPS='oxlint,cycles'\nGATE_LINT_SCOPED=1\nGATE_STEPS_NOTE='ts only'\n" >"$PLANNER"

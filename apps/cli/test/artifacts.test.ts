@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
-import { writeRecording } from './scrub.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * The hand-shaped recordings under `artifacts/` that no other test regenerates: the models evidence (accounts,

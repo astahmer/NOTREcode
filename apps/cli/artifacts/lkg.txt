@@ -1,8 +1,9 @@
-$ notre lkg … (one session: promote, refuse, rollback, launcher, autoFallback, data newer than the LKG)
+$ notre lkg … (promote, refuse, rollback, launcher; then, each on a copy of that home: refused builds, autoFallback, data newer than the LKG)
 
 $ notre lkg status
-current    none · pin the working build with `notre lkg promote`
-launcher   not installed · `notre lkg install-shim` · autoFallback off
+no build is pinned
+next: notre lkg promote — builds this checkout and gates it first
+launcher   ! not installed · `notre lkg install-shim` · autoFallback off
 store      <tmp>/home/lkg · 0 versions (keep 3)
 [exit 0]
 
@@ -12,16 +13,17 @@ kept across builds
 [exit 0]
 
 $ notre lkg promote --from <tmp>/dist
-promoted 0.0.1-<build1> (notre 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
+promoted 0.0.1-<build1> (notre 0.1.0) · boots ✓  ops ✓  storage ✓  serve ✓  migrations ✓
 gating <hash> …
 [exit 0]
 
 $ notre lkg status
-current    0.0.1-<build1> · notre 0.0.1 · promoted <time>
+current    0.0.1-<build1> · notre 0.1.0 · promoted <time>
 source     unknown (promoted with --from)
-checks     boots ✓  ops ✓  storage ✓  migrations ✓
-data       compatible (10 migrations in <tmp>/home/data/notrecode.sqlite)
-launcher   not installed · `notre lkg install-shim` · autoFallback off
+checks     boots ✓  ops ✓  storage ✓  serve ✓  migrations ✓
+data       ✓ compatible (59 migrations in
+           <tmp>/home/data/notrecode.sqlite)
+launcher   ! not installed · `notre lkg install-shim` · autoFallback off
 store      <tmp>/home/lkg · 1 version (keep 3)
 [exit 0]
 
@@ -29,7 +31,7 @@ $ notre lkg config --auto-fallback on
 autoFallback on
 keep         3
 gateTests    (none)
-wrote <tmp>/home/lkg/settings.json
+wrote        <tmp>/home/lkg/settings.json
 [exit 0]
 
 $ notre lkg promote --from <tmp>/broken
@@ -40,33 +42,36 @@ hint: Fix the build and promote again; the gate's output is in <tmp>/home/lkg/lo
 [exit 5]
 
 $ notre lkg promote --from <tmp>/dist2
-promoted 0.0.1-<build2> (notre 0.0.1) · boots ✓  ops ✓  storage ✓  migrations ✓
+promoted 0.0.1-<build2> (notre 0.1.0) · boots ✓  ops ✓  storage ✓  serve ✓  migrations ✓
 previous 0.0.1-<build1> · `notre lkg rollback` goes back to it
 gating <hash> …
 [exit 0]
 
 $ notre lkg list
-* 0.0.1-<build2>  notre 0.0.1  promoted <time>  unknown (promoted with --from)
-  0.0.1-<build1>  notre 0.0.1  promoted <time>  unknown (promoted with --from)
+* 0.0.1-<build2>
+  notre 0.1.0 · promoted <time> · unknown (promoted with --from)
+  0.0.1-<build1>
+  notre 0.1.0 · promoted <time> · unknown (promoted with --from)
 [exit 0]
 
 $ notre lkg rollback
-current  0.0.1-<build1> (notre 0.0.1) · was 0.0.1-<build2>
+current  0.0.1-<build1> (notre 0.1.0) · was 0.0.1-<build2>
 [exit 0]
 
 $ notre lkg rollback <build2 prefix>
-current  0.0.1-<build2> (notre 0.0.1) · was 0.0.1-<build1>
+current  0.0.1-<build2> (notre 0.1.0) · was 0.0.1-<build1>
 [exit 0]
 
 $ notre lkg install-shim --dir <tmp>/bin
-wrote <tmp>/home/lkg/bin/notre-lkg
-wrote <tmp>/bin/notre-lkg
-<tmp>/bin is not on PATH: add it, or run <tmp>/bin/notre-lkg directly
-run the last known good build with: notre-lkg <arguments>
+wrote      <tmp>/home/lkg/bin/notre-lkg
+wrote      <tmp>/bin/notre-lkg
+path       ! <tmp>/bin is not on PATH
+next       add <tmp>/bin to PATH
+run        `notre-lkg <arguments>` runs the last known good build
 [exit 0]
 
 $ notre-lkg --version
-notre 0.0.1
+notre 0.1.0 (source <commit>)
 [exit 0]
 
 $ notre-lkg threads list --json
@@ -76,35 +81,11 @@ $ notre-lkg threads list --json
       "id": "<thread>",
       "title": "kept across builds",
       "project": "<tmp>/elsewhere",
-… (14 more lines)
+… (18 more lines)
 [exit 0]
-
-$ notre (start chunk broken) ops --json
-[
-  {
-    "id": "agent.context",
-    "kind": "query",
-    "description": "The exact prompt the agent's next model call on a thread would send: system prompt with instructions, messages after compaction, tools, and the token estimate."
-  },
-… (741 more lines)
-error: notre failed to start before running a command: Error: deliberately broken start
-notre: falling back to last known good 0.0.1-<build2> (notre 0.0.1, lkg autoFallback)
-[exit 0]
-
-$ notre-lkg lkg config --auto-fallback off
-autoFallback off
-keep         3
-gateTests    (none)
-wrote <tmp>/home/lkg/settings.json
-[exit 0]
-
-$ notre (start chunk broken) ops --json
-error: notre failed to start before running a command: Error: deliberately broken start
-hint: run last known good 0.0.1-<build2> (notre 0.0.1) with: notre-lkg ops --json  (or <tmp>/home/lkg/bin/notre-lkg; `notre-lkg lkg config --auto-fallback on` does this automatically)
-[exit 1]
 
 $ notre-lkg --version
-notre 0.0.1
+notre 0.1.0 (source <commit>)
 warning: last known good 0.0.1-<build2> is older than this installation's data (1 newer migration: threads/9999-from-a-newer-build).
 hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`notre lkg promote` from a working checkout), or run this one on a separate home: NOTRECODE_HOME=$(mktemp -d) notre-lkg …
 [exit 0]
@@ -116,15 +97,65 @@ error: 0.0.1-<build1> is older than this installation's data: threads/9999-from-
 hint: Migrations are forward-only, so it may fail on newer tables. Pick a newer build, or pass --force to point at it anyway.
 [exit 5]
 
-$ notre-lkg lkg promote --from <tmp>/dist3
-warning: last known good 0.0.1-<build2> is older than this installation's data (1 newer migration: threads/9999-from-a-newer-build).
-hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`notre lkg promote` from a working checkout), or run this one on a separate home: NOTRECODE_HOME=$(mktemp -d) notre-lkg …
+$ notre lkg promote --from <tmp>/broken-serve
 gating <hash> …
-  ✓ boots (node): notre 0.0.1
-  ✓ ops (node): 149 operations
-  ✓ storage (node): status and threads list on a snapshot of the live data (11 migrations)
+  ✓ boots (node): notre 0.1.0
+  ✓ ops (node): 621 operations
+  ✓ storage (node): status and threads list on a snapshot of the live data (59 migrations)
+  ✗ serve (node): error: ReferenceError: deliberately broken serve
+error: candidate <hash> refused by the health gate: serve (node) — error: ReferenceError: deliberately broken serve
+hint: Fix the build and promote again; the gate's output is in <tmp>/home-refusals/lkg/logs/gate-<hash>-<stamp>.log. The last known good build stays 0.0.1-<build1>.
+[exit 5]
+
+$ notre lkg promote --from <tmp>/broken-start
+gating <hash> …
+  ✓ boots (node): notre 0.1.0
+  ✗ ops (node): error: notre failed to start before running a command: Error: deliberately broken start
+error: candidate <hash> refused by the health gate: ops (node) — error: notre failed to start before running a command: Error: deliberately broken start
+hint: Fix the build and promote again; the gate's output is in <tmp>/home-refusals/lkg/logs/gate-<hash>-<stamp>.log. The last known good build stays 0.0.1-<build1>.
+[exit 5]
+
+$ notre lkg config --auto-fallback on
+autoFallback on
+keep         3
+gateTests    (none)
+wrote        <tmp>/home-fallback/lkg/settings.jso
+             n
+[exit 0]
+
+$ notre (start chunk broken) ops --json
+[
+  {
+    "id": "accounts.add",
+    "kind": "mutation",
+    "description": "Adds an AI account. Subscription kinds get an isolated CLI profile directory (mode 0700), or adopt an existing one (`profileDir`); API keys store only a secret:ALIAS reference. Turns the agent-runtimes plugin on when the account's agent is not loaded (`runtimesEnabled`). Does not sign in: `next` names accounts.login while the profile is signed out. Runs only when the user asked."
+  },
+… (3101 more lines)
+error: notre failed to start before running a command: Error: deliberately broken start
+notre: falling back to last known good 0.0.1-<build1> (notre 0.1.0, lkg autoFallback)
+[exit 0]
+
+$ notre lkg config --auto-fallback off
+autoFallback off
+keep         3
+gateTests    (none)
+wrote        <tmp>/home-fallback/lkg/settings.jso
+             n
+[exit 0]
+
+$ notre (start chunk broken) ops --json
+error: notre failed to start before running a command: Error: deliberately broken start
+hint: run last known good 0.0.1-<build1> (notre 0.1.0) with: notre-lkg ops --json  (or <tmp>/home-fallback/lkg/bin/notre-lkg; `notre-lkg lkg config --auto-fallback on` does this automatically)
+[exit 1]
+
+$ notre lkg promote --from <tmp>/dist3
+gating <hash> …
+  ✓ boots (node): notre 0.1.0
+  ✓ ops (node): 621 operations
+  ✓ storage (node): status and threads list on a snapshot of the live data (60 migrations)
+  ✓ serve (node): serve --port 0 printed its URL
   ✗ migrations (node): older than the data: threads/9999-from-a-newer-build unknown to this build
 error: candidate <hash> refused by the health gate: migrations (node) — older than the data: threads/9999-from-a-newer-build unknown to this build
-hint: Fix the build and promote again; the gate's output is in <tmp>/home/lkg/logs/gate-<hash>-<stamp>.log. The last known good build stays 0.0.1-<build2>.
+hint: Fix the build and promote again; the gate's output is in <tmp>/home-outgrown/lkg/logs/gate-<hash>-<stamp>.log. The last known good build stays 0.0.1-<build1>.
 [exit 5]
 

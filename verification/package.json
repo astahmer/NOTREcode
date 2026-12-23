@@ -27,5 +27,8 @@
     "effect": "catalog:",
     "rolldown": "catalog:",
     "vite": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/cli-testing": "workspace:*"
   }
 }

@@ -1,6 +1,7 @@
 import { Sha256 } from '@notrecode/transport/sha256'
 import { Effect, FileSystem, Path, PlatformError, Stream } from 'effect'
 import { ArchiveInvalid } from './backup-archive-error.ts'
+import { defaultLevel, pipeThroughGzip } from './compression.ts'
 
 /**
  * A gzipped POSIX tar (ustar, GNU long names), so `tar -tzf backup.tar.gz` lists what a backup holds without notrecode.
@@ -175,8 +176,17 @@ const coalesce = () => {
 
 const gzipFailure = (cause: unknown) => invalid(`the archive is not gzip data (${cause instanceof Error ? cause.message : String(cause)})`)
 
-/** Writes `entries` to `target` as one `.tar.gz`, every file stamped with `mtime` (seconds), and hashes what it writes. */
-const write = (options: { readonly target: string; readonly mtime: number; readonly entries: ReadonlyArray<ArchiveEntry | ArchiveFile> }) =>
+/**
+ * Writes `entries` to `target` as one `.tar.gz`, every file stamped with `mtime` (seconds), and hashes what it writes.
+ * `level` is deflate's: 6 is zlib's default, and a backup passes the level measured in
+ * `verification/bench/backup/compression.ts`.
+ */
+const write = (options: {
+  readonly target: string
+  readonly mtime: number
+  readonly entries: ReadonlyArray<ArchiveEntry | ArchiveFile>
+  readonly level?: number | undefined
+}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -186,16 +196,25 @@ const write = (options: { readonly target: string; readonly mtime: number; reado
       const entries = parts.flat().reduce((all, part) => Stream.concat(all, part), Stream.empty as Segment)
       // Two zero blocks close a tar; nothing follows them.
       const tar: Segment = Stream.concat(entries, Stream.make(new Uint8Array(block * 2)))
-      const gzipped = pipeBytes(yield* Stream.toReadableStreamEffect(tar), new CompressionStream('gzip'))
-      let bytes = 0
-      yield* Stream.fromReadableStream({ evaluate: () => gzipped, onError: gzipFailure }).pipe(
-        Stream.map(chunk => {
-          bytes += chunk.length
-          hasher.update(chunk)
-          return chunk
-        }),
-        Stream.run(fs.sink(options.target)),
-      )
+      const gzipped = pipeThroughGzip({
+        source: tar,
+        level: options.level ?? defaultLevel,
+        use: compressed =>
+          Effect.gen(function* () {
+            let bytes = 0
+            yield* Stream.run(
+              Stream.map(compressed, chunk => {
+                bytes += chunk.length
+                hasher.update(chunk)
+                return chunk
+              }),
+              fs.sink(options.target),
+            )
+
+            return bytes
+          }),
+      })
+      const bytes = yield* gzipped
 
       return { bytes, sha256: hasher.digestHex() }
     }),

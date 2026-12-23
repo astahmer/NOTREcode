@@ -53,6 +53,10 @@ load_cap() {
 }
 # One persistent Vitest transform cache per host (shard-unit.ts passes --fsModuleCachePath); unset = off.
 [ -n "${LANDER_VITEST_CACHE_DIR:-}" ] && export LAND_VITEST_CACHE_DIR=$LANDER_VITEST_CACHE_DIR
+# A gate never waits in this user's queue for heavy runs (AGENTS.md, baseline rule 14: the landing gates never meet
+# it). Nothing said so to vitest: under memory pressure that queue has one slot, so a system red's rerun on main waited
+# 209 s for the rerun alone it was meant to run beside, and the triage of one file took 305 s (2026-12-23, m1).
+export NOTRECODE_HEAVY_QUEUE=off
 # The shard and rerun helpers read the same config; these name their keys explicitly for any helper version.
 export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDER_TEST_MAP/results.json
 [ -n "${LANDER_SHARD_REMOTE_ROOT:-}" ] && export SHARD_REMOTE_ROOT=$LANDER_SHARD_REMOTE_ROOT
@@ -63,7 +67,73 @@ export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDE
 # write its reruns or its leak check (2026-12-08: 30 reds on main that pass on the gate volume, two refused lines).
 # LANDER_LOCAL_TMP names a directory on that volume; unset keeps the host's own temp root.
 [ -n "${LANDER_LOCAL_TMP:-}" ] && { mkdir -p "$LANDER_LOCAL_TMP" && export TMPDIR=$LANDER_LOCAL_TMP; }
-command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS hosts ship no coreutils timeout
+# macOS ships no coreutils `timeout`, and a no-op in its place let a stuck step hold the m1 lane until somebody looked.
+# The gate writes its own beside its state and puts it on PATH, so every caller below it has the limit too, bash children
+# and shard-unit.ts included. perl comes with macOS. Same contract as GNU's: the command's own exit code, 124 on the
+# limit, 126/127 for a command that does not start; the command runs in its own process group. Two things more: every
+# group under the command ends with it (a nested timeout's, a detached child's), and what ignores TERM gets KILL after
+# LAND_TIMEOUT_GRACE seconds (5). LAND_TIMEOUT=perl uses it on a host that has GNU's, for its test.
+own_timeout() { # own_timeout <dir>: writes <dir>/timeout and puts <dir> first on PATH
+  local dir=$1
+  [ -x /usr/bin/perl ] || { echo "land-git: this host has neither timeout nor /usr/bin/perl: no step has a time limit; install GNU coreutils" >&2; timeout() { shift; "$@"; }; return 0; }
+  mkdir -p "$dir" && cat >"$dir/timeout.$$" <<'PERL' && chmod +x "$dir/timeout.$$" && mv -f "$dir/timeout.$$" "$dir/timeout" && export PATH=$dir:$PATH
+#!/usr/bin/perl
+# timeout <seconds> <command> [args...], written by land-git.sh (own_timeout) on a host without GNU timeout.
+use strict;
+my $limit = shift @ARGV;
+if (!defined $limit || $limit !~ /^\d+$/ || !@ARGV) { print STDERR "usage: timeout <seconds> <command> [args...]\n"; exit 125 }
+my $grace = $ENV{LAND_TIMEOUT_GRACE} || 5;
+my $mine = getpgrp(0);
+my ($pid, %seen, %group);
+sub look { # every group of the command's tree; a pid seen once stays a root, its children outlive it as init's
+  my (%kids, %pgid);
+  for (`ps -A -o pid=,ppid=,pgid=`) { my ($p, $pp, $g) = split; push @{$kids{$pp}}, $p; $pgid{$p} = $g }
+  my @todo = keys %seen;
+  while (defined(my $p = shift @todo)) {
+    $group{$pgid{$p}} = 1 if $pgid{$p} && $pgid{$p} != $mine;
+    for my $k (@{$kids{$p} || []}) { push @todo, $k unless $seen{$k}++ }
+  }
+}
+sub finish {
+  my $code = shift;
+  exit $code unless $pid;
+  $SIG{$_} = 'IGNORE' for qw(TERM INT HUP ALRM);
+  $seen{$pid} = $group{$pid} = 1;
+  look();
+  kill 'TERM', map { -$_ } keys %group;
+  for (1 .. $grace * 5) {
+    waitpid $pid, 1;
+    look();
+    last unless grep { kill 0, -$_ } keys %group;
+    select undef, undef, undef, 0.2;
+  }
+  kill 'KILL', map { -$_ } keys %group;
+  look();
+  kill 'KILL', map { -$_ } keys %group;
+  waitpid $pid, 0;
+  exit $code;
+}
+my %code = (TERM => 143, INT => 130, HUP => 129);
+for my $s (keys %code) { $SIG{$s} = sub { finish($code{$s}) } unless ($SIG{$s} || '') eq 'IGNORE' }
+$SIG{ALRM} = sub { finish(124) };
+$pid = fork;
+defined $pid or exit 125;
+if (!$pid) {
+  setpgrp 0, 0;
+  { no warnings; exec { $ARGV[0] } @ARGV }
+  my $missing = $!{ENOENT};
+  print STDERR "timeout: $ARGV[0]: $!\n";
+  exit($missing ? 127 : 126);
+}
+setpgrp $pid, $pid;
+alarm $limit;
+waitpid $pid, 0;
+my $status = $?;
+alarm 0;
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+PERL
+}
+{ [ "${LAND_TIMEOUT:-}" != perl ] && command -v timeout >/dev/null; } || own_timeout "${LANDER_KNOWN_REDS%/*}/land-timeout"
 R=$LANDER_CLONE; W=${LAND_W:-$LANDER_WT}; G=${LAND_G:-$LANDER_GATES}
 # helper <name> <tree dir>: a fleet helper deployed beside this script, else the gated tree's copy.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -184,6 +254,13 @@ TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
 # l-main-reds). Fitted on today's 2+2-worker gates, tests wall ≈ 0.06 s per recorded s + 0.18 s per file: at 1 s per file
 # the same budget keeps about 700 files and about 140 s.
 FILE_OVERHEAD=${LAND_FILE_OVERHEAD:-1}
+# The gate leaves out the files that load a changed module and read nothing that moved in it (test-select --related);
+# the verdict counts them as "not related", apart from what the budget deferred. Nothing takes their place.
+# LAND_RELATED=off runs them.
+RELATED=${LAND_RELATED:-on}
+# The budget goes first to the files an earlier gate on this host refused a line for (`tests.new` under LANDER_GATE_LOGS),
+# then in the usual order (test-select --red-before). LAND_RED_BEFORE=off keeps the usual order alone.
+RED_BEFORE=${LAND_RED_BEFORE:-on}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.ts measures
@@ -226,7 +303,7 @@ REGATE_DIR=${LAND_REGATE_DIR:-${LANDER_GATES%/}-regate}
 # used to fall back to the whole lint; now a regate takes only the planner's lint scope, and a failed planner lints the
 # changed code files with every whole-tree step. Only a toolchain root (or the oxlint config) lints everything, whichever
 # way the plan was made. LINT_SCOPE says which scope ran and why, for the gate note.
-GATE_ALL_LINT_STEPS=oxlint,cycles,unused,boundaries,toolchain-pin,plans,commands
+GATE_ALL_LINT_STEPS=oxlint,cycles,unused,boundaries,toolchain-pin,dependency-pins,plans,commands
 GATE_WHOLE_LINT='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|tsconfig\.json|tsconfig\.base\.json|\.oxlintrc\.json|tooling/antislop/.*)$'
 plan_gate_steps() { # → GATE_STEPS GATE_LINT_STEPS GATE_LINT_SCOPED GATE_SYSTEM_ALWAYS GATE_STEPS_NOTE LINT_SCOPE; $G/oxlint.files
   GATE_STEPS="typecheck lint fmt regen map features"; GATE_LINT_STEPS=""; GATE_LINT_SCOPED=0; GATE_SYSTEM_ALWAYS=1; GATE_STEPS_NOTE=""
@@ -235,9 +312,11 @@ plan_gate_steps() { # → GATE_STEPS GATE_LINT_STEPS GATE_LINT_SCOPED GATE_SYSTE
     && git diff --name-only --no-renames --diff-filter=D "$BASE" HEAD >"$G/deleted.files" \
     || { LINT_SCOPE="whole tree (no diff against the base)"; return 0; }
   [ -f tooling/land-queue/gate-steps-main.ts ] || { LINT_SCOPE="whole tree (no planner on this tree)"; return 0; }
-  local why="planner ok"
+  # A manifest or lockfile line that leaves oxlint alone lints the changed files; without the diff the planner takes the whole tree.
+  local why="planner ok" toolchain=(--toolchain-diff "$G/toolchain.diff")
+  git diff -U0 --no-color --no-ext-diff "$BASE" HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml >"$G/toolchain.diff" || toolchain=()
   if ! timeout 60 node tooling/land-queue/gate-steps-main.ts --changed "$G/changed.files" --deleted "$G/deleted.files" \
-    --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then why="planner failed: $(tail -1 "$G/steps.err" | cut -c1-80)"
+    ${toolchain[@]+"${toolchain[@]}"} --oxlint-files "$G/oxlint.files" >"$G/steps.sh" 2>"$G/steps.err"; then why="planner failed: $(tail -1 "$G/steps.err" | cut -c1-80)"
   fi
   if [ "$why" = "planner ok" ] && [ "${REGATE_MODE:-full}" = full ]; then
     . "$G/steps.sh"
@@ -273,6 +352,10 @@ regate_rerun_steps() { # the steps a refusal has to see again, comma-separated
   for n in typecheck lint fmt regen map features tests system; do
     if [ -f "$G/$n.killed" ] || [ -f "$G/$n.untested" ] || [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ]; then out="${out:+$out,}$n"; fi
   done
+  # A gate the floor's red ended early never ran the rest of its files: `rest` is no step a re-gate knows, so the next gate is whole.
+  [ -f "$G/tests.refused" ] && out="$out,rest"
+  # The repair is a commit of the staged tree alone: the refused tip still holds the stale file, so a step it turned green proves nothing there.
+  [ -n "${DERIVEDNOTE:-}" ] && out="$out,repaired"
   echo "$out"
 }
 
@@ -283,7 +366,7 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
   local plan misses
   # A gated tree older than the plan itself would run the filters as an ordinary vitest call: ask only a tree that has it.
   grep -q 'missFiles' tooling/cache/cache.ts 2>/dev/null || { printf '%s\n' "$@"; return 0; }
-  plan=$($CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
+  plan=$(LAND_TEST_RECORD=${RECORD:-} $CACHE vitest --project unit --trust signed --plan "$@" 2>"$G/cache-plan.err") || plan=""
   misses=$(node -e 'try{const l=process.argv[1].trim().split("\n").pop();console.log(JSON.parse(l).missFiles.join("\n"))}catch{process.exit(1)}' "$plan" 2>/dev/null) || { printf '%s\n' "$@"; return 0; }
   printf '%s\n' "$plan" >"$G/cache-plan.json"
   [ -z "$misses" ] || printf '%s\n' "$misses"
@@ -332,12 +415,26 @@ served() { # served <count>: every file a plan asked for has a pass; the gate pa
 # test files run first and always to completion; LAND_GATE_DEADLINE cuts only the rest of the selection (`untested N`).
 # Before, the deadline ended the whole test step: a batch of 6 landed on cachyos at load ~30 with zero tests run and turned
 # main red on apps/cli/test/core-commands.test.ts, which a 2-min gate had caught a minute earlier.
+tree_guards() { # tree_guards <file>...: main-check's list, and the files among these the gated tree's own list names
+  cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null
+  [ -f plugins/project-checks/src/tree-guards.ts ] \
+    && node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null
+}
 floor_split() { # floor_split <file>... → $G/floor.files (the floor among them) and $G/extra.files (the rest), one per line
-  local guards
-  guards=$(cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null)
-  [ -f plugins/project-checks/src/tree-guards.ts ] && guards="$guards
-$(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
-  lander floor-split "$G" "$guards" "$(echo $TESTS)" "$@"
+  lander floor-split "$G" "$(tree_guards "$@")" "$(echo $TESTS)" "$@"
+  red_first
+}
+# red_first (2026-12-23): the LAND_RED_FIRST_FILES (24, 0 is off) files most likely red join the floor, right after what
+# floor_early already started and beside the other hosts' shards, scored from the line's paths and the reds of the gates
+# kept under LANDER_GATE_LOGS. Replayed over 59 red gates with these files ahead of the whole floor (calculated, before
+# floor_early): first red at p50 2 s instead of 77 s, and 7 reds instead of 15 past the 300 s deadline that hands the rest
+# to main-check.
+# A tree whose lander has no `red-first` keeps today's order.
+red_first() {
+  unset LAND_RED_FIRST
+  [ "${LAND_RED_FIRST_FILES:-24}" -gt 0 ] || return 0
+  LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$LANDER_TEST_MAP/results.json" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
+  export LAND_RED_FIRST
 }
 # cache_note: why a gate can hit nothing. A gate reads signed passes only, so a lander with no key, or one trusted-keys.json
 # does not list, stores passes nothing reads (2026-12-12..22: 79 gates said `cache hits 0`, the env still had the old prefix).
@@ -357,13 +454,55 @@ unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its fa
   [ -z "${failed// /}" ] && failed=$*
   timeout 1800 pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" $failed >"$G/$n.log" 2>&1
 }
-# floor_first <runner>...: runs the floor with `<runner> floor <files>`, never deadline-cut → $G/tests.floor.rc; the files
-# it ran count in $G/tests.ran, and $G/tests.extra.start is the point from which the deadline may end the step.
+# phase <name>: when each part of the unit step began → $G/phases.tsv (`<epoch> <name>`), kept with the gate's logs. The
+# floor's Vitest output sits in floor.cache.json, so no log said when the first test ran (2026-12-23).
+phase() { printf '%s\t%s\n' "$(date +%s)" "$1" >>"$G/phases.tsv"; }
+# floor_early: starts the floor beside the selection instead of after it. The tree guards and the line's own test files are
+# known before anything is selected, yet they waited for the selection and the cache plan (69 and 74 s in the two gates
+# timed on 2026-12-23), and the rest waited for them. The files → $G/floor.early, their answer → $G/floor.early.rc. What
+# it leaves out (a file red_first adds or over FILE_MAX, a host with no tree guard list, a re-gate, LAND_FLOOR_EARLY=0)
+# floor_first still runs, uncut.
+floor_early() {
+  local known guards files; FLOOR_PID=""
+  rm -f "$G/floor.early.rc" "$G/floor.done" "$G/tests.floor.rc" "$G/tests.extra.start" "$G/tests.ran" "$G/floor.late.log"
+  : >"$G/floor.early"; : >"$G/floor.log"
+  [ "${LAND_FLOOR_EARLY:-1}" = 1 ] && [ "${REGATE_MODE:-full}" = full ] || return 0
+  known=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$')
+  guards=$(tree_guards $known | grep -Fx -f <(printf '%s\n' "$known"))
+  [ -n "$guards" ] || return 0
+  files=$({ printf '%s\n' "$guards"; printf '%s\n' $TESTS | grep -Fx -f <(printf '%s\n' "$known"); } | sort -u)
+  if [ "$TEST_BUDGET" != off ]; then
+    mkdir -p "$G/early"; files=$(lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G/early" $files) || files=""
+  fi
+  [ -n "$files" ] || return 0
+  printf '%s\n' $files >"$G/floor.early"
+  phase floor
+  ( unit_run floor $files; echo $? >"$G/floor.early.rc"; phase floor-end ) &
+  FLOOR_PID=$!
+}
+# floor_wait → the early floor's answer; 0 when none started, 1 when it left no answer.
+floor_wait() { [ -n "${FLOOR_PID:-}" ] || return 0; wait "$FLOOR_PID"; return "$(cat "$G/floor.early.rc" 2>/dev/null || echo 1)"; }
+floor_count() { cat "$G/floor.early" "$G/floor.files" 2>/dev/null | sort -u | grep -c .; }
+floor_late() { grep -vFx -f "$G/floor.early" "$G/floor.files" 2>/dev/null; } # the floor files the early floor does not hold
+# floor_first <runner>...: ends the floor, never deadline-cut → $G/tests.floor.rc: waits for the early floor, then runs with
+# `<runner> <name> <files>` what it did not hold; the files count in $G/tests.ran, and $G/tests.extra.start is the point
+# from which the deadline may end the step.
 floor_first() {
-  local rc=0 n; n=$(grep -c . "$G/floor.files" 2>/dev/null); : >"$G/floor.log"
-  [ "${n:-0}" -gt 0 ] && { "$@" floor $(cat "$G/floor.files"); rc=$?; }
-  echo "$rc" >"$G/tests.floor.rc"; echo "${n:-0}" >"$G/tests.ran"
+  local rc late lrc=0
+  floor_wait; rc=$?; late=$(floor_late)
+  if [ -n "$late" ]; then
+    phase floor-late
+    "$@" floor.late $late; lrc=$?; cat "$G/floor.late.log" >>"$G/floor.log" 2>/dev/null; [ "$rc" = 0 ] && rc=$lrc
+  fi
+  echo "$rc" >"$G/tests.floor.rc"; floor_count >"$G/tests.ran"
   [ "$rc" = 0 ] && : >"$G/tests.extra.start"
+  return "$rc"
+}
+# floor_alone: the step's answer when the selection leaves nothing else to run: the early floor's, its log in front.
+floor_alone() {
+  local rc n; floor_wait; rc=$?; n=$(grep -c . "$G/floor.early")
+  cat "$G/floor.log" "$G/tests.log" >"$G/tests.log.all"; mv "$G/tests.log.all" "$G/tests.log"
+  [ "$n" -gt "$(cat "$G/tests.ran" 2>/dev/null || echo 0)" ] && echo "$n" >"$G/tests.ran"
   return "$rc"
 }
 # extra_done <rc>: the floor's log goes in front of the rest's, so triage and the known-reds read both.
@@ -379,8 +518,10 @@ extra_done() {
 # main", and l-dock-sidebar-menu landed a red in a file the rest held.
 floor_then_rest() {
   local floor rc
+  : >"$G/shards.none"  # no shard uses the fleet folders: a rerun of the early triage may ship there
   floor_first "$1"; floor=$?
   [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+  phase rest
   "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
   [ "$rc" != 0 ] && return "$rc"
   return "$floor"
@@ -390,50 +531,78 @@ plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by
   timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
 }
 
+# record_copy: the record the selection and the cache plan read, in a folder no Vitest run writes: the early floor runs
+# beside them and writes node_modules/.vitest when it ends. Vitest merges and renames there, but a merge whose read failed
+# leaves the floor's files alone: every other file would count as unrecorded and spend the budget.
+# Under node_modules, so it is no file of the line and the next gate replaces it.
+RECORD=""
+record_copy() {
+  RECORD=node_modules/.land-record; rm -rf "$RECORD"; mkdir -p "$RECORD"
+  cp -R node_modules/.vitest/vitest "$RECORD/" 2>/dev/null
+  cp node_modules/.vitest/reads.json node_modules/.vitest/coverage.json "$RECORD/" 2>/dev/null
+  return 0
+}
+
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   date +%s >"$G/tests.start"
   mkdir -p "$MAPDIR" && [ -f "$MAP" ] && cp "$MAP" "$MAPDIR/dependencies.json"
   rm -rf node_modules/.vitest/reads node_modules/.vitest/reads.json; [ -f "$READS" ] && cp "$READS" node_modules/.vitest/reads.json
   rm -rf node_modules/.vitest/coverage node_modules/.vitest/coverage.json; [ -f "$COVERAGE" ] && cp "$COVERAGE" node_modules/.vitest/coverage.json
-  local budget=()
+  record_copy
+  : >"$G/phases.tsv"; phase start; floor_early
+  local budget=() selector=(node)
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
     && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--file-overhead'" tooling/test-select/main.ts 2>/dev/null && budget+=(--file-overhead "$FILE_OVERHEAD")
+  [ "$RELATED" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--related'" tooling/test-select/main.ts 2>/dev/null \
+    && { budget+=(--related); selector=(node --expose-gc); }  # the filter frees the parser's memory only with a collection
+  if [ "$RED_BEFORE" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--red-before'" tooling/test-select/main.ts 2>/dev/null; then
+    lander red-before "$LANDER_GATE_LOGS" >"$G/red-before.files" 2>"$G/red-before.err" && budget+=(--red-before "$G/red-before.files")
+  fi
   # 2026-12-13 (owner: a gate takes 5-10 min; nothing ever selects the whole project): the whole run is bounded to
   # LAND_TEST_WALL seconds (600) over the shard hosts, split by recorded duration, and a change the record cannot carry
   # answers a bounded selection (touched files and tree guards first) instead of `Full`; the rest is deferred, named.
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--hosts'" tooling/test-select/main.ts 2>/dev/null && [ -f "${LANDER_SHARD_HOSTS:-}" ] \
     && budget+=(--hosts "$LANDER_SHARD_HOSTS" --wall "${LAND_TEST_WALL:-600}")
   local selbase=$BASE; [ "${REGATE_MODE:-full}" != full ] && [ -n "${REGATE_BASE:-}" ] && selbase=$REGATE_BASE
-  sel=$(node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
+  sel=$(LAND_TEST_RECORD=$RECORD "${selector[@]}" tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
-  echo "$sel" >"$G/select.json"
+  echo "$sel" >"$G/select.json"; phase selected
   local regate=(${PRIOR_RED:-})
   # A tree without checks.select's tree guards (main before they landed) takes the copy main-check keeps beside the map;
   # the unit files the line's previous refusal saw fail run whatever the fix selects. lander-main writes select.note.
   if files=$(lander select-files "$G" "$FILE_MAX" "$LANDER_TEST_MAP/tree-guards.txt" ${regate[@]+"${regate[@]}"}); then
     files=$(echo $files)
     SELECTNOTE=$(cat "$G/select.note")
-    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; return 0; }
+    [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; floor_alone; return; }
     # Ask the cache before sizing anything: only what moved decides the budget, and an all-served selection runs nothing.
-    local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
+    local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses); phase planned
     if [ -z "${misses// /}" ]; then
       SELECTNOTE="$SELECTNOTE; every file served from the result cache"; echo "$SELECTNOTE" >"$G/select.note"
-      served "$(echo $files | wc -w | tr -d ' ')"; return 0
+      served "$(echo $files | wc -w | tr -d ' ')"; floor_alone; return
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
     local work; work=$(lander shard-work "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
-      local floor; floor_first unit_run; floor=$?
-      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+      [ -s "$G/extra.files" ] || { local only; floor_first unit_run; only=$?; cp "$G/floor.log" "$G/tests.log"; return "$only"; }
+      # The other hosts take the rest while the floor still runs here; this host's own shard waits until the whole floor
+      # answered (SHARD_LOCAL_AFTER), so it never holds two test runs. No early floor, or a gated tree whose shard-unit.ts
+      # cannot wait, keeps the order floor, then rest.
+      local floor="" shard after="" rc; shard=$(helper shard-unit.ts tooling/land-shard)
+      [ -n "$FLOOR_PID" ] && grep -q SHARD_LOCAL_AFTER "$shard" && after=$G/floor.done
+      [ -n "$after" ] || { floor_first unit_run; floor=$?; }
       # Sharded over the fleet within the one gate budget: there is no longer budget to switch to (owner, 2026-12-17);
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
-      local rc; SHARD_FILES="$G/extra.files" node "$(helper shard-unit.ts tooling/land-shard)" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1; rc=$?
+      phase shards
+      SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" node "$shard" "$W" "$G/shards" --tag lander >"$G/shards.out" 2>&1 &
+      local shards=$!
+      [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
+      wait "$shards"; rc=$?; phase shards-end
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
@@ -471,7 +640,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   fi
   if [ -z "${misses// /}" ] && [ -s "$G/cache-plan.json" ]; then
     SELECTNOTE="bounded: every file served from the result cache (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"
-    served; return 0
+    served; floor_alone; return
   fi
   local fullnote=""; [ -n "$misses" ] && fullnote="; cache serves $(lander cache-hits "$G/cache-plan.json") file(s)"
   # A cache that cannot plan (no `--plan` in the gated tree, no cache env on this host) leaves `misses` empty without
@@ -514,8 +683,31 @@ record_answer() { lander record-answer "$LANDER_TEST_MAP" "$main" "$R" "$G" "$@"
 # LAND_MAP_STALE commits (20) behind origin/main, or one whose sha is missing or unknown to the clone.
 map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-20}"; } # → `; test map …` or nothing
 
-known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
+known_reds() { known_reds_start "$1"; known_reds_wait; known_reds_read; } # known_reds <ids> → $G/reds.main (ids red on origin/main)
+known_reds_running() { [ -n "${MAIN_RERUN:-}" ] && kill -0 "$MAIN_RERUN" 2>/dev/null; }
+known_reds_wait() { while known_reds_running && ! triage_over; do sleep 1; done; }
+# triage_capped: the triages after the steps have used their LAND_TRIAGE_MAX seconds (180, 0 = no cap), all steps together:
+# one file held a gate for 305 s (2026-12-23). A red nobody has answered by then refuses the line, as at the queue's deadline.
+TRIAGE_MAX=${LAND_TRIAGE_MAX:-180}; TRIAGE_SPENT=0; TRIAGE_BY=""
+triage_capped() { [ -n "$TRIAGE_BY" ] && [ "$(date +%s)" -ge "$TRIAGE_BY" ]; }
+# triage_over: nothing waits for a rerun any more, at the queue's deadline, at the triage's own cap, or for the early triage
+# (floor_triage) once a static red refuses the line anyway.
+triage_over() { [ -f "$G/landq.deadline" ] || triage_capped || { [ -n "${FLOOR_TRIAGING:-}" ] && [ -f "$G/floor.stop" ]; }; }
+triage_stopper() { [ -f "$G/landq.deadline" ] && echo "the queue's deadline" || echo "the ${TRIAGE_MAX}s cap on triage (LAND_TRIAGE_MAX)"; }
+known_reds_read() { lander kr-main-reds "$KR" "$G/main-record.txt" >"$G/reds.main"; }
+# known_reds_drop: nobody needs this rerun's answer, and a busy worktree would leave the next gate's reds unchecked. Its
+# tests stop now; a checkout or install finishes first (a cut one leaves the worktree broken) and starts no test after it.
+known_reds_drop() {
+  known_reds_running || return 0
+  echo "$MAIN_RERUN" >"$MW.rerun.drop"
+  [ -f "$MW.rerun.testing" ] || return 0
+  stop_rerun "$MAIN_RERUN"
+  rm -f "$MW.rerun.pid" "$MW.rerun.testing" "$G/main-rerun.pid"
+}
+known_reds_start() { # known_reds_start <ids>: main-check's record answers what it can; the rest starts on main in the background, MAIN_RERUN its pid
   local ids=$1 main unchecked answered
+  known_reds_wait  # this gate's other triaged step may still have one in the worktree
+  MAIN_RERUN=""
   main=$(git rev-parse origin/main)
   # A new main keeps the reds already known (never an empty list, 2026-12-06): only what is checked on it is trusted.
   lander kr-for-main "$KR" "$main" "$(date '+%F %T')"
@@ -543,22 +735,23 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
   fi
   if [ -n "${unchecked// /}" ]; then
     ensure_worktree "$MW" origin/main 'main rerun worktree' || { echo "; the main rerun worktree $MW is not a usable git checkout: its reds stay unchecked, the next refusal retries" ; return 0; }
+    rm -f "$MW.rerun.drop" "$MW.rerun.testing"
     set -m
     # Its own pid without $BASHPID, which macOS's /bin/bash 3.2 lacks (an empty pid file would read as no rerun).
-    ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid"' EXIT
+    ( self=$(exec sh -c 'echo "$PPID"'); echo "$self" >"$MW.rerun.pid"; echo "$self" >"$G/main-rerun.pid"; trap 'rm -f "$MW.rerun.pid" "$MW.rerun.testing"' EXIT
       ( cd "$MW" && git checkout -q -f --detach "$main" && clean_checkout >/dev/null \
         && timeout 900 pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 \
+        && : >"$MW.rerun.testing" && [ ! -f "$MW.rerun.drop" ] \
         && timeout 1800 nice -n "${LAND_STATIC_NICE:-10}" pnpm exec vitest run --maxWorkers=2 $unchecked >"$MW.rerun.log" 2>&1 )
       # Only a run that finished checks its files: a killed or broken one leaves them unchecked for the next refusal.
       # Another gate may have landed meanwhile: rows go only to the known reds of the main this run checked out.
-      [ "$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$KR" 2>/dev/null)" = "$main" ] && lander kr-rerun "$KR" "$MW.rerun.log" $unchecked
+      [ ! -f "$MW.rerun.drop" ] && [ "$(sed -n '1s/^main \([^ ]*\).*/\1/p' "$KR" 2>/dev/null)" = "$main" ] && lander kr-rerun "$KR" "$MW.rerun.log" $unchecked
       # The gate directory is still this gate's only while it holds this run's pid (the next gate empties it).
       [ "$(cat "$G/main-rerun.pid" 2>/dev/null)" = "$self" ] && cp "$MW.rerun.log" "$G/main-rerun.log" && rm -f "$G/main-rerun.pid"
     ) </dev/null >/dev/null 2>&1 &
-    local rerun=$!; set +m
-    wait "$rerun"
+    MAIN_RERUN=$!; set +m
+    disown "$MAIN_RERUN"  # a bare `wait` later in the gate must not wait for one nobody needs
   fi
-  lander kr-main-reds "$KR" "$answered" >"$G/reds.main"
 }
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
@@ -575,7 +768,7 @@ known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (i
   [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
   [ -f "$FLAKES" ] || return 0
   cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
-  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" 2>/dev/null)
+  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" "$G/floor.early" 2>/dev/null)
 }
 
 # F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
@@ -585,7 +778,7 @@ known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (i
 FLAKE_DECISION=${LAND_FLAKE_DECISION:-plugins/integration-queue/src/flake-decision-main.ts}
 flake_shadow() { # flake_shadow <gate> <first report> [<retry report>] → one line: the verdict, or why there is none
   local n=$1 first=$2 retry=${3:-} out rc
-  local -a args=(decide --kind "$n" --first "$first")
+  local -a args=(decide --kind "${n/#floor/tests}" --first "$first")
   [ -f "$first" ] || { echo "skipped: the $n run wrote no vitest JSON (sharded, served from the cache, or rerun alone)"; return 0; }
   [ -f "$retry" ] && args+=(--retry "$retry")
   args+=(--quarantine tooling/quarantine/quarantine.json --platform "$(uname -s | tr '[:upper:]' '[:lower:]')")
@@ -598,18 +791,37 @@ triage_skip_step() { # → the first red step no repair clears (typecheck, lint)
   lander triage-skip "$G"
 }
 
-triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
+drop_main_reds() { # drop_main_reds <gate>: main's rerun answered, so its reds leave the new ones
+  known_reds_read
+  [ -s "$G/reds.main" ] || return 0
+  grep -vxF -f "$G/reds.main" "$G/$1.new" >"$G/$1.new.left"; mv "$G/$1.new.left" "$G/$1.new"
+}
+stop_rerun() { # stop_rerun <pid>: the rerun alone and everything it started
+  local t p=$1
+  for t in $(proc_tree "$p"); do kill -TERM "$t" 2>/dev/null; done
+  kill_group "$p"; wait "$p" 2>/dev/null
+}
+triage() { # triage <gate> (tests|system, or floor while the tests step still runs), after it failed: reds on main do not count; the rest reruns alone once — a pass
   # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
   # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
   local n=$1 files rr
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   local triage_start; triage_start=$(date +%s); echo "$triage_start" >"$G/$n.triage.start"
-  known_reds "$G/$n.failing"
+  # The early triage runs beside the steps and its unanswered red would stop them: it has no cap of its own.
+  TRIAGE_BY=""
+  [ "$TRIAGE_MAX" -gt 0 ] && [ -z "${FLOOR_TRIAGING:-}" ] && TRIAGE_BY=$((triage_start + TRIAGE_MAX - TRIAGE_SPENT))
+  known_reds_start "$G/$n.failing"; known_reds_read
+  # Strict reds refuse a red main already has, so there its answer is always needed.
+  [ "${LAND_STRICT_REDS:-0}" = 1 ] && { known_reds_wait; known_reds_read; }
   # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
   local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
   [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
   lander triage-new "$G" "$n"
+  # What the early triage saw pass alone is answered and recorded: no second rerun, no second row.
+  if [ "$n" = tests ] && [ -s "$G/floor.flaky" ]; then
+    grep -vxF -f "$G/floor.flaky" "$G/tests.new" >"$G/tests.new.left"; mv "$G/tests.new.left" "$G/tests.new"
+  fi
   : >"$G/$n.flaky"
   known_flaky "$n"
   if [ -s "$G/$n.flaky" ]; then
@@ -617,40 +829,59 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   fi
   if [ -s "$G/$n.new" ] && [ -n "${TRIAGE_SKIP:-}" ]; then
     TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not rerun alone, $TRIAGE_SKIP refuses the line anyway"
-  elif [ -s "$G/$n.new" ] && [ -f "$G/landq.deadline" ]; then
+  elif [ -s "$G/$n.new" ] && triage_over; then
     # 2026-12-22: past the queue's deadline a rerun alone (up to 30 min) outlived the lane's wait, so the queue killed
     # gates whose every step had ended and requeued their lines. The deadline skips the rerun, never the red: what main's
     # record and flakes.txt did not excuse above stays red, and the refusal says it was not triaged.
     : >"$G/$n.untriaged"
-    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, not rerun alone"
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time ($(triage_stopper)), not rerun alone: $(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')"
   elif [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
+    # Shortest first, so the deadline leaves the fewest files without an answer (3154, 2026-12-23).
+    [ "$n" = system ] && files=$({ timeout 60 node tooling/land-queue/system-plan-main.ts order --book "${SYSTEM_BOOK:-}" -- $files 2>/dev/null || echo "$files"; } | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
     # 2026-12-07 (previous version: land-git.sh.bak-rerunhost): the unit rerun runs on the least-loaded shard host, up to
     # two tries, and a test is new red only when it failed on every try (rerun-alone.ts, versioned in
     # tooling/land-shard): rerun here, beside every gate at once, files that pass alone bounced lines.
-    if [ "$n" = tests ] && [ -f "$RERUN_ALONE" ]; then
+    if [ "$n" != system ] && [ -f "$RERUN_ALONE" ]; then
       node "$RERUN_ALONE" . "$G/$n-rerun.log" $files >"$G/$n.rerunwhere" 2>&1 &
     else
       echo "RERAN lander" >"$G/$n.rerunwhere"
-      timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1 &
+      LAND_RED_FIRST=$files timeout 1800 pnpm exec vitest run --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$G/$n-rerun.vitest.json" $files >"$G/$n-rerun.log" 2>&1 &
     fi
     # The queue's deadline can come while the rerun runs (a lander cut leaves a red to triage before the queue's budget
-    # ends): the rerun stops then, and its reds stay red, untriaged (orchestrator, 2026-12-22), as when the deadline came
-    # first. It stays in the gate's process group, so the queue's kill takes it too.
-    local rerun=$!
-    while kill -0 "$rerun" 2>/dev/null && [ ! -f "$G/landq.deadline" ]; do sleep 1; done
-    if kill -0 "$rerun" 2>/dev/null; then
-      local t; for t in $(proc_tree "$rerun"); do kill -TERM "$t" 2>/dev/null; done
-      local p=$rerun; kill_group "$p"; wait "$rerun" 2>/dev/null  # kill_group reads the caller's p
-      : >"$G/$n.untriaged"
-      TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.new" | tr -d ' ') red(s) not triaged: out of time, the queue's deadline stopped the rerun alone"
+    # ends): the rerun stops then. A file it finished is answered; the others stay red, untriaged and named (orchestrator,
+    # 2026-12-22), as when the deadline came first. It stays in the gate's process group, so the queue's kill takes it too.
+    # The rerun on main goes beside it (2026-12-23: one waited for the other in 25 of 196 gates, 55 s after the slowest step
+    # at the median). Whichever answers first ends the triage when it excuses every red; a refusal needs both answers.
+    local rerun=$! main_asked=${MAIN_RERUN:-} excused=0
+    while kill -0 "$rerun" 2>/dev/null && ! triage_over; do
+      if [ -n "$main_asked" ] && ! known_reds_running; then
+        main_asked=""; drop_main_reds "$n"
+        [ -s "$G/$n.new" ] || { excused=1; break; }
+      fi
+      sleep 1
+    done
+    if [ "$excused" = 1 ]; then
+      stop_rerun "$rerun"
+      rm -f "$G/$n.rerunwhere"
+    elif kill -0 "$rerun" 2>/dev/null; then
+      stop_rerun "$rerun"
+      drop_main_reds "$n"
+      local unanswered; unanswered=$(lander triage-rerun "$G" "$n" cut | tr '\n' ' ')
+      if [ -n "$unanswered" ]; then
+        : >"$G/$n.untriaged"
+        TESTNOTE="$TESTNOTE; $n: not triaged: out of time, $(triage_stopper) stopped the rerun alone before: $unanswered"
+      fi
     else
       wait "$rerun"; rr=$?
       # Only what was rerun counts (a new id there is noise); a rerun that failed naming no test proves nothing passed.
       lander triage-rerun "$G" "$n" "$rr"
+      [ -s "$G/$n.new" ] && { known_reds_wait; drop_main_reds "$n"; }
     fi
   fi
+  # Out of time, the rerun on main goes on: its answer reaches the known reds, so the next refusal or requeue has it.
+  [ -f "$G/landq.deadline" ] || triage_capped || known_reds_drop
   # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
   # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
   # entry older than 14 days).
@@ -668,8 +899,68 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     echo 0 >"$G/$n.rc"
     while IFS= read -r note; do [ -n "$note" ] && TESTNOTE="$TESTNOTE; $note"; done <<<"$verdict"
   fi
-  echo $(( $(date +%s) - triage_start )) >"$G/$n.triage.secs"
+  local took=$(( $(date +%s) - triage_start )); echo "$took" >"$G/$n.triage.secs"
+  TRIAGE_SPENT=$((TRIAGE_SPENT + took)); TRIAGE_BY=""
   return 0
+}
+
+# floor_triage: triages the red floor while the rest still runs. The floor holds 8 of 10 new unit reds (222 gates refused
+# for one, 2026-12-19 to 2026-12-23), yet its red waited for the rest and only then for its reruns: 3156 knew it 131 s into
+# the step and refused 150 s later. Only a red that is new to main, failed again alone on two hosts and is not the derived
+# repair's ends the gate ($G/floor.refuses): one main already has, or one that passes alone, never stops the rest (#2044).
+# It stays in the gate's own process group, so the queue's kill takes it like any triage. LAND_EARLY_TRIAGE=0 turns it off.
+floor_triage() {
+  local n rc
+  [ "${LAND_EARLY_TRIAGE:-1}" = 1 ] && [ -z "$FLOOR_TRIAGE" ] && [ ! -f "$G/tests.rc" ] && [ ! -f "$G/landq.deadline" ] || return 0
+  rc=$(cat "$G/tests.floor.rc" 2>/dev/null || cat "$G/floor.early.rc" 2>/dev/null)
+  [ "${rc:-0}" != 0 ] || return 0
+  floor_static_red && return 0
+  FLOOR_TRIAGE=none; host_death floor && return 0
+  set +m
+  (
+    TESTNOTE="" TRIAGE_SKIP="" MAIN_RERUN="" FLOOR_TRIAGING=1
+    # A shard may be running in the folder a rerun elsewhere would ship its tree to: rerun-alone.ts waits for its install.
+    export RERUN_SHARDS=$G/shards RERUN_SHARDS_OVER=$G/tests.rc:$G/shards.none
+    triage floor
+    printf '%s' "$TESTNOTE" >"$G/floor.note"
+    lander triage-early "$G" >/dev/null 2>&1 && : >"$G/floor.refuses"
+    : >"$G/floor.triaged"
+  ) >"$G/floor-triage.log" 2>&1 &
+  FLOOR_TRIAGE=$!
+  set -m
+}
+floor_static_red() { # → 0 when a step no repair clears is red: the line is refused whatever the floor's reruns say
+  local n
+  for n in typecheck lint; do [ -f "$G/$n.rc" ] && [ "$(cat "$G/$n.rc")" != 0 ] && ! host_death "$n" && return 0; done
+  return 1
+}
+# floor_refuse: ends the test steps a confirmed new red of the floor makes pointless; the static steps end on their own, so
+# one refusal still names their reds.
+floor_refuse() {
+  local p; : >"$G/tests.refused"
+  STOPNOTE="${STOPNOTE:-}; stopped at the floor's new red $(( $(date +%s) - $(cat "$G/tests.start") ))s after the tests started"
+  [ -f "$G/tests.rc" ] || { p=$SP_tests; kill_group "$p"; }
+  if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ]; then echo tests >"$G/system.killed"; p=$SP_system; kill_group "$p"; UNTESTEDNOTE="$UNTESTEDNOTE; the system files did not finish"; fi
+}
+# floor_refused_log: the step's log after floor_refuse, as after a deadline: the floor's, and the reds the rest had finished.
+floor_refused_log() {
+  [ -f "$G/tests.rc" ] && return 0
+  local logs=("$G/tests.log") f
+  for f in "$G"/shards/*.log "$G"/shards/*.log.batch; do [ -f "$f" ] && logs+=("$f"); done
+  lander deadline-cut "$G" tests "${logs[@]}" >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
+  echo 1 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
+  # First in the detail, which the ledger cuts at its end: an author who reads one red must not take it for the whole list.
+  grep -vxF -f <(lander ran-files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
+  local n; n=$(grep -c . "$G/tests.notrun")
+  UNTESTEDNOTE="$UNTESTEDNOTE; stopped early, NOT every red: $n unit file(s) did not run ($(head -5 "$G/tests.notrun" | tr '\n' ' ' | sed 's/ $//')$([ "$n" -gt 5 ] && echo " and $((n - 5)) more in tests.notrun"))"
+}
+# floor_refused_triage: sorts every red the step saw without a rerun; the floor's confirmed ones refuse, the others are named.
+floor_refused_triage() {
+  local other
+  TRIAGE_SKIP="the floor's new red" triage tests
+  other=$(grep -vxF -f "$G/floor.new" "$G/tests.new" | sed 's/ > .*//' | sort -u | tr '\n' ' ')
+  [ -z "$other" ] || TESTNOTE="$TESTNOTE; tests: also red, not rerun: $other"
+  cp "$G/floor.new" "$G/tests.new"; cat "$G/floor.flaky" >>"$G/tests.flaky"; cp "$G/floor.rerunwhere" "$G/tests.rerunwhere"
 }
 
 # A package directory the tree deleted keeps its ignored content behind: `git clean -fd` never removes a file git ignores,
@@ -705,6 +996,21 @@ conflict_peers() {
   done
 }
 
+# stacked_on <branch> → the ref its own commits start after: the nearest line staged before it whose tip it contains (itself
+# when a staged line already contains it, nothing is left to replay), else origin/main. 2026-12-23: 3201 contained 3200 and
+# was replayed from main, so 3200's commits ran again over their own result. A file one of them touched came out empty; a
+# file two of them touched conflicted, and the line was thrown out and gated a second time.
+stacked_on() {
+  local m n near=origin/main least=""
+  for m in "${MEMBERS[@]}"; do
+    git merge-base --is-ancestor "origin/$1" "origin/$m" && { echo "origin/$1"; return; }
+    git merge-base --is-ancestor "origin/$m" "origin/$1" || continue
+    n=$(git rev-list --count "origin/$m..origin/$1")
+    [ -n "$least" ] && [ "$n" -ge "$least" ] || { least=$n near=origin/$m; }
+  done
+  echo "$near"
+}
+
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
@@ -715,13 +1021,13 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
   MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
-  local base
+  local base from
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
     n=$(git rev-list --count "origin/main..origin/$b")
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
-    ok=1 base=$(git rev-parse _lander)
-    git rebase -q --onto _lander origin/main "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
+    ok=1 base=$(git rev-parse _lander) from=$(stacked_on "$b")
+    git rebase -q --onto _lander "$from" "origin/$b" >/tmp/land-git-pick.log 2>&1 || ok=0
     # Routine conflicts resolve exactly as land-line resolves them: tooling/land-line/classify.ts is the one list (take
     # main's side, regenerate, take the line's side, word-level Markdown merge), so a plans/docs conflict where both sides
     # only added rows lands instead of stopping the queue. Anything classify calls unhandled stays a real conflict.
@@ -750,14 +1056,14 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     fi
     git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
     MEMBERS+=("$b")
-    git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
+    git diff --name-only "$from...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1
     # Two lines that both change the lockfile can merge without a conflict into one that names a package neither tree
     # installs (2026-12-21: #2861's batch kept `@effect/platform-node@4.1.7` entries after the effect 4.2 bump, and the
     # frozen install refused it), so a lockfile two members touch is rebuilt like a conflicted one.
-    git diff --name-only "origin/main...origin/$b" | grep -qx pnpm-lock.yaml && LTOUCH=$((LTOUCH + 1))
+    git diff --name-only "$from...origin/$b" | grep -qx pnpm-lock.yaml && LTOUCH=$((LTOUCH + 1))
     [ "$LTOUCH" -ge 2 ] && { LOCKFILE=1; [ "$LOCKWHY" = conflicted ] || LOCKWHY="changed by $LTOUCH lines"; }
-    for t in $(git diff --name-only "origin/main...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
+    for t in $(git diff --name-only "$from...origin/$b" | grep -E '\.test\.ts$'); do [ -f "$t" ] && TESTS="$TESTS $t"; done
   done
 }
 
@@ -771,12 +1077,31 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 # web scene "in no declaration of packages/ui-scenes/index.json", a generated index regen rewrites): derived_fix
 # regenerates, then checks features again. A features red with every generator green still refuses.
 derived_owned() { lander derived-owned "$G"; } # the only red steps are the ones derived_fix owns → 0
-derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three
-  local t; t=$(date +%s)
+# The commit is code nobody typechecked when it changes a .ts file (2026-12-23, 3195: regen added one line to
+# plugin-islands.gen.ts, TS2322 in view-tables.ts, and the gate pushed it red because its typecheck had passed on the
+# tree before). The typecheck then runs again on the committed tree, beside the other checks; the result cache serves
+# every unit that reads none of those files. A commit of only json, md or map files reruns nothing.
+derived_typecheck() { # derived_typecheck <commit before the repair> → starts the rerun when the repair changed a .ts file
+  local code; rm -f "$G/typecheck.derived"
+  code=$(git diff --name-only --no-renames "$1" HEAD -- '*.ts' '*.tsx' '*.mts' '*.cts') || code="(git diff failed)"
+  [ -n "$code" ] || return 0
+  cp "$G/typecheck.secs" "$G/typecheck.before.secs" 2>/dev/null; printf '%s\n' "$code" >"$G/typecheck.derived"
+  g typecheck cached typecheck node --run typecheck
+}
+derived_typecheck_end() { # after its wait: a run the host killed gets its one retry; the note says what it cost
+  [ -f "$G/typecheck.derived" ] || return 0
+  [ "$(cat "$G/typecheck.rc" 2>/dev/null)" != 0 ] && host_death typecheck && host_retry typecheck
+  local again; again=$(cat "$G/typecheck.secs" 2>/dev/null || echo 0)
+  DERIVEDNOTE="$DERIVEDNOTE; typecheck ran again in ${again}s, the regenerated $(head -3 "$G/typecheck.derived" | paste -sd, -) is code"
+  echo $((again + $(cat "$G/typecheck.before.secs" 2>/dev/null || echo 0))) >"$G/typecheck.secs"
+}
+derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three and the types
+  local t before; t=$(date +%s); before=$(git rev-parse HEAD)
   ( timeout 900 node --run regen >"$G/derived-regen.log" 2>&1
     timeout 600 node verification/src/scratch/main.ts map --fix >"$G/derived-map.log" 2>&1
     timeout 600 node --run fmt >"$G/derived-fmt.log" 2>&1 ) || true
   DERIVEDNOTE=$(lander derived-commit "$t")
+  derived_typecheck "$before"
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
@@ -789,6 +1114,7 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
     failing_ids "$G/tests-derived.log" >"$G/tests.failing"
   fi
   wait
+  derived_typecheck_end
 }
 
 # A child the kernel killed is the host's failure, not the line's (2026-12-10): the OOM killer takes tsrs or a vitest
@@ -870,7 +1196,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The system step's own deadline (2026-12-18, PR #36: the step had none, so a plan that ran long lost the whole gate to
   # the queue's 600 s kill, three gates per chunk): its floor (the always files and the line's own system files) runs to
   # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
-  # main-system and is named `untested N system file(s)`, as the unit step's rest goes to main-check.
+  # the deferred run after the push (deferred_system_files) and is named `untested N system file(s)`.
   SYSTEM_DEADLINE=${LAND_SYSTEM_DEADLINE:-$DEADLINE}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
@@ -944,17 +1270,6 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     echo "swept the leftovers this gate started:$pids" >"$G/sweep.log"
     echo "swept the leftovers this gate started:$pids"
   }
-  kill_group() { # kill_group <pid>: every group in the job's tree (GNU timeout puts its command in its own, at any depth)
-    local p=$1 t g own groups=" -$p"
-    own=$(ps -o pgid= -p $$ | tr -d ' ')
-    for t in $(proc_tree "$p"); do
-      g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
-      [ -n "$g" ] && [ "$g" != "$own" ] && case "$groups " in *" -$g "*) ;; *) groups="$groups -$g" ;; esac
-    done
-    for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
-    sleep 1
-    for g in $groups; do kill -KILL -- "$g" 2>/dev/null; done
-  }
   # Fail fast (2026-12-07): the unit and system runs are the slow steps (300-500 s), and every check runs at once, so a
   # line already red on a cheap step used to hold the whole lander for its test run too. As soon as typecheck, lint,
   # features (or a step a generator owns) is red for good, the slow steps are ended and the verdict names the cheap
@@ -975,10 +1290,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     timeout 1800 pnpm exec vitest run --project system "--maxWorkers=${LAND_SYSTEM_LANES:-4}" --reporter=default --reporter=json "--outputFile.json=$G/$report" "$@"
   }
   system_tests() { # the floor to completion, then the rest of the plan, which the deadline may stop (fast_wait)
-    local f floor="" extra="" rc
+    local f floor="" extra="" rc first="$SYSTEM_ALWAYS $SYSTEM_OWN"
+    [ -f "$G/system.floor.files" ] && first=$(tr '\n' ' ' <"$G/system.floor.files")
     date +%s >"$G/system.start"
     for f in $SYSTEM_RUN; do
-      case " $SYSTEM_ALWAYS $SYSTEM_OWN " in *" $f "*) floor="$floor $f" ;; *) extra="$extra $f" ;; esac
+      case " $first " in *" $f "*) floor="$floor $f" ;; *) extra="$extra $f" ;; esac
     done
     rc=0; [ -n "$floor" ] && { system_vitest system.floor.vitest.json $floor; rc=$?; }
     echo "$rc" >"$G/system.floor.rc"
@@ -1007,8 +1323,12 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
           kill_group "$p"
           STOPNOTE="${STOPNOTE:-}; stopped at $red after $(cat "$G/$red.secs" 2>/dev/null)s, $n not waited for"
         done
+        : >"$G/floor.stop"
         break
       fi
+      floor_triage
+      [ -n "$FLOOR_TRIAGE" ] && [ ! -f "$G/floor.stop" ] && floor_static_red && : >"$G/floor.stop"
+      [ -f "$G/floor.triaged" ] && [ -f "$G/floor.refuses" ] && [ ! -f "$G/tests.refused" ] && floor_refuse
       # Out of time is not a refusal: what already passed counts and the rest is main-check's (see DEADLINE above).
       # The queue can ask for the same answer (it writes $G/landq.deadline before its own budget kill), so its kill never
       # becomes a requeue of the same job.
@@ -1024,14 +1344,18 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
         p=$SP_system; kill_group "$p"
       fi
       pending=""
-      for n in typecheck lint fmt regen map features tests system; do [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || pending="$pending $n"; done
+      for n in typecheck lint fmt regen map features tests system; do
+        [ -f "$G/$n.rc" ] || [ -f "$G/$n.untested" ] || { [ -f "$G/tests.refused" ] && case $n in tests | system) true ;; *) false ;; esac } || pending="$pending $n"
+      done
+      # The tests ended first: the triage under way still answers for the floor, and may still save the system step's rest.
+      case ${FLOOR_TRIAGE:-none} in none) ;; *) [ -f "$G/floor.triaged" ] || ! kill -0 "$FLOOR_TRIAGE" 2>/dev/null || pending="$pending floor" ;; esac
       [ -z "$pending" ] && break
       sleep 1
     done
     wait
   }
-  TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
-  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused
+  FLOOR_TRIAGE=""; TRIAGE_SPENT=0; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
+  rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none"
   REGATE_MODE=full; REGATENOTE=""
   if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
     eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
@@ -1048,7 +1372,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   PRIOR_RED=""
   if regate_on; then
     local b t files said prior_note=""
-    for b in ${LAND_REGATE_DROP:-}; do regate clear --branch "$b" >/dev/null 2>&1; done
+    for b in ${LAND_REGATE_DROP:-}; do regate clear --branch "$b" >/dev/null 2>&1; rm -f "$(deferred_kept "$b")"; done
     for b in "${MEMBERS[@]}"; do
       files=$(regate failing --branch "$b" 2>"$G/regate-failing.err") || files=""
       for t in $files; do [ -f "$t" ] && PRIOR_RED="$PRIOR_RED $t"; done
@@ -1083,20 +1407,30 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
   # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
   # each priced at its slowest kept run times LAND_SYSTEM_CONTENTION (2026-12-18, PR #36: 300 s planned ran 432 s beside
-  # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to main-system after the push and is named
-  # in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
+  # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to the deferred run after the push
+  # (deferred_system_files) and is named in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
-  # The line's own system files: the ones the stack changed, not the ones it only reaches through an import.
+  # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
+  # drops from them a file whose path or module specifiers alone changed, and packs the others inside the wall before any
+  # reached file; one past the wall is named `untested N system file(s)` (2026-12-23, line 3151: 70 own files, 662 s, and
+  # the queue cut the gate). A file an earlier gate saw red (PRIOR_RED) runs whatever the wall. $G/system.floor.files is
+  # what the step runs to completion; without it (no answer, or a gated tree with an older planner) every changed file is.
   SYSTEM_OWN=$(git diff --name-only --no-renames --diff-filter=AM "$BASE" HEAD -- '*.system.test.ts' 2>/dev/null | tr '\n' ' ')
-  for t in ${PRIOR_RED:-}; do case $t in *.system.test.ts) SYSTEM_OWN="$SYSTEM_OWN $t" ;; esac; done
+  local prior_system=""
+  for t in ${PRIOR_RED:-}; do case $t in *.system.test.ts) prior_system="$prior_system $t" ;; esac; done
+  SYSTEM_OWN="$SYSTEM_OWN$prior_system"
+  rm -f "$G/system.floor.files" "$G/system.own-untested" "$G/system.deferred.plan"
   SYSTEM_BOOK=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
   if ! regate_runs system; then regate_reuse system
   elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
   else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
-      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
-      -- $SYSTEM_REACHED 2>"$G/system.plan-err") && [ -n "$SYSTEM_RUN" ] || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; : >"$G/system.plan-note"; }
+      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" \
+      --base "$BASE" --prior "$prior_system" --floor "$G/system.floor.files" --untested "$G/system.own-untested" --deferred "$G/system.deferred.plan" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
+      -- $SYSTEM_REACHED 2>"$G/system.plan-err") && { [ -n "$SYSTEM_RUN" ] || [ -f "$G/system.floor.files" ]; } \
+      || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; rm -f "$G/system.floor.files" "$G/system.own-untested" "$G/system.deferred.plan"; : >"$G/system.plan-note"; }
+    [ -s "$G/system.own-untested" ] && UNTESTEDNOTE="$UNTESTEDNOTE; $(cat "$G/system.own-untested")"
     gm system system_tests
   fi
   fast_wait
@@ -1106,7 +1440,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   done
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
-  for n in $(lander host-retry-steps "$G"); do host_retry "$n" || true; done
+  [ -f "$G/tests.refused" ] && floor_refused_log
+  for n in $(lander host-retry-steps "$G"); do [ "$n" = tests ] && [ -f "$G/tests.refused" ] && continue; host_retry "$n" || true; done
   # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
   sweep_gate_children >/dev/null 2>&1
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"
@@ -1132,20 +1467,28 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # (1 166 s in all). Neither step is repaired (derived_fix owns fmt, regen, map), so their red skips the reruns; main-check's
   # record and flakes.txt still sort the test reds the refusal names. LAND_TRIAGE_SKIP=off reruns every time.
   TRIAGE_SKIP=$(triage_skip_step)
-  [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && triage tests
+  phase steps-end
+  if [ -f "$G/floor.triaged" ] && [ ! -f "$G/floor.stop" ]; then
+    TESTNOTE="$TESTNOTE$(cat "$G/floor.note")"
+    MAIN_RERUN=$(cat "$G/main-rerun.pid" 2>/dev/null)  # a rerun on main it left running, which the next triage waits for
+  fi
+  if [ -f "$G/tests.refused" ]; then floor_refused_triage
+  elif [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ]; then triage tests; fi
   # The deadline stopped the system plan's rest after a green floor. As for the unit rest, a file that finished red before
-  # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish are main-system's. The floor
+  # the cut counts and is triaged (orchestrator, 2026-12-22); only the files it did not finish go to the deferred run. The floor
   # ran first into the same system.log, so the log holds both.
   if [ -f "$G/system.untested" ]; then
     local scut; scut=$(lander deadline-cut "$G" system "$G/system.log" 2>"$G/system.cut.err") || scut=""
     [ -n "$scut" ] || scut="0 $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?')"
     echo "${scut%% *}" >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
-    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), main-system owns them"
+    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push"
   fi
   [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
+  phase triaged
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
+  phase gates-end
   # M3 (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the gate's own,
   # after the derived repair so it reads the logs the verdict reads. A pass means every finding was already on main's
   # record, so the step is excused below; unknown and refuse keep the refusal. LAND_STATIC_DIFF=shadow only logs.
@@ -1202,10 +1545,32 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   return 0
 }
 
+# The system files a gate leaves out (planned out, or cut at the deadline) run on main right after its push: main-check
+# --deferred-system collects `system-deferred/<sha>` from every lander. One `branch<TAB><name>` line per member, then
+# `own|cut|reached<TAB><file>`. A regate that reuses a green system step never plans, so a refused line's list is kept
+# beside it until the line lands.
+deferred_kept() { echo "$STATE/system-deferred/refused/${1//\//-}"; }
+deferred_system_files() { # deferred_system_files → the lines of this gate's list, own first
+  if [ -f "$G/system.reused" ]; then cat "$(deferred_kept "${MEMBERS[0]}")" 2>/dev/null; return 0; fi
+  {
+    cat "$G/system.deferred.plan" 2>/dev/null
+    if [ -f "$G/system.untested" ]; then
+      ran_files "$G/system.log" >"$G/system.ran" 2>/dev/null || : >"$G/system.ran"
+      tr ' ' '\n' <"$G/system.extra.files" 2>/dev/null | awk -v ran="$G/system.ran" 'BEGIN { while ((getline f < ran) > 0) done[f] = 1 } NF && !($0 in done) { print "cut\t" $0 }'
+    fi
+  } | awk '{ line[NR] = $0 } END { n = split("own cut reached", kinds, " "); for (k = 1; k <= n; k++) for (i = 1; i <= NR; i++) { split(line[i], c, "\t"); if (c[1] == kinds[k]) print line[i] } }'
+}
+keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.deferred there; a write that fails is said, never a refusal
+  local target=$1 b; shift
+  [ -s "$G/system.deferred" ] || { rm -f "$target"; return 0; }
+  mkdir -p "${target%/*}" && { for b in "$@"; do printf 'branch\t%s\n' "$b"; done; cat "$G/system.deferred"; } >"$target.tmp" && mv "$target.tmp" "$target" \
+    || echo "land-git: WARNING $target not written: $(wc -l <"$G/system.deferred" | tr -d ' ') system file(s) this gate left out will not run after the push"
+}
+
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
+GATE_KEEP_FILES='steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.refused tests.notrun floor.failing floor.new floor.flaky floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
@@ -1248,6 +1613,17 @@ proc_start() { ps -o lstart= -p "$1" 2>/dev/null; }
 proc_tree() { # proc_tree <pid>: the pid and every descendant
   ps -A -o pid=,ppid= | awk -v root="$1" '{ kids[$2] = kids[$2] " " $1 }
     END { q[1] = root; n = 1; i = 1; while (i <= n) { p = q[i++]; print p; m = split(kids[p], k, " "); for (j = 1; j <= m; j++) q[++n] = k[j] } }'
+}
+kill_group() { # kill_group <pid>: every group in the job's tree (GNU timeout puts its command in its own, at any depth)
+  local p=$1 t g own groups=" -$p"
+  own=$(ps -o pgid= -p $$ | tr -d ' ')
+  for t in $(proc_tree "$p"); do
+    g=$(ps -o pgid= -p "$t" 2>/dev/null | tr -d ' ')
+    [ -n "$g" ] && [ "$g" != "$own" ] && case "$groups " in *" -$g "*) ;; *) groups="$groups -$g" ;; esac
+  done
+  for g in $groups; do kill -TERM -- "$g" 2>/dev/null; done
+  sleep 1
+  for g in $groups; do kill -KILL -- "$g" 2>/dev/null; done
 }
 stop_steps() { # stop_steps: ends every step this gate started, writes $G/stop.log
   local f p start t g own list="$G/stop.list" waited=0
@@ -1293,6 +1669,22 @@ gate_traps() { # gate_traps <lock dir>
   trap gate_killed TERM
 }
 
+# await_pushed <sha>: a half staged before the green half in front of it is on main is gated on a main without it, and
+# loses its own push to it. Waits until origin's main holds <sha>, at most LAND_PUSH_WAIT seconds (the queue sets it for a
+# batch; unset, as for a hand run: no wait). A main that moved elsewhere ends the wait: that push can no longer happen.
+await_pushed() {
+  local sha=$1 until=$(( $(date +%s) + ${LAND_PUSH_WAIT:-0} ))
+  [ -n "$sha" ] && [ "${LAND_PUSH_WAIT:-0}" -gt 0 ] || return 0
+  while [ "$(date +%s)" -lt "$until" ]; do
+    if git -C "$R" fetch -q origin 2>/dev/null; then
+      git -C "$R" merge-base --is-ancestor "$sha" origin/main && return 0
+      git -C "$R" merge-base --is-ancestor origin/main "$sha" || return 0
+    fi
+    sleep "${LAND_PUSH_POLL:-1}"
+  done
+  echo "=== $sha not on main after ${LAND_PUSH_WAIT:-0}s; the next half is gated without it"
+}
+
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
@@ -1300,6 +1692,7 @@ land() { # land <branch>...
   stage "$@"
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
+    deferred_system_files >"$G/system.deferred"
     keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)
     PRECHECKNOTE=""
@@ -1316,7 +1709,9 @@ land() { # land <branch>...
     # next two lines were refused for main's reds).
     { printf 'main %s %s\n' "$sha" "$(date '+%F %T')"
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
-    echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
+    keep_deferred "$STATE/system-deferred/$sha" "${MEMBERS[@]}"
+    for b in "${MEMBERS[@]}"; do rm -f "$(deferred_kept "$b")"; done
+    echo "LANDED ${LANDQ_TOKEN:-direct} $sha"; LANDED_SHA=$sha
     fi
     gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
@@ -1332,6 +1727,8 @@ land() { # land <branch>...
     return
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
+    deferred_system_files >"$G/system.deferred"
+    keep_deferred "$(deferred_kept "${MEMBERS[0]}")"
     regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
     A=$(keep_gate_logs refused)
@@ -1349,13 +1746,15 @@ land() { # land <branch>...
     return
   fi
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
-  # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
+  # Each passing half prints its own LANDED, which the queue pushes at once; await_pushed gates the next half on top of it.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
   # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
   BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   keep_gate_logs batch >/dev/null
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
+  LANDED_SHA=""
   land "${ms[@]:0:$half}"
+  await_pushed "$LANDED_SHA"
   land "${ms[@]:$half}"
 }
 

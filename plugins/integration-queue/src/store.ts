@@ -152,6 +152,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '012-integration-fleet-files',
+    /**
+     * R3b-3: the whole-file state the fleet consumer keeps beside the queue (`lane<n>`, the local lease book
+     * `leases.json`), one row per file name, when `fleet.state` is `storage`. The file is written after its row as the
+     * export; `written` is when the row was, so the newer side wins when the two disagree (landing-queue-state.ts).
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE integration_fleet_files (name TEXT PRIMARY KEY, text TEXT NOT NULL, written INTEGER NOT NULL)`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 /** A fleet entry's line in the ledger: the entry, plus where its tip went and which seq gates it. */

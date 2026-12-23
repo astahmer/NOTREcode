@@ -187,7 +187,7 @@ export const guardsCreate = defineOperation({
   id: 'guards.create',
   kind: 'mutation',
   description:
-    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1.',
+    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1. Runs only when the user asked.',
   input: GuardSpec,
   output: Guard,
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
@@ -197,7 +197,7 @@ export const guardsRevise = defineOperation({
   id: 'guards.revise',
   kind: 'mutation',
   description:
-    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`.',
+    'Append a new revision of a guard. `expectedRevision` must be the latest one, else nothing changes and it is refused. Earlier revisions stay readable through `guards.get`. Runs only when the user asked.',
   input: Schema.Struct({
     ...GuardSpec.fields,
     id: guardId,
@@ -319,7 +319,7 @@ export const guardsObserve = defineOperation({
   id: 'guards.observe',
   kind: 'mutation',
   description:
-    'Journal what a judge answered beside a guard verdict (plan 32 G7, G9): it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong.',
+    'Journal what a judge answered beside a guard verdict (plan 32 G7, G9): it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong. Runs only when a judge has answered.',
   input: Schema.Struct({
     id: guardId,
     revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
@@ -376,7 +376,7 @@ export const guardsApprove = defineOperation({
   kind: 'mutation',
   ownerOnly: true,
   description:
-    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. A person's call only.",
+    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. Runs only when a person asked, by that person's own call.",
   input: Schema.Struct({
     id: guardId,
     revision: Schema.Int.annotate({ description: 'The revision whose commands are approved.' }),

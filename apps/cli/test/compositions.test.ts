@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const Explanation = Schema.fromJsonString(
   Schema.Struct({
@@ -31,6 +33,7 @@ describe('notre operations configure and notre compositions: configuring operati
         ] as const
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult, extra: ReadonlyArray<readonly [string, string]> = []) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: extra.reduce(
               (text, [from, to]) => text.replaceAll(from, to),
@@ -132,6 +135,7 @@ describe('notre operations configure and notre compositions: configuring operati
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult, extra: ReadonlyArray<readonly [string, string]> = []) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: extra.reduce(
               (text, [from, to]) => text.replaceAll(from, to),

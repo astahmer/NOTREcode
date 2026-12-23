@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -173,6 +175,7 @@ describe('notre status', () => {
         assert.match(busy.stdout, new RegExp(`^ {2}thread ${short} waiting for you · (?:just now|\\d+[mhd] ago) · notre chat ${short} --follow$`, 'mu'))
         assert.notInclude(busy.stdout, 'nothing runs here')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'status-running',
           command: 'notre status',
           text: busy.stdout,
@@ -283,6 +286,7 @@ describe('notre status', () => {
         assert.notInclude(paired.stdout, 'linux.example')
         assert.notInclude(paired.stdout, 'secret:VPS')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'status-elsewhere',
           command: 'notre status',
           text: paired.stdout,

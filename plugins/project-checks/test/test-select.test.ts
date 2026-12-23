@@ -84,6 +84,24 @@ describe('test selection', () => {
   )
 
   it.live(
+    'never names a test file that is gone, though the record still knows it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fixture.next
+        yield* fixture.write('gone.ts', moduleFile('gone', 1))
+        yield* fixture.write('gone.test.ts', testFile('gone'))
+        yield* fixture.run(['gone.test.ts'])
+        yield* fs.remove(path.join(fixture.root, 'gone.test.ts'))
+        yield* fixture.next
+        yield* fixture.write('gone.ts', moduleFile('gone', 2))
+        expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
     'refuses the record when the change touches a module the config that decides which files run imports',
     () =>
       Effect.gen(function* () {

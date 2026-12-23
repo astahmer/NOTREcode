@@ -42,7 +42,7 @@ export interface StepOutcome {
   readonly millis: number
   readonly stdout: string
   readonly stderr: string
-  readonly filesRead?: number
+  readonly filesRead?: number | undefined
 }
 
 const noFilesRead =

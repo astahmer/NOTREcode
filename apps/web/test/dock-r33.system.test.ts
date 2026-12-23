@@ -1,31 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { fill, openSession, pairedTools, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { fill, pairedTools, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * Owner round 33 on the real page, desktop and phone: a layout menu opened at the bottom of the window stays inside it
- * and prints its keys, the bottom panel's Hide control, named layouts saved and listed in the palette.
+ * Owner round 33 on the real page, desktop and phone: the bottom group's layout menu prints its keys, the
+ * bottom panel's Hide control, named layouts saved and listed in the palette. That the menu stays inside the window is
+ * measured in a browser (`view-boxes.system.test.ts`).
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/dock-r33/*.png`.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-
-/** The open layout menu's box against the window, once its popover placed it. */
-const placedMenu = (page: Page) =>
-  Effect.promise(async () => {
-    await page.locator('[data-wb-menu-popover] [role="menu"]').first().waitFor({ timeout: 10_000 })
-    return page.evaluate(() => {
-      const menu = document.querySelector('[data-wb-menu-popover] [role="menu"]')
-      const box = menu?.getBoundingClientRect()
-      return {
-        top: box?.top ?? -1,
-        bottom: box?.bottom ?? Infinity,
-        height: window.innerHeight,
-        keys: menu?.querySelector('[data-wb-keys]')?.getAttribute('data-wb-keys') ?? '',
-      }
-    })
-  })
 
 const paletteRows = (page: Page, query: string) =>
   Effect.gen(function* () {
@@ -38,10 +25,10 @@ const paletteRows = (page: Page, query: string) =>
 describe('web: owner round 33 dock fixes', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'places the bottom group’s menu inside the window with its keys, and lists named layouts in the palette',
+      'opens the bottom group’s menu with its keys, and lists named layouts in the palette',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { browserArgs: webmcpBrowser })
+          const { open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { browserArgs: webmcpBrowser })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/dock-r33`, { recursive: true })
           const page = yield* open(desktop)
@@ -53,11 +40,12 @@ describe('web: owner round 33 dock fixes', () => {
           yield* seeAttached(page, '[data-wb-bottom] [data-wb-bottom-hide][aria-label="Hide the bottom panel"]')
 
           yield* Effect.promise(() => page.locator('[data-wb-bottom] [data-wb-menu]').first().click())
-          const menu = yield* placedMenu(page)
-          assert.isAtLeast(menu.top, 0, 'the menu starts above the window')
-          assert.isAtMost(menu.bottom, menu.height, 'the menu runs past the window’s bottom edge')
-          assert.notStrictEqual(menu.keys, '', 'the menu names no key')
-          yield* seeAttached(page, '[data-wb-preset="Write"][aria-current="true"]')
+          yield* seeAttached(page, '[data-wb-menu-popover] [role="menu"]')
+          const keysOf = (entry: string) =>
+            Effect.promise(() => page.locator(`[data-wb-menu-popover] [role="menu"] ${entry}`).first().getAttribute('data-wb-keys'))
+          assert.match((yield* keysOf('[data-wb-action="zen"]')) ?? '', /Z$/u, 'an entry prints its key')
+          assert.match((yield* keysOf('[data-wb-preset="Write"]')) ?? '', /2$/u, 'a saved layout prints its number')
+          yield* seeAttached(page, '[data-wb-preset="Write"][aria-checked="true"]')
           yield* paths.shoot(page, 'dock-r33/group-menu-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
@@ -70,8 +58,7 @@ describe('web: owner round 33 dock fixes', () => {
           yield* paths.shoot(small, 'dock-r33/palette-layouts-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium with WebMCP, a pairing and two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

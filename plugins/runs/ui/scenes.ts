@@ -27,11 +27,24 @@ const run = (runId: string, over: Partial<RunSummary>): RunSummary => ({
   ...over,
 })
 
+/** One row of `threads.list`. */
+const thread = (id: string, title: string) => ({
+  id,
+  title,
+  project: '/Users/me/dev/notrecode',
+  createdBy: { id: 'local', kind: 'human' as const, installation: null },
+  createdAt: at - 400 * minute,
+  updatedAt: at,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
 const threads = [
-  { id: 'th-login', title: 'Fix the flaky login test' },
-  { id: 'th-dweb', title: 'dogfood d-web: what colour is the focus ring' },
-  { id: 'th-gq56', title: 'gq56 health hint width' },
-  { id: 'th-land', title: 'Land the round-28 integrated line' },
+  thread('th-login', 'Fix the flaky login test'),
+  thread('th-dweb', 'dogfood d-web: what colour is the focus ring'),
+  thread('th-gq56', 'gq56 health hint width'),
+  thread('th-land', 'Land the round-28 integrated line'),
 ]
 
 const day: ReadonlyArray<RunSummary> = [

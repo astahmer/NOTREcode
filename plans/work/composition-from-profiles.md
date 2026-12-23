@@ -133,7 +133,7 @@ service worker. `apps/cli`: argv, help tiers, generic contributed-command loader
 cards/slots. `packages/*`: kernel, runtime (config store, kernel assembly, profile + index resolution, generic
 exposure), runtime-contracts (+ `services`, `exposure`, `ui-host`), plugin-host, web-plugin/cli-plugin SDKs (stripped
 of feature code), design, storage (absorbs storage-sqlite), transport, host, sync, task-graph, replay (library),
-ui-control, conformance, new `events-bus`, `web-testing`, `cli-testing`, `ui-scenes`.
+ui-control, conformance, new `events-bus`, `web-testing`, `cli-testing`, `serve-testing`, `ui-scenes`.
 
 ## 3. Guards (land in wave 0; each freezes today's offenders in a JSON list that may only shrink)
 

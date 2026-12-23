@@ -5,7 +5,7 @@ import { Effect, Option, Queue, Ref, Schema, Terminal, type Cause, type Scope } 
 import { runSteps, type StepCalls } from '@notrecode/plugin-manager/cli/setup-walk'
 import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 /**
  * What a step prints before it asks, on the terminal the person is actually on (QA 2026-12-01, findings 3 to 6): the pty
@@ -195,7 +195,13 @@ describe('notre setup: what a step prints on the terminal it is on', () => {
       // The step's own command keeps its `or:` prefix, and fits.
       assert.isAtMost(presentation.cellWidth(printed[commandAt] ?? ''), COLUMNS, printed[commandAt] ?? '')
       assert.strictEqual(printed[commandAt], '  or: notre config set agent-loop.defaultModel anthropic/claude-haiku-4')
-      yield* recordOutput({ name: 'setup-presentation', command: 'notre setup  # on an 80-column terminal', text: walked.text, replace: [] })
+      yield* recordOutput({
+        directory: 'apps/cli/artifacts',
+        name: 'setup-presentation',
+        command: 'notre setup  # on an 80-column terminal',
+        text: walked.text,
+        replace: [],
+      })
     }),
   )
 

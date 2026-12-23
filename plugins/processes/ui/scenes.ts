@@ -36,10 +36,23 @@ const login = '0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830'
 const gq56 = 'feacbe19-08f6-406e-b17e-1124f680b466'
 const dweb = 'f10d4d36-c38d-4a53-a916-89fc1dea0f62'
 
+/** One row of `threads.list`. */
+const thread = (id: string, title: string) => ({
+  id,
+  title,
+  project: '/Users/me/dev/notrecode',
+  createdBy: { id: 'local', kind: 'human' as const, installation: null },
+  createdAt: at - 400 * minute,
+  updatedAt: at,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
 const threads = [
-  { id: login, title: 'Fix the flaky login test' },
-  { id: gq56, title: 'gq56 health hint width' },
-  { id: dweb, title: 'dogfood d-web: what colour is the focus ring' },
+  thread(login, 'Fix the flaky login test'),
+  thread(gq56, 'gq56 health hint width'),
+  thread(dweb, 'dogfood d-web: what colour is the focus ring'),
 ]
 
 const machine: ReadonlyArray<Process> = [

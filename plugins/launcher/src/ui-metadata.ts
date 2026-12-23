@@ -15,5 +15,7 @@ export const launcherPanel = {
   newTab: true,
   // The picker's own 880 px lane is the default, not a cap: the shared width handle can widen it like any page.
   pageColumn: 'lane',
+  // Its search field is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/launcher/ui/launcher' },
 } satisfies UiContribution

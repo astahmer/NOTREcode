@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { ReloadQuiet } from '@notrecode/web-plugin/reload-quiet'
 import { ReloadMoment } from '../src/web/reload-moment.ts'
 
 const quiet = {
@@ -8,6 +9,7 @@ const quiet = {
   busy: false,
   sinceActivity: ReloadMoment.awayPauseMs,
   unkeptText: false,
+  focusedHolds: false,
   reloadedRecently: false,
   waited: 0,
   afterOutage: false,
@@ -30,13 +32,77 @@ describe('the moment a newer build reloads the page', () => {
     assert.strictEqual(ReloadMoment.decide({ ...reading, waited: ReloadMoment.longestWaitMs }), 'ask')
   })
 
-  it('reloads a tab in front of the person onto a build that changed while the server was down, unless it would lose something', () => {
-    const back = { ...quiet, away: false, sinceActivity: 0, afterOutage: true }
-    assert.strictEqual(ReloadMoment.decide(back), 'now')
+  it('reloads a tab in front of the person onto a build that changed while the server was down, but never under their hands', () => {
+    const back = { ...quiet, away: false, sinceActivity: ReloadMoment.pauseAfterActivityMs, afterOutage: true }
+    assert.strictEqual(ReloadMoment.decide(back), 'now', 'the owner kept the reconnect reload')
+    assert.strictEqual(ReloadMoment.decide({ ...back, sinceActivity: ReloadMoment.pauseAfterActivityMs - 1 }), 'wait', 'never within the pause after a key')
+    assert.strictEqual(ReloadMoment.decide({ ...back, focusedHolds: true }), 'wait', 'the composer keeps its draft; the word under the cursor is still theirs')
+    assert.strictEqual(
+      ReloadMoment.decide({ ...back, focusedHolds: true, sinceActivity: ReloadMoment.longestWaitMs }),
+      'now',
+      'a kept draft holds the reload no longer than the longest wait: the draft store keeps those words',
+    )
+    assert.strictEqual(
+      ReloadMoment.decide({ ...back, away: true, sinceActivity: ReloadMoment.awayPauseMs, focusedHolds: true }),
+      'now',
+      'a tab the person left does not wait on the half-written message it left behind',
+    )
+    assert.strictEqual(
+      ReloadMoment.decide({ ...back, away: true, sinceActivity: ReloadMoment.pauseAfterActivityMs - 1, focusedHolds: true }),
+      'wait',
+      'and it still waits out the pause after the last key',
+    )
+    assert.strictEqual(
+      ReloadMoment.decide({ ...back, focusedHolds: true, waited: ReloadMoment.longestWaitMs }),
+      'ask',
+      'the card asks instead of waiting forever while the person is there',
+    )
     assert.strictEqual(ReloadMoment.decide({ ...back, overlayOpen: true }), 'wait')
     assert.strictEqual(ReloadMoment.decide({ ...back, busy: true }), 'wait')
     assert.strictEqual(ReloadMoment.decide({ ...back, unkeptText: true }), 'ask')
     assert.strictEqual(ReloadMoment.decide({ ...back, reloadedRecently: true }), 'ask', 'a reload that did not fix the skew asks')
+  })
+
+  it('counts the field the person is in, the composer and its files included, so a reload never lands under their hands', () => {
+    document.body.innerHTML = `
+      <div data-part="composer-card">
+        <div id="attachments" data-part="composer-attachments"></div>
+        <div id="composer" contenteditable="true" data-draft-kept=""></div>
+      </div>
+      <input id="rename" type="text" value="">`
+    const composer = document.getElementById('composer')
+    const rename = document.getElementById('rename')
+    composer?.focus()
+    assert.isFalse(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      'an empty composer holds nothing',
+    )
+    if (composer !== null) composer.textContent = 'half a message'
+    assert.isTrue(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      'the composer is focused and holds a word',
+    )
+    if (composer !== null) composer.textContent = ''
+    document.getElementById('attachments')?.appendChild(document.createElement('img'))
+    assert.isTrue(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      'a file beside the field goes with the reload',
+    )
+    document.getElementById('attachments')?.replaceChildren()
+    assert.isFalse(ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds)
+    // A file still being read is not in the draft store yet: a reload would lose it, so it holds too.
+    if (composer !== null) composer.setAttribute('aria-busy', 'true')
+    assert.isTrue(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      'a file still being read goes with the reload',
+    )
+    if (composer !== null) composer.removeAttribute('aria-busy')
+    if (rename instanceof HTMLInputElement) rename.value = 'typed'
+    rename?.focus()
+    assert.isTrue(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      'any focused field the person is in counts',
+    )
   })
 
   it('counts text typed before the wait began and never a ticked box; a sheet hidden by visibility is no overlay', () => {
@@ -58,7 +124,7 @@ describe('the moment a newer build reloads the page', () => {
     assert.isFalse(ReloadMoment.read({ document, startedAt: 0, wallClockMs: 0, afterOutage: false }).unkeptText, 'a ticked box holds no text')
   })
 
-  it('reads the page: activity from the start of the wait, every field typed in, only visible overlays, its last reload', () => {
+  it('reads the page: activity from the last key, every field typed in, only visible overlays, its last reload', () => {
     document.body.innerHTML = `
       <div data-draft-kept><div id="composer" contenteditable="true">half a message</div></div>
       <input id="rename" type="text" value="">
@@ -66,7 +132,8 @@ describe('the moment a newer build reloads the page', () => {
     const wallClockMs = 1_797_600_000_000
     const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs, afterOutage: false })
     ReloadMoment.followInput()
-    assert.isBelow(read().sinceActivity, ReloadMoment.awayPauseMs, 'the first look waits one pause: the person may be mid-keystroke')
+    assert.isBelow(read().sinceActivity, ReloadMoment.awayPauseMs, 'the first look waits one pause: nothing says when the person last typed before it')
+    assert.isFalse(ReloadQuiet.quietNow(document), 'a reload nobody asked for holds off that pause')
 
     const type = (id: string, text: string) => {
       const field = document.getElementById(id)

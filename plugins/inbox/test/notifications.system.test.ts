@@ -1,6 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { count, fill, openSession, openThreads, platform, press, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  count,
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openThreads,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
@@ -25,7 +37,7 @@ describe('NOTREcode web app: terminal notifications', () => {
       'a notification on a thread shows an unread badge in the sidebar, and opening the thread marks it read',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { artifacts: new URL('../artifacts', import.meta.url).pathname })
+          const { paths, open, pageErrors } = yield* openLiveSession(script, { artifacts: new URL('../artifacts', import.meta.url).pathname })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `notifications-${viewport.name}-${name}.png`)
@@ -58,8 +70,7 @@ describe('NOTREcode web app: terminal notifications', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process, one Chromium, two scripted turns per viewport; every wait is a DOM signal.
-      60_000,
+      liveTimeout,
     )
   })
 })

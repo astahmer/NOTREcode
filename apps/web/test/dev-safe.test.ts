@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, Exit, Path } from 'effect'
-import { devPlugins } from '../src/dev.ts'
+import { devPlugins } from '../src/server/dev-runtime.ts'
 
 /**
  * Safe mode reaches the web dev host: `NOTRECODE_SAFE=1` (`notre --safe`, or the variable a shell exports) boots the core

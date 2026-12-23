@@ -12,7 +12,7 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export W=$T/work
 git init -q -b main "$W" && cd "$W" || exit 1
-printf 'base\n' >README && git add -A && git commit -qm 'recorded run'
+mkdir -p apps/web/test && : >apps/web/test/served-view-swap.system.test.ts && git add -A && git commit -qm 'recorded run'
 MAIN=$(git rev-parse HEAD)
 git update-ref refs/remotes/origin/main "$MAIN"
 mkdir -p "$T/x/gates" "$T/x/map" "$T/bin"
@@ -22,7 +22,7 @@ printf '#!/usr/bin/env bash\ncase "$1" in *lander-main.ts) exec %s "$@" ;; esac\
 # The rerun on main takes RERUN_SECS, then ends red for the test.
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
-case "\$*" in *vitest*) sleep "\${RERUN_SECS:-0}"; printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n FAIL  |system| %s > %s\\n Test Files  1 failed (1)\\n' "$FILE" "$TEST" "$FILE" "$TEST" ;; esac
+case "\$*" in *vitest*) sleep "\${RERUN_SECS:-0}"; printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\\n FAIL  |system| %s > %s\\n Test Files  1 failed (1)\\n' "$FILE" "$TEST" "$FILE" "$TEST" ;; esac
 exit 0
 EOF
 chmod +x "$T/bin/"*

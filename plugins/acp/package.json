@@ -20,6 +20,7 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
     "@effect/platform-node": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*"
   },

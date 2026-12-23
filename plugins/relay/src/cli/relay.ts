@@ -216,7 +216,7 @@ const trust = (options: { readonly id: string; readonly asOwner: boolean; readon
           'name the change: --as-owner or --revoke-owner',
           'Pass one of them: --as-owner names this device the owner’s own, --revoke-owner takes that standing back.',
         )
-      const device = yield* caller.invoke(devicesTrust, { id: options.id, owner: options.asOwner })
+      const device = yield* caller.invoke(devicesTrust, { id: options.id, owner: options.asOwner, confirm: true as const })
       const now = yield* Clock.currentTimeMillis
       yield* render(
         device,

@@ -1,7 +1,7 @@
 import type { Connection } from '@notrecode/sdk/client'
 import type { TuiFeatureActionOutcome as ActionOutcome } from '@notrecode/cli-plugin/tui'
 import type { UiController } from '@notrecode/ui-control'
-import { Deferred, Effect, Fiber, PubSub, Queue, type Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { FeatureRegistry } from './app/features/index.ts'
@@ -69,11 +69,6 @@ export interface TuiOptions {
   /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */
   readonly onCopy?: (text: string) => Effect.Effect<void>
   /**
-   * Called once a generated answer reached the loop's inbox, the first time only: that is when the loop can draw anything
-   * the app code read (the connection included), and it is a signal, not a poll of what was drawn so far.
-   */
-  readonly onLive?: () => Effect.Effect<void>
-  /**
    * The terminal as a controller, once the loop publishes it: what `tui.tools` and `tui.call` are answered by, so a test
    * or a recording reads the same commands, frame and log a paired agent reaches.
    */
@@ -125,17 +120,8 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           ? Effect.asVoid(Queue.offer(inbox, msg))
           : Effect.andThen(options.onMessage(msg, origin), Effect.asVoid(Queue.offer(inbox, msg)))
       const emitUser = offer('input')
-      /**
-       * The app code answering an operation: every command and subscription reports through it. Each answer reaches the
-       * inbox, and a subscriber knows the TUI is live the first time one arrives, instead of polling the frame it draws.
-       */
-      const answers = yield* PubSub.unbounded<void>()
-      /** Queues one generated message, telling the waiters it arrived. */
-      const emit = (msg: Msg) =>
-        Effect.andThen(
-          options.onMessage === undefined ? Effect.void : options.onMessage(msg, 'generated'),
-          Effect.andThen(Queue.offer(inbox, msg), PubSub.publish(answers, undefined)),
-        )
+      /** Every command and subscription of the app code reports through it. */
+      const emit = offer('generated')
 
       const probation = options.hotProbation ?? 8
       /** The code serving the loop: `step` and `view` are read through it, so a swap moves both at once. */
@@ -447,32 +433,6 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           )
           paired = { pairing, fiber }
         })
-
-      // The app code answered an operation: the caller can wait on that event instead of polling the frame it draws. The
-      // message can be queued before this loop starts, and only the loop drains it, so the offer is repeated until it
-      // lands: a watch is a hint, never the only record of the answer.
-      if (options.onLive !== undefined) {
-        const onLive = options.onLive
-        const landed = yield* Deferred.make<void>()
-        const watch = Stream.take(Stream.fromPubSub(answers), 1)
-        yield* Effect.forkScoped(
-          Effect.gen(function* () {
-            yield* Stream.runDrain(watch)
-            yield* onLive()
-            yield* Deferred.succeed(landed, void 0)
-          }),
-        )
-        yield* Effect.forkScoped(
-          Effect.gen(function* () {
-            let attempts = 0
-            // Bounded on purpose: a loop that never takes a message leaves the test's own timeout to say so, and this
-            // helper holds no clock of its own.
-            while (!(yield* Deferred.isDone(landed)) && ++attempts <= 400) {
-              yield* Effect.andThen(Effect.sleep('25 millis'), onLive)
-            }
-          }),
-        ).pipe(Effect.asVoid)
-      }
 
       yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
 

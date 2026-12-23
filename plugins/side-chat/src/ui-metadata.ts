@@ -15,5 +15,7 @@ export const sideChatPanel = {
   opensIn: 'right',
   paletteLabel: 'Ask in a side chat',
   description: 'A side question about this thread, answered without touching it.',
+  // A conversation, as the thread’s own panel.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/side-chat/ui/side-chat' },
 } satisfies UiContribution

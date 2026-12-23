@@ -2,7 +2,7 @@
 
 Vision for blind models. A model that cannot read images (DeepSeek V4 Pro, a coder model, every text-only CLI runtime) asks one that can for a description of an image, or an answer to a question about it, through one operation: `vision.look`. Models that read images natively never see the tool.
 
-A built-in, **on by default**: it spends nothing on its own, only when a blind agent or a person asks it to look. The pattern is the one Z.ai's Vision MCP and MiniMax's `understand_image` use: the blind model asks a seeing one through a tool, on demand, rather than having every image captioned up front.
+A built-in, **off in the shipped `standard` profile**: `notre plugins enable vision` turns it on. It spends nothing on its own, only when a blind agent or a person asks it to look. The pattern is the one Z.ai's Vision MCP and MiniMax's `understand_image` use: the blind model asks a seeing one through a tool, on demand, rather than having every image captioned up front.
 
 ## Operations
 

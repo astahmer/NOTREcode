@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout, openLiveSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, FileSystem, Schema } from 'effect'
 
 /**
@@ -25,7 +25,7 @@ describe('setup hands its choices to the app', () => {
           const project = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-choices-' }))
           const name = project.split('/').at(-1) ?? ''
           // A fresh device: it chose no folder yet, so what the app shows can only come from setup.
-          const { openAt, pageErrors, home } = yield* openSession('[]', { devArgs: ['--project', project], lastFolder: '' })
+          const { openAt, pageErrors, home } = yield* openLiveSession('[]', { devArgs: ['--project', project], lastFolder: '' })
           const page = yield* openAt(desktop, '/?setup=project')
           yield* Effect.promise(() => page.locator('#setup-project').click())
           yield* Effect.promise(() => page.getByRole('option').filter({ hasText: name }).first().click())
@@ -55,8 +55,7 @@ describe('setup hands its choices to the app', () => {
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => document.documentElement.dataset['theme'])), picks.at(-1))
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, Chromium and three page loads.
-      120_000,
+      liveTimeout,
     )
   })
 })

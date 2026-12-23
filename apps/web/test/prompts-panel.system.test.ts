@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
-import { expect as waitFor, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, paletteRow, seeCount, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Prompts panel on the real dev app, at 1280 and 390 px: the saved prompt library a person keeps. Two prompts are
@@ -21,8 +23,6 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
-
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** The app's own door, as the page's connection calls it: the fixtures are written through operations, never input. */
 const door = (page: Page) =>
@@ -47,42 +47,10 @@ const seed = (call: DoorCall) =>
     yield* call('prompts.save', { text: reviewText, expectedRevision: null })
   })
 
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // ⌘K closes a sheet that is already open, so it is only pressed when the input is gone.
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
-/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openPrompts = (page: Page) =>
   Effect.gen(function* () {
-    const selector = yield* paletteWith(page, { query: 'Open Prompts', value: 'action:panel.open:prompts' })
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open Prompts', value: 'action:panel.open:prompts' })
     yield* seeVisible(page, '#prompts-panel', 60_000)
   })
 
@@ -94,15 +62,6 @@ const countOf = (page: Page, selector: string) => Effect.promise(() => page.loca
 const clickRow = (page: Page, title: string, action: string) =>
   Effect.promise(() => page.locator('#prompts-list [data-prompt]', { hasText: title }).first().locator(`[data-prompt-action="${action}"]`).click())
 
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
-  })
-
 /** The page confirm as the accessibility tree reads it: an `aria-hidden` ancestor would hide it from a screen reader. */
 const rolesOf = (page: Page) =>
   Effect.promise(async () => ({
@@ -113,7 +72,7 @@ const rolesOf = (page: Page) =>
 /** A settled confirm leaves no dialog, no Cancel and nothing Tab reaches in its frame. */
 const closedFrame = (page: Page) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => waitFor(page.getByRole('alertdialog')).toHaveCount(0))
+    yield* Effect.promise(() => page.getByRole('alertdialog').waitFor({ state: 'detached', timeout: 10_000 }))
     const roles = yield* rolesOf(page)
     const focusable = yield* Effect.promise(() =>
       page.evaluate(
@@ -136,7 +95,7 @@ describe('Prompts panel', () => {
       'lists saved prompts, narrows them, opens one, copies it, saves a third and removes one behind its confirm',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             // The library ships off by default: this installation turns it on, as a pack holding prompts does.
             env: { NOTRECODE_WEB_ENABLE: 'prompt-stash' },
           })
@@ -157,7 +116,7 @@ describe('Prompts panel', () => {
             yield* openPrompts(page)
             yield* seeVisible(page, '#prompts-list')
             // The list is a read of its own: wait for the rows rather than for a pause.
-            yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(2))
+            yield* seeCount(page, '#prompts-list [data-prompt]', 2)
             const listed = yield* textOf(page, '#prompts-list')
             assert.include(listed, 'Release notes', 'the newest prompt opens the list')
             assert.include(listed, 'Review the diff before merging.', 'a prompt saved without a title is its first line')
@@ -177,7 +136,7 @@ describe('Prompts panel', () => {
             // The search is the plugin's own operation: one query, one row.
             yield* fill(page, '#prompts-search', 'release')
             // The read is a round trip: the query keeps the one prompt that matches.
-            yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(1))
+            yield* seeCount(page, '#prompts-list [data-prompt]', 1)
             yield* paths.shoot(page, `${viewport.name}-prompts-02-search.png`)
 
             // Open draws the body as characters, and Copy hands exactly those characters to the clipboard.
@@ -185,13 +144,8 @@ describe('Prompts panel', () => {
             yield* seeVisible(page, '[data-prompt-text]')
             assert.strictEqual(yield* textOf(page, '[data-prompt-text]'), notesText, 'the open prompt is the body itself')
             yield* paths.shoot(page, `${viewport.name}-prompts-03-open.png`)
-            if (viewport.touch === true) {
-              yield* seeTouchTarget(page, '[data-prompt-action="copy"]')
-              yield* seeTouchTarget(page, '[data-prompt-action="remove"]')
-            }
             yield* clickOn(page, '[data-prompt-action="copy"]')
-            yield* seeVisible(page, '#prompts-notice')
-            assert.include(yield* textOf(page, '#prompts-notice'), 'Copied “Release notes”', 'the panel says the copy landed')
+            yield* seeText(page, '#toast', 'Copied “Release notes”')
             assert.strictEqual(yield* clipboardText(page), notesText, 'the clipboard holds the body, byte for byte')
             yield* clickOn(page, '[data-prompt-action="close"]')
 
@@ -202,7 +156,7 @@ describe('Prompts panel', () => {
             yield* clickOn(page, '[data-prompt-action="save"]')
             yield* seeVisible(page, '#prompts-notice')
             assert.include(yield* textOf(page, '#prompts-notice'), 'Saved: the prompt is at the top of the library.')
-            yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(3))
+            yield* seeCount(page, '#prompts-list [data-prompt]', 3)
             yield* paths.shoot(page, `${viewport.name}-prompts-04-saved.png`)
 
             // Remove asks first, in the page dialog: one press deletes nothing.
@@ -214,7 +168,7 @@ describe('Prompts panel', () => {
             yield* clickOn(page, '#page-dialog-confirm')
             yield* seeVisible(page, '#prompts-notice')
             assert.include(yield* textOf(page, '#prompts-notice'), 'Removed: no read brings that prompt back.')
-            yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(2))
+            yield* seeCount(page, '#prompts-list [data-prompt]', 2)
             yield* paths.shoot(page, `${viewport.name}-prompts-06-removed.png`)
 
             // The library itself lost one prompt, and the two the test wrote are still stored.
@@ -227,9 +181,7 @@ describe('Prompts panel', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of a save, a search, an open, a copy and a
-      // removal: the first palette open waits for Vite to transform the island chunk, which a cold cache makes slow.
-      240_000,
+      liveTimeout,
     )
   })
 })

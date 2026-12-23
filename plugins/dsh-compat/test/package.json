@@ -8,7 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-plan": "workspace:*",
-    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/dsh-compat": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",

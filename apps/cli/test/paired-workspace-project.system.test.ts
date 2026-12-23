@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CliResult, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { type CliResult, runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Which project `notre workspaces create` and `notre workspaces recipe` act on when the caller names none, proved the way the

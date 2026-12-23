@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -14,8 +15,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * whole block skipped with the reason. macOS confines the network per process with `sandbox-exec` instead, which is the
  * `@notrecode/host` isolation tests' claim, not this file's.
  */
-
-const entry = new URL('../../../apps/cli/src/main.ts', import.meta.url)
 
 /** The prefix that runs one command with no network at all: user and network namespaces, root inside. */
 const namespace = ['unshare', '--user', '--map-root-user', '--net'] as const
@@ -71,7 +70,7 @@ const checked = (label: string, ceilingMillis: number) => (rawn: Option.Option<O
       outcome.code === 0 ? Effect.succeed(outcome) : Effect.fail(new Error(`\`${label}\` exited ${outcome.code} with no network: ${outcome.stderr.trim()}`)),
   })
 
-/** Each `notre` call: a whole CLI process from source, inside its own namespace, on the scratch home the steps share. */
+/** Each `notre` call: a whole process of the built CLI, inside its own namespace, on the scratch home the steps share. */
 const ceilingMillis = 20_000
 
 /**
@@ -114,7 +113,7 @@ describe.skipIf(unavailable !== undefined)(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const entryPath = yield* path.fromFileUrl(entry)
+          const cli = yield* builtCli
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-offline-' })
           const first = path.join(home, 'turns.json')
           const second = path.join(home, 'turns-again.json')
@@ -125,7 +124,7 @@ describe.skipIf(unavailable !== undefined)(
           const notre = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
             run({
               command: namespace[0],
-              args: [...namespace.slice(1), '--', globalThis.process.execPath, entryPath, ...args],
+              args: [...namespace.slice(1), '--', globalThis.process.execPath, cli, ...args],
               env: { ...env, ...extra },
               ceilingMillis,
             }).pipe(

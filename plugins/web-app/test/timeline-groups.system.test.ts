@@ -21,15 +21,20 @@ const viewports: ReadonlyArray<Viewport> = [
 const commands = ['echo parser', 'echo lexer', 'echo printer']
 const closing = 'The parser is done.\n\n## SHOWCASE\n1. Parser handles nested groups\n2. Tests: 12 passed'
 
-/** Each viewport's own conversation, routed by what it says: the coordinator's turn, its child, and its wake-up. */
+/** Each viewport's own conversation, routed by what it says: the coordinator's turn, its child, the judge of the child's answer, and its wake-up. */
 const script = JSON.stringify(
   viewports.flatMap(viewport => [
     {
       match: `Run the checks on ${viewport.name}`,
+      // Words beside the calls: a turn that holds one group and nothing else draws its lines with no "Ran 3 commands" row
+      // (owner 2026-12-16, `timeline.effect.test.ts`).
+      text: ['Running the three checks.'],
       toolCalls: commands.map((command, index) => ({ id: `${viewport.name}-${index}`, name: 'shell_run', params: { command } })),
     },
     { match: `Run the checks on ${viewport.name}`, text: ['All three ran.'] },
     { match: `Task: summarize the parser on ${viewport.name}`, text: [closing] },
+    // `delegation.handbackAdvice` is on by default (plans/32, owner 2026-12-20): one judge call reads the child's answer.
+    { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
     { match: `Run the checks on ${viewport.name}`, text: ['Noted the report.'] },
   ]),
 )

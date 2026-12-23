@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
@@ -68,7 +70,7 @@ describe('web: deciding a parked tool call from the palette', () => {
       '⌘K → Approve runs the parked call once and settles the card; Reject leaves nothing parked',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          const { open, pageErrors } = yield* openLiveSession(script)
           const page = yield* open(desktop)
 
           // A turn that parks: the scripted model calls the demo tool, whose ask guard holds the run.
@@ -103,8 +105,7 @@ describe('web: deciding a parked tool call from the palette', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, two scripted turns each parked on an approval.
-      90_000,
+      liveTimeout,
     )
   })
 })

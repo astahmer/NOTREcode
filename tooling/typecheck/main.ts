@@ -9,6 +9,7 @@ import { expandInclude, plan } from './affected.ts'
 import { typecheckInputs } from './inputs.ts'
 import { checkersOverride, defaultCheckerCount } from './limits.ts'
 import { MachineLock } from './machine-lock.ts'
+import { Outside } from './outside.ts'
 import { packageScopes, resolvePackageTokens } from './packages.ts'
 import { TypecheckState } from './state.ts'
 import { Orchestrator } from '../test-remote/orchestrator.ts'
@@ -334,7 +335,26 @@ const program = Effect.gen(function* () {
     const packages = yield* packageScopes(root)
     const include = yield* expandInclude({ root, include: config.include })
 
-    return plan({ changed, packages, include })
+    // `git grep` exits 1 when nothing matches, which this repository never does: no answer keeps the whole run.
+    const imports = yield* capture({
+      command: 'git',
+      args: ['grep', '--untracked', '--no-color', '-I', '-oE', Outside.importPattern, '--', '*.ts', '*.tsx', '*.mts', '*.cts'],
+      cwd: root,
+    })
+    const listing = (...args: ReadonlyArray<string>) => capture({ command: 'git', args: ['ls-files', '-z', ...args], cwd: root })
+    const present = yield* listing('--cached', '--others', '--exclude-standard')
+    const gone = new Set(Option.getOrElse(yield* listing('--deleted'), () => '').split('\u0000'))
+    const before = yield* capture({ command: 'git', args: ['show', `${base.value}:package.json`], cwd: root })
+    const after = yield* fs.readFileString(path.join(root, 'package.json'))
+    const outside = Option.getOrUndefined(
+      Option.map(Option.all({ imports, present }), found => ({
+        graph: Outside.graph({ printed: found.imports, files: new Set(found.present.split('\u0000').filter(file => !gone.has(file))) }),
+        include: config.include,
+        scriptsOnly: Option.isSome(before) && Outside.scriptsOnly(before.value, after),
+      })),
+    )
+
+    return plan({ changed, packages, include, outside })
   })
 
   const chosen = scoped ?? { mode: 'all' as const, reason: '', packages: [], include: [] }

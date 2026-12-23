@@ -13,6 +13,8 @@ import {
   type Viewport,
   webmcpBrowser,
 } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { Effect, Schema } from 'effect'
 
 const variants: ReadonlyArray<Viewport> = [
@@ -25,24 +27,6 @@ const script = JSON.stringify(
   variants.flatMap(viewport => [{ toolCalls: [{ name: 'demo_write', params: { text: `Notes for ${viewport.name}` } }] }, { text: ['Wrote the notes.'] }]),
 )
 
-const boxInsideReviewCard = (page: Parameters<typeof pairedTools>[0], selector: string) =>
-  Effect.promise(() =>
-    page.evaluate(target => {
-      const card = document.querySelector('[data-review-card]')
-      const box = document.querySelector(target)
-      if (!(card instanceof HTMLElement) || !(box instanceof HTMLElement)) return null
-      const cardRect = card.getBoundingClientRect()
-      const cardStyle = getComputedStyle(card)
-      const boxRect = box.getBoundingClientRect()
-      return {
-        left: boxRect.left,
-        right: boxRect.right,
-        contentLeft: cardRect.left + Number.parseFloat(cardStyle.borderLeftWidth) + Number.parseFloat(cardStyle.paddingLeft),
-        contentRight: cardRect.right - Number.parseFloat(cardStyle.borderRightWidth) - Number.parseFloat(cardStyle.paddingRight),
-      }
-    }, selector),
-  )
-
 const Layout = Schema.Struct({
   layout: Schema.Struct({ groups: Schema.Array(Schema.Struct({ panels: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) })) }),
 })
@@ -53,7 +37,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
       'the paired agent types; only the human can submit, approve, and accept the review',
       () =>
         Effect.gen(function* () {
-          const { paths, open, home, pageErrors } = yield* openSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
+          const { paths, open, home, pageErrors } = yield* openLiveSession(script, { browserArgs: webmcpBrowser, devArgs: ['--review-mode', 'human'] })
           // The checklist below is drawn only while a required step is left.
           yield* clearApprovalsChoice(home)
           for (const viewport of variants) {
@@ -107,12 +91,9 @@ describe('page actions: the palette and WebMCP share one list', () => {
             yield* Effect.promise(() => page.locator('[data-review-card] [data-review-part="diff-toggle"]').click())
             yield* Effect.promise(() => page.locator('[data-review-card] [data-review-part="diff"] [data-line] button').first().click())
             yield* seeAttached(page, '[data-review-card] [data-review-part="comment-draft"]')
-            for (const part of ['changes', 'comment-draft'] as const) {
-              const box = yield* boxInsideReviewCard(page, `[data-review-card] [data-review-part="${part}"]`)
-              if (box === null) return yield* Effect.die(new Error(`${viewport.name}: the ${part} box is missing`))
-              assert.isAtMost(box.right, box.contentRight + 0.5, `${viewport.name}: the ${part} box stays inside the card's right content edge`)
-              assert.isAtLeast(box.left, box.contentLeft - 0.5, `${viewport.name}: the ${part} box stays inside the card's left content edge`)
-            }
+            // Listed again now that the thread and its pending review are open: a page command that needs them is a tool only here.
+            const withReview = (yield* list).map(tool => tool.name)
+            for (const decision of ['accept', 'requestchanges', 'reject']) assert.notInclude(withReview, `page.reviews.${decision}`)
             assert.isTrue((yield* call('reviews.accept', { confirm: true })).isError)
             yield* Effect.promise(() => page.locator('[data-review-card] [data-review-action="accept"]').click())
             yield* seeText(page, '[data-review-card] [data-review-part="decided"]', 'accepted by web-dev')
@@ -141,9 +122,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process, one Chromium, two viewports each with a gated turn, an approval and a review; the
-      // shared machine runs 12 agents (load ~50), where the review-card test alone takes ~80 s.
-      240_000,
+      liveTimeout,
     )
 
     it.effect(

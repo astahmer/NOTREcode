@@ -314,7 +314,9 @@ describe('accounts.provision over the federation peer channel', () => {
                 destination: { kind: 'secret-store', alias: 'MISTRAL_API_KEY' },
               })
               .pipe(withInvocation(owner))
-            yield* source.kernel.invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest }).pipe(withInvocation(owner))
+            yield* source.kernel
+              .invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest, confirm: true })
+              .pipe(withInvocation(owner))
 
             // The send stops at no missing carrier any more: the approved copy left over the signed peer channel.
             const sent = yield* source.kernel.invoke(accountsProvisionSend, { receipt: planned.receipt }).pipe(withInvocation(owner))
@@ -402,7 +404,9 @@ describe('accounts.provision over the federation peer channel', () => {
                 destination: { kind: 'secret-store', alias: 'MISTRAL_API_KEY' },
               })
               .pipe(withInvocation(owner))
-            yield* source.kernel.invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest }).pipe(withInvocation(owner))
+            yield* source.kernel
+              .invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest, confirm: true })
+              .pipe(withInvocation(owner))
             yield* source.kernel.invoke(accountsProvisionSend, { receipt: planned.receipt }).pipe(withInvocation(owner))
             const delivered = carried[0]
             if (delivered === undefined) return yield* Effect.die(new Error('the carrier was asked to carry nothing'))
@@ -426,7 +430,7 @@ describe('accounts.provision over the federation peer channel', () => {
             assert.isUndefined(store.written.get('OPENCODE_GO_API_KEY'))
 
             // The owner revokes the grant on the target: the next call is refused there, before the envelope is read.
-            yield* target.kernel.invoke(capabilitiesRevoke, { resource: resource ?? '', capabilityId }).pipe(withInvocation(as(target.did)))
+            yield* target.kernel.invoke(capabilitiesRevoke, { resource: resource ?? '', capabilityId, confirm: true }).pipe(withInvocation(as(target.did)))
             const revoked = yield* Effect.result(peerCopy({ caller: source, resource: resource ?? '', delivery: delivered }))
             assert.strictEqual(revoked._tag, 'Failure')
             assert.include(JSON.stringify(revoked), 'revoked')

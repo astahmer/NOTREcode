@@ -737,8 +737,8 @@ const addContents = <M, R>(
 }
 
 /**
- * A phone's More sheet body (`view.ts`, `part: 'phone-more'` and `'phone-more-views'`), for a host that draws its own
- * bottom bar instead of the switcher. `head`: the search, the panels open in the main area (each with its close), then
+ * A phone's More sheet body (`view.ts`, `part: 'phone-more'` and `'phone-more-views'`), for a host that draws a
+ * phone's bottom bar. `head`: the search, the panels open in the main area (each with its close), then
  * the rail's views; `tail`: the views to add and Organize rail…, which the host draws under its own rows. Slack's You
  * tab and GitHub's Home list every destination on one scrolling page; the rail's + rows keep one list of views.
  */

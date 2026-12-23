@@ -5,7 +5,8 @@ import { Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effe
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
-import { recordOutput, scratch } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * plans/17 SEC3: `notre serve install` writes a launchd agent on macOS, and nothing ever made launchd start one. The unit
@@ -235,6 +236,7 @@ describe.skipIf(!darwin)('notre serve install: the launchd agent', () => {
           assert.isTrue(gone, `${url}/health still answers after bootout: the agent outlived its label`)
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'serve-install-launchd',
             command: 'NOTRECODE_SERVE_INSTALL_LIVE=1 pnpm exec vitest run apps/cli/test/serve-install-launchd.system.test.ts',
             text: [

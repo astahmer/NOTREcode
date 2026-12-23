@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Duration, Effect, FileSystem, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch, withScript } from './harness.ts'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { spawnPty, type PtySession } from './pty.ts'
 import { platform } from './shared-server.ts'
 

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { notre, remoteParity } from './parity.ts'
 import { consumed, seed } from './remote-b3.fixtures.ts'
 

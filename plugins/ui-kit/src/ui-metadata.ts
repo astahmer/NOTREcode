@@ -14,5 +14,7 @@ export const kitPanel = {
   // A kit of parts, not the generic panel square the rail and the + menu fall back to (`@notrecode/web-plugin/icons`).
   icon: 'package',
   multiple: true,
+  // A catalog beside the picked component, whose name is the heading.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/ui-kit/ui/kit' },
 } satisfies UiContribution

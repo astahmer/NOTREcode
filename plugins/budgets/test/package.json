@@ -10,6 +10,7 @@
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

@@ -441,7 +441,7 @@ export const SwarmLand = defineOperation({
   kind: 'mutation',
   description:
     'Advances a started swarm by one step: accepts the current layer (claim check against each task’s input revision, then one `workspaces.stack` call onto the run’s scratch bookmark), starts the next layer on the stacked tip, starts the writing join as its own claimed task on the assembled candidate, then lands the whole chain once on the packet’s landing bookmark and opens one review gate on what landed. Refuses with `SwarmClaimEscaped` — naming the task and the paths outside its `own` — and with `SwarmRefused` for a layer still running, a failed task, a stack conflict, a moved base or one the review gate could not open; a refusal stacks or lands nothing. Idempotent: a resumed call continues, and a landed run answers `already-landed` without moving the base twice. Runs only when the user asked.',
-  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The `swarm.run` run `swarm.start` answered.' }) }),
+  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The `swarm.run` run `swarm.start` answered.' }), confirm: Schema.Literal(true) }),
   output: SwarmLandOutput,
   error: Schema.Union([SwarmRefused, SwarmClaimEscaped]),
 })

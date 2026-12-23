@@ -5,7 +5,8 @@ import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { entries as inboxRows } from '@notrecode/inbox/exposures'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** The `--json` page: the operation's own contract, which is what a script reads instead of the drawn rows. */
 const InboxPage = Schema.fromJsonString(

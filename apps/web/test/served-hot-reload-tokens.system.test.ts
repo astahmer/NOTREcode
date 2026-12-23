@@ -1,28 +1,28 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
 import { checkoutFile, composer, designTokens, eventually, palette, seen, servedHome, hotLayerTimeout, webBuildLayer } from './served-hot-reload-harness.ts'
 
 const baseStylesheet = `${import.meta.dirname}/../src/web/base.css`
 
 /**
  * A plain stylesheet edit and a design token edit under `--hot` repaint the open page, the first in place and the second
- * through a takeover (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`).
+ * through a takeover and one reload (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`).
  * One server and one browser carry both: each edit is its own step.
  */
 describe('notre serve --hot: a stylesheet or design token edit repaints the open page', () => {
   it.layer(webBuildLayer, { excludeTestServices: true, timeout: hotLayerTimeout })(it => {
     // Breaker findings P2 (round 1) and R3 (round 2), plans/work/true-hmr.md: a design token is core code (every view's
-    // chunk imports its module), so an edit hands the server over through S5. The successor serves the new stylesheet, but
-    // the shell hash moved too (the tokens chunk is shared), so the swap refused and the open page kept its old `<link>`:
-    // the body stayed the old colour while the bar only said "Update ready / Reload to update". The stylesheet is not module
-    // state: it now swaps in place even when the JS cannot, so the tokens and rules the person sees update without a
-    // reload, and a bar after a reconnect says the server restarted rather than offering a plain update.
+    // chunk imports its module), so an edit hands the server over through S5 and moves the shell hash: the JS cannot swap.
+    // The page finds that build when its connection comes back, and reloads onto it without asking (owner 2026-12-20: "the
+    // reconnect must reload the page if the web build changed while down"). It reloads once, because the build changed, and
+    // shows the new token with the panel it had open. The stylesheet's own swap, which needs no reload, has its unit test
+    // (`build-swap-stylesheet.test.ts`).
     //
     // A CSS-only save moves only the stylesheet in the served manifest: no takeover, no view swap, no shell change. Only
     // the stylesheet swap brings it to the page, so nothing else in the suite would see that swap break.
     it.effect(
-      'a base.css edit repaints the open page in place, keeping the open panel, its scroll and the server; a design token edit then hands the server over and repaints it too, saying that it restarted',
+      'a base.css edit repaints the open page in place, keeping the open panel, its scroll and the server; a design token edit then hands the server over, and the page reloads once onto the new build',
       () =>
         Effect.gen(function* () {
           const baseCss = yield* checkoutFile(baseStylesheet)
@@ -45,6 +45,7 @@ describe('notre serve --hot: a stylesheet or design token edit repaints the open
           page.on('load', () => (loads += 1))
           const background = () => Effect.promise(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
           const stylesheet = () => Effect.promise(() => page.evaluate(() => document.querySelector('link[rel="stylesheet"]')?.getAttribute('href') ?? null))
+          const build = () => Effect.promise(() => page.evaluate(() => document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? null))
           assert.strictEqual(yield* background(), 'rgb(254, 252, 250)', 'the page starts on the palette this checkout ships')
           const before = yield* stylesheet()
 
@@ -81,38 +82,33 @@ describe('notre serve --hot: a stylesheet or design token edit repaints the open
           )
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice[data-status="update"]').count()), 0, 'no reload is offered')
 
-          // The edit alone: design tokens are core code, so --hot hands the address to a server on the new code (S5).
+          // The edit alone: design tokens are core code, so --hot hands the address to a server on the new code (S5). The page
+          // finds the new build when its connection comes back, and reloads onto it by itself (`reload-moment.ts`): nobody is
+          // typing. Its load is awaited from before the edit, so no read of the old page is cut by the navigation.
+          const reloaded = yield* Effect.promise(() => page.waitForEvent('load', { timeout: 360_000 })).pipe(Effect.forkScoped({ startImmediately: true }))
+          const oldBuild = yield* build()
+          assert.isNotNull(oldBuild, 'the page names the build it runs')
           yield* tokens.write(tokens.original.replace("'$tone-0': '#fefcfa'", "'$tone-0': '#fff200'"))
           yield* eventually(
-            Effect.map(served.recordedPid, pid => pid !== served.serve.pid),
+            // The record has a gap while the address changes hands.
+            served.recordedPid.pipe(
+              Effect.map(pid => pid !== served.serve.pid),
+              Effect.orElseSucceed(() => false),
+            ),
             '120 seconds',
             served.failure('the token edit to hand the server over'),
           )
-          // The successor rebuilds the web UI; its stylesheet reaches the page that is still open, on its own link.
+          yield* Fiber.join(reloaded)
+          assert.notStrictEqual(yield* build(), oldBuild, 'the page reloaded because it is on another build now')
           yield* eventually(
             Effect.map(background(), colour => colour === 'rgb(255, 242, 0)'),
             '240 seconds',
-            served.failure('the new stylesheet to reach the open page'),
+            served.failure('the edited token to reach the reloaded page'),
           )
-          assert.strictEqual(loads, 0, 'the page did not reload to get the new colour')
           assert.notStrictEqual(yield* stylesheet(), edited, "the page links the new build's stylesheet")
-
-          // The new shell still needs a reload, and the bar says why: the server restarted on it.
-          // The open Agents panel made this a front tab in use, so the bar waits out reload-moment.ts's longest wait (120 s).
-          const notice = page.locator('#connection-notice[data-status="update"]')
-          yield* eventually(
-            Effect.promise(() => notice.count().then(count => count > 0)),
-            '180 seconds',
-            served.failure('the bar to offer the reload the new shell needs'),
-          )
-          assert.match(yield* Effect.promise(() => notice.innerText()), /Server updated/u, 'the prompt says the server restarted, not a plain "Update ready"')
-          // The reload the bar offers brings the same colour from the build the successor serves.
-          // The old page's thread list stays visible until the reload commits: wait for the new page's load before reading it.
-          yield* Effect.promise(() => Promise.all([page.waitForEvent('load'), page.locator('#connection-notice [data-connection-retry]').click()]))
-          // The reload restores the open Agents panel over the thread, so the thread list proves the new page booted.
           yield* seen(page.getByText('All threads').first(), 'the thread list after the reload')
-          assert.strictEqual(yield* background(), 'rgb(255, 242, 0)', 'the reloaded page runs the new build')
-          assert.strictEqual(loads, 1, "the bar's reload was the only reload")
+          yield* seen(page.locator('#agents-panel'), 'the Agents panel, open again after the reload')
+          assert.strictEqual(loads, 1, 'the page reloaded once')
         }).pipe(Effect.scoped),
       // Two servers from source (the successor boots on the edit), a rebuild, its web build and one browser.
       720_000,

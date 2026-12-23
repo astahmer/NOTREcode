@@ -6,7 +6,8 @@ import { helpTiers } from '../src/help-tiers.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * jj-style shorthands: `notre t l` is `notre threads list`. Every alias is declared beside its command (the table for a

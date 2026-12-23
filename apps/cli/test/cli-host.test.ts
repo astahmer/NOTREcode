@@ -4,7 +4,7 @@ import { type CliCommand, type CliFailure, type CliHostShape, cliHost, defineCli
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
 import { runContribution } from '../src/contributed-runtime.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { scratch, type Scratch } from './harness.ts'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import type { CliRequirements } from '../src/runtime.ts'
 
 /**

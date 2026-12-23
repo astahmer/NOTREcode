@@ -47,4 +47,14 @@ describe('compute-local', () => {
       assert.strictEqual(error._tag, 'ComputeNotConfigured')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('an installation without a worker to start keeps the provider listed and says what to do', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* kernelWith(homeRoot => localComputePlugin({ homeRoot, workerMain: `${homeRoot}/no-worker.ts` }))
+      const [info] = yield* kernel.invoke(computeProviders, {})
+      assert.deepStrictEqual([info?.provider, info?.configured], ['local', false])
+      const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'local' }))
+      assert.include(error._tag === 'ComputeNotConfigured' ? error.hint : error._tag, 'notre upgrade')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

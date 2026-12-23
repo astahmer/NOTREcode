@@ -327,7 +327,7 @@ export const runsFence = defineOperation({
   id: 'runs.fence',
   kind: 'mutation',
   description:
-    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only from a run’s own drive.',
+    'Checks that `epoch` (read with runs.lease) is still a run’s claim, in one conditional write: of two drives racing, only the one holding the current claim gets `held: true`. A plugin keeping its own state for a run calls it before each write and writes nothing when it is false. Runs only when a run’s own drive calls it.',
   input: Schema.Struct({ runId: Schema.String, epoch: Schema.Int }),
   output: Schema.Struct({ held: Schema.Boolean }),
   error: RunError,
@@ -1333,6 +1333,21 @@ export const runsBody = defineOperation({
   output: Schema.Json,
   error: Schema.Union([RunBodyFailed, RunSuspended, JournalError, StaleEpoch]),
   matchKey: input => input.kind,
+})
+
+/**
+ * Internal seam: recovery is about to fail a run it will not drive again (past `maxRedrives`), so nothing else will end
+ * what the run left running outside this process. The plugin of the run's kind stops it in a `finalize` and adds what it
+ * did as a note, which the run's failure reason shows.
+ */
+export const runsRelease = defineOperation({
+  id: 'runs.release',
+  kind: 'mutation',
+  description:
+    'Internal to the runs plugin: stops what a run past its redrive cap left running outside the server, called before the run is failed. Runs only when the user asked.',
+  seam: true,
+  input: Schema.Struct({ runId: Schema.String, kind: Schema.String }),
+  output: Schema.Struct({ notes: Schema.Array(Schema.String) }),
 })
 
 /**

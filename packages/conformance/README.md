@@ -67,8 +67,10 @@ providers, tools-core with the context-env decorator) and the entries its manife
 checks, so a new failure fails the test and a fix asks for the baseline to shrink (`NOTRECODE_CONFORMANCE_UPDATE=1`
 rewrites both; run `pnpm run fmt` after).
 
-The baseline is empty: every built-in passes every runnable check. The first run (2026-11-24) failed 20 plugins; they
-were fixed at the source:
+The baseline is empty again since 2026-12-23: every built-in passes every runnable check. 28 plugins and two source
+folders had drifted while landings rarely selected this file, and were fixed at the source. The Node adapters it allows are the
+reviewed list of `tooling/tree-rules/node-adapters.ts`, not a copy. The first run (2026-11-24) failed 20 plugins; they
+were fixed the same way:
 
 1. **Undeclared requirements** (`isolated-setup`, `hot-reload`): `requires.plugins` on the CLI entries `workspace`
    (threads, tools), `checkpoints` (runs, threads), `code-intel` (tools), `agent-loop` (runs, threads, models),

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -57,6 +59,7 @@ describe('notre dsh policies', () => {
         const listed = yield* notre(['policies', 'list'])
         assert.include(listed.stdout, 'no force push')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'dsh-policies',
           command: 'pnpm exec vitest run apps/cli/test/dsh-policies.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file',
           text: transcript.join('\n'),

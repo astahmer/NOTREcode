@@ -69,7 +69,7 @@ const revokeInput = (row: ScreenRow): Schema.Json => {
   if (key.state === 'held') throw new Error(`only its owner can revoke it: this installation holds ${key.resource}, it does not own it`)
   if (key.state === 'revoked') throw new Error('that grant is already revoked: share it again to reverse')
   if (key.capabilityId === null) throw new Error('share something first: `notre agents share <agent> --with <did>`')
-  return { resource: key.resource, capabilityId: key.capabilityId }
+  return { resource: key.resource, capabilityId: key.capabilityId, confirm: true }
 }
 
 const revokedText = (): string => 'revoked: the host refuses its next call; share the same agent or worker again to reverse it.'

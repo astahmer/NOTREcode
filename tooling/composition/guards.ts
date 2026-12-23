@@ -1,14 +1,24 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
-import { parse, parseSync, Visitor } from 'oxc-parser'
 import { Frozen, type Offenders, type Reported } from './frozen.ts'
-import { CompositionImports, type PluginPackage, type SourceFile } from './imports.ts'
+import type { PluginPackage } from './imports.ts'
 import { Tree } from './tree.ts'
 import { CompositionWorkspace } from './workspace.ts'
 import { PluginImports } from '../plugin-boundaries/imports.ts'
 import { FanInGraph } from '../fan-in/graph.ts'
 import { FanInGuard } from '../fan-in/guard.ts'
+import {
+  appLiterals,
+  commentBlocks as commentBlockRule,
+  CompositionScan,
+  coreExposure,
+  frameSources,
+  operationIds,
+  systemBoots as systemBootRule,
+} from '../tree-rules/rules/composition.ts'
+import { imports } from '../tree-rules/rules/imports.ts'
+import { TreeRules, type TreeReading } from '../tree-rules/tree.ts'
 
 /**
  * The composition guards of plans/work (wave 0, G1–G15): each one reads the tree, finds today's offenders of one
@@ -18,6 +28,13 @@ import { FanInGuard } from '../fan-in/guard.ts'
  */
 type Requirements = FileSystem.FileSystem | Path.Path
 
+/** What a guard scans: the tree on disk, and the one reading of its sources every guard of a run shares. */
+interface Scanned {
+  readonly root: string
+  /** Read when the first guard asks for it: the guards over manifests and file names never do. */
+  readonly tree: Effect.Effect<TreeReading, unknown, Requirements>
+}
+
 export interface Guard {
   readonly id: string
   /** The plan's row, `G1`. */
@@ -25,12 +42,12 @@ export interface Guard {
   readonly rule: string
   /** A counted guard freezes a number per key; a list guard freezes the keys. */
   readonly counted: boolean
-  readonly scan: (root: string) => Effect.Effect<Offenders, unknown, Requirements>
+  readonly scan: (options: Scanned) => Effect.Effect<Offenders, unknown, Requirements>
   /**
    * A guard whose list is not judged key by key against the scan (G15 compares shares of a suite that grows) judges
    * itself; `found` is what `--write` freezes.
    */
-  readonly judge?: (options: { readonly root: string; readonly frozen: Offenders }) => Effect.Effect<Verdict, unknown, Requirements>
+  readonly judge?: (options: Scanned & { readonly frozen: Offenders }) => Effect.Effect<Verdict, unknown, Requirements>
 }
 
 type Verdict = Reported
@@ -43,49 +60,15 @@ const tally = (keys: ReadonlyArray<string>): Offenders => {
   return counts
 }
 
-/** Every source of `apps/*\/src` but the generated tables (`*.gen.ts`), which the integrator regenerates. */
-const appSources = Effect.fn('composition app sources')(function* (root: string) {
-  const apps = yield* Tree.directories({ root, directory: 'apps' })
-  const paths = yield* Effect.forEach(apps, app => Tree.files({ root, directory: `${app}/src`, keep: path => isSource(path) && !path.endsWith('.gen.ts') }))
-
-  return yield* Tree.read({ root, paths: paths.flat() })
-})
+/** A counted rule's facts are the offences per file. */
+const countsOf = (options: Scanned, rule: typeof commentBlockRule): Effect.Effect<Offenders, unknown, Requirements> =>
+  Effect.map(options.tree, tree => tree.factsOf(rule))
 
 const pluginNamed = (specifier: string, plugins: ReadonlyArray<PluginPackage>): PluginPackage | undefined =>
   plugins.find(plugin => specifier === plugin.name || specifier.startsWith(`${plugin.name}/`))
 
-/** G1: the value imports of a plugin package one app file writes (a type-only import loads nothing). */
-const pluginValueImports = (options: { readonly file: SourceFile; readonly plugins: ReadonlyArray<PluginPackage> }) =>
-  CompositionImports.declarations(options.file).filter(declared => !declared.typeOnly && pluginNamed(declared.specifier, options.plugins) !== undefined)
-
-/** The operation ids plugins define (`defineOperation({ id: 'starters.list'`): what an app may only reach through a registry. */
-const pluginOperationIds = Effect.fn('composition plugin operation ids')(function* (root: string) {
-  const paths = yield* Tree.files({ root, directory: 'plugins', keep: path => isSource(path) && path.includes('/src/') })
-  const files = yield* Tree.read({ root, paths })
-
-  return new Set(files.flatMap(file => [...file.text.matchAll(/defineOperation\(\s*\{\s*id:\s*['"]([^'"]+)['"]/gu)].map(match => match[1] ?? '')))
-})
-
-/** Every string literal one file writes but its import sources: what G2 and G8 look for names in. */
-const stringLiterals = (file: SourceFile): ReadonlyArray<string> => {
-  const sources = new Set<number>()
-  const literals: globalThis.Array<{ readonly start: number; readonly value: string }> = []
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
-  new Visitor({
-    ImportDeclaration: node => void sources.add(node.source.start),
-    ExportNamedDeclaration: node => void (node.source === null ? undefined : sources.add(node.source.start)),
-    ExportAllDeclaration: node => void sources.add(node.source.start),
-    ImportExpression: node => void sources.add(node.source.start),
-    Literal: node => {
-      if (typeof node.value === 'string') literals.push({ start: node.start, value: node.value })
-    },
-  }).visit(parsed.program)
-  return literals.filter(literal => !sources.has(literal.start)).map(literal => literal.value)
-}
-
-/** G2: a plugin package specifier or a plugin operation id written as a string in an app file. */
-const pluginNameLiterals = (options: { readonly file: SourceFile; readonly plugins: ReadonlyArray<PluginPackage>; readonly operations: ReadonlySet<string> }) =>
-  stringLiterals(options.file).filter(value => options.operations.has(value) || pluginNamed(value, options.plugins) !== undefined)
+/** The operation ids plugins define: what an app may only reach through a registry. */
+const pluginOperationIds = (tree: TreeReading): ReadonlySet<string> => new Set([...tree.factsOf(operationIds).values()].flat())
 
 const PackageManifest = Schema.fromJsonString(
   Schema.Struct({
@@ -126,29 +109,6 @@ const declaredDependencies = (
 const runtimeSections = ['dependencies', 'peerDependencies', 'optionalDependencies'] as const
 const allSections = [...runtimeSections, 'devDependencies'] as const
 
-/** G10: the comment-only line runs of one file longer than `limit`, as their first line numbers. */
-const longCommentBlocks = (options: { readonly text: string; readonly limit: number }): ReadonlyArray<number> => {
-  const found: globalThis.Array<number> = []
-  let inBlock = false
-  let runStart = 0
-  let runLength = 0
-  const close = () => {
-    if (runLength > options.limit) found.push(runStart)
-    runLength = 0
-  }
-  options.text.split('\n').forEach((raw, index) => {
-    const line = raw.trim()
-    const comment = inBlock || line.startsWith('//') || line.startsWith('/*')
-    if (line.startsWith('/*')) inBlock = !line.includes('*/', 2)
-    else if (inBlock && line.includes('*/')) inBlock = false
-    if (!comment || line === '') return close()
-    if (runLength === 0) runStart = index + 1
-    runLength++
-  })
-  close()
-  return found
-}
-
 const roots = ['apps', 'packages', 'plugins', 'tooling'] as const
 
 /** `plugins` for `plugins/runs/src/x.ts`: the root a repository path sits in, when it is one of the four. */
@@ -170,34 +130,17 @@ const resolveRelative = (from: string, specifier: string): string => {
 /**
  * G12: the relative specifiers one file writes that leave its root for another of the four (`../../../tooling/…` from a
  * plugin). A relative path from one plugin into another is the plugin-boundaries check's business.
- *
- * The parse is the guard's whole cost (3 100 files at ~2 ms each), so it goes through oxc's async parser: it runs on the
- * thread pool, so the files parse side by side instead of one after another on this thread.
  */
-const crossRootImports = Effect.fn('composition cross-root imports')(function* (file: SourceFile) {
-  if (!/['"]\.\.\//u.test(file.text)) return []
-  const own = rootOf(file.path)
-  const starts: globalThis.Array<string> = []
-  const parsed = yield* Effect.promise(() => parse(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' }))
-  const record = (source: { readonly value?: unknown } | null | undefined) => {
-    if (typeof source?.value === 'string' && source.value.startsWith('../')) starts.push(source.value)
-  }
-  new Visitor({
-    ImportDeclaration: node => record(node.source),
-    ExportNamedDeclaration: node => record(node.source),
-    ExportAllDeclaration: node => record(node.source),
-    ImportExpression: node => {
-      if (node.source.type === 'Literal') record(node.source)
-    },
-  }).visit(parsed.program)
-
-  return starts.filter(specifier => {
-    const reached = rootOf(resolveRelative(file.path, specifier))
-    return reached !== undefined && reached !== own
-  })
-})
-
-const systemBoot = /\b(?:openSession|startServe)\(|\bchromium\.launch\(/gu
+const crossRootImports = (options: { readonly path: string; readonly imports: ReadonlyArray<{ readonly specifier: string }> }): ReadonlyArray<string> => {
+  const own = rootOf(options.path)
+  return options.imports
+    .map(entry => entry.specifier)
+    .filter(specifier => {
+      if (!specifier.startsWith('../')) return false
+      const reached = rootOf(resolveRelative(options.path, specifier))
+      return reached !== undefined && reached !== own
+    })
+}
 
 /** G1 */
 const appsNoPlugin: Guard = {
@@ -205,11 +148,17 @@ const appsNoPlugin: Guard = {
   row: 'G1',
   rule: 'apps/*/src (not *.gen.ts) has no value import of a plugin package: reach it through the kernel or a contribution',
   counted: true,
-  scan: root =>
+  scan: ({ root, tree }) =>
     Effect.gen(function* () {
-      const [files, plugins] = yield* Effect.all([appSources(root), CompositionWorkspace.packages(root)])
+      const [reading, plugins] = yield* Effect.all([tree, CompositionWorkspace.packages(root)])
 
-      return tally(files.flatMap(file => pluginValueImports({ file, plugins }).map(() => file.path)))
+      return tally(
+        reading
+          .readBy(appLiterals)
+          .flatMap(path =>
+            (reading.factsOf(imports).get(path) ?? []).filter(entry => !entry.typeOnly && pluginNamed(entry.specifier, plugins) !== undefined).map(() => path),
+          ),
+      )
     }),
 }
 
@@ -219,11 +168,16 @@ const appsNoPluginLiterals: Guard = {
   row: 'G2',
   rule: 'apps/*/src writes no plugin package specifier or plugin operation id as a string: read it from the registry',
   counted: true,
-  scan: root =>
+  scan: ({ root, tree }) =>
     Effect.gen(function* () {
-      const [files, plugins, operations] = yield* Effect.all([appSources(root), CompositionWorkspace.packages(root), pluginOperationIds(root)])
+      const [reading, plugins] = yield* Effect.all([tree, CompositionWorkspace.packages(root)])
+      const operations = pluginOperationIds(reading)
 
-      return tally(files.flatMap(file => pluginNameLiterals({ file, plugins, operations }).map(() => file.path)))
+      return tally(
+        [...reading.factsOf(appLiterals)].flatMap(([path, values]) =>
+          values.filter(value => operations.has(value) || pluginNamed(value, plugins) !== undefined).map(() => path),
+        ),
+      )
     }),
 }
 
@@ -233,7 +187,7 @@ const packagesNoPlugin: Guard = {
   row: 'G3',
   rule: 'packages/*/package.json depends on no plugin package: a library never needs a plugin',
   counted: false,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.gen(function* () {
       const [packages, plugins] = yield* Effect.all([manifestsOf({ root, group: 'packages' }), CompositionWorkspace.packages(root)])
       const names = new Set(plugins.map(plugin => plugin.name))
@@ -254,7 +208,7 @@ const noRawUi: Guard = {
   row: 'G5',
   rule: 'no hand-written *.html or *.js under plugins/*/ui or packages/*/ui: a view is an Effect UI island',
   counted: false,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.gen(function* () {
       const groups = yield* Effect.all([Tree.directories({ root, directory: 'plugins' }), Tree.directories({ root, directory: 'packages' })])
       const files = yield* Effect.forEach(groups.flat(), directory =>
@@ -271,13 +225,7 @@ const noFrameSource: Guard = {
   row: 'G5',
   rule: 'no first-party contribution uses a `Frame` source (a page in a sandboxed iframe): ship an Effect UI island',
   counted: true,
-  scan: root =>
-    Effect.gen(function* () {
-      const paths = yield* Tree.files({ root, directory: 'plugins', keep: path => isSource(path) && path.includes('/src/') })
-      const files = yield* Tree.read({ root, paths })
-
-      return tally(files.flatMap(file => [...file.text.matchAll(/_tag:\s*['"]Frame['"]/gu)].map(() => file.path)))
-    }),
+  scan: options => countsOf(options, frameSources),
 }
 
 /** G6 */
@@ -286,7 +234,7 @@ const pluginShellDeps: Guard = {
   row: 'G6',
   rule: 'no plugin package.json depends on @notrecode/docklayout or a shell app package (apps/*)',
   counted: false,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.gen(function* () {
       const [plugins, apps] = yield* Effect.all([manifestsOf({ root, group: 'plugins' }), manifestsOf({ root, group: 'apps' })])
       const shell = new Set(['@notrecode/docklayout', ...apps.map(app => app.manifest.name)])
@@ -307,7 +255,7 @@ const runtimeBuiltins: Guard = {
   row: 'G7',
   rule: 'no packages/runtime/src/*-builtin(s).ts: a plugin’s built-in entry lives in its own src/builtin.ts',
   counted: false,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.map(Tree.files({ root, directory: 'packages/runtime/src', keep: path => /^packages\/runtime\/src\/[^/]+-builtins?\.ts$/u.test(path) }), tally),
 }
 
@@ -317,7 +265,7 @@ const pluginsWithoutBuiltin: Guard = {
   row: 'G7',
   rule: 'every plugin has src/builtin.ts, exported as `./builtin`',
   counted: false,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -340,22 +288,10 @@ const exposureIds: Guard = {
   row: 'G8',
   rule: 'the core exposure tables name no plugin operation id: each plugin declares its own exposure',
   counted: true,
-  scan: root =>
-    Effect.gen(function* () {
-      const [files, operations] = yield* Effect.all([
-        Tree.read({ root, paths: ['packages/runtime-contracts/src/exposure-groups.ts'] }),
-        pluginOperationIds(root),
-      ])
-
-      return tally(
-        files.flatMap(file =>
-          file.text === ''
-            ? []
-            : stringLiterals(file)
-                .filter(value => operations.has(value))
-                .map(() => file.path),
-        ),
-      )
+  scan: ({ tree }) =>
+    Effect.map(tree, reading => {
+      const operations = pluginOperationIds(reading)
+      return tally([...reading.factsOf(coreExposure)].flatMap(([path, values]) => values.filter(value => operations.has(value)).map(() => path)))
     }),
 }
 
@@ -365,7 +301,7 @@ const appsDeps: Guard = {
   row: 'G9',
   rule: 'an app declares no more @notrecode/* dependencies than frozen: it composes plugins from a profile',
   counted: true,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.map(manifestsOf({ root, group: 'apps' }), apps =>
       tally(
         apps.flatMap(entry =>
@@ -383,14 +319,7 @@ const commentBlocks: Guard = {
   row: 'G10',
   rule: 'no comment block longer than 40 lines in a src/ file: long prose belongs in the README or the plan',
   counted: true,
-  scan: root =>
-    Effect.gen(function* () {
-      const packages = yield* Effect.forEach(roots, directory => Tree.directories({ root, directory }))
-      const paths = yield* Effect.forEach(packages.flat(), directory => Tree.files({ root, directory: `${directory}/src`, keep: isSource }))
-      const files = yield* Tree.read({ root, paths: paths.flat() })
-
-      return tally(files.flatMap(file => longCommentBlocks({ text: file.text, limit: 40 }).map(() => file.path)))
-    }),
+  scan: options => countsOf(options, commentBlockRule),
 }
 
 /** G12 */
@@ -399,19 +328,14 @@ const noCrossRoot: Guard = {
   row: 'G12',
   rule: 'no relative import crosses from one of apps, packages, plugins, tooling into another: import the package by name',
   counted: false,
-  scan: root =>
-    Effect.gen(function* () {
-      const paths = yield* Effect.forEach(roots, directory => Tree.files({ root, directory, keep: isSource }))
-      const files = yield* Tree.read({ root, paths: paths.flat() })
-      // One file's own crossing, computed beside its neighbours: the async parser hands the work to the thread pool.
-      const found = yield* Effect.forEach(
-        files,
-        file => Effect.map(crossRootImports(file), specifiers => [...new Set(specifiers)].map(specifier => `${file.path} → ${specifier}`)),
-        { concurrency: 12 },
-      )
-
-      return tally(found.flat())
-    }),
+  scan: ({ tree }) =>
+    Effect.map(tree, reading =>
+      tally(
+        [...reading.factsOf(imports)]
+          .filter(([path]) => rootOf(path) !== undefined && isSource(path))
+          .flatMap(([path, found]) => [...new Set(crossRootImports({ path, imports: found }))].map(specifier => `${path} → ${specifier}`)),
+      ),
+    ),
 }
 
 /** G4 */
@@ -420,11 +344,13 @@ const pluginContractImports: Guard = {
   row: 'G4',
   rule: 'a plugin imports another plugin only through contracts, settings, config, schemas or a subpath the target lists in notrecode.extends',
   counted: false,
-  scan: root =>
+  scan: ({ root, tree }) =>
     Effect.gen(function* () {
+      const [reading, manifests] = yield* Effect.all([tree, manifestsOf({ root, group: 'plugins' })])
       // A test drives another plugin's real implementation on purpose: only the plugin's own code is judged.
-      const paths = yield* Tree.files({ root, directory: 'plugins', keep: path => isSource(path) && !path.split('/').includes('test') })
-      const [files, manifests] = yield* Effect.all([Tree.read({ root, paths }), manifestsOf({ root, group: 'plugins' })])
+      const files = [...reading.factsOf(imports)]
+        .filter(([path]) => path.startsWith('plugins/') && isSource(path) && !path.split('/').includes('test'))
+        .map(([path, found]) => ({ path, imports: found }))
       const packages = manifests.map(entry => ({ directory: entry.directory, name: entry.manifest.name }))
       const extensions = new Map(
         manifests.map(entry => [entry.manifest.name, new Set((entry.manifest.notrecode?.extends ?? []).map(subpath => subpath.replace(/^\.\//u, '')))]),
@@ -462,7 +388,7 @@ const evidenceHome: Guard = {
   row: 'G11',
   rule: 'a plugin’s features.json proves it with files inside the plugin (apps/*/test only for a row tagged shell)',
   counted: true,
-  scan: root =>
+  scan: ({ root }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -487,14 +413,10 @@ const systemBoots: Guard = {
   row: 'G14',
   rule: 'apps/web/test boots no more sessions, servers or browsers than frozen: a plugin proves itself on its own scene',
   counted: true,
-  scan: root =>
-    Effect.gen(function* () {
-      const paths = yield* Tree.files({ root, directory: 'apps/web/test', keep: isSource })
-      const files = yield* Tree.read({ root, paths })
-
-      return tally(files.flatMap(file => [...file.text.matchAll(systemBoot)].map(() => file.path)))
-    }),
+  scan: options => countsOf(options, systemBootRule),
 }
+
+const fanInGraph = (options: Scanned) => Effect.flatMap(options.tree, tree => FanInGraph.reading({ root: options.root, tree }))
 
 /** G15 */
 const fanIn: Guard = {
@@ -502,12 +424,12 @@ const fanIn: Guard = {
   row: 'G15',
   rule: `no module grows its share of the unit test files that load it, and none crosses ${FanInGuard.hubShare * 100} % of them: split the hub or import a narrower module`,
   counted: true,
-  scan: root =>
-    Effect.map(FanInGraph.tree(root), graph => {
+  scan: options =>
+    Effect.map(fanInGraph(options), graph => {
       const counts = FanInGraph.count(graph)
       return new Map([...counts.byModule].filter(([, count]) => count > Math.ceil(FanInGuard.hubShare * counts.tests)))
     }),
-  judge: options => Effect.map(FanInGraph.tree(options.root), graph => FanInGuard.judge({ graph, frozen: options.frozen })),
+  judge: options => Effect.map(fanInGraph(options), graph => FanInGuard.judge({ graph, frozen: options.frozen })),
 }
 
 const guards: ReadonlyArray<Guard> = [
@@ -534,9 +456,10 @@ const frozenFile = (options: { readonly root: string; readonly guard: Guard }) =
 const regenerate = (guard: Guard) => `node tooling/composition/guards.ts --write ${guard.id}`
 
 /** The guard's scan against its frozen list. */
-const judge = Effect.fn('composition guard judge')(function* (options: { readonly root: string; readonly guard: Guard }) {
-  if (options.guard.judge !== undefined) return yield* options.guard.judge({ root: options.root, frozen: yield* Frozen.read(frozenFile(options)) })
-  const [scanned, frozen] = yield* Effect.all([options.guard.scan(options.root), Frozen.read(frozenFile(options))])
+const judge = Effect.fn('composition guard judge')(function* (options: Scanned & { readonly guard: Guard }) {
+  const frozen = yield* Frozen.read(frozenFile(options))
+  if (options.guard.judge !== undefined) return yield* options.guard.judge({ root: options.root, tree: options.tree, frozen })
+  const scanned = yield* options.guard.scan(options)
   // A list guard freezes keys: a key found twice (a type and a value import of one specifier) is one entry.
   const found: Offenders = options.guard.counted ? scanned : new Map([...scanned.keys()].map(key => [key, 1] as const))
 
@@ -553,9 +476,9 @@ export class CompositionGuards {
   }
   static readonly judge = judge
   static readonly regenerate = regenerate
-  static readonly longCommentBlocks = longCommentBlocks
+  static readonly longCommentBlocks = CompositionScan.longCommentBlocks
   static readonly crossRootImports = crossRootImports
-  static readonly stringLiterals = stringLiterals
+  static readonly stringLiterals = CompositionScan.stringLiterals
 }
 
 const program = Effect.gen(function* () {
@@ -565,9 +488,9 @@ const program = Effect.gen(function* () {
   const write = args.includes('--write')
   const named = args.filter(arg => !arg.startsWith('--'))
   const selected = Array.isReadonlyArrayEmpty(named) ? guards : named.map(CompositionGuards.byId)
-  // The guards are independent scans of one tree, so they judge side by side: 27 s one at a time, about half that at
-  // four, and the slowest scan (the import walk) is the floor. The verdicts print in row order, as they always did.
-  const verdicts = yield* Effect.forEach(selected, guard => Effect.map(judge({ root, guard }), verdict => ({ guard, verdict })), { concurrency: 4 })
+  // One reading of the sources, shared by every guard that needs it; the verdicts print in row order.
+  const tree = yield* Effect.cached(TreeRules.read(root))
+  const verdicts = yield* Effect.forEach(selected, guard => Effect.map(judge({ root, tree, guard }), verdict => ({ guard, verdict })), { concurrency: 4 })
   for (const { guard, verdict } of verdicts) {
     if (write) {
       const frozen = yield* Frozen.read(frozenFile({ root, guard }))

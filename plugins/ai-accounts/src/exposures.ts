@@ -430,10 +430,6 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
 
-  { _tag: 'Internal', operation: 'models.payers', reason: 'model routing seam: the accounts a route may try, read through models.routes' },
-
-  { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
-
   {
     _tag: 'Internal',
     operation: 'peers.accounts.provisionCopy',
@@ -480,6 +476,30 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'harness.federatedUpdate',
     reason: 'peer call under the maintenance allowlist: a fleet coordinator asks a remote machine to update its own harness CLIs',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.account',
+    reason: 'agent runtimes report the account of a wrapped official CLI; accounts.status is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.cli',
+    reason: 'seam: the external runtime resolves the official CLI it wraps (binary and args) from configuration; reads no state',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.models',
+    reason: 'seam: the external runtime answers the model ids an agent CLI offers its enabled accounts; the agents and models reads carry them',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.session.carry',
+    reason: 'seam: the external runtime copies one CLI session between account profiles so the next turn resumes it',
   },
 ]
 

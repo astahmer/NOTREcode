@@ -4,7 +4,7 @@ import { runsList } from '@notrecode/runs/contracts'
 import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serverInfo } from '../src/shared-server/server-plugin.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, dial, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
@@ -48,7 +48,8 @@ const scratchWithFakeCli = (dirs: { readonly root: string; readonly home: string
       path.join(dirs.home, 'config.json'),
       JSON.stringify({
         approvals: { mode: 'full-access' },
-        plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false } } } },
+        // The turn's warm session stops once idle (10 min by default): short here, so the case sees its CLI and keeper go.
+        plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false, claudeIdleMs: 1_000 } } } },
       }),
     )
 
@@ -154,6 +155,9 @@ describe('notre repl, first message, subscription CLI agent', () => {
             return yield* stalled(label, yield* terminal.text())
           })
 
+        // Answered only once the daemon booted this project: the terminal's own dial then finds it up, also on a loaded host.
+        yield* listRuns
+
         const first = yield* firstMessage('first')
         const screen = first.screen
         assert.match(screen, /\[thread [0-9a-f]{8}-/u, 'the first message opens a thread')
@@ -167,14 +171,16 @@ describe('notre repl, first message, subscription CLI agent', () => {
         assert.strictEqual(run?.kind, 'agent.external.claude-code', 'a subscription CLI turn ran')
         assert.strictEqual(run?.state, 'completed', 'the turn completed')
 
-        // Nothing outlives its owner: the CLI turn's keeper removed its record and exited with the CLI.
+        // Nothing outlives its owner: once the warm session is idle, its CLI stops and the keeper removes its record and exits.
+        // Its end log (`.end.jsonl`) stays a week on purpose, so the directory itself is not empty.
         const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
-        const empty = yield* eventually(
-          Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names => (names.length === 0 ? names : undefined)),
+        yield* eventually(
+          Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names =>
+            names.some(name => name.endsWith('.json')) ? undefined : names,
+          ),
           'the keeper of a finished turn to exit',
           '30 seconds',
         )
-        assert.isEmpty(empty)
 
         // The first terminal leaves (end of input, as Ctrl-D does), and the daemon sees its connection and session end:
         // what used to close the scope the external runtimes start their runs in.

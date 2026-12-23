@@ -190,7 +190,7 @@ def main(key):
         if name:
             packages.append(name)
     graph_input = json.dumps({"tests": tests, "packages": packages})
-    # the walker reads argv, which notrecode source may not (packages/transport/test/no-node-imports.test.ts), so it lives
+    # the walker reads argv, which notrecode source may not (tooling/tree-rules/node-adapters.ts), so it lives
     # here as text and is written next to the installed module-graph on the bench host
     walker = os.path.join(HOME, "tools", "mg-select.mjs")
     open(walker, "w").write(MODULE_GRAPH_WALKER)

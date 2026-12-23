@@ -31,6 +31,8 @@ const panel = {
   opensIn: 'right',
   description: 'Which plugin, contribution and config layer put an item of the page there.',
   keywords: 'inspect why devtools provenance slot plugin',
+  // The picker and its options are the top, as in docked DevTools.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/inspect/ui/inspect-panel' },
 } satisfies UiContribution
 

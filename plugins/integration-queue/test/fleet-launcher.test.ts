@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
-import { BaseStatusRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
+import { BaseStatusRules, DeferredSystemRules, MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
 import { PostMergeRules } from '../src/post-merge.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -78,6 +78,23 @@ describe('fleet launcher config', () => {
     assert.deepStrictEqual([capped.limits.batch, capped.limits.laneScan], [4, 16])
   })
 
+  it('reads the lines per batch from batch= in landq.conf, LANDQ_BATCH first, and ignores a value that is no count', () => {
+    const batch = (line: string, env: Readonly<Record<string, string>> = {}) => configOf(`${conf}\n${line}`, env).limits.batch
+    assert.deepStrictEqual(
+      [batch('batch=4'), batch('batch=4', { LANDQ_BATCH: '2' }), batch('batch='), batch('batch=0'), batch('batch=many')],
+      [4, 2, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
+    )
+  })
+
+  it('starts the deferred system run while a list or an unanswered start waits, once per retry', () => {
+    const due = (names: ReadonlyArray<string>, last = 0) => DeferredSystemRules.due({ names, last, now: 1000, retry: 60 })
+    const list = 'a'.repeat(40)
+    assert.deepStrictEqual(
+      [due([]), due(['unlanded', 'reds.txt', '.lock', '.paused']), due([list]), due(['.pending']), due([list], 941), due([list], 940)],
+      [false, false, true, true, false, true],
+    )
+  })
+
   it('reads the hold on a red main from hold_on_red, and no longer from LANDQ_HOLD_ON_RED', () => {
     assert.deepStrictEqual(configOf(conf).hold.mode, 'off')
     assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=shadow`).hold.mode, 'shadow')
@@ -134,14 +151,22 @@ describe('fleet launcher config', () => {
     assert.deepStrictEqual([due(0, 1000, 300), due(1000, 1299, 300), due(1000, 1300, 300), due(0, 1000, 300, 'off')], [true, false, true, false])
   })
 
-  it("starts the static-only base-status run when main's tip has no record, once per tip every retry", () => {
-    const due = (input: { readonly sha?: string; readonly recorded?: boolean; readonly last?: { sha: string; at: number }; readonly now?: number }) =>
+  it("starts the static-only base-status run when main's tip has no record, once per tip every retry, sooner while a gate holds it up", () => {
+    const due = (input: {
+      readonly sha?: string
+      readonly recorded?: boolean
+      readonly last?: { sha: string; at: number }
+      readonly now?: number
+      readonly waiting?: boolean
+    }) =>
       BaseStatusRules.due({
         sha: input.sha ?? 'abc',
         recorded: input.recorded ?? false,
         last: input.last ?? { sha: '', at: 0 },
         now: input.now ?? 1000,
         retry: 900,
+        waiting: input.waiting ?? false,
+        look: 60,
       })
     assert.deepStrictEqual(
       [
@@ -151,8 +176,10 @@ describe('fleet launcher config', () => {
         due({ last: { sha: 'abc', at: 500 } }),
         due({ last: { sha: 'abc', at: 100 } }),
         due({ last: { sha: 'old', at: 999 } }),
+        due({ waiting: true, last: { sha: 'abc', at: 941 } }),
+        due({ waiting: true, last: { sha: 'abc', at: 940 } }),
       ],
-      [true, false, false, false, true, true],
+      [true, false, false, false, true, true, false, true],
     )
   })
 

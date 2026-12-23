@@ -7,7 +7,8 @@ import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import {
   categoryOf,
   coverageOf,

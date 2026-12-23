@@ -200,7 +200,8 @@ describe('the thread browser panel on the running app', () => {
           const { paths, open, pageErrors, home } = yield* openSession(
             JSON.stringify(variants.flatMap(() => turns)),
             // `agent-browser` is off by default: it is a process and machine time an installation chooses to spend.
-            { env: { NOTRECODE_WEB_ENABLE: 'agent-browser' }, artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') },
+            // The sidecars are found through the dev process whose command line names this home, so it has a process of its own.
+            { env: { NOTRECODE_WEB_ENABLE: 'agent-browser' }, server: 'own', artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') },
           )
 
           for (const viewport of variants) {

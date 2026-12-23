@@ -1,8 +1,8 @@
 $ bun --version
 1.4.5
 
-$ node apps/cli/build.ts --no-binaries --out-dir <dist> | tail -3
-dist/notre.mjs	2 KiB	build <build>
+$ node apps/cli/build.ts --no-binaries --out-dir <dist> | grep -E '^dist/(notre-|isolation/|.source-commit)'
+dist/notre-<build>.mjs	<size>	build <build>
 dist/isolation/	isolate-runner.mjs, plugin-api.mjs	isolated plugin child
 dist/.source-commit	<hash>	source commit
 
@@ -11,7 +11,7 @@ http://127.0.0.1:<port>
 ws://127.0.0.1:<port>
 
 $ # From Node, with the token server.tokens names: POST /invoke/threads.list
-HTTP 200 {"threads":[],"next":null,"empty":[]}
+HTTP 200 {"threads":[],"next":null,"empty":[],"since":"<cursor>"}
 
 $ # From Node, with a token the config never named
 HTTP 401 {"_tag":"Unauthenticated","reason":"unknown token; check the token the client connects with"}

@@ -39,6 +39,7 @@
     "packages/sdk → @notrecode/plugin-manager",
     "packages/sdk → @notrecode/presence",
     "packages/sdk → @notrecode/runs",
-    "packages/sdk → @notrecode/threads"
+    "packages/sdk → @notrecode/threads",
+    "packages/serve-testing → @notrecode/processes"
   ]
 }

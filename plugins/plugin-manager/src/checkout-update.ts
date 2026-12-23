@@ -1,10 +1,12 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type {
   IncomingRevision,
+  PluginOperationFailed,
   InstallationVersion,
   LocalChangesDropped,
   LocalChangesKept,
@@ -366,6 +368,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return yield* statusIn(options.checkout, false)
   })
 
+  /**
+   * One fetch at a time per checkout, shared by everyone who asks while it runs: the land watcher and a person's Check for
+   * updates must not run two `jj git fetch`es on one repository, where the second fails on the lock the first holds. The
+   * run itself is `shared`'s detached one, so a caller going away cannot kill a fetch that is rewriting refs.
+   */
+  const fetching = yield* ToCompletion.slots<void, PluginOperationFailed>()
+
   /** `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them. */
   const fetchIn = (directory: string) =>
     Effect.flatMap(vcsOf(directory), vcs =>
@@ -385,7 +394,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     if (options.checkout === null) return unavailableStatus(notCheckout)
     const missing = yield* missingOf(options.checkout)
     if (missing !== null) return unavailableStatus(missing)
-    yield* fetchIn(options.checkout)
+    yield* ToCompletion.shared(fetching, options.checkout, fetchIn(options.checkout))
     return yield* statusIn(options.checkout, true)
   })
 
@@ -427,14 +436,18 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
     // An update decides on the branch as it is now, never on the last fetch: a stale view said "already at" over new lands.
-    yield* fetchIn(directory)
+    // A fetch this one joined may have started before the newest land, so the update takes its own right after it.
+    const first = yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
+    if (first[1]) yield* ToCompletion.shared(fetching, directory, fetchIn(directory))
     const before = yield* statusIn(directory, true)
     if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Nothing landed since: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
     // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
-    yield* before.checkout?.vcs === 'jj'
-      ? provide(text({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory }))
-      : git(directory, ['merge', '--ff-only', '--quiet', tracking])
+    yield* ToCompletion.run(
+      before.checkout?.vcs === 'jj'
+        ? provide(text({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory }))
+        : git(directory, ['merge', '--ff-only', '--quiet', tracking]),
+    )
     const from = before.checkout?.head ?? ''
     // Unknown when git cannot name them: every reader then treats the land as touching everything.
     const files = yield* git(directory, ['diff', '--name-only', from, 'HEAD']).pipe(

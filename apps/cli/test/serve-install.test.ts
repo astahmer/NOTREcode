@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { heapFlags } from '../src/node-flags.ts'
 
 /**
@@ -461,7 +462,11 @@ describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bu
           const units = path.join(root, 'units')
           yield* fs.makeDirectory(home, { recursive: true })
 
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], { cwd: project })
+          // `--no-web`: the claim is about the unit and the binary's boot, and the embedded UI has its own proof
+          // (`build-web-assets.system.test.ts`), so this build skips the web build it would never serve.
+          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget, '--no-web'], {
+            cwd: project,
+          })
           assert.strictEqual(built.exitCode, 0, built.stderr)
           const binary = path.join(dist, `notre-${hostTarget}`)
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, HOME: home, NO_COLOR: '1' }

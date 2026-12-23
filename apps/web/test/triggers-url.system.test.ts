@@ -2,7 +2,9 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, runPageCommand, type Viewport } from '@notrecode/web-testing'
+import { platform, runPageCommand, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Triggers panel keeps the trigger whose history is open in the address bar (`url-state.ts`). This drives the real
@@ -78,7 +80,7 @@ describe('the trigger choice lives in the address bar', () => {
       'Triggers restores the trigger whose history is open on reload, and Back/Forward open and close it',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession('[]')
+          const { open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
@@ -123,9 +125,7 @@ describe('the trigger choice lives in the address bar', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),
-      // Two viewports, each with a real trigger, a Settings dialog and a reload: the trigger is one operation call, the
-      // rest is the browser.
-      180_000,
+      liveTimeout,
     )
   })
 })

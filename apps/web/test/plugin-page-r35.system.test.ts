@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 35 (image 12): Policies' page opened on a facts table and a box of "700 admit contributions" and never said
@@ -19,7 +21,7 @@ describe('web: a plugin page says what the plugin is for (r35)', () => {
       'Policies opens on its pitch and its use cases, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
@@ -35,8 +37,7 @@ describe('web: a plugin page says what the plugin is for (r35)', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
-      150_000,
+      liveTimeout,
     )
   })
 })

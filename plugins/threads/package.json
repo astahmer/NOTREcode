@@ -42,6 +42,7 @@
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
     "./project-picker": "./src/ui/project-picker.ts",
     "./web/attachments": "./src/ui/attachments.ts",
+    "./web/attachment-limit": "./src/ui/attachment-limit.ts",
     "./web/attachment-io": "./src/ui/attachment-io.ts",
     "./web/image-actions": "./src/ui/image-actions.ts",
     "./web/paste-restore": "./src/ui/paste-restore.ts",
@@ -117,6 +118,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },

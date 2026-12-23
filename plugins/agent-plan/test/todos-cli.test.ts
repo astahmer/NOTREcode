@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre todos` on the CLI channel: the plugin enabled, its generated commands write a thread's plan and read it back,

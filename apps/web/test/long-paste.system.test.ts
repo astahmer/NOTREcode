@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Dogfood 2026-12-05 d-web #9: 400 lines of log (31 KB, under the 32 KiB byte threshold) went inline and grew the
@@ -36,7 +38,7 @@ describe('web: a long paste of short lines', () => {
       () =>
         Effect.gen(function* () {
           assert.isBelow(new TextEncoder().encode(log).byteLength, 32 * 1024, 'the paste stays under the byte threshold')
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#message-draft').waitFor())
@@ -47,8 +49,7 @@ describe('web: a long paste of short lines', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // One dev process and two pages that each paste once.
-      90_000,
+      liveTimeout,
     )
   })
 })

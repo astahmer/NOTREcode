@@ -177,7 +177,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   repositories and one git repository) records a `repos` checkpoint with one commit per repository, `checkpoints.diff`
   reports all of them with the repository name as the path prefix (a git member's untracked file has null counts and no
   patch section), and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
-- `apps/cli/test/checkpoints.system.test.ts` — the generated `notre checkpoints diff` over two real scripted turns in a
+- `test/checkpoints-diff-cli.system.test.ts` — the generated `notre checkpoints diff` over two real scripted turns in a
   real JJ project (`NOTRECODE_SCREENSHOTS=1` records
   [checkpoints-diff.txt](../../plugins/checkpoints/artifacts/checkpoints-diff.txt)): `--since-message` and `--since-turn` show the
   second turn's `+1`/`-1` patch, and the first message reaches back to the first turn.

@@ -110,19 +110,24 @@ describe('notre bundle', () => {
           }
 
           // The shebang is the only place the V8 young-generation cap can be set: `v8.setFlagsFromString` at runtime does not
-          // shrink an already-created new space (measured: it stays at its cap). Rolldown keeps the entry's shebang.
+          // shrink an already-created new space (measured: it stays at its cap). The build copies the entry's shebang there.
           assert.strictEqual(
             (yield* fs.readFileString(path.join(dist, 'notre.mjs'))).split('\n')[0],
             '#!/usr/bin/env -S node --max-semi-space-size=2 --heap-growing-percent=50 --memory-saver-mode',
             'the bundle caps the V8 young generation (plans/03-harness.md Performance budgets)',
           )
 
-          // `--version` loads no chunk: the entry imports none statically, and answers it alone, without `chunks/`.
-          const entry = yield* fs.readFileString(path.join(dist, 'notre.mjs'))
+          // `--version` loads no chunk: `notre.mjs` imports the build's own entry and nothing else, that entry imports none
+          // statically, and the two answer it alone, without `chunks/`.
+          const launcher = yield* fs.readFileString(path.join(dist, 'notre.mjs'))
+          const [own = '', ...others] = Array.from(launcher.matchAll(staticImport), match => path.basename(match[1] ?? ''))
+          assert.match(own, /^notre-[\w-]+\.mjs$/u)
+          assert.deepStrictEqual(others, [], '`notre.mjs` imports more than its own entry')
+          const entry = yield* fs.readFileString(path.join(dist, own))
           assert.deepStrictEqual([...entry.matchAll(staticImport)], [], 'the entry imports a chunk eagerly')
           const alone = path.join(home, 'entry-alone')
           yield* fs.makeDirectory(alone)
-          yield* fs.copyFile(path.join(dist, 'notre.mjs'), path.join(alone, 'notre.mjs'))
+          for (const file of ['notre.mjs', own]) yield* fs.copyFile(path.join(dist, file), path.join(alone, file))
           const version = yield* node([path.join(alone, 'notre.mjs'), '--version'], { cwd: alone, env: { NOTRECODE_HOME: home } })
           assert.strictEqual(version.stderr, '')
           assert.strictEqual(version.exitCode, ChildProcessSpawner.ExitCode(0))

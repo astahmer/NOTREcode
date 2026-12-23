@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Dogfood 2026-12-05 d-phone #4: the phone's `+` sheet of views focused its search field, so the software keyboard rose
@@ -25,7 +27,7 @@ describe('web: the + sheet of views and the focus', () => {
       'a phone focuses the sheet, not its search field; a desktop focuses the search',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
 
           const small = yield* open(phone)
           // A phone's views are on its More sheet.
@@ -43,8 +45,7 @@ describe('web: the + sheet of views and the focus', () => {
           assert.isTrue(yield* focusIsSearch(wide), 'a desktop types into the search at once')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // One dev process and two pages that each open the sheet.
-      90_000,
+      liveTimeout,
     )
   })
 })

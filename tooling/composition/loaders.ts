@@ -17,7 +17,7 @@ import { CompositionWorkspace } from './workspace.ts'
  *
  * The distribution is the authority on what the table holds: a package it does not ship is not a row, so a build
  * generated from a smaller distribution has a smaller table and no module of the plugins it left out. `regen --check`
- * keeps it current; `test/boundary.test.ts` fails on a source that writes a package root by hand.
+ * keeps it current; `node --run tree:check` fails on a source that writes a package root by hand.
  */
 
 /** The file this generator owns. `regen` writes it; nobody edits it. */

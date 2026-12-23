@@ -118,10 +118,10 @@ describe('asking to join an organization', () => {
       yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
       const asked = yield* kernel.invoke(membersRequest, { org: 'acme' }).pipe(as(b))
 
-      const stranger = yield* Effect.exit(kernel.invoke(membersWithdraw, { request: asked.id }).pipe(as(c)))
+      const stranger = yield* Effect.exit(kernel.invoke(membersWithdraw, { request: asked.id, confirm: true }).pipe(as(c)))
       assert.include(refusal(stranger), 'forbidden')
 
-      const withdrawn = yield* kernel.invoke(membersWithdraw, { request: asked.id }).pipe(as(b))
+      const withdrawn = yield* kernel.invoke(membersWithdraw, { request: asked.id, confirm: true }).pipe(as(b))
       assert.strictEqual(withdrawn.state, 'withdrawn')
       assert.deepStrictEqual(
         (yield* kernel.invoke(membersRequests, { org: 'acme' }).pipe(as(b))).map(row => row.state),

@@ -62,7 +62,7 @@ Revive picks: **8 revive** (#1–6, #12, #16), **12 drop** (#7–11, #13–15, #
 | `r120-hmrb9`, `r102-hmrp3`, `integ58`, `hmr-break5`, `r111-hmrb56` (partial) | landed `r93-hmr-8`/`r93-hmr-9` (12-10: `--hot` memory bound reads RSS, page follows each build's stylesheet) — apps/web/test/served-hot-reload.system.test.ts + `packages/runtime/src/hot-plugins.ts` on main |
 | `r104-effect42`, `r100-effectui` | Effect UI **4.2** migration; the repo is pinned to **4.1** (AGENTS.md) — deferred, not lost; re-open when 4.2 is adopted |
 | `l-r70-ui`, `l-r86-fix`, `l-r43-platform` | later web rounds + the lint/fmt ratchet (12-09→12-12) |
-| `r88-serve`, `r83-serve` | `apps/cli/test/serve-once.system.test.ts` / `serve-running.system.test.ts` on main |
+| `r88-serve`, `r83-serve` | `plugins/web-auth/test/serve-once.system.test.ts` / `serve-running.system.test.ts` on main |
 | `r92-inbox`, `r95-aliases` | main's `ca823cae fix(cli): answer a bare group with its declared default, and generate the inbox once` |
 | `integ70`, `r128/129/132-workux*`, `l-r113-boardcli*` | main's workstream board/filters/TUI rows (all landed 12-09/10) |
 | `vcs-phone` (archive copy) | `l-burst-vcs-phone` (landed) |

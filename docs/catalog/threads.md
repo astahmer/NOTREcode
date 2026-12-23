@@ -1,7 +1,7 @@
 ---
 readme: plugins/threads/README.md
 screenshots: plugins/threads/artifacts/desktop-02-conversation.png, plugins/threads/artifacts/desktop-branches-01-tree.png, apps/web/artifacts/desktop-branches-02-compare.png, plugins/threads/artifacts/phone-02-conversation.png, plugins/threads/artifacts/phone-branches-01-tree.png
-recordings: plugins/threads/artifacts/threads-messages.txt, apps/cli/artifacts/threads-digest.txt
+recordings: plugins/threads/artifacts/threads-messages.txt, plugins/threads/artifacts/threads-digest.txt
 ---
 
 Every conversation is a thread: people and agents post messages to it, fork it to try another approach, link it to related work, and export it as a file.

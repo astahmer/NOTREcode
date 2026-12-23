@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre plugins revert <id>` declared its argument as an integer, so neither way a person names an entry worked. The

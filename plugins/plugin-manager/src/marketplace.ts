@@ -166,30 +166,46 @@ const checkoutRoot = Effect.fn('marketplace checkout root')(function* (from: URL
  * build has nothing to keep current. A plugin whose directory this checkout does not hold (installed from a package, or
  * a release only the catalog lists) has no date, and a card then says nothing instead of guessing. A git that refuses
  * loses the dates, never the marketplace.
+ *
+ * One `git log` over `plugins/`, newest first, read until every plugin has its date: a process per plugin was about 140
+ * of them each time a run opened the marketplace. `--no-renames` names the directory a file left as well as the one it
+ * went to, and `--relative` keeps the paths under `root` when the repository starts above it.
  */
 const updatedDates = (options: { readonly root: string; readonly ids: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
+    const missing = new Set(options.ids)
+    const dates = new Map<string, number>()
+    if (missing.size === 0) return dates
+
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const dateOf = (id: string) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* spawner.spawn(
-            ChildProcess.make('git', ['-C', options.root, 'log', '-1', '--format=%ct', '--', `plugins/${id}`], {
-              extendEnv: true,
-              stdin: 'ignore',
-              forceKillAfter: '1 second',
-            }),
-          )
-          const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.decodeText(handle.stdout).pipe(Stream.mkString)], { concurrency: 'unbounded' })
+    const handle = yield* spawner.spawn(
+      ChildProcess.make('git', ['-C', options.root, 'log', '--format=@%ct', '--name-only', '--no-renames', '--relative', '--', 'plugins'], {
+        extendEnv: true,
+        stdin: 'ignore',
+        forceKillAfter: '1 second',
+      }),
+    )
+    let at = 0
+    yield* handle.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEachWhile(line =>
+        Effect.sync(() => {
+          if (line.startsWith('@')) at = Number(line.slice(1)) * 1000
+          const id = line.startsWith('plugins/') ? line.split('/')[1] : undefined
+          if (id !== undefined && at > 0 && missing.delete(id)) dates.set(id, at)
 
-          const seconds = Number(stdout.trim())
-          return Number(code) === 0 && Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
+          return missing.size > 0
         }),
-      ).pipe(Effect.orElseSucceed(() => null))
-    const dates = yield* Effect.forEach(options.ids, id => Effect.map(dateOf(id), at => [id, at] as const), { concurrency: 8 })
+      ),
+    )
 
-    return new Map(dates.filter((entry): entry is readonly [string, number] => entry[1] !== null))
-  }).pipe(Effect.withSpan('marketplace updated dates'))
+    return dates
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => new Map<string, number>()),
+    Effect.withSpan('marketplace updated dates'),
+  )
 
 /**
  * Where a built-in's screenshot is on disk: only a file its catalog line names, and only inside the checkout, links

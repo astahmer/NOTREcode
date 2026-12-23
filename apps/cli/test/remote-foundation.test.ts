@@ -5,7 +5,8 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { withCaller } from '../src/caller.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { runMainIn, scratch, startCli } from './harness.ts'
+import { runMainIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { remoteParity } from './parity.ts'
 
 /**

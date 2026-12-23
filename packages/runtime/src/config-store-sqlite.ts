@@ -1,6 +1,6 @@
 import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { migrate } from '@notrecode/storage'
-import { Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ConfigStores } from './config-store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -27,6 +27,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'config-store', migrations })
   // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
   const written = yield* PubSub.unbounded<ConfigTarget>()
+  const editing = yield* Semaphore.make(1)
 
   const location = (target: ConfigTarget) => `sqlite:config_documents/${ConfigStores.keyOf(target)}`
   const failure = (target: ConfigTarget, verb: 'read' | 'write') => (error: { readonly message: string }) =>
@@ -84,6 +85,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         yield* sql`DELETE FROM config_documents WHERE target = ${ConfigStores.keyOf(target)}`
         yield* PubSub.publish(written, target)
       }).pipe(Effect.mapError(failure(target, 'write'))),
+    exclusive: editing.withPermits(1),
   }
   return store
 }).pipe(Effect.withSpan('config store open', { attributes: { store: 'sqlite' } }))

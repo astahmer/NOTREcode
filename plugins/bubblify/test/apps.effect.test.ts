@@ -8,10 +8,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { scopedProjectAttribute, scopedTabProjectAttribute } from '@notrecode/web-plugin/page-focus'
+import { layoutAppsAttribute, scopedProjectAttribute, scopedTabProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { bubblifyPlugin } from '../src/index.ts'
-import { AppsMessage, AppsNoDeps, LoadAppsProjects, LoadAppsViews } from '../src/ui/apps.ts'
+import { appDrag, AppsMessage, AppsNoDeps, LoadAppsProjects, LoadAppsViews } from '../src/ui/apps.ts'
 import { ChipMessage, ChipNoDeps, LoadChipProjects } from '../src/ui/chip.ts'
 
 /**
@@ -28,7 +28,10 @@ const page = (options: { readonly scoped?: string; readonly tab?: string }) => {
   else root().setAttribute(scopedTabProjectAttribute, options.tab)
 }
 
-afterEach(() => page({}))
+afterEach(() => {
+  page({})
+  root().removeAttribute(layoutAppsAttribute)
+})
 
 const app = { path: '/home/me/app', name: 'app', position: null }
 const lib = { path: '/home/me/lib', name: 'lib', position: null }
@@ -136,6 +139,62 @@ describe('the project’s apps', () => {
       rail.expect(column).toHaveAttribute('data-project-apps', lib.path)
       rail.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
       rail.expect(Locator.attr('data-project-back')).toBeAbsent()
+    }),
+  )
+
+  it.effect('orders the apps by the layout’s apps list, then the registry’s order, skipping kinds it no longer registers', () =>
+    Effect.gen(function* () {
+      page({ scoped: app.path, tab: app.path })
+      root().setAttribute(layoutAppsAttribute, JSON.stringify(['vcs-history', 'gone']))
+      const s = yield* HtmlScene.make(AppsNoDeps, {})
+      s.resolve(LoadAppsProjects, AppsMessage.LoadedProjects({ projects: [app, lib] }))
+      s.resolve(LoadAppsViews, AppsMessage.LoadedViews({ views: [...views, { kind: 'notes', title: 'Notes' }] }))
+      const drawn = () => s.current.all(Locator.attr('data-project-app')).map(node => node.attrs?.['data-project-app'])
+      assert.deepStrictEqual(drawn(), ['vcs-history', 'threads', 'notes'], 'the named app first, then the rest in registry order')
+      // Another layout applied: its own order.
+      s.subscription('order', AppsMessage.OrderChanged({ apps: ['notes'] }))
+      assert.deepStrictEqual(drawn(), ['notes', 'threads', 'vcs-history'])
+      // A layout that names none: the registry’s order.
+      s.subscription('order', AppsMessage.OrderChanged({ apps: null }))
+      assert.deepStrictEqual(drawn(), ['threads', 'vcs-history', 'notes'])
+    }),
+  )
+
+  it.effect('dropping an app on another’s upper half puts it before, the lower half after, kept through layout.apps', () =>
+    Effect.gen(function* () {
+      const s = yield* mountedApps({ scoped: app.path, tab: app.path })
+      const appOf = (kind: string) => Locator.attr('data-project-app', kind)
+      const drawn = () => s.current.all(Locator.attr('data-project-app')).map(node => node.attrs?.['data-project-app'])
+      s.drop(appOf('threads'), { data: { [appDrag]: 'vcs-history' }, y: 4, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.apps', input: { apps: ['vcs-history', 'threads'] } }),
+      )
+      assert.deepStrictEqual(drawn(), ['vcs-history', 'threads'], 'drawn in the new order at once')
+      // Now vcs-history is first: dropping it on the lower half of threads puts it after.
+      s.drop(appOf('threads'), { data: { [appDrag]: 'vcs-history' }, y: 26, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.apps', input: { apps: ['threads', 'vcs-history'] } }),
+      )
+      assert.deepStrictEqual(drawn(), ['threads', 'vcs-history'])
+      // Dropped where it already is: no command.
+      s.drop(appOf('threads'), { data: { [appDrag]: 'threads' }, y: 4, height: 30 }).check(current => assert.lengthOf(current.emitted, 0))
+    }),
+  )
+
+  it.effect('Alt with an arrow on a focused app moves it one place through layout.apps', () =>
+    Effect.gen(function* () {
+      const s = yield* mountedApps({ scoped: app.path, tab: app.path })
+      const appOf = (kind: string) => Locator.attr('data-project-app', kind)
+      const drawn = () => s.current.all(Locator.attr('data-project-app')).map(node => node.attrs?.['data-project-app'])
+      s.keydown(appOf('threads'), 'ArrowDown', { alt: true }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.apps', input: { apps: ['vcs-history', 'threads'] } }),
+      )
+      assert.deepStrictEqual(drawn(), ['vcs-history', 'threads'])
+      s.keydown(appOf('threads'), 'ArrowUp', { alt: true }).emitted(
+        IslandEvents.RunCommand({ command: 'layout.apps', input: { apps: ['threads', 'vcs-history'] } }),
+      )
+      assert.deepStrictEqual(drawn(), ['threads', 'vcs-history'])
+      // Already first: nothing to do. Without Alt the arrow is the page’s.
+      s.keydown(appOf('threads'), 'ArrowUp', { alt: true }).check(current => assert.lengthOf(current.emitted, 0))
+      s.keydown(appOf('threads'), 'ArrowDown').expectIgnored()
     }),
   )
 })

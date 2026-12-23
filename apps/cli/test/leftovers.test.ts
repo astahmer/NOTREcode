@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre leftovers` on a scratch installation with one real leftover: a thread workspace whose thread was archived, so
@@ -137,6 +139,7 @@ describe('notre leftovers: preview and removal', () => {
 
         const previewText = transcript.text()
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'leftovers-preview',
           command: 'notre threads new|archive, workspaces create, leftovers (one session)',
           text: previewText,
@@ -160,6 +163,7 @@ describe('notre leftovers: preview and removal', () => {
 
         const removeText = transcript.text()
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'leftovers-remove',
           command: 'notre leftovers remove --older-than-days 0 --yes, then leftovers (one session)',
           text: removeText,

@@ -4,7 +4,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /**
  * `plans/17-verification-debt.md` OB1: the OTLP exporter (`plugins/tracing/src/otlp.ts`) against a real collector,

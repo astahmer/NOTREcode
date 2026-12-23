@@ -54,6 +54,21 @@ export class LandedOutput {
     return Array.dedupe(Array.flatMap(output.split('\n'), line => Array.fromNullishOr(/^LANDED \S+ (\S+)/u.exec(line)?.[1])))
   }
 
+  /** The finished lines of an output read while it is written: its last line can be half a sha. */
+  static whole(output: string) {
+    return output.slice(0, output.lastIndexOf('\n') + 1)
+  }
+
+  /**
+   * The LANDED commits a READY verdict names: a gate that dies between the two lines would otherwise leave a pushed
+   * commit whose lines say nothing.
+   */
+  static ready(output: string) {
+    const verdicts = output.split('\n').filter(line => line.startsWith('VERDICT ') && line.includes(' READY '))
+
+    return LandedOutput.shas(output).filter(sha => verdicts.some(line => line.includes(` ${sha} gate`)))
+  }
+
   /** Every LANDED token, joined as the shell joins them (`sort -u | tr -d ' \n'`). */
   static token(output: string) {
     const tokens = Array.dedupe(Array.flatMap(output.split('\n'), line => Array.fromNullishOr(/^LANDED (\S+)/u.exec(line)?.[1])))
@@ -91,6 +106,9 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   const lockFile = path.join(input.directory, `push.lane${String(input.lane)}.lock`)
   const mutex = path.join(input.directory, 'push.mutex')
   const seconds = Effect.map(Clock.currentTimeMillis, millis => Math.floor(millis / 1000))
+  const tries = (input.pushWaitSeconds ?? 120) * 2
+  /** Commits `publish` put on main while their gate still ran: `verify` needs no lander to say so again. */
+  const published = new Set<string>()
 
   /** `push_lock_begin`: the lane's token, lander and lease, replaced atomically. */
   const begin = Effect.fn('landing push lock begin')(function* (seq: number, lander: string, branches: string, budgetSeconds: number) {
@@ -121,9 +139,11 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     if (yield* ours(token)) yield* fs.remove(lockFile, { force: true })
   })
 
-  /** `push_mutex_begin`: one pusher at a time; a dead or 5-minute-old holder is taken over; none after the wait. */
+  /**
+   * `push_mutex_begin`: one pusher at a time; a dead or 5-minute-old holder is taken over; none after the wait. The tries
+   * left are the wait: `publish` passes `lastTry` and gives up at once instead.
+   */
   const acquire: (seqs?: string, attempt?: number) => Effect.Effect<Option.Option<string>, never> = Effect.fnUntraced(function* (seqs = '', attempt = 0) {
-    const tries = (input.pushWaitSeconds ?? 120) * 2
     const taken = yield* fs.makeDirectory(mutex).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
@@ -206,6 +226,30 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return Option.none()
   })
 
+  /**
+   * A verified commit pushed while its gate still runs: a split batch prints each green half's commit as soon as that half
+   * is green, and the rest can take ten minutes more, in which the other lane pushes and the green half is gated again
+   * (2026-12-22: 21 of 40 green commits waited over a minute for their push). The same proofs as `verify`, in the same
+   * order: the token, the lease, main an ancestor, fast-forward only. One try and no wait, because `verify` handles the
+   * commit again once the gate ended, and records it there. True once main holds the commit.
+   */
+  const publish = Effect.fn('landing push publish early')(function* (output: string, sha: string, token: string, remote: string) {
+    if (LandedOutput.token(output) !== token) return false
+    if (Option.isSome(yield* fetchOnce(remote, sha))) return false
+
+    return yield* Effect.acquireUseRelease(
+      acquire('early', tries - 1),
+      busy =>
+        Effect.gen(function* () {
+          if (Option.isSome(busy) || !(yield* ours(token)) || Option.isSome(yield* pushVerified(sha))) return false
+          published.add(sha)
+
+          return true
+        }),
+      busy => (Option.isSome(busy) ? Effect.void : release()),
+    )
+  })
+
   /** `verify_landing`: every LANDED line under this lane's token, each commit fetched and pushed in order. */
   const verify = Effect.fn('landing push verify')(function* (output: string, token: string, remote: string): Effect.fn.Return<VerifyResult> {
     const shas = LandedOutput.shas(output)
@@ -218,7 +262,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     let detail: Option.Option<string> = Option.none()
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
-      const fetchError = yield* fetchVerified(remote, sha)
+      const fetchError = published.has(sha) ? Option.none<string>() : yield* fetchVerified(remote, sha)
       const why = Option.isNone(fetchError) ? yield* pushVerified(sha) : Option.some<PushWhy>('fetch-failed')
       if (Option.isNone(why)) pushed.push(sha)
       else if (Option.isNone(failed)) {
@@ -230,5 +274,5 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, output: LandedOutput.promote(output, pushed) }
   })
 
-  return { begin, owns, ours, end, acquire, release, fetchVerified, pushVerified, verify }
+  return { begin, owns, ours, end, acquire, release, fetchVerified, pushVerified, publish, verify }
 })

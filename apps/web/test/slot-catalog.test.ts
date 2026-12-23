@@ -36,8 +36,26 @@ const sourcesUnder = Effect.fn('slotCatalog.sourcesUnder')(function* (root: stri
   return yield* Effect.forEach(
     files.filter(file => file.endsWith('.ts')),
     file => Effect.map(fs.readFileString(path.join(root, file)), text => ({ file: path.join(root, file), text })),
+    { concurrency: 16 },
   )
 })
+
+/** The page, the plugin kit and every plugin's sources, read once for the two cases below and outside their time limit. */
+const sources = await Effect.runPromise(
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const repo = path.resolve(import.meta.dirname, '../../..')
+    const fs = yield* FileSystem.FileSystem
+    const web = yield* sourcesUnder(path.join(repo, 'apps/web/src'))
+    // The shared Markdown renderer (`markdown.code:<language>`) draws from the plugin kit.
+    const kit = yield* sourcesUnder(path.join(repo, 'packages/web-plugin/src'))
+    const plugins = yield* Effect.forEach(yield* fs.readDirectory(path.join(repo, 'plugins')), plugin =>
+      sourcesUnder(path.join(repo, 'plugins', plugin, 'src')),
+    )
+
+    return { repo, web, kit, plugins: plugins.flat() }
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
 
 const slotsIn = (sources: ReadonlyArray<{ readonly file: string; readonly text: string }>) =>
   sources.flatMap(({ file, text }) => [...text.matchAll(slotLiteral)].map(match => ({ file, name: match[1] ?? match[2] ?? '' })))
@@ -54,50 +72,35 @@ describe('slotCatalog', () => {
   it.effect('lists every slot a view of the page or a first-party plugin names', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
-      const repo = path.resolve(import.meta.dirname, '../../..')
-      const fs = yield* FileSystem.FileSystem
-      const web = yield* sourcesUnder(path.join(repo, 'apps/web/src'))
-      const plugins = yield* Effect.forEach(yield* fs.readDirectory(path.join(repo, 'plugins')), plugin =>
-        sourcesUnder(path.join(repo, 'plugins', plugin, 'src')),
-      )
-      const missing = slotsIn([...web, ...plugins.flat()]).filter(slot => !catalogued(slot.name))
+      const missing = slotsIn([...sources.web, ...sources.plugins]).filter(slot => !catalogued(slot.name))
       assert.deepStrictEqual(
-        missing.map(slot => `${slot.name} (${path.relative(repo, slot.file)})`),
+        missing.map(slot => `${slot.name} (${path.relative(sources.repo, slot.file)})`),
         [],
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('draws or fills every catalogued slot', () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path
-      const repo = path.resolve(import.meta.dirname, '../../..')
-      const fs = yield* FileSystem.FileSystem
-      // The shared Markdown renderer (`markdown.code:<language>`) draws from the plugin kit.
-      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/web-plugin/src')]
-      const plugins = (yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => path.join(repo, 'plugins', plugin, 'src'))
-      const sources = (yield* Effect.forEach([...roots, ...plugins], sourcesUnder)).flat()
-      const used = new Set([
-        ...Object.values(ShellRegions),
-        ...Object.values(ThreadRegions),
-        composerPopoverSlot,
-        ...Object.values(shellSlots),
-        ...slotsIn(sources).map(slot => slot.name),
-      ])
-      const unused = slotCatalog
-        .map(entry => entry.name)
-        .filter(name => !reservedSlots.includes(name))
-        .filter(name => {
-          const template = name.indexOf(':<')
-          return template === -1 ? !used.has(name) : ![...used].some(slot => slot.startsWith(name.slice(0, template + 1)))
-        })
-      assert.deepStrictEqual(unused, [])
-      assert.deepStrictEqual(
-        reservedSlots.filter(name => !catalogued(name)),
-        [],
-      )
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
+  it('draws or fills every catalogued slot', () => {
+    const used = new Set([
+      ...Object.values(ShellRegions),
+      ...Object.values(ThreadRegions),
+      composerPopoverSlot,
+      ...Object.values(shellSlots),
+      ...slotsIn([...sources.web, ...sources.kit, ...sources.plugins]).map(slot => slot.name),
+    ])
+    const unused = slotCatalog
+      .map(entry => entry.name)
+      .filter(name => !reservedSlots.includes(name))
+      .filter(name => {
+        const template = name.indexOf(':<')
+        return template === -1 ? !used.has(name) : ![...used].some(slot => slot.startsWith(name.slice(0, template + 1)))
+      })
+    assert.deepStrictEqual(unused, [])
+    assert.deepStrictEqual(
+      reservedSlots.filter(name => !catalogued(name)),
+      [],
+    )
+  })
 
   it('names each slot once, with what its items receive', () => {
     const names = slotCatalog.map(entry => entry.name)

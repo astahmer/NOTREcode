@@ -149,7 +149,7 @@ export const capabilitiesRevoke = defineOperation({
   kind: 'mutation',
   description:
     'Revoke a capability; the current host denies it from its next call, and an owner that is not the host pushes the revocation to the host. Grant a new capability to reverse. Runs only when the user asked.',
-  input: Schema.Struct({ resource: ResourceId, capabilityId: Schema.String }),
+  input: Schema.Struct({ resource: ResourceId, capabilityId: Schema.String, confirm: Schema.Literal(true) }),
   output: Schema.Void,
   error: FederationError,
 })

@@ -2,7 +2,6 @@ import { makeKernelWithBus } from '@notrecode/kernel-test/events'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsGet } from '@notrecode/agent-loop'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -16,7 +15,9 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path, type Scope, Stdio, Str
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { stdioOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 

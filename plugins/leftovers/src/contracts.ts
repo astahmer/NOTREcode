@@ -312,7 +312,7 @@ export const leftoversDeclare = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id.",
+    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Runs only when that thread created such a thing. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id.",
   input: DeclareInput,
   output: OwnedRecord,
   error: LeftoverFailure,

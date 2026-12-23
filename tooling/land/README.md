@@ -116,8 +116,10 @@ Every real `unit` run carries `--experimental.recordDependencies`, so the map th
 runs write. The plan is read before the batch starts: a batch that ran first would record only the files it touched and
 every other file would read as unrecorded, which is a full run by another name. When `main@origin` moves during the
 gates, the record answers for the base that just moved, so the recheck runs every `unit` file instead of the files the
-move touched. The gate never narrows the `system` or the acceptance suites: those are the remote heavy gate's, and no
-record can carry a file that spawns a process.
+move touched. No record can carry a file that spawns a process, so the selection never names a `system` or acceptance file.
+With workers configured, the `remote-system` gate runs the system files the stack added or edited plus the ones typed on
+the command line. **System files that only depend on the change do not run before the push**: no record names them yet, so
+the gate prints how many it leaves to the system run on main. With no such file it does not run and says so.
 
 `NOTRECODE_LAND_SELECT_UNIT=0` is the diagnostic opt-out: it keeps the `vitest related` path on a checkout that has the
 selector, so a lead can compare the two.

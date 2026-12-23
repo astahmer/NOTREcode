@@ -14,7 +14,7 @@ import { parseAst } from 'rolldown/parseAst'
  * `import './commands/drop.ts'` to the entry) or in a chunk the entry then parses at start. This reads the bundle the
  * build actually wrote, so it sees the one that ships.
  *
- * The entry is `notre.mjs` either way: `--no-web` only skips embedding the UI's own map, which lives in a chunk.
+ * The entry is the same file either way: `--no-web` only skips embedding the UI's own map, which lives in a chunk.
  */
 const root = new URL('../../../', import.meta.url)
 
@@ -67,7 +67,11 @@ describe('the shipped bundle’s entry chunk', () => {
           })
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
 
-          const entry = path.join(dist, 'notre.mjs')
+          // `notre.mjs` is one import of the entry, which carries the build's own name.
+          const [own = '', ...others] = staticImports(yield* fs.readFileString(path.join(dist, 'notre.mjs')))
+          assert.match(own, /^\.\/notre-[\w-]+\.mjs$/)
+          assert.lengthOf(others, 0)
+          const entry = path.join(dist, own)
           const entryCode = yield* fs.readFileString(entry)
           const entryBytes = Number((yield* fs.stat(entry)).size)
 
@@ -89,7 +93,7 @@ describe('the shipped bundle’s entry chunk', () => {
           assert.isAtMost(
             entryBytes,
             entryBudgetBytes,
-            `dist/notre.mjs is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
+            `dist/${own} is ${entryBytes} B, over its ${entryBudgetBytes} B budget: a command or a plugin is reachable through a static import from the entry, and the bundler inlined its graph instead of deferring it to a chunk`,
           )
 
           // The bundle is the code-split one: a check that passes on a single-file bundle proves nothing about chunks.

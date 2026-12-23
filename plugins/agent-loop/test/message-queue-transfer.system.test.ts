@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Moving a queued message to another thread on the real dev app: while a turn waits on approval, a queued message's row
@@ -61,7 +61,7 @@ describe('web: moving a queued message to another thread', () => {
         `moves a queued message to another thread from its row at ${viewport.width} px`,
         () =>
           Effect.gen(function* () {
-            const { open, pageErrors, paths } = yield* openSession(script)
+            const { open, pageErrors, paths } = yield* openLiveSession(script)
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             yield* fs.makeDirectory(path.join(paths.artifacts, 'queue'), { recursive: true })
@@ -113,8 +113,7 @@ describe('web: moving a queued message to another thread', () => {
             yield* shoot('05-moved')
             assert.deepStrictEqual(pageErrors, [])
           }).pipe(Effect.scoped),
-        // Justified: one dev process and Chromium, a held turn, two queued messages, the picker and the target's turn.
-        120_000,
+        liveTimeout,
       )
   })
 })

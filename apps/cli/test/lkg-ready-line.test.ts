@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, Option } from 'effect'
 import { stderrTailLimit, untilReadyLine } from '../src/lkg/ready-line.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const node = globalThis.process.execPath
 const ready = /^https?:\/\//u

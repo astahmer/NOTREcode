@@ -1238,7 +1238,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             workspaceId,
             reason: 'worker-draining',
             message: `worker ${session.id} is draining`,
-            hint: 'Pick a worker that is not draining (fleet.drainPlan lists who is eligible), then move the workspace there.',
+            hint: "Pick a worker that is not draining (`notre fleet hosts` shows each one's state), then move the workspace there.",
           }),
         )
       : Option.none<WorkspaceRefusal>()

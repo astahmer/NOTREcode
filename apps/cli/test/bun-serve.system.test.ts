@@ -6,9 +6,24 @@ import { connect } from '@notrecode/transport/client'
 import { Config, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 const root = new URL('../../../', import.meta.url)
+
+/**
+ * The oldest Bun this proof holds on, and the one CI pins. Bun 1.3.6 and 1.4.2 drop what `node:http` writes to an upgraded
+ * socket whose connection already answered a request, and Node's WebSocket reuses the connection its `fetch` left open: the
+ * dial after the two `POST`s below then never sees its `101`. 1.4.5 answers it.
+ */
+const oldestBun = [1, 4, 5] as const
+
+/** Whether a `bun --version` line (`1.4.5`) is `oldest` or newer. */
+const isAtLeast = (version: string, oldest: readonly [number, number, number]) => {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map(part => Number.parseInt(part, 10))
+  if (major !== oldest[0]) return major > oldest[0]
+  if (minor !== oldest[1]) return minor > oldest[1]
+  return patch >= oldest[2]
+}
 
 /** One finished command: what it wrote and how it exited. */
 const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Record<string, string> }) =>
@@ -55,7 +70,11 @@ describe('bun dist/notre.mjs serve', () => {
             Effect.map(text => text.trim()),
             Effect.option,
           )
-          if (Option.isNone(bunVersion)) return context.skip('environment: bun is not on PATH (install Bun 1.4+, or `nix run nixpkgs#bun -- …`)')
+          if (Option.isNone(bunVersion)) return context.skip(`environment: bun is not on PATH (install Bun ${oldestBun.join('.')} or newer)`)
+          if (!isAtLeast(bunVersion.value, oldestBun))
+            return context.skip(
+              `environment: bun ${bunVersion.value} loses a WebSocket upgrade on a reused connection (install Bun ${oldestBun.join('.')} or newer)`,
+            )
 
           const project = yield* path.fromFileUrl(root)
           const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-l13-' })
@@ -200,14 +219,19 @@ describe('bun dist/notre.mjs serve', () => {
             '$ bun --version',
             bunVersion.value,
             '',
-            `$ node apps/cli/build.ts --no-binaries --out-dir ${dist} | tail -3`,
-            built.stdout.trimEnd().split('\n').slice(-3).join('\n'),
+            `$ node apps/cli/build.ts --no-binaries --out-dir ${dist} | grep -E '^dist/(notre-|isolation/|.source-commit)'`,
+            // By name, not `tail -3`: the build also prints how many plugins it indexed, which moves with every plugin, as the entry's size does.
+            built.stdout
+              .split('\n')
+              .filter(line => /^dist\/(?:notre-|isolation\/|\.source-commit)/u.test(line))
+              .map(line => line.replace(/\t\d+ KiB\t/u, '\t<size>\t'))
+              .join('\n'),
             '',
             `$ NOTRECODE_HOME=${home} NOTRECODE_SECRET_T=token bun ${bundle} serve --port 0`,
             `${http}\n${ws}`,
             '',
             '$ # From Node, with the token server.tokens names: POST /invoke/threads.list',
-            `HTTP ${authenticated.status} ${authenticated.body}`,
+            `HTTP ${authenticated.status} ${authenticated.body.replace(/"since":"[^"]+"/u, '"since":"<cursor>"')}`,
             '',
             '$ # From Node, with a token the config never named',
             `HTTP ${refused.status} ${refused.body}`,

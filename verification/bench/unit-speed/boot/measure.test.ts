@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { runCliIn, runMainIn, scratch } from '../../../../apps/cli/test/harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What one in-process CLI call pays, split by phase: `--version` (Node + module graph + CLI parse only), a call on a

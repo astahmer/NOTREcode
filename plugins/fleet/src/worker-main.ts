@@ -44,12 +44,6 @@ export interface JoinWorkerInput {
   readonly keepRunDirectories?: boolean | undefined
   /** Keep this machine awake while a shard, a command or a turn runs here. Default true. */
   readonly keepAwake?: boolean | undefined
-  /**
-   * A worker a harness starts for one run, with a home it deletes afterwards (`tooling/test-remote/bootstrap.ts`): a drain
-   * is how that run stops, never an operator taking the machine out of a fleet, so the line it prints says the run ended
-   * instead of naming the enrollment token that would bring the machine back.
-   */
-  readonly oneShot?: boolean | undefined
 }
 
 /**
@@ -96,15 +90,9 @@ const reportLine = (report: CleanupReport) =>
         ].join(' '),
       )
 
-/**
- * The line a worker prints when a drain ended its session. A one-shot worker's drain is the end of the run that started it
- * (its home goes with that run), so the retirement advice would be about a token nobody needs; every other worker stays
- * down until a person enrolls it again.
- */
-export const drainedLine = (input: { readonly workerId: string; readonly url: string; readonly oneShot: boolean }): string =>
-  input.oneShot
-    ? `fleet worker ${input.workerId}: drained at ${input.url}, ending this one-shot worker; the next run enrolls its own.`
-    : `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (notre fleet enroll --worker-id ${input.workerId}), then run notre worker join ${input.url} --token <token> --id ${input.workerId}`
+/** The line a worker prints when a drain ended its session: it stays down until a person enrolls it again. */
+export const drainedLine = (input: { readonly workerId: string; readonly url: string }): string =>
+  `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (notre fleet enroll --worker-id ${input.workerId}), then run notre worker join ${input.url} --token <token> --id ${input.workerId}`
 
 /** The worker daemon behind `notre worker join`: dial out, enroll, serve until the connection ends, then come back with the
  * rejoin token the `Welcome` handed out — a worker whose coordinator restarted, whose lease expired or whose generation
@@ -188,7 +176,7 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
       )
     })
   const lost = `fleet worker ${input.workerId}: lost the coordinator at ${input.url}; reconnecting`
-  const drained = drainedLine({ workerId: input.workerId, url: input.url, oneShot: input.oneShot === true })
+  const drained = drainedLine({ workerId: input.workerId, url: input.url })
   /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
   const stopped = yield* Deferred.make<void>()
   const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
@@ -328,7 +316,6 @@ export const joinInputOf = (config: {
   readonly cacheMaxRuns: Option.Option<number>
   readonly keepRunDirectories: boolean
   readonly noKeepAwake: boolean
-  readonly oneShot?: boolean | undefined
   readonly tools: Option.Option<string>
   readonly labels: Option.Option<string>
 }): JoinWorkerInput => ({
@@ -342,7 +329,6 @@ export const joinInputOf = (config: {
   cacheMaxRuns: Option.getOrUndefined(config.cacheMaxRuns),
   keepRunDirectories: config.keepRunDirectories,
   keepAwake: !config.noKeepAwake,
-  oneShot: config.oneShot === true,
   tools: Option.getOrUndefined(Option.map(config.tools, splitList)),
   labels: Option.getOrUndefined(Option.map(config.labels, splitList)),
 })
@@ -373,10 +359,6 @@ const join = Command.make(
     noKeepAwake: Flag.Boolean('no-keep-awake').pipe(
       Flag.withDefault(false),
       Flag.withDescription('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
-    ),
-    oneShot: Flag.Boolean('one-shot').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again.'),
     ),
     token: Flag.String('token').pipe(
       Flag.withDescription(

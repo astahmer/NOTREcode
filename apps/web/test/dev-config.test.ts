@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { devConfig, layDevConfig } from '../src/dev.ts'
+import { devConfig, layDevConfig } from '../src/server/dev-config.ts'
 
 /**
  * A dev or test home is scratch (golden rule 18): it never reads the owner's DSH credentials, so a screenshot of its

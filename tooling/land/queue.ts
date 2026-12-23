@@ -6,7 +6,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * lands, everyone else waits its turn in `<shared .jj>/land.queue` (FIFO by ticket), and a land that died is reclaimed
  * only after its heartbeat lease runs out.
  *
- * The lock carries no pid: tooling cannot read the Node `process` global (`no-node-imports`, and the `Host` service is not
+ * The lock carries no pid: tooling cannot read the Node `process` global (the `node-imports` rules, and the `Host` service is not
  * resolvable from the root workspace), so liveness is a heartbeat lease written by a forked fiber. A holder that stops is
  * detected within `lease`; a lock file nobody can parse or stat is never deleted (fail closed).
  */

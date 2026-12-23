@@ -1,11 +1,20 @@
 import { Schema } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { ImportScan } from '../tree-rules/rules/imports.ts'
 
 /** One source file, with the repository-relative path its imports are reported under. */
 export interface SourceFile {
   readonly path: string
   readonly text: string
 }
+
+/** A file whose imports the tree pass already read (`tooling/tree-rules/rules/imports.ts`): judging it parses nothing. */
+export interface ScannedFile {
+  readonly path: string
+  readonly imports: ReturnType<typeof ImportScan.of>
+}
+
+/** What a judgement over imports takes: a source to scan, or one already scanned. */
+export type ImportingFile = SourceFile | ScannedFile
 
 /** One plugin package of the workspace: its `plugins/<directory>` and its package name. */
 export interface PluginPackage {
@@ -20,7 +29,7 @@ export interface PluginPackage {
  * 2. `contract`: a value import of a published contract surface: a `packages/*` library's API (the composition core), or
  *    a plugin's `contracts`/`settings`/`schemas` subpath.
  * 3. `runtime`: a value import of a plugin's implementation — its root entry or any subpath that is not a contract. This
- *    is what a distribution owns, and what the boundary test refuses without an allowlist entry.
+ *    is what a distribution owns, and what the tree rules (`tooling/tree-rules/composition-verdicts.ts`) refuse without an allowlist entry.
  * 4. `test-kit`: a package the CLI declares in `devDependencies` (`@notrecode/kernel-test`).
  * 5. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries a profile lists, not a plugin's code.
  */
@@ -106,23 +115,6 @@ export const RuntimeAllowlist = Schema.Struct({
 })
 export type RuntimeAllowlist = typeof RuntimeAllowlist.Type
 
-const lineStarts = (text: string): ReadonlyArray<number> => {
-  const starts = [0]
-  for (let index = 0; index < text.length; index++) if (text[index] === '\n') starts.push(index + 1)
-  return starts
-}
-
-const lineAt = (starts: ReadonlyArray<number>, offset: number): number => {
-  let low = 0
-  let high = starts.length - 1
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if ((starts[middle] ?? 0) <= offset) low = middle
-    else high = middle - 1
-  }
-  return low + 1
-}
-
 /** The package a specifier names: `@notrecode/threads` for `@notrecode/threads/cli/threads`, `effect` for `effect/Schema`. */
 const packageOf = (specifier: string): string => {
   const segments = specifier.split('/')
@@ -136,57 +128,25 @@ const isBareSpecifier = (specifier: string): boolean =>
 /** The specifier's subpath, `cli/threads`, or `''` when it names the package root. */
 const subpathOf = (specifier: string): string => specifier.slice(packageOf(specifier).length).replace(/^\//u, '')
 
-/** One specifier node of a static import or export: `type` tells which kind, the rest says what it binds. */
-interface ClauseSpecifier {
-  readonly type: string
-  readonly importKind?: string
-  readonly exportKind?: string
-}
-
-/** An all-`type` named clause binds nothing at runtime; a default or namespace specifier always binds a value. */
-const bindsTypesOnly = (specifiers: ReadonlyArray<ClauseSpecifier>): boolean =>
-  specifiers.length > 0 && specifiers.every(specifier => (specifier.importKind ?? specifier.exportKind) === 'type')
-
 /**
  * Every import of a bare package one file writes: static, re-exported and dynamic, with whether its clause binds a value.
  * A relative specifier is a module of the same package, so it is not a dependency of the manifest.
  */
-const declarationsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => {
-  // A file importing nothing cannot declare a dependency: the prefilter keeps the scan to real parses.
-  if (!/from\s*['"]|import\s*\(|import\s*['"]/u.test(file.text)) return []
-  const starts = lineStarts(file.text)
-  const found: Array<DeclaredImport> = []
-  const record = (options: { readonly at: number; readonly specifier: string; readonly typeOnly: boolean; readonly dynamic: boolean }) =>
-    found.push({
+const declarationsIn = (file: ImportingFile): ReadonlyArray<DeclaredImport> =>
+  ('imports' in file ? file.imports : ImportScan.of(file))
+    .filter(({ specifier }) => isBareSpecifier(specifier))
+    .map(({ specifier, statement, dynamic, typeOnly }) => ({
       from: file.path,
-      line: lineAt(starts, options.at),
-      specifier: options.specifier,
-      packageName: packageOf(options.specifier),
-      subpath: subpathOf(options.specifier),
-      dynamic: options.dynamic,
-      typeOnly: options.typeOnly,
-    })
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
-  new Visitor({
-    ImportDeclaration: node => {
-      record({ at: node.start, specifier: node.source.value, typeOnly: node.importKind === 'type' || bindsTypesOnly(node.specifiers), dynamic: false })
-    },
-    ExportNamedDeclaration: node => {
-      const source = node.source
-      if (source === null || source === undefined) return
-      record({ at: node.start, specifier: source.value, typeOnly: node.exportKind === 'type' || bindsTypesOnly(node.specifiers ?? []), dynamic: false })
-    },
-    ExportAllDeclaration: node => record({ at: node.start, specifier: node.source.value, typeOnly: node.exportKind === 'type', dynamic: false }),
-    ImportExpression: node => {
-      if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') return
-      record({ at: node.start, specifier: node.source.value, typeOnly: false, dynamic: true })
-    },
-  }).visit(parsed.program)
-  return found.filter(found => isBareSpecifier(found.specifier))
-}
+      line: statement,
+      specifier,
+      packageName: packageOf(specifier),
+      subpath: subpathOf(specifier),
+      dynamic,
+      typeOnly,
+    }))
 
-/** Every `@notrecode` import one file writes: the composition scan that `allow.json` and the boundary test judge. */
-const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => declarationsIn(file).filter(entry => entry.packageName.startsWith('@notrecode/'))
+/** Every `@notrecode` import one file writes: the composition scan that `allow.json` and the tree rules judge. */
+const importsIn = (file: ImportingFile): ReadonlyArray<DeclaredImport> => declarationsIn(file).filter(entry => entry.packageName.startsWith('@notrecode/'))
 
 /** The plugin a specifier belongs to, longest name first so `@notrecode/x-y` never matches `@notrecode/x`. */
 const pluginOf = (specifier: string, plugins: ReadonlyArray<PluginPackage>): PluginPackage | undefined =>
@@ -204,11 +164,11 @@ const classify = (declared: DeclaredImport, context: CompositionContext): Import
 }
 
 /** Every import one file writes, classified. */
-const classified = (options: { readonly file: SourceFile; readonly context: CompositionContext }): ReadonlyArray<ClassifiedImport> =>
+const classified = (options: { readonly file: ImportingFile; readonly context: CompositionContext }): ReadonlyArray<ClassifiedImport> =>
   importsIn(options.file).map(declared => ({ ...declared, kind: classify(declared, options.context) }))
 
 /** Every import of a plugin's runtime code: what the boundary refuses unless `allow.json` reviewed that exact import. */
-const crossingsIn = (options: { readonly files: ReadonlyArray<SourceFile>; readonly context: CompositionContext }): ReadonlyArray<RuntimeCrossing> =>
+const crossingsIn = (options: { readonly files: ReadonlyArray<ImportingFile>; readonly context: CompositionContext }): ReadonlyArray<RuntimeCrossing> =>
   options.files.flatMap(file =>
     classified({ file, context: options.context }).flatMap((entry): ReadonlyArray<RuntimeCrossing> => {
       if (entry.kind !== 'runtime') return []
@@ -229,7 +189,6 @@ const describe = (crossing: RuntimeCrossing): string =>
 export class CompositionImports {
   static readonly of = importsIn
   static readonly contractSubpaths: ReadonlySet<string> = new Set([...contractSubpaths, ...registrySubpaths])
-  static readonly bindsTypesOnly = bindsTypesOnly
   /** Every package one file imports, `@notrecode` or not: what a manifest's `dependencies` are classified from. */
   static readonly declarations = declarationsIn
   static readonly classified = classified

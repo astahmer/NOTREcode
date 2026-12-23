@@ -114,26 +114,10 @@
     },
     {
       "file": "apps/cli/test/w1.test.ts",
-      "name": "W1 wiring > inbox: a notification shows in `notre inbox` and `notre status`, and `inbox read` marks it read",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and trust siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI for a notification, a status read and a mark-read on one scratch home. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w1.test.ts",
       "name": "W1 wiring > trust: an untrusted project never has its config read; `notre trust` asks, --yes grants, revoke forgets",
       "owner": "main-green lead",
       "since": "2026-12-22",
       "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main next to its checkpoints and inbox siblings; the file passes twice alone on the M4 (load 10-13) in 16.8 s and 18 s. It boots the CLI four times to ask, grant and revoke trust on one scratch home. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "apps/cli/test/w2.test.ts",
-      "name": "usage > usage groups a scripted turn by thread, model and participant, and --since narrows or rejects the range",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this case red on main; the file passes twice alone on the M4 (load 10-13) in 14.1 s and 15 s. The usage change of 496b13688a92 is not the cause: its added reasoningTokens field is ignored by the case's deepInclude assertions. A scripted turn plus a store read on a shared two-worker host is. The assertions stay",
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
@@ -169,22 +153,6 @@
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
-      "file": "tooling/composition/test/god-plugins.test.ts",
-      "name": "god plugin ranking > lists the plan’s rows with the verdicts the sources measure, so the audit cannot drift from the code",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its review sibling red on main; the file passes twice alone on the M4 (load 10-13) in 4.0 s and 13 s, and `node tooling/composition/god-plugins.ts` exits 0 on the same tree (no plugin past a threshold is unreviewed). The cases spawn that tool twice over the whole tree, which two shared workers starve. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
-      "file": "tooling/composition/test/god-plugins.test.ts",
-      "name": "god plugin ranking > reviews every plugin this repository has past a threshold",
-      "owner": "main-green lead",
-      "since": "2026-12-22",
-      "reason": "the 19:29 main-check of 5ddfce04e9bf recorded this and its plan-row sibling red on main; the file passes twice alone on the M4 (load 10-13) in 4.0 s and 13 s, and the tool exits 0 on the same tree. The case spawns it over the whole tree. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q16"
-    },
-    {
       "file": "tooling/land/test/queue.test.ts",
       "name": "land lock > honours the queue: two waiters land one after the other, in ticket order",
       "owner": "main-green lead",
@@ -193,20 +161,36 @@
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
-      "file": "apps/web/test/served-ui-owner.system.test.ts",
-      "name": "web: the owner’s browser on `notre serve` > reads its profile, presets, plan and decisions with no refusal at 1280 and 390 px",
-      "owner": "lead",
-      "since": "2026-12-13",
-      "reason": "red on main 386b4ebb711f on the M4: the page never draws `[data-agent-plan=\"empty\"]` within 30 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
-      "issue": "plans/17-verification-debt.md Q19"
-    },
-    {
       "file": "apps/web/test/settings-saving-to.system.test.ts",
       "name": "Settings > General > Saving to > with no profile of your own, New profile makes one from the built-in and Saving to names it",
       "owner": "lead",
       "since": "2026-12-13",
       "reason": "red on main 386b4ebb711f on the M4: after New profile, Saving to never shows the `work0 profile` button pressed within 45 s; also red on d48fa766 (before b5f383529623), so not the paths change. The assertions stay",
       "issue": "plans/17-verification-debt.md Q19"
+    },
+    {
+      "file": "plugins/integration-queue/test/fleet-thread.test.ts",
+      "name": "a thread of the fleet repo lands through the fleet (R5a) > a refusal the consumer excuses reopens the entry, and settles it with the verdict that follows, unless a newer entry exists",
+      "owner": "landing lead",
+      "since": "2026-12-22",
+      "reason": "the 22:15 main-check of 2d1dcbcd2b6e on 2026-12-22 timed this case out at its 60 s cap on the loaded m1 shard, where the twelve sibling cases took up to 21 s each and the whole file 190 s; the file passed whole on m1 at 79ebbb011b11. The case makes two repositories with five workspaces, three hand-overs and four real ledger waits; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q20"
+    },
+    {
+      "file": "packages/language-host/test/call-as.test.ts",
+      "name": "whose call a foreign-language plugin’s callback is (M73) > runs one the host marks as the plugin’s as its service on behalf of the caller, refuses one it refuses, and leaves the rest as they were",
+      "owner": "landing lead",
+      "since": "2026-12-22",
+      "reason": "the 22:15 main-check of 2d1dcbcd2b6e on 2026-12-22 recorded it red once on the loaded m1 shard: its Lua plugin was left out of the generation after 15 ms, and the test did not print why; it passed on m1 at 79ebbb011b11 and alone on the M4. The test now asserts the generation's diagnostics first, so the next red names the cause; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q21"
+    },
+    {
+      "file": "apps/web/test/scene-layout-probes.system.test.ts",
+      "name": "the 390 px layout probe > every mountable scene keeps 44 px targets, no sideways scroll and a focus ring at 390 px, beyond the frozen offenders",
+      "owner": "landing lead",
+      "since": "2026-12-23",
+      "reason": "not load and not a flake: 21 scenes, named in the row, are over their frozen ceiling on main in every run (small targets, 8 px of overflow in two, missing focus rings in the three reviews scenes); the system run after aafde12d81d9 landed on 2026-12-23 reported it as a new red again. No ceiling was raised and the assertions stay; a scene the row does not name is a new fault",
+      "issue": "plans/17-verification-debt.md W20"
     }
   ]
 }

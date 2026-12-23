@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option } from 'effect'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty, type PtySession } from './pty.ts'
 import { platform } from './shared-server.ts'
 

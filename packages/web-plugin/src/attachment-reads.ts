@@ -50,9 +50,18 @@ export interface AttachmentReads {
   /** Stores a picked file as an artifact pinned to its thread (`artifacts.put`), so its part survives the message. */
   put(
     client: TransportClient,
-    input: { readonly base64: string; readonly name: string; readonly thread: string; readonly pinned: boolean },
+    input: { readonly name: string; readonly thread: string; readonly pinned: boolean; readonly mediaType?: string } & (
+      | { readonly base64: string }
+      | { readonly upload: string }
+    ),
     options?: { readonly correlationId?: string },
   ): Effect.Effect<StoredArtifact, unknown>
+  /** Sends one part of a file too large for one request (`artifacts.putPart`); `put { upload }` then stores the whole. */
+  putPart(
+    client: TransportClient,
+    input: { readonly upload: string; readonly offset: number; readonly base64: string },
+    options?: { readonly correlationId?: string },
+  ): Effect.Effect<{ readonly received: number }, unknown>
   /** Shows a stored artifact's file in the server's file manager (`artifacts.reveal`). */
   reveal(client: TransportClient, id: string): Effect.Effect<void, unknown>
   /** Reads one image file of the thread's workspace as base64 (`fs.readImage`); refuses a path outside it. */
@@ -83,6 +92,7 @@ const notConnected = () =>
 const empty: AttachmentReads = {
   get: notConnected,
   put: notConnected,
+  putPart: notConnected,
   reveal: notConnected,
   readImage: notConnected,
   checkImages: notConnected,

@@ -276,7 +276,7 @@ export const orgsProjectsRemove = defineOperation({
   exposure: ['default'],
   description:
     'Takes a project out of an organization; its threads fall back to the default organization. Reversible with orgs.projects.add. Owners and admins only. Runs only when the user asked.',
-  input: Schema.Struct({ org, project: Schema.NonEmptyString }),
+  input: Schema.Struct({ org, project: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
 })
@@ -308,7 +308,7 @@ export const orgsRolesRemove = defineOperation({
   exposure: ['default'],
   description:
     'Removes a custom role no member holds and no open invitation grants (the refusal names the invitation to revoke). Reversible with orgs.roles.set. Owners and admins only. Runs only when the user asked.',
-  input: Schema.Struct({ org, name: RoleName }),
+  input: Schema.Struct({ org, name: RoleName, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, name: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
 })
@@ -406,7 +406,7 @@ export const membersUninvite = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description: 'Revokes an invitation that was not accepted yet. Owners and admins only. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.NonEmptyString }),
+  input: Schema.Struct({ id: Schema.NonEmptyString, confirm: Schema.Literal(true) }),
   output: Invitation,
   error: MembersFailure,
 })
@@ -558,7 +558,10 @@ export const membersWithdraw = defineOperation({
   exposure: ['default'],
   description:
     'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when the user asked.',
-  input: Schema.Struct({ request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }) }),
+  input: Schema.Struct({
+    request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }),
+    confirm: Schema.Literal(true),
+  }),
   output: MembershipRequest,
   error: MembersFailure,
 })
@@ -620,7 +623,7 @@ export const orgsRulesRemove = defineOperation({
   exposure: ['default'],
   description:
     'Stops sharing new threads of a project with an organization. Threads already shared keep their access; unshare them one by one. Same callers as orgs.rules.set. Runs only when the user asked.',
-  input: Schema.Struct({ org: OrgId.annotate({ description: 'The organization the rule shares with.' }), project: ruleProject }),
+  input: Schema.Struct({ org: OrgId.annotate({ description: 'The organization the rule shares with.' }), project: ruleProject, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
   error: MembersFailure,
 })
@@ -775,7 +778,7 @@ export const orgsTeamsRecord = defineOperation({
   id: 'orgs.teams.record',
   kind: 'mutation',
   description:
-    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. The team plugin calls it on create, join and list; it never turns membership on. A team already recorded keeps its id, and `org` answers the id it is recorded under.",
+    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. Runs only when the team plugin creates, joins or lists a team; it never turns membership on. A team already recorded keeps its id, and `org` answers the id it is recorded under.",
   input: Schema.Struct({ org: OrgId, team: Schema.String, name: Schema.String, members: Schema.Array(TeamOrgMember) }),
   output: Schema.Struct({ org: OrgId, recorded: Schema.Boolean }),
   error: MembersFailure,
@@ -786,7 +789,7 @@ export const orgsTeamsForget = defineOperation({
   id: 'orgs.teams.forget',
   kind: 'mutation',
   description:
-    'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed, nor, when `team` is named, one another team holds.',
+    'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed, nor, when `team` is named, one another team holds. Runs only when this installation left the team or ended it.',
   input: Schema.Struct({
     org: OrgId,
     team: Schema.optionalKey(

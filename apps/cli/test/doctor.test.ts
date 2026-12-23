@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
+import { runCliIn, runMainIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /** The pnpm release the repository pins (`packageManager`): the floor the `tools` check holds a checkout to. */
 const pinnedPnpm = '12.23.0'
@@ -192,6 +194,7 @@ describe('notre doctor', () => {
         assert.notInclude(text.stdout, '\t')
         assert.notInclude(text.stdout, 'worst: warn')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'doctor',
           command: 'notre doctor',
           text: text.stdout,

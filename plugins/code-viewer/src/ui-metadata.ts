@@ -29,6 +29,8 @@ const viewerPanel = {
   retargets: true,
   pageColumn: false,
   keywords: 'code viewer diff pull request revision range definition references outline',
+  // The viewer’s file and revision bar is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/code-viewer/ui/viewer' },
 } satisfies UiContribution
 

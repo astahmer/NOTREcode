@@ -1,6 +1,8 @@
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Settings › Appearance repaints the page on every pick, not only the first one or two: each card writes `web.theme`,
@@ -16,7 +18,7 @@ describe('web: Settings › Appearance', () => {
       'Light and Dark repaint the page on every pick',
       () =>
         Effect.gen(function* () {
-          const { paths, open } = yield* openSession('[]')
+          const { paths, open } = yield* openLiveSession('[]')
           const page = yield* open(desktop)
           yield* openSettings(page, desktop)
           yield* settingsTab(page, 'General')
@@ -27,8 +29,7 @@ describe('web: Settings › Appearance', () => {
             yield* paths.shoot(page, `appearance-repaint/0${step + 1}-${mode}.png`)
           }
         }).pipe(Effect.scoped),
-      // Justified: one dev process and a browser.
-      120_000,
+      liveTimeout,
     )
   })
 })

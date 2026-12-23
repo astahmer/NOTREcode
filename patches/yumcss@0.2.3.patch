@@ -1,0 +1,53 @@
+diff --git a/dist/tw/literal.js b/dist/tw/literal.js
+index 0bf46b8f8f9..f24f9c312d9 100644
+--- a/dist/tw/literal.js
++++ b/dist/tw/literal.js
+@@ -1,7 +1,30 @@
+ import { ImportKindTag, NodeKind, PropertyKindTag, VariableDeclarationKindTag } from "../ast-node-kind.js";
+ //#region src/tw/literal.ts
++/**
++* The typed nodes of a parsed program in depth-first order, with their parent and depth. One file's passes walk the same
++* parsed program dozens of times, so the first walk of a program records the order and the later ones replay it.
++*/
++const programIndexes = /* @__PURE__ */ new WeakMap();
++const programIndex = (node) => {
++	if (node === null || typeof node !== "object" || node.type !== "Program") return void 0;
++	const known = programIndexes.get(node);
++	if (known !== void 0) return known;
++	const index = { nodes: [], parents: [], depths: [] };
++	walkTreeWithParent(node, (current, parent, ancestors) => {
++		index.nodes.push(current);
++		index.parents.push(parent);
++		index.depths.push(ancestors.length);
++	});
++	programIndexes.set(node, index);
++	return index;
++};
+ /** Depth-first walk over an oxc AST node, visiting every typed child once. */
+ function walk(node, visit) {
++	const index = programIndex(node);
++	if (index !== void 0) {
++		for (const current of index.nodes) visit(current);
++		return;
++	}
+ 	const stack = [node];
+ 	const visited = /* @__PURE__ */ new WeakSet();
+ 	while (stack.length > 0) {
+@@ -27,6 +50,17 @@ function walk(node, visit) {
+ }
+ /** Iterative depth-first AST walk for consumers that need parent context. */
+ function walkWithParent(node, visit) {
++	const index = programIndex(node);
++	if (index === void 0) return walkTreeWithParent(node, visit);
++	const ancestors = [];
++	for (let position = 0; position < index.nodes.length; position++) {
++		const current = index.nodes[position];
++		ancestors.length = index.depths[position];
++		visit(current, index.parents[position], ancestors);
++		ancestors.push(current);
++	}
++}
++function walkTreeWithParent(node, visit) {
+ 	const frames = [{
+ 		kind: "enter",
+ 		node,

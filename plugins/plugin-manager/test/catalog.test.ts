@@ -117,6 +117,23 @@ describe('marketplace updated dates', () => {
         assert.strictEqual(dates.get('plugin-manager'), Date.parse('2021-03-04T05:06:07Z'))
         assert.isFalse(dates.has('no-such-plugin'))
 
+        // Each plugin keeps its own newest commit, and a file moved to another plugin is a change to both.
+        const moved = { GIT_AUTHOR_DATE: '2022-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2022-02-03T04:05:06Z' }
+        const last = { GIT_AUTHOR_DATE: '2023-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2023-02-03T04:05:06Z' }
+        const commit = ['-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-q', '-m', 'a later change']
+        yield* fs.makeDirectory(path.join(root, 'plugins', 'storage'))
+        yield* run(spawner, root, ['mv', 'plugins/plugin-manager/catalog.txt', 'plugins/storage/catalog.txt'])
+        yield* run(spawner, root, commit, moved)
+        yield* fs.makeDirectory(path.join(root, 'plugins', 'vcs'))
+        yield* fs.writeFileString(path.join(root, 'plugins', 'vcs', 'notes.txt'), 'the newest change\n')
+        yield* run(spawner, root, ['add', '-A'])
+        yield* run(spawner, root, commit, last)
+        assert.deepStrictEqual([...(yield* Marketplace.updatedDates({ root, ids: ['storage', 'vcs', 'plugin-manager'] }))].sort(), [
+          ['plugin-manager', Date.parse('2022-02-03T04:05:06Z')],
+          ['storage', Date.parse('2022-02-03T04:05:06Z')],
+          ['vcs', Date.parse('2023-02-03T04:05:06Z')],
+        ])
+
         // A root that is no repository dates nothing instead of failing the marketplace.
         const outside = yield* fs.makeTempDirectoryScoped()
         assert.isFalse((yield* Marketplace.updatedDates({ root: outside, ids: ['plugin-manager'] })).has('plugin-manager'))

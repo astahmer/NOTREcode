@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { openPanel, openSession, platform, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, openPanel, platform, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner ask 2026-12-07 (r66): a memory clean-up never acts on its own. On the real app, Suggest clean-up stores a
@@ -53,7 +53,7 @@ describe('Settings › Memory reviews every change before it happens (r66)', () 
       'Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
           for (const viewport of viewports) {
@@ -106,8 +106,7 @@ describe('Settings › Memory reviews every change before it happens (r66)', () 
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports that each seed, review and apply.
-      180_000,
+      liveTimeout,
     )
   })
 })

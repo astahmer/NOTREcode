@@ -120,7 +120,7 @@ describe('a short viewport', () => {
           // 1. A first message, then an existing thread reopened from the Threads list over a new one.
           yield* fill(page, '#message-draft', title)
           yield* press(page, '#message-draft', 'Enter')
-          yield* Effect.promise(() => page.getByText('Done.').first().waitFor({ timeout: 30_000 }))
+          yield* Effect.promise(() => page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 }))
           yield* paths.shoot(page, 'quality-short-viewport/phone-light.png')
           // The bar steps aside while the composer has the caret: put the caret down first, as a tap elsewhere does.
           yield* Effect.promise(() => page.locator('#message-draft').blur())

@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
-import { agentInterrupt, agentRun, agentSteer, NothingToRun, steerParts } from '../contracts.ts'
+import { agentInterrupt, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '../contracts.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
@@ -78,6 +78,21 @@ export const steeringDomain: ContributionDomain = {
 
             return { runId: input.runId, state: cancelled.run.state }
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
+      }),
+      /**
+       * The loop reads its steering messages at every step boundary, and a step runs one model call: nothing here can take
+       * one sooner, so the message goes when the step in flight ends. A runtime with a live session (a warm CLI) answers
+       * true in place of this (`agent-runtimes`' steering policy).
+       */
+      contribute(agentSteerDeliver).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            yield* Turns.loadTurn(input.runId)
+
+            return { delivered: false }
+          }),
       }),
     ]),
 }

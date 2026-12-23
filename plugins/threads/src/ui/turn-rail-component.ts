@@ -46,8 +46,8 @@ const TurnRailMessage = UiSchema.TaggedEnum({
 const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { messageId: Schema.String, seq: Schema.Number }, ScopePicked: { scope: TurnScope } })
 
 /**
- * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the upper third of the transcript,
- * read on scroll once per frame from the scroll box the rail sits beside, so a mark whose turn the page has not loaded is
+ * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the middle of the transcript,
+ * where a pressed mark's row is put (`call-reveal.ts`), read on scroll once per frame from the scroll box the rail sits beside, so a mark whose turn the page has not loaded is
  * simply skipped and the nearest loaded one is marked. ↑ ↓ Home End walk the marks from the one in the tab order — the
  * roving tabindex VS Code's and GitHub's mark lists use, so a thread of hundreds of marks is one Tab stop, not hundreds.
  */
@@ -58,7 +58,7 @@ export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HT
       marks: '[data-turn-mark]',
       targetOf: m => document.getElementById(m.dataset['turnMark'] ?? ''),
       idOf: m => m.dataset['turnMark'] ?? '',
-      line: s => s.getBoundingClientRect().top + s.clientHeight / 3,
+      line: s => s.getBoundingClientRect().top + s.clientHeight / 2,
     }),
     Stream.callback<string>(() =>
       Effect.acquireRelease(

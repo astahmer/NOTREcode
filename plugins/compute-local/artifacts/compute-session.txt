@@ -1,12 +1,12 @@
 $ notre compute providers
 provider  ready  per hour  supports              can  hint
-local     yes    $1.00     cpu,labels,idleTtlMs  -
+local     yes    $0.10     cpu,labels,idleTtlMs  -
 
 $ notre compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000
 provisioned gpu-1 on local: ready
 worker gpu-1
 labels gpu
-cost $0.00 at $1.00/h, idle TTL 600000 ms
+cost $0.00 at $0.10/h, idle TTL 600000 ms
 ! provisioning run compute-provision-gpu-1 (notre runs timeline compute-provision-gpu-1)
 
 $ notre compute list
@@ -17,7 +17,7 @@ $ notre compute show gpu-1
 machine gpu-1 on local: ready
 worker gpu-1
 labels gpu
-cost $0.00 at $1.00/h, idle TTL 600000 ms
+cost $0.00 at $0.10/h, idle TTL 600000 ms
 ! provisioning run compute-provision-gpu-1 (notre runs timeline compute-provision-gpu-1)
 
 $ notre compute release gpu-1 --confirm
@@ -25,5 +25,5 @@ released gpu-1 on local: released
 worker gpu-1
 reason: released on request
 labels gpu
-cost $0.00 at $1.00/h, idle TTL 600000 ms
+cost $0.00 at $0.10/h, idle TTL 600000 ms
 ! provisioning run compute-provision-gpu-1 (notre runs timeline compute-provision-gpu-1)

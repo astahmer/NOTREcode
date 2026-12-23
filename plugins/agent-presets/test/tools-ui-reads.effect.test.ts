@@ -36,7 +36,7 @@ describe('the composer agent menu reads', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, turns: [] },
+        { home: dirs.home, workspace: dirs.workspace, turns: [], onlyBuiltins: ['threads', 'runs', 'agent-loop', 'agent-presets'] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const calls: Array<string> = []

@@ -41,11 +41,18 @@ describe('landing detach', () => {
         const path = yield* Path.Path
         const fleet = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-detach-hook-' })
         const logFile = path.join(fleet, 'hook.log')
-        const started = yield* Clock.currentTimeMillis
-        yield* backgroundHook({ fleet, command: 'sleep 6; echo hook-ran', logName: 'hook.log' })
-        const elapsed = (yield* Clock.currentTimeMillis) - started
-        assert.isBelow(elapsed, 2000, `backgroundHook waited ${String(elapsed)} ms for its hook`)
-        assert.notInclude(yield* read(logFile), 'hook-ran', 'the hook finished before the spawn returned: the wait was not measured')
+        // The hook runs until this test writes `go`, so a spawn that waited for its hook would never come back. It also
+        // ends with the folder, should the test die first.
+        const go = path.join(fleet, 'go')
+        const spawned = yield* backgroundHook({
+          fleet,
+          command: `until [ -e '${go}' ] || [ ! -d '${fleet}' ]; do sleep 0.05; done; echo hook-ran`,
+          logName: 'hook.log',
+        }).pipe(Effect.timeoutOption('5 seconds'))
+        const early = yield* read(logFile)
+        yield* fs.writeFileString(go, '')
+        assert.isTrue(Option.isSome(spawned), 'backgroundHook waited for its hook')
+        assert.notInclude(early, 'hook-ran', 'the hook finished before this test let it')
         assert.isTrue(yield* waitFor(logFile, 'hook-ran', 15), 'the hook never wrote its log')
       }),
     ),

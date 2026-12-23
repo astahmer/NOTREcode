@@ -5,5 +5,11 @@
 export const modelKeyOf = (entry: { readonly provider: string; readonly model: string }) =>
   entry.model.startsWith(`${entry.provider}/`) ? entry.model.slice(entry.provider.length + 1) : entry.model
 
-/** `modelKeyOf` in SQL, for the stores that group in the database. */
+/**
+ * Whether a report filtered on `name` counts the call: the name its row is printed under, or the id it was recorded
+ * with. A printed name two providers share covers both, as the grouped row does.
+ */
+export const isModelNamed = (entry: { readonly provider: string; readonly model: string }, name: string) => entry.model === name || modelKeyOf(entry) === name
+
+/** `modelKeyOf` in SQL, for the stores that group and filter in the database. */
 export const modelKeySql = `CASE WHEN substr(model, 1, length(provider) + 1) = provider || '/' THEN substr(model, length(provider) + 2) ELSE model END`

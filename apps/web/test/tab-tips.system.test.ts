@@ -50,7 +50,7 @@ describe('web: tab tips', () => {
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').fill(long))
           yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').press('Enter'))
-          yield* Effect.promise(() => page.getByText('Noted.').first().waitFor({ timeout: 0 }))
+          yield* Effect.promise(() => page.getByText('Noted.').filter({ visible: true }).first().waitFor({ timeout: 0 }))
           // A second tab whose short title reads whole.
           yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).click())
           yield* Effect.promise(() => page.waitForFunction(selector => document.querySelectorAll(selector).length >= 2, `${strip} [data-wb-tab]`))

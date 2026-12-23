@@ -53,7 +53,7 @@ describe('the phone gestures', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill(title)
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
 
           // A flick down the conversation while typing puts the keyboard away; a slow drag only scrolls.

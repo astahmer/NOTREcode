@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Option, Order, Path, Record, Runtime, Schema, Stdio } from 'effect'
+import { holdDurations, Results } from './hold-durations.ts'
 
 /**
  * `node tooling/test-select/merge-record.ts --into <map dir> --from <record dir>`: fold the unit rows a partial run
@@ -14,7 +15,10 @@ import { Array, Console, Effect, FileSystem, Option, Order, Path, Record, Runtim
  * `--newer` is the other direction, for main-check installing a fresh map over the lander's: `--into` is the fresh map,
  * `--from` the lander's, and only the rows the gates recorded after the fresh run started are kept (Vitest stamps each
  * row with its run's start, `at`). Those are files added since the fresh run's sha; an older row the fresh map lacks is
- * a file main no longer has, and goes with the old map.
+ * a file main no longer has, and goes with the old map. A file both maps know has its fresh duration held to
+ * `HELD_GROWTH` times the lander's (`holdDurations`): the gate budget is spent in these seconds, and a run on a busy host
+ * measures every file longer (2026-12-23: 34,242 s against 11,014 s for the same files, so a gate took 607 files where
+ * it had taken 971).
  */
 
 const Row = Schema.Struct({ at: Schema.optionalKey(Schema.Number), deps: Schema.Array(Schema.Number) })
@@ -27,13 +31,6 @@ const ProjectRecord = Schema.Struct({
 const DependencyRecord = Schema.Struct({ version: Schema.optionalKey(Schema.Number), projects: Schema.Record(Schema.String, ProjectRecord) })
 type DependencyRecord = typeof DependencyRecord.Type
 
-const FileResult = Schema.Struct({ duration: Schema.Number, failed: Schema.optionalKey(Schema.Boolean) })
-const Results = Schema.Struct({
-  version: Schema.optionalKey(Schema.Number),
-  projects: Schema.Record(Schema.String, Schema.Struct({ files: Schema.Record(Schema.String, FileResult) })),
-})
-type Results = typeof Results.Type
-
 /** When the run that recorded `record` started: its earliest row stamp, or none for a record with no stamped row. */
 const recordedSince = (record: DependencyRecord): Option.Option<number> => {
   const stamps = Object.values(record.projects).flatMap(project => Object.values(project.files).flatMap(row => Option.toArray(Option.fromUndefinedOr(row.at))))
@@ -44,8 +41,16 @@ const recordedSince = (record: DependencyRecord): Option.Option<number> => {
  * `into` with every file row of `from` it lacks, the modules re-interned into `into`'s list; the files taken, sorted.
  * With `newer`, only rows stamped after `into`'s own run started are taken, and none when `into` has no stamped row (it
  * cannot tell a newer row from a stale one then).
+ *
+ * With `unite`, a row both have keeps the modules of both when `from`'s is the later one (`tooling/test-select/t.ts`: a
+ * checkout's own run knows an import the fleet's map does not, and a run that failed while loading knows fewer).
  */
-export const mergeRecord = (input: { readonly into: DependencyRecord; readonly from: DependencyRecord; readonly newer?: boolean | undefined }) => {
+export const mergeRecord = (input: {
+  readonly into: DependencyRecord
+  readonly from: DependencyRecord
+  readonly newer?: boolean | undefined
+  readonly unite?: boolean | undefined
+}) => {
   const taken: Array<string> = []
   const since = input.newer === true ? recordedSince(input.into) : Option.none()
   const keeps = (at: number | undefined) => input.newer !== true || (Option.isSome(since) && at !== undefined && at > since.value)
@@ -63,9 +68,11 @@ export const mergeRecord = (input: { readonly into: DependencyRecord; readonly f
     }
     const files = { ...project.files }
     for (const [file, row] of Object.entries(source.files)) {
-      if (file in files) continue
+      const known = files[file]
+      if (known !== undefined && (input.unite !== true || (row.at ?? 0) <= (known.at ?? 0))) continue
       if (!keeps(row.at)) continue
-      const deps = row.deps.flatMap(at => Option.toArray(Option.fromUndefinedOr(source.modules[at])).map(intern))
+      const loaded = row.deps.flatMap(at => Option.toArray(Option.fromUndefinedOr(source.modules[at])).map(intern))
+      const deps = [...new Set([...(known?.deps ?? []), ...loaded])]
       files[file] = row.at === undefined ? { deps } : { at: row.at, deps }
       taken.push(`${name}:${file}`)
     }
@@ -85,7 +92,7 @@ export const mergeResults = (input: { readonly into: Results; readonly from: Res
   })),
 })
 
-const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
+export const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(DependencyRecord))
 const decodeResults = Schema.decodeUnknownOption(Schema.fromJsonString(Results))
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
@@ -114,8 +121,13 @@ const program = Effect.gen(function* () {
   if (Array.isReadonlyArrayNonEmpty(merged.taken)) yield* fs.writeFileString(mapDeps, JSON.stringify(merged.record))
   const mapResults = path.join(into.value, 'results.json')
   const [was, ran] = [yield* read(decodeResults, mapResults), yield* read(decodeResults, path.join(from.value, 'results.json'))]
-  if (Option.isSome(was) && Option.isSome(ran) && Array.isReadonlyArrayNonEmpty(merged.taken))
-    yield* fs.writeFileString(mapResults, JSON.stringify(mergeResults({ into: was.value, from: ran.value, only: newer ? merged.taken : undefined })))
+  if (Option.isSome(was) && Option.isSome(ran)) {
+    const held = newer ? Option.some(holdDurations({ fresh: was.value, old: ran.value })) : Option.none()
+    const base = Option.match(held, { onNone: () => was.value, onSome: ({ results }) => results })
+    if (Option.isSome(held) || Array.isReadonlyArrayNonEmpty(merged.taken))
+      yield* fs.writeFileString(mapResults, JSON.stringify(mergeResults({ into: base, from: ran.value, only: newer ? merged.taken : undefined })))
+    if (Option.isSome(held)) yield* Console.log(held.value.line)
+  }
   yield* Console.log(
     `merge-record: ${String(merged.taken.length)} unit file row(s) the map lacked${Array.isReadonlyArrayNonEmpty(merged.taken) ? `: ${merged.taken.slice(0, 5).join(', ')}` : ''}`,
   )

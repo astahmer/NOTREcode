@@ -17,10 +17,11 @@ import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
  *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
  *     [--delete-landed <file> [--delete-landed-jj <jj checkout>]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
- *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]]
+ *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
+ *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>]]
  *     [--main-system-workers <test-workers.json>] [--retake-main <command>] [--stats-cmd <command>]
  *     [--never "<host> ..."] [--origin <url>] [--hold-on-red <shadow|on|off>] [--post-merge <shadow|revert|off>]
- *     [--queue-file <land-queue.txt>]
+ *     [--batch <lines per gate, default every queued line>] [--queue-file <land-queue.txt>]
  *     --host <name>[,ssh=<alias>][,config=<lander.conf>][,cmd=<command>] ...   (one per candidate, in order)
  */
 
@@ -123,6 +124,8 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'main_check_reserve', flag: 'main-check-reserve' },
   { key: 'main_check_leads', flag: 'main-check-leads' },
   { key: 'main_check_notify', flag: 'main-check-notify' },
+  { key: 'main_check_hold_until', flag: 'main-check-hold-until' },
+  { key: 'main_check_total_minutes', flag: 'main-check-total-minutes' },
   { key: 'main_system_workers', flag: 'main-system-workers' },
   { key: 'retake_main', flag: 'retake-main' },
   { key: 'stats_cmd', flag: 'stats-cmd' },
@@ -130,6 +133,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'origin', flag: 'origin' },
   { key: 'hold_on_red', flag: 'hold-on-red' },
   { key: 'post_merge', flag: 'post-merge' },
+  { key: 'batch', flag: 'batch' },
   { key: 'queue', flag: 'queue-file' },
 ]
 
@@ -154,7 +158,7 @@ const lines = (input: { readonly keys: ReadonlyArray<KeyMap>; readonly values: R
     return value === '' ? [] : [`${item.key}=${shellQuote(value)}`]
   })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args

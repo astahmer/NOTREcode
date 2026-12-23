@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, type Scratch, sharingScratch } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * QA 2026-11-28, M4: `notre hello greet Ada` on a disabled plugin answered `unknown command "hello"` with a line about

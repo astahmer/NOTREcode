@@ -273,7 +273,7 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
         Effect.gen(function* () {
           const { kernel, stub, pairPhone, browserKeys } = yield* installation
           const credentials = yield* pairPhone({ expose: ['@default', '@ui'] }, 'My phone')
-          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true }).pipe(asRoot)
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true, confirm: true }).pipe(asRoot)
           const phone = yield* clientOf(credentials)
           yield* phone.invoke(pushSubscribe, yield* browserKeys('/push/my-phone', 'Android · Chrome'))
           const owner = { id: 'root', kind: 'human' as const, installation: null }
@@ -289,12 +289,12 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
           assert.notInclude(received.raw ?? '', 'rm -rf build', 'still the title and label only')
 
           // Withdrawn: the phone is a device again, and the owner's rows stay with the owner.
-          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: false }).pipe(asRoot)
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: false, confirm: true }).pipe(asRoot)
           yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Not for a plain device', body: 'x' }).pipe(asRoot)
           assert.isTrue(Option.isNone(yield* stub.next.pipe(Effect.timeoutOption('1 second'))), 'a withdrawn standing carries nothing of the owner’s')
 
           // Named again, then revoked: a lost phone hears nothing more.
-          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true }).pipe(asRoot)
+          yield* kernel.invoke(devicesTrust, { id: credentials.deviceId, owner: true, confirm: true }).pipe(asRoot)
           yield* kernel.invoke(devicesRevoke, { id: credentials.deviceId, confirm: true }).pipe(asRoot)
           yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Not for a revoked phone', body: 'x' }).pipe(asRoot)
           assert.isTrue(Option.isNone(yield* stub.next.pipe(Effect.timeoutOption('1 second'))), 'a revoked owner phone is pushed nothing')

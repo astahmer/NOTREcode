@@ -22,7 +22,16 @@ const toldCopied = (page: Page, line: string) => Effect.promise(() => page.getBy
 const copyFromMenu = (page: Page, entry: 'copy:id' | 'copy:link') =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator('#thread-menu').click())
-    yield* Effect.promise(() => page.locator('[data-tab-menu-item="copy"]').click())
+    const copy = page.locator('[data-tab-menu-item="copy"]')
+    yield* Effect.promise(() => copy.waitFor())
+    // The header chips this menu carries are in its first frame: one that came later pushed Copy down as it was pressed.
+    const opened = yield* Effect.promise(() => copy.evaluate(node => node instanceof HTMLElement && node.offsetTop))
+    yield* Effect.promise(() => copy.click())
+    assert.strictEqual(
+      yield* Effect.promise(() => copy.evaluate(node => node instanceof HTMLElement && node.offsetTop)),
+      opened,
+      'Copy stays where the menu opened it',
+    )
     yield* Effect.promise(() => page.locator(`[data-tab-menu-item="${entry}"]`).click())
   })
 

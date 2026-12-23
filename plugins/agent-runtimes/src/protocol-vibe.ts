@@ -276,8 +276,10 @@ const vibeArgs = (input: ExternalProtocolArgs) => [
   ...(input.trustWorkspace === true ? ['--trust'] : []),
   // A headless turn has no user to ask, so an unapproved tool is denied. Only a full-access thread approves every call.
   ...(input.fullAccess ? ['--auto-approve'] : []),
-  // `--model` is a new session's only: Vibe refuses it on a resumed one, which keeps the model it already ran.
-  ...(input.sessionId === null ? ['--model', input.model ?? vibeDefaultModel] : ['--resume', input.sessionId]),
+  // `--model` and `--thinking` are a new session's only: a resumed one keeps the model and the level it already ran.
+  ...(input.sessionId === null
+    ? ['--model', input.model ?? vibeDefaultModel, ...(input.effort == null ? [] : ['--thinking', input.effort])]
+    : ['--resume', input.sessionId]),
 ]
 
 /**
@@ -302,11 +304,12 @@ const vibeFailureHint =
 // Vibe's OIDC mode resolves the browser session instead of looking in dotenv or the OS keyring for an API key.
 export const vibeSubscriptionEnvironment = { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null } as const
 
-/** `vibe -p <prompt> --output streaming --output-dir <dir> [--auto-approve] [--model <alias> | --resume <session>]`. */
+/** `vibe -p <prompt> --output streaming --output-dir <dir> [--auto-approve] [--model <alias> [--thinking <level>] | --resume <session>]`. */
 export const vibeProtocol: ExternalProtocol = {
   id: vibeProtocolId,
   binary: 'vibe',
   defaultModel: vibeDefaultModel,
+  efforts: [],
   args: vibeArgs,
   stdin: () => null,
   parseLine: vibeEvents,

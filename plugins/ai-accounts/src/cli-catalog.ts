@@ -49,10 +49,23 @@ interface CatalogSource {
   readonly args: ReadonlyArray<string>
   /** The control requests, given the profile's own directory (a session the CLI opens stays inside that profile). */
   readonly stdin: (directory: string) => ReadonlyArray<string>
+  /** The efforts its models take, asked in an exchange of its own after the list, for a CLI whose list names none. */
+  readonly efforts?: ((directory: string) => EffortsExchange) | undefined
   /** The line that ends the read; absent, the read lasts until the CLI exits. */
   readonly done?: ((line: string) => boolean) | undefined
   /** None when the answer is not the shape this source knows (an older CLI, a refused request). */
   readonly parse: (lines: ReadonlyArray<string>) => Option.Option<CatalogReading>
+}
+
+/** An exchange that asks a CLI which efforts each model takes: every next request follows from the answer before it. */
+interface EffortsExchange {
+  readonly args: ReadonlyArray<string>
+  readonly stdin: ReadonlyArray<string>
+  /** The requests an answer line leads to. */
+  readonly reply: (line: string) => ReadonlyArray<string>
+  readonly done: () => boolean
+  /** What the answers said so far: an exchange that broke off keeps the models it got to. */
+  readonly learned: () => Readonly<Record<string, ReadonlyArray<ReasoningEffort>>>
 }
 
 /** How many ids one page asks for: bounded so the read stays one short exchange with a large plan. */
@@ -218,6 +231,8 @@ const VibeModelCatalogCache = Schema.Record(
         Schema.Struct({
           id: Schema.String,
           capabilities: Schema.optionalKey(Schema.Struct({ completion_chat: Schema.optionalKey(Schema.Boolean) })),
+          /** The thinking levels it takes, `none` for off. */
+          parameters: Schema.optionalKey(Schema.Struct({ reasoning: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))) })),
         }),
       ),
     }),
@@ -233,11 +248,17 @@ const vibeCachedReading = (text: string): Option.Option<CachedReading> =>
     )
     if (newest === undefined) return Option.none()
     // A model Vibe's catalog marks as not chatting (an embedding, a transcriber) is not one a turn can run.
-    const ids = dedupe(newest.payload.models.filter(model => model.capabilities?.completion_chat !== false).map(model => model.id))
+    const offered = newest.payload.models.filter(model => model.capabilities?.completion_chat !== false)
+    const ids = dedupe(offered.map(model => model.id))
     if (Array.isReadonlyArrayEmpty(ids)) return Option.none()
     return Option.some({
       at: newest.stored_at_timestamp * 1000,
-      reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Vibe last fetched for this login` },
+      reading: {
+        ids,
+        efforts: effortsByModel(offered.map(model => ({ id: model.id, names: model.parameters?.reasoning ?? undefined }))),
+        state: 'discovered',
+        detail: `${ids.length} model(s) Vibe last fetched for this login`,
+      },
     })
   })
 
@@ -265,6 +286,91 @@ export const profileModelCacheOf = (
  */
 export const opencodeModelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/
 
+/** One answer of `opencode acp`: a session's options, of which `model` lists the models and `thought_level` the current one's efforts. */
+const OpencodeAcpAnswer = Schema.Struct({
+  id: Schema.String,
+  result: Schema.optionalKey(
+    Schema.Struct({
+      sessionId: Schema.optionalKey(Schema.String),
+      configOptions: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            category: Schema.optionalKey(Schema.String),
+            options: Schema.optionalKey(Schema.Array(Schema.Struct({ value: Schema.optionalKey(Schema.String) }))),
+          }),
+        ),
+      ),
+    }),
+  ),
+})
+const decodeOpencodeAcpAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(OpencodeAcpAnswer))
+
+const opencodeModelRequest = `${catalogRequestId}:`
+const opencodeCloseRequest = `${catalogRequestId}-close`
+
+/**
+ * How many models one exchange asks about, under the runner's bound on lines: every answer repeats the whole model list,
+ * so a profile with hundreds of models would otherwise read without end. The rest answer from the kept efforts.
+ */
+const opencodeEffortModels = 150
+
+/**
+ * `opencode models` prints ids alone, and a level is a variant of one model (`#high`), so the levels are read from its
+ * Agent Client Protocol server: a session opened in the profile's own directory is set to each model in turn, and its
+ * options then name the levels that model takes. No message is sent and no token is spent, no answer carries a
+ * credential, and the session is deleted at the end.
+ */
+const opencodeEfforts = (directory: string): EffortsExchange => {
+  const request = (id: string, method: string, params: Schema.Json) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+  const learned = new Map<string, ReadonlyArray<ReasoningEffort>>()
+  let session: string | undefined
+  let waiting: ReadonlyArray<string> = []
+  let ended = false
+
+  const next = (): ReadonlyArray<string> => {
+    if (session === undefined) return []
+    const [model, ...rest] = waiting
+    if (model === undefined) return [request(opencodeCloseRequest, 'session/delete', { sessionId: session })]
+    waiting = rest
+
+    return [request(`${opencodeModelRequest}${model}`, 'session/set_config_option', { sessionId: session, configId: 'model', value: model })]
+  }
+
+  return {
+    args: ['acp'],
+    stdin: [
+      request('initialize', 'initialize', { protocolVersion: 1, clientCapabilities: {} }),
+      request(catalogRequestId, 'session/new', { cwd: directory, mcpServers: [] }),
+    ],
+    reply: line => {
+      const answer = Option.getOrUndefined(decodeOpencodeAcpAnswer(line))
+      if (answer === undefined) return []
+      const options = answer.result?.configOptions
+      if (answer.id === catalogRequestId) {
+        session = answer.result?.sessionId
+        ended = session === undefined
+        const models = options?.find(option => option.id === 'model')?.options ?? []
+        waiting = models.flatMap(({ value }) => (value === undefined ? [] : [value])).slice(0, opencodeEffortModels)
+
+        return next()
+      }
+      if (answer.id.startsWith(opencodeModelRequest)) {
+        const levels = options?.find(option => option.category === 'thought_level')?.options ?? []
+        if (options !== undefined)
+          learned.set(answer.id.slice(opencodeModelRequest.length), Efforts.among(levels.flatMap(({ value }) => (value === undefined ? [] : [value]))))
+
+        return next()
+      }
+      if (answer.id === opencodeCloseRequest) ended = true
+
+      return []
+    },
+    done: () => ended,
+    learned: () => Object.fromEntries(learned),
+  }
+}
+
 /**
  * OpenCode lists the models its profile can run with `opencode models`, one id per line, then exits. `--standalone` runs
  * a private server inside this profile's XDG directories: OpenCode 2 otherwise asks one background service shared by
@@ -273,6 +379,7 @@ export const opencodeModelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z
 const opencodeCatalog: CatalogSource = {
   args: ['models', '--standalone'],
   stdin: () => [],
+  efforts: opencodeEfforts,
   parse: lines => {
     const ids = dedupe(lines.map(line => line.trim()).filter(line => opencodeModelIdentifier.test(line)))
     return ids.length === 0 ? Option.none() : Option.some({ ids, state: 'discovered', detail: `${ids.length} model(s) from the CLI's own catalog` })
@@ -423,21 +530,13 @@ export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRe
           detail: `${why} Listing the ${configured.length} kept id(s): cli.${input.kind}.models replaces them, cli.${input.kind}.extraModels adds to them.`,
         }
   if (source === undefined) return configuredReading(catalogUnknown[input.kind])
+  const call = { binary: input.binary, environment: input.environment, cwd: input.cwd, timeout: input.timeout }
   const output = yield* (
     input.runner
-      .run({
-        binary: input.binary,
-        args: [...input.args, ...source.args],
-        environment: input.environment,
-        cwd: input.cwd,
-        stdin: source.stdin(input.directory),
-        done: source.done,
-        timeout: input.timeout,
-      })
+      .run({ ...call, args: [...input.args, ...source.args], stdin: source.stdin(input.directory), done: source.done })
       // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
       .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
   )
-
   if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
   const answer: CliOutput = output.value
   if (answer.exitCode !== 0 && answer.stdout.length === 0)
@@ -445,5 +544,13 @@ export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRe
   const read = Option.getOrElse(source.parse(answer.stdout), () => configuredReading(`${input.binary} answered no model list.`))
   // An installation's own list stands in whenever the CLI listed nothing: a refused request, an older build, or a
   // login with no models says nothing about ids a person checked against that CLI's picker.
-  return read.ids.length === 0 ? configuredReading(read.detail) : read
+  if (read.ids.length === 0) return configuredReading(read.detail)
+  const exchange = source.efforts?.(input.directory)
+  if (exchange === undefined) return read
+  // After the list, never beside it: two OpenCode processes that set up the same new profile at once make one of them fail.
+  yield* input.runner
+    .run({ ...call, args: [...input.args, ...exchange.args], stdin: exchange.stdin, reply: exchange.reply, done: exchange.done })
+    .pipe(Effect.withSpan('account efforts run', { attributes: { kind: input.kind } }), Effect.ignore)
+
+  return { ...read, efforts: exchange.learned() }
 })

@@ -616,7 +616,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.test.ts",
           "test": "lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page"
         },
         {
@@ -667,7 +667,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/discover.test.ts",
+          "file": "plugins/plugin-manager/test/discover.test.ts",
           "test": "`notre plugins catalog sources` lists every catalog source with its state, and add-source and remove-source change the list"
         },
         {

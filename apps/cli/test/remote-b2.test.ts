@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Batch B2 of the remote work: the thread, workspace, checkpoint, process and tool commands. Each baseline under
@@ -106,7 +107,7 @@ const maskedCheck = (options: {
 const Created = Schema.fromJsonString(Schema.Struct({ threadId: Schema.String, runId: Schema.String }))
 const CheckpointList = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })))
 
-describe('batch B2 commands print their recorded baseline', () => {
+describe.concurrent('batch B2 commands print their recorded baseline', () => {
   it.live(
     'threads, workspaces, checkpoints, processes and tools',
     () =>
@@ -163,7 +164,7 @@ describe('batch B2 commands print their recorded baseline', () => {
   )
 })
 
-describe('batch B2 commands print the same text locally and over --remote-url', () => {
+describe.concurrent('batch B2 commands print the same text locally and over --remote-url', () => {
   it.live(
     'threads, workspaces, checkpoints, processes and tools',
     () =>

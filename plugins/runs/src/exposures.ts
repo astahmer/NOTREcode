@@ -366,6 +366,8 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'runs.forkInput', reason: 'registry: runs.fork asks the run kind for the forked input; callers use runs.fork' },
 
   { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },
+
+  { _tag: 'Internal', operation: 'runs.release', reason: 'the seam a run kind stops its leftovers in when recovery gives a run up' },
 ]
 
 export const exposures = exposeTools({ name: 'runs', defaults: true, entries })

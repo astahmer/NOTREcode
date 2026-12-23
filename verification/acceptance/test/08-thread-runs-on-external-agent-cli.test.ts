@@ -52,7 +52,7 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         // The CLI reports its realpath (/private/var on macOS); the workspace directory name is the stable part.
         assert.include(transcript, `${path.basename(workspace)}`, `the external CLI ran inside the thread workspace:\n${transcript}`)
         // `threads show` prints `kind:id`: the external agent's id already carries its kind, so it is not prefixed twice
-        // (dogfooding F20; the unit test is apps/cli/test/w2-threads.test.ts).
+        // (dogfooding F20; the unit test is plugins/threads/test/w2-threads.test.ts).
         assert.include(transcript, 'agent:claude-code', 'its output is posted as the external agent')
         assert.include(transcript, '[tool Read]', 'its own tool calls are shown, not re-run')
 

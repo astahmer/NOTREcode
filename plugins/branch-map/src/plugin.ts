@@ -2,7 +2,7 @@ import { questionsList } from '@notrecode/agent-loop/questions'
 import { type LandingQueueEntry, landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
-import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList } from '@notrecode/runs/contracts'
@@ -107,21 +107,22 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         const now = yield* Clock.currentTimeMillis
         const windowDays = input.windowDays ?? options.windowDays ?? defaultWindowDays
         const sources: Array<BranchSource> = []
-        const registered = new Set((yield* kernel.operations).map(operation => operation.id))
         const unavailable = (source: BranchSource['source'], message: string) =>
           Effect.sync(() => {
             sources.push({ source, state: 'unavailable', message })
             return undefined
           })
         /** One optional source: `undefined` when it is off, withheld or did not answer, with the reason beside the map. */
-        const optional = <A, E, R>(source: BranchSource['source'], operation: string, effect: Effect.Effect<A, E, R>) => {
-          if (!registered.has(operation)) return unavailable(source, `${operation} is off: turn on its plugin to see these states.`)
-          if (grant !== undefined && !grant.has(operation)) return unavailable(source, `Your access does not include ${operation}; its states show as unknown.`)
-          return effect.pipe(
-            Effect.tap(() => Effect.sync(() => sources.push({ source, state: 'ok', message: null }))),
-            Effect.catchCause(() => unavailable(source, `${operation} did not answer; its states show as unknown.`)),
-          )
-        }
+        const optional = <A, E, R>(source: BranchSource['source'], operation: string, effect: Effect.Effect<A, E, R>) =>
+          Effect.gen(function* () {
+            if (!(yield* isLoaded(kernel, operation))) return yield* unavailable(source, `${operation} is off: turn on its plugin to see these states.`)
+            if (grant !== undefined && !grant.has(operation))
+              return yield* unavailable(source, `Your access does not include ${operation}; its states show as unknown.`)
+            return yield* effect.pipe(
+              Effect.tap(() => Effect.sync(() => sources.push({ source, state: 'ok', message: null }))),
+              Effect.catchCause(() => unavailable(source, `${operation} did not answer; its states show as unknown.`)),
+            )
+          })
 
         const log = yield* kernel
           .invoke(vcsLog, {

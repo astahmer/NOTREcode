@@ -17,8 +17,9 @@ import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import { unlessWidened } from './widened.ts'
-import type { ExposedOperation } from './manifest-file.ts'
+import { type ExposedOperation, manifestFile } from './manifest-file.ts'
 import type { GeneratedCommand } from './plan.ts'
+import { fieldForms } from '@notrecode/runtime-contracts/field-forms'
 import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
 
 const InputObject = Schema.Record(Schema.String, Schema.Unknown)
@@ -96,6 +97,8 @@ const positionalValue = Effect.fn('positional value')(function* (options: { read
       'invalid_value',
     )
   }
+  const refused = fieldForms.refused(field.forms, [options.text])
+  if (refused !== undefined) return yield* cliErrors.failure(`<${field.flag}> does not take "${refused.value}"`, refused.hint, 'invalid_value')
 
   return options.text
 })
@@ -105,6 +108,11 @@ const positionalValue = Effect.fn('positional value')(function* (options: { read
  * line's words arrive as text, where the command line's own parser already typed them) converted like a positional.
  */
 const valueOf = (options: { readonly field: FieldSpec; readonly raw: unknown; readonly operationId: string; readonly usage: string }) => {
+  const refused = fieldForms.refused(
+    options.field.forms,
+    [options.raw].flat().filter(each => typeof each === 'string'),
+  )
+  if (refused !== undefined) return Effect.fail(cliErrors.failure(`--${options.field.flag} does not take "${refused.value}"`, refused.hint, 'invalid_value'))
   if (typeof options.raw !== 'string') return Effect.succeed<unknown>(options.raw)
   // `--started-by @me`: a word the list's entries accept as it stands, sent as the list of that one entry.
   if (options.field.type === 'json' && options.field.words?.includes(options.raw) === true) return Effect.succeed<unknown>([options.raw])
@@ -207,8 +215,19 @@ const locally = Effect.fn('cli locally')(function* <A>(options: {
     operations,
     only: narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined }),
   })
-  if (Option.isSome(only))
-    return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, command: options.command.path.join(' '), operations, use: options.use })
+  // No current table of contributors: nobody could tell an answer that lacks a plugin, so the call boots everything.
+  const contributors = Option.isNone(only)
+    ? Option.none()
+    : yield* manifestFile.currentContributors({ bundled: manifestFile.bundledBuild(), first: 'manifest' })
+  if (Option.isSome(only) && Option.isSome(contributors))
+    return yield* withNarrowedRuntime({
+      only: only.value,
+      runtime: runtimeOptions,
+      command: options.command.path.join(' '),
+      operations,
+      contributors: contributors.value,
+      use: options.use,
+    })
   const runtime = yield* Effect.promise(() => import('../runtime.ts'))
   return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
 })

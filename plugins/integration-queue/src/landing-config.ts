@@ -313,6 +313,7 @@ const confKeys = new Set([
   'main_check_leads',
   'main_system_workers',
   'post_merge',
+  'batch',
   'retake_main',
   'stats_cmd',
   'never',
@@ -563,7 +564,12 @@ export class QueueConfigRules {
         verdictGrace: budget('verdictGrace', 'LANDQ_VERDICT_GRACE', 180),
         poll: budget('poll', 'LANDQ_POLL', 30),
         // Every queued line by default (owner, 2026-12-20): the gate-time budget cuts a batch, and a red one bisects.
-        batch: budget('batch', 'LANDQ_BATCH', Number.POSITIVE_INFINITY),
+        batch: Option.getOrElse(budgetValue('batch'), () =>
+          Option.getOrElse(
+            Option.filter(Option.map(value('LANDQ_BATCH', 'batch'), Number), n => Number.isInteger(n) && n > 0),
+            () => Number.POSITIVE_INFINITY,
+          ),
+        ),
         batchSeconds: budget('batchSeconds', 'LANDQ_BATCH_SECONDS', 900),
         lanes: Option.getOrElse(settingLanes, () =>
           Option.getOrElse(

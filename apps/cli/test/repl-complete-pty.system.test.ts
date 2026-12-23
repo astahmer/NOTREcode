@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty, type PtySession } from './pty.ts'
 import { daemonKnobs, dial, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 

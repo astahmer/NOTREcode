@@ -12,7 +12,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { withCaller } from '../src/caller.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { version } from '../src/version.ts'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Chunk C: the CLI's remote calls say who they are. The server's opt-in registry (chunk A) is what records it, so each

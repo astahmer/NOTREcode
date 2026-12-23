@@ -55,19 +55,26 @@ describe('web: the turn rail (minimap)', () => {
           yield* Effect.promise(() => menu(page).click())
           yield* Effect.promise(() => page.getByRole('menuitemradio', { name: /^All turns/u }).click())
           yield* Effect.promise(() => page.locator(active).waitFor({ state: 'detached' }))
+          // The filter leaves before its step in the page's history lands: going back sooner would leave the thread.
+          yield* Effect.promise(() => page.waitForURL(url => !url.searchParams.toString().includes('turnScope')))
           yield* Effect.promise(() => page.goBack())
           yield* Effect.promise(() => page.locator(active).waitFor())
           yield* Effect.promise(() => page.close())
 
           const phone = yield* openAt({ name: 'phone', width: 390, height: 844, touch: true }, `${location.pathname}${location.search}`)
           yield* seeText(phone, '#messages', 'Draft the release checklist')
-          yield* Effect.promise(() => phone.locator(active).waitFor({ timeout: 5_000 }))
-          assert.isAtLeast(yield* Effect.promise(() => menu(phone).evaluate(node => node.getBoundingClientRect().height)), 44)
-          yield* Effect.promise(() => menu(phone).click())
-          yield* Effect.promise(() => phone.getByRole('menuitemradio', { name: /^Questions/u }).waitFor())
-          yield* paths.shoot(phone, 'turn-rail/phone-scope-menu.png')
-          yield* Effect.promise(() => phone.getByRole('menuitemradio', { name: /^All turns/u }).click())
-          yield* seeText(phone, '#messages', 'Answer 3.')
+          // A phone's rail is its marks alone, 44 px each: the scope the address carries still holds, with no filter drawn.
+          yield* Effect.promise(() => phone.locator(active).waitFor({ state: 'attached', timeout: 5_000 }))
+          assert.isFalse(yield* Effect.promise(() => phone.locator(active).isVisible()))
+          assert.isAtLeast(
+            yield* Effect.promise(() =>
+              phone
+                .locator('[data-turn-mark]')
+                .first()
+                .evaluate(node => node.getBoundingClientRect().height),
+            ),
+            44,
+          )
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       120_000,

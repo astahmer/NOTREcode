@@ -39,6 +39,7 @@ import {
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import {
   codexProtocolId,
+  externalTurnKindOf,
   sessionMarkerKind,
   sessionSpentKind,
   subagentPartKind,
@@ -68,8 +69,18 @@ import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
-import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
+import {
+  type CliAnswer,
+  type CliQuestion,
+  type CutTurn,
+  heldContinuation,
+  type KeeperOptions,
+  type PermissionRequest,
+  runExternalProcess,
+  type StartedCli,
+} from './process.ts'
 import { SessionLines } from './session-lines.ts'
+import { SessionSpool } from './session-spool.ts'
 import { cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
@@ -299,8 +310,11 @@ const admissionText = (failure: ExternalAccountUnavailable | InvokeError) => {
   return { message: `the account seam failed: ${failure._tag}`, hint }
 }
 
+/** A CLI's end, with what its warm session still has to answer when it ended by itself mid-turn. */
+type RanProcess = ExternalProcessResult & { readonly cut?: CutTurn | undefined }
+
 /** What one account attempt did: an outcome, or the refusal that proves the worker never started it. */
-type AttemptOutcome = { readonly _tag: 'Ran'; readonly result: ExternalProcessResult } | { readonly _tag: 'Absent'; readonly refusal: RemoteTurnNotDispatched }
+type AttemptOutcome = { readonly _tag: 'Ran'; readonly result: RanProcess } | { readonly _tag: 'Absent'; readonly refusal: RemoteTurnNotDispatched }
 
 export interface TurnDeps {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -349,6 +363,8 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /** The longest a running turn takes to notice that its keeper died (`keeperLostMs`). */
+  readonly keeperLostMs: number | undefined
   /**
    * The niceness a local CLI starts at, and every command it starts with it (`agent-runtimes.processPriority`); null
    * leaves it at the server's own priority, as on a platform with no `nice`.
@@ -357,7 +373,14 @@ export interface TurnDeps {
   /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
   readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
-  readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
+  readonly warmSessions: {
+    readonly idleMs: number
+    readonly backgroundPinMs: number
+    readonly unansweredMs: number
+    /** How long a wake turn waits for a CLI that starts no turn of its own; the process's default when unset. */
+    readonly wakeIdleMs?: number | undefined
+    readonly maxWarmIdle: number
+  } | null
   /**
    * A warm turn settled while its CLI's background tasks still run: start watching that session from keeper line `after`,
    * so their late output reaches the thread in a wake turn (plans/work/claude-runtime.md S10).
@@ -577,7 +600,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
     const askQuestion = questionsLoaded
-      ? (questions: ReadonlyArray<CliQuestion>, callId?: string) =>
+      ? (questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) =>
           Effect.gen(function* () {
             const single = questions.length === 1
             const specs = questions.map(question => ({
@@ -634,7 +657,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
               request,
               live: true,
-              settledElsewhere: Effect.as(Deferred.await(answer), { by: 'question' }),
+              // A CLI that died takes its question with it: the wait ends unanswered, and the question is withdrawn below.
+              settledElsewhere: Effect.raceFirst(
+                Effect.as(Deferred.await(answer), { by: 'question' }),
+                gone === undefined
+                  ? Effect.never
+                  : Effect.as(gone, {
+                      by: 'agent-runtimes',
+                      rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                    }),
+              ),
             }).pipe(
               Effect.provideService(RunScope, scope),
               Effect.map(decision => decision._tag === 'Approved'),
@@ -682,8 +714,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
      * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
      */
-    const markerData = (session: string, account: string | null) =>
-      runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
+    const markerData = (session: string, account: string | null) => ({
+      agent: input.agent,
+      sessionId: session,
+      account,
+      ...(runModel === null ? {} : { model: runModel }),
+      ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
+    })
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
     const failureCause = yield* Ref.make<string | null>(null)
@@ -773,11 +810,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         return noAccount
       })
 
+    /** The lease of the account a session of this turn already lives in, or none when it may not run now (spent, disabled). */
+    const leaseAgain = (account: string | null) =>
+      account === null || !accountsLoaded
+        ? lease([])
+        : kernel.invoke(agentExternalAccount, { ...leaseRequest([]), requiredAccount: account }).pipe(withInvocation(as))
+
     /** Why this turn's CLI session is new, in the words the continuation brief opens with. */
     const freshSessionCause = (at: { readonly lost: boolean; readonly to: string | null }) => {
       if (at.lost) return `${deps.binary} could not find the earlier session`
       if (input.freshCause === 'asked') return 'a fresh session was asked for'
-      if (input.freshCause === 'model-changed') return 'another model was asked for, which this CLI cannot switch inside a session'
+      if (input.freshCause === 'model-changed') return 'another model or reasoning effort was asked for, which this CLI cannot switch inside a session'
       if (input.sessionId === null) return 'no earlier session could be resumed'
       return `the earlier session ran as ${input.sessionAccount ?? 'the default login'} and could not be carried to ${at.to ?? 'the default login'}`
     }
@@ -1338,7 +1381,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * attempt, removed however it ends. A worker cannot read this machine's files, and a picture that cannot be read
      * leaves the whole turn on the text prompt, which names every picture and the `vision.look` tool.
      */
-    const withImages = <A, E, R>(local: boolean, use: (images: ReadonlyArray<ExternalImage>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Kernel> => {
+    const withImages = <A, E, R>(
+      local: boolean,
+      pictures: ReturnType<typeof ExternalThreadHistory.imagesOf>,
+      use: (images: ReadonlyArray<ExternalImage>) => Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E, R | Kernel> => {
       if (!local || pictures.length === 0) return use([])
       const directory = deps.path.join(root.root, '.tmp', 'notrecode-images', runId)
       const written = Effect.gen(function* () {
@@ -1396,7 +1443,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly after: number
       readonly uuids: ReadonlyArray<string>
       readonly retry?: boolean | undefined
-    }) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids], retry: at.retry === true })
+    }) =>
+      Effect.flatMap(Ref.get(currentAccount), account =>
+        scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids], account, retry: at.retry === true }),
+      )
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
      * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
@@ -1414,10 +1464,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const keeperFor = (options: {
       readonly local: boolean
       readonly account: string | null
+      /** The pictures this attempt hands over, and their files in the same order (none when they could not be written). */
+      readonly pictures: ReturnType<typeof ExternalThreadHistory.imagesOf>
       readonly images: ReadonlyArray<ExternalImage>
       readonly instructionsDirectory: string | null
       /** Prefixes the continuation brief a fresh session reads first; the warm session's first line carries it. */
       readonly withContinuation: (text: string) => string
+      /** The session whose CLI ended by itself under this turn, and the lines that ask it to go on. */
+      readonly cut: { readonly keeper: CutTurn['keeper']; readonly lines: ReturnType<typeof ExternalThreadHistory.linesOf> } | null
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !keptLocally(options.local)) return undefined
       const cleanup = [
@@ -1426,22 +1480,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
       // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
-      // The pictures were written in `pictures` order; each line takes back its own (none when they could not be written).
-      const written = new Map(options.images.length === pictures.length ? pictures.map((picture, index) => [picture.uri, options.images[index]]) : [])
-      const messages = (deps.warmSessions === null || input.wake !== undefined ? [] : ExternalThreadHistory.linesOf(history, range)).map((line, index) => ({
+      // The pictures were written in `pictures` order; each line takes back its own.
+      const written = new Map(
+        options.images.length === options.pictures.length ? options.pictures.map((picture, index) => [picture.uri, options.images[index]]) : [],
+      )
+      const wake = options.cut === null ? input.wake : undefined
+      const asked = options.cut?.lines ?? (wake === undefined ? ExternalThreadHistory.linesOf(history, range) : [])
+      const messages = (deps.warmSessions === null ? [] : asked).map((line, index) => ({
         uuid: line.uuid,
         text: index === 0 ? options.withContinuation(line.text) : line.text,
         images: line.pictures.flatMap(picture => written.get(picture.uri) ?? []),
       }))
       const warm = deps.warmSessions
       const session =
-        warm === null || (messages.length === 0 && input.wake === undefined)
+        warm === null || (messages.length === 0 && wake === undefined)
           ? undefined
           : {
               threadId: input.threadId,
               messages,
               ...warm,
-              wake: input.wake,
+              wake,
+              cut: options.cut === null ? undefined : { ...options.cut.keeper, wake: input.wake },
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
                 deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
@@ -1455,6 +1514,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         account: options.account,
         cleanup,
         attachTimeoutMs: deps.keeperAttachTimeoutMs,
+        lostMs: deps.keeperLostMs,
         authorize: authorizeLaunch,
         session,
       }
@@ -1465,23 +1525,26 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * starting a CLI. The lines that server already applied are replayed to rebuild the turn's state, the rest are live.
      */
     const reattached = Effect.gen(function* () {
-      if (deps.keeperHome === null) return Option.none<ExternalProcessResult>()
+      const home = deps.keeperHome
+      if (home === null) return Option.none<RanProcess>()
+      const spoolTurn = (keeperId: string) => ({ home, keeperId, runId, threadId: input.threadId, kind: externalTurnKindOf(input.agent) })
       // A warm-session turn whose server died (S11): read it again from where it started in its session's lines.
       const warmTurn = (yield* dispatchRecord).warm
-      if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(deps.keeperHome, warmTurn.value))
+      if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(home, warmTurn.value))
       // A wake turn never recorded a warm step: `input.wake` names the session keeper and the line it starts after.
       if (input.wake !== undefined) {
-        const keeper = yield* KeeperClient.find({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        const keeper = yield* KeeperClient.find({ home, runId: input.wake.keeperId }).pipe(withPlatform)
         if (Option.isSome(keeper))
           return Option.some(
-            yield* resumedWarm(deps.keeperHome, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [], retry: false }, input.wake),
+            yield* resumedWarm(home, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [], account: null, retry: false }, input.wake),
           )
         // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
         // a background notification.
-        const spool = yield* KeeperClient.readSpool({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        const spool = yield* KeeperClient.readSpool({ home, runId: input.wake.keeperId }).pipe(withPlatform)
         if (Option.isSome(spool)) {
           const from = Math.max(spool.value.acked, input.wake.after)
-          const answers = WarmSpool.recoveredOf({ ...spool.value, lines: spool.value.lines.filter(line => line.seq > from) })
+          const own = yield* SessionSpool.withoutLiveTurns(spoolTurn(input.wake.keeperId), spool.value, history).pipe(withInvocation(as))
+          const answers = WarmSpool.recoveredOf({ ...own, lines: own.lines.filter(line => line.seq > from) })
           // Told apart from the turn before as a live wake turn is: its trigger on the first answer, its tasks recorded.
           const woken = WarmSpool.wokenOf(spool.value, from)
           if (woken.taskIds.length > 0) yield* scope.record('external-wake', { keeperId: input.wake.keeperId, taskIds: [...woken.taskIds] })
@@ -1502,13 +1565,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             }),
           )
         }
-        yield* KeeperClient.finish({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
+        yield* SessionSpool.release(spoolTurn(input.wake.keeperId)).pipe(withInvocation(as), withPlatform)
 
         return Option.some({ exitCode: 0, signal: null, unhandledLines: 0, events: 0, stderr: '', ranOn: 'local', account: null, failedAccounts: [] })
       }
-      const record = yield* KeeperClient.find({ home: deps.keeperHome, runId }).pipe(withPlatform)
+      const record = yield* KeeperClient.find({ home, runId }).pipe(withPlatform)
       // No keeper runs, but one left its spool (its server and then it went away): the turn settles from that.
-      const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home: deps.keeperHome, runId }).pipe(withPlatform)
+      const spool = Option.isSome(record) ? Option.none<Spooled>() : yield* KeeperClient.readSpool({ home, runId }).pipe(withPlatform)
       if (Option.isNone(record) && Option.isNone(spool)) return Option.none<ExternalProcessResult>()
       const account = Option.isSome(record) ? record.value.account : null
       yield* Ref.set(currentAccount, account)
@@ -1535,18 +1598,19 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         onReplayed,
         onNotifications,
         keeper: {
-          home: deps.keeperHome,
+          home,
           runId,
           account,
           cleanup: [],
           attachTimeoutMs: deps.keeperAttachTimeoutMs,
+          lostMs: deps.keeperLostMs,
           existing: Option.getOrUndefined(record),
           spooled: Option.getOrUndefined(spool),
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
       // The report the CLI wrote for the server that launched it (incident 2026-12-20: Vibe turns lost across a handover).
-      if (report !== undefined) yield* readReport(KeeperClient.reportOf({ path: deps.path, home: deps.keeperHome, runId }), report, result.signal !== null)
+      if (report !== undefined) yield* readReport(KeeperClient.reportOf({ path: deps.path, home, runId }), report, result.signal !== null)
 
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
@@ -1554,7 +1618,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * A warm-session turn resumed by a new drive: the session's keeper, if it still runs, is read from the line the turn
      * started after (each message it posts is keyed by its line, so nothing posts twice) up to the result that answers its
-     * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again.
+     * messages; a keeper that is gone too is read from its spool. Nothing is written to the CLI again, and no CLI starts
+     * here: a turn the spool left unanswered comes back `cut`, and `attempts` resumes its session with a whole launch.
      */
     const resumedWarm = (
       home: string,
@@ -1563,10 +1628,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     ) =>
       Effect.gen(function* () {
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
-        const account = Option.isSome(record) ? record.value.account : null
+        const account = Option.isSome(record) ? record.value.account : start.account
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
-        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 1 }
+        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, unansweredMs: 900_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI
@@ -1608,6 +1673,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             account,
             cleanup: [],
             attachTimeoutMs: deps.keeperAttachTimeoutMs,
+            lostMs: deps.keeperLostMs,
             authorize: authorizeLaunch,
             session: {
               threadId: input.threadId,
@@ -1617,6 +1683,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ...limits,
               resume,
               onStart: recordWarm,
+              // The wakes of this session post what is left of its spool: it stays until the last of them settled.
+              releaseSpool: SessionSpool.release({
+                home,
+                keeperId: start.keeperId,
+                runId,
+                threadId: input.threadId,
+                kind: externalTurnKindOf(input.agent),
+              }).pipe(Effect.provideService(Kernel, kernel), withInvocation(as), withPlatform),
               ...(wake === undefined
                 ? {}
                 : {
@@ -1632,8 +1706,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       })
 
-    /** One CLI process per account, until one is not refused or the attempts run out. */
-    const attempts = Effect.gen(function* () {
+    /**
+     * One CLI process per account, until one is not refused or the attempts run out. A warm session whose CLI ended by
+     * itself mid-turn (a crash, an out-of-memory kill) runs once more on the account it lives in, with the whole launch
+     * of this turn, so its session goes on instead of the run failing. `ended` is that end when a drive that re-attached
+     * to the session saw it, or found its keeper gone with the turn unanswered.
+     */
+    const attempts = Effect.fnUntraced(function* (ended: RanProcess | null) {
+      let cut = ended
+      const cutLines = (turn: CutTurn) =>
+        turn.uuids.length === 0
+          ? Effect.succeed([{ uuid: `${globalThis.crypto.randomUUID()}`, text: heldContinuation, pictures: [] }])
+          : Effect.map(ExternalThreadHistory.messages(input.threadId), messages => ExternalThreadHistory.linesNamed(messages, turn.uuids))
       const failed: Array<string> = []
       /**
        * A bound turn is one attempt: another account would be a different plan on a different worker than the one the
@@ -1651,8 +1735,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let signInWaits = 0
       while (true) {
         // Re-leased through the same request, so a caller's pinned account, the model and the quota rule stay as asked.
-        const candidate = yield* lease(failed).pipe(Effect.result)
+        const candidate = yield* (cut === null ? lease(failed) : leaseAgain(cut.account ?? null)).pipe(Effect.result)
         if (candidate._tag === 'Failure') {
+          // The session lives in that account's profile: with it gone the turn ends as its CLI left it, and Retry resumes.
+          if (cut !== null) return cut
           const error = candidate.failure
           if (
             deps.waitForSignIn &&
@@ -1696,9 +1782,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A lease naming a worker means the profile (and its quota) lives there: the CLI runs in that worker's snapshot.
         const host = leased.host
         const local = host === undefined || host === 'local'
+        /** The session whose CLI ended by itself, and the lines that ask it to go on. */
+        const resumes = cut?.cut === undefined ? null : { keeper: cut.cut.keeper, lines: yield* cutLines(cut.cut) }
+        // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers turned off across a restart,
+        // the messages deleted) a plain CLI would get the whole prompt again: the turn ends as its CLI left it.
+        const warmHere = deps.warmSessions !== null && deps.keeperHome !== null && keptLocally(local)
+        if (cut !== null && (!warmHere || resumes === null || resumes.lines.length === 0)) return cut
+        /** The pictures this attempt hands over: the resumed messages' own, a steer's too. */
+        const handed = resumes === null ? pictures : deps.protocol.images === true ? resumes.lines.flatMap(line => line.pictures) : []
         // A CLI session lives in the profile that created it: another account resumes it only once it is carried there.
         const resumable =
-          !sessionLost && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account)))) ? input.sessionId : null
+          cut?.cut !== undefined
+            ? cut.cut.sessionId
+            : !sessionLost && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account))))
+              ? input.sessionId
+              : null
         // A fresh session on a thread the agent already worked in is told what it continues.
         const continuation =
           resumable === null && input.freshCause !== 'never-resumes'
@@ -1725,7 +1823,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ) =>
           Effect.gen(function* () {
             yield* Ref.set(processSpent, noSpend)
-            yield* Ref.set(sessionSpent, resumable !== null && resumable === input.sessionId ? (input.sessionSpent ?? noSpend) : noSpend)
+            if (cut === null) yield* Ref.set(sessionSpent, resumable !== null && resumable === input.sessionId ? (input.sessionSpent ?? noSpend) : noSpend)
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
             const request = {
@@ -1769,7 +1867,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               unregister: () => deps.unregister(runId),
               onEvents,
               onNotifications,
-              keeper: keeperFor({ local, account: leased.account, images, instructionsDirectory, withContinuation }),
+              keeper: keeperFor({
+                local,
+                account: leased.account,
+                pictures: handed,
+                images,
+                instructionsDirectory,
+                withContinuation,
+                cut: resumes,
+              }),
             }
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
@@ -1786,7 +1892,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
-            const fence = yield* dispatch({ fenced: request.keeper !== undefined })
+            const fence = yield* dispatch({ fenced: request.keeper !== undefined, resumes: cut !== null })
             // Where this dispatch's CLI writes its report, journaled before it starts: the one artifact a drive that
             // resumes this turn could read as proof when the receipt never committed (run 61dc5a6c, thread 64a70294).
             if (report !== undefined && exportDir !== null) yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file) })
@@ -1912,7 +2018,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           })
         const ran = yield* withReportDir(local, exportDir =>
           withInstructionScope(local, (instructions, instructionsDirectory) =>
-            withImages(local, images => attempt(exportDir, instructions, instructionsDirectory, images)),
+            withImages(local, handed, images => attempt(exportDir, instructions, instructionsDirectory, images)),
           ),
         ).pipe(
           Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
@@ -1937,12 +2043,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
         // Once per turn: a session that is gone (a carried copy the CLI cannot load, a profile wiped) is not a failure of the
         // turn, which runs again in a fresh session told what it continues.
-        if (resumable !== null && silent && result.signal === null && lostSessionIn(`${reported ?? ''}\n${result.stderr}`)) {
+        if (cut === null && resumable !== null && silent && result.signal === null && lostSessionIn(`${reported ?? ''}\n${result.stderr}`)) {
           sessionLost = true
           yield* Effect.logWarning('the CLI could not find the session it was asked to resume; starting a fresh one', {
             agent: input.agent,
             sessionId: resumable,
           })
+          continue
+        }
+        // Once per turn: a session that ends by itself again fails the turn.
+        if (cut === null && result.cut !== undefined && refusal === null) {
+          yield* Effect.logWarning('the CLI ended by itself before the result line of its turn; resuming its session once', {
+            agent: input.agent,
+            sessionId: result.cut.sessionId,
+            exitCode: result.exitCode,
+            end: result.signal,
+          })
+          cut = { ...result, account: ranAccount, failedAccounts: failed }
           continue
         }
         if (ranAccount === null || refusal === null) return { ...result, account: ranAccount, failedAccounts: failed }
@@ -1961,7 +2078,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           )
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
-        if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
+        if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
           return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
         refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
@@ -2140,7 +2257,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
         return verdict
       })
-    const dispatch = (options: { readonly fenced: boolean }) =>
+    const dispatch = (options: { readonly fenced: boolean; readonly resumes: boolean }) =>
       Effect.gen(function* () {
         if (dispatched !== null) {
           // A later attempt of this drive starts a CLI with no keeper: from here on, the intent alone means it may have run.
@@ -2151,6 +2268,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return { intent: dispatched, proved: null }
         }
         const earlier = yield* dispatchRecord
+        // This drive followed that dispatch's CLI to its end: it goes on with it, and starts nothing it did not see end.
+        if (options.resumes && Option.isSome(earlier.intent)) {
+          dispatched = earlier.intent.value
+          return { intent: dispatched, proved: null }
+        }
         if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })) {
           // The one artifact that can still prove the turn delivered: the report its CLI wrote before the drive was lost.
           const proved =
@@ -2195,7 +2317,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       externalStep,
       () =>
         Effect.gen(function* () {
-          const result = Option.getOrUndefined(yield* reattached) ?? (yield* attempts)
+          const followed: RanProcess | null = Option.getOrNull(yield* reattached)
+          const ran: RanProcess = followed === null || followed.cut !== undefined ? yield* attempts(followed) : followed
+          const { cut: _cut, ...result } = ran
 
           return ExternalReceipt.of({
             intent: dispatched,

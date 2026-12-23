@@ -17,11 +17,15 @@ const logRows = (draft: string) =>
     return rows[0]?.count ?? 0
   })
 
-const tables = () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    return yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC`
-  })
+/** The rows of every table: a write shows even in a table the database already had, as one that starts from a migrated copy does. */
+const rowCounts = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC`
+
+  return yield* Effect.forEach(tables, ({ name }) =>
+    Effect.map(sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM ${sql(name)}`, rows => ({ name, count: rows[0]?.count })),
+  )
+})
 
 describe('live cursors on a shared draft', () => {
   it.effect("two participants see each other's cursor, and a session is never echoed to itself", () =>
@@ -147,13 +151,13 @@ describe('live cursors on a shared draft', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('persists nothing: no log row, no position, no new table', () =>
+  it.effect('persists nothing: no log row, no position, no row in any table', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(2_000)
       const kernel = yield* makeKernelWithBus([draftsPlugin])
       const created = yield* createDraft(kernel, { text: 'unchanged' })
       const before = yield* kernel.invoke(draftsGet, { draftId: created.draft.id })
-      const beforeTables = (yield* tables()).map(row => row.name)
+      const beforeRows = yield* rowCounts
 
       yield* sendCursor(kernel, { draftId: created.draft.id, session: 'alice-tab', anchor: 'YQ==', head: 'Yg==' }, alice)
       yield* sendCursor(kernel, { draftId: created.draft.id, session: 'bob-tab', anchor: 'Yw==', head: 'ZA==' }, bob)
@@ -163,11 +167,7 @@ describe('live cursors on a shared draft', () => {
       assert.strictEqual(after.seq, before.seq, 'the log position did not move')
       assert.strictEqual(after.draft.updatedAt, before.draft.updatedAt, 'the draft was not touched')
       assert.strictEqual(after.text, before.text)
-      assert.deepStrictEqual(
-        (yield* tables()).map(row => row.name),
-        beforeTables,
-        'no cursor table was added',
-      )
+      assert.deepStrictEqual(yield* rowCounts, beforeRows, 'no table was added and none gained a row')
     }).pipe(Effect.provide(database)),
   )
 

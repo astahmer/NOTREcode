@@ -2,7 +2,19 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Schedule, Schema } from 'effect'
-import { fill, openSession, phone, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openSession,
+  phone,
+  platform,
+  press,
+  seeAttached,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 const artifacts = `${import.meta.dirname}/../artifacts`
 
@@ -128,14 +140,15 @@ describe('web: no "Since you left" while the reader stays', () => {
           link.cutOnSee = true
           yield* thread.turn('Keep going')
           yield* seeText(page, '#messages', 'Second answer.')
+          // The report follows the drawn answer, and the first one is always cut: the place catches up only by a second.
+          yield* thread.caughtUp
           assert.strictEqual(link.cut, 1, 'the page reported its place while the socket went')
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* thread.caughtUp
           yield* noSinceYouLeft(page, 'after the handoff')
           yield* paths.shoot(page, 'web-thread-ux/since-you-left-present-handoff-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, two reloads, a socket the transport redials and two scripted turns.
+      // Justified: one dev process and Chromium, two reloads and two scripted turns.
       180_000,
     )
 
@@ -143,7 +156,7 @@ describe('web: no "Since you left" while the reader stays', () => {
       'a reply that lands during a glance at another tab draws no line when the tab comes back',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script, { artifacts })
+          const { open, pageErrors } = yield* openLiveSession(script, { artifacts })
           const page = yield* open(desktop)
           const thread = yield* firstTurn(page)
 
@@ -155,8 +168,7 @@ describe('web: no "Since you left" while the reader stays', () => {
           yield* noSinceYouLeft(page, 'back from a glance')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, a reload and two scripted turns.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(

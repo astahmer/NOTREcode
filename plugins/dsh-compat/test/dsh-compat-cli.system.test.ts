@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runCliIn, type CliResult } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 import { Effect, FileSystem, Path } from 'effect'
 
 // Boots the runtime per command and each DSH plugin starts its own confined Node child with real Cordis: seconds per step.

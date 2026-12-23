@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Duration, Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
 import { capture, makeLandingHostSteps } from '../src/landing-host-steps.ts'
@@ -30,22 +30,30 @@ const steps = Effect.gen(function* () {
   return { fleet, steps: yield* makeLandingHostSteps({ config, ledger, pid: '4242', hostname: 'queue-host' }) }
 })
 
-/** A process whose command reads as `landq.sh run`'s consumer (`node landing-ledger-main.ts … run --pid <its pid>`), or a plain `sleep`. */
+/**
+ * A process whose command reads as `landq.sh run`'s consumer (`node landing-ledger-main.ts … run --pid <its pid>`), or a
+ * plain `bash`, returned once it runs that command: it prints `ready` after its `exec`. Before that `exec`, `ps` still
+ * reads `bash -c exec -a "… run --pid $$"`, which names no pid, so a take-over asked too early rightly left it alone and
+ * the last case went red on loaded hosts. It ends when its stdin closes, so it cannot outlive the test.
+ */
 const spawn = (consumer: boolean) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const script = consumer ? 'exec -a "node landing-ledger-main.ts --conf /x/landq.conf run --pid $$" sleep 30' : 'exec sleep 30'
+    const name = consumer ? 'node landing-ledger-main.ts --conf /x/landq.conf run --pid $$' : 'bash'
+    const handle = yield* spawner.spawn(
+      ChildProcess.make('bash', ['-c', `exec -a "${name}" bash -c 'echo ready; read -r _'`], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' }),
+    )
+    const first = yield* Stream.runHead(Stream.splitLines(Stream.decodeText(handle.stdout)))
+    assert.deepStrictEqual(first, Option.some('ready'), 'the process never ran its command')
 
-    return yield* spawner.spawn(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
+    return handle
   })
 
 /**
  * Whether the process ended (a signal ends it with no exit code) within `seconds` of the take-over; a signal, when sent,
- * was sent before `stopOwner` returned. The two cases that assert nothing was signalled wait a second: a signal wrongly
- * sent kills this `sleep` in milliseconds, even on a host at load 18 (2026-12-22). The case that asserts it *was* waits
- * ten, because what it measures is how long a loaded host takes to make a death visible after the signal, not what the
- * product decided: on 1 s it went red on cachyos and m1 while the product had signalled (main checks b02a22f5, a0a48299,
- * 63cc1af3 — a probe of ten take-overs on cachyos saw every one end, and read the claimed command from `ps` each time).
+ * was sent before `stopOwner` returned, so this waits only for the host to show the death. A signal wrongly sent shows
+ * within a second, even at load 18 (2026-12-22). The case that expects one waits five: under the test's own ten, so its
+ * message, with what the product logged and `ps` reads, is what a red prints.
  */
 const ended = (handle: ChildProcessSpawner.ChildProcessHandle, seconds: number) =>
   Effect.map(Effect.timeoutOption(handle.exitCode.pipe(Effect.exit), Duration.seconds(seconds)), Option.isSome)
@@ -83,7 +91,7 @@ describe('fleet take-over stopOwner', () => {
         const handle = yield* spawn(true)
         const pid = String(handle.pid)
         yield* made.steps.ports.stopOwner(`${pid} queue-host ${String(yield* now)} landq run`, [])
-        const died = yield* ended(handle, 10)
+        const died = yield* ended(handle, 5)
         // What the product decided, for the next red: its own log line, and the process list the decision read.
         const log = yield* (yield* FileSystem.FileSystem).readFileString(`${made.fleet}/land-queue.log`).pipe(Effect.orElseSucceed(() => '(nothing logged)'))
         const seen = yield* capture('ps', ['-o', 'etime=,command=', '-p', pid])

@@ -23,6 +23,12 @@ export interface LinkBindingOptions<Msg> {
   readonly as?: 'link' | 'button' | undefined
   readonly tabIndex?: number | undefined
   readonly disabled?: boolean | undefined
+  /**
+   * What a primary mouse or pen press starts, for a link that also drags (a launcher tile sends
+   * `IslandEvents.PressedSource`). Effect UI hands a press only to the innermost element with a handler, and the link
+   * has one for the middle button, so nothing around the link hears its press.
+   */
+  readonly press?: ((pointer: Html.PointerPayload) => Msg | undefined) | undefined
 }
 
 /**
@@ -99,10 +105,11 @@ export class Link {
               payload.key === 'Enter' && (payload.meta || payload.ctrl || payload.shift) ? activate(Link.keyIntent(payload)) : undefined,
             { preventDefault: true },
           )
-    return bound
-      .on('click', (payload: Html.PointerPayload) => activate(Link.intent(payload)))
-      .on('pointerdown', (payload: Html.PointerPayload) => (disabled || payload.button !== 1 ? undefined : options.activate('newTab')), {
-        preventDefault: true,
-      })
+    const pressed = (payload: Html.PointerPayload): Msg | undefined => {
+      if (disabled) return undefined
+      if (payload.button === 1) return options.activate('newTab')
+      return payload.button === 0 && (payload.pointerType === 'mouse' || payload.pointerType === 'pen') ? options.press?.(payload) : undefined
+    }
+    return bound.on('click', (payload: Html.PointerPayload) => activate(Link.intent(payload))).on('pointerdown', pressed, { preventDefault: true })
   }
 }

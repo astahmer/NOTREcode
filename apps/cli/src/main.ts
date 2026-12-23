@@ -10,8 +10,9 @@
  */
 import { enableCompileCache } from '@notrecode/host/compile-cache'
 import { claimProcessName, titleProcess } from '@notrecode/host/process-name'
-import { versionLabel } from './version.ts'
+import type { contributedEntries } from './contributed-entries.gen.ts'
 import { supervisorEntryOf } from './supervisor-entry.ts'
+import { versionLabel } from './version.ts'
 
 /** A system monitor shows `notre <command>` from the first millisecond, before the command's own module loads. */
 const titleFromArgs = (args: ReadonlyArray<string>): string => {
@@ -20,50 +21,111 @@ const titleFromArgs = (args: ReadonlyArray<string>): string => {
   if (command === undefined || command.startsWith('-')) return 'notre'
   if (command === '__supervisor') return 'notre supervisor'
   if (command === '__keeper') return 'notre keeper'
+
   return `notre ${command}`
 }
 
-/** Whether what the `supervisor` entry answered is the daemon this entry runs: one function, `runSupervisor`. */
-const isSupervisor = (module: unknown): module is { readonly runSupervisor: () => void } =>
-  typeof module === 'object' && module !== null && 'runSupervisor' in module && typeof module.runSupervisor === 'function'
+/* oxlint-disable antislop/no-unsafe-dictionary-type, antislop/require-safety-comment-for-type-assertion -- the boundary of an
+   entry module: its namespace has no static export types, so the one function this entry runs is narrowed by `typeof`
+   before it is called, as `distribution-entries.ts` narrows its own. */
+
+/** The generated table's own types: one loader per `notrecode.entries` name, and the module each answers. */
+type EntryTable = typeof contributedEntries
+type EntryModule = Awaited<ReturnType<EntryTable extends ReadonlyMap<string, infer Load> ? Load : never>>
+/** Finds one entry's loader in that table, or raises the hint that names the plugin which would declare it. */
+type EntryLookup = (table: EntryTable) => () => Promise<EntryModule>
 
 /**
- * `notre __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`notrecode.entries`) from the
- * generated table instead of by its package, so this entry names no plugin and a build that ships a different set answers
- * with a hint rather than an import it cannot resolve. A compiled binary has no source supervisor to spawn, so it runs
- * the daemon from inside the bundle instead: `notre __supervisor --home <NOTRECODE_HOME>`.
+ * A hidden entry named by `notrecode.entries`, loaded from the generated table instead of by its package, so this entry
+ * names no plugin and a build that ships a different set answers with a hint rather than an import it cannot resolve. A
+ * bundle and a compiled binary re-enter themselves this way, because they hold no source file to spawn
+ * (`notre __keeper`, `notre __backup`, `notre __check-archive`, `notre __browser-sidecar`): `run` is the one function the
+ * entry exports.
  */
-const startSupervisor = () =>
+const startContributed = (input: { readonly name: string; readonly run: string; readonly lookup: EntryLookup }) =>
   import('./contributed-entries.gen.ts')
-    .then(table => {
-      const load = supervisorEntryOf(table.contributedEntries)
-      return load()
-    })
+    .then(table => input.lookup(table.contributedEntries)())
     .then(module => {
-      if (!isSupervisor(module)) throw new Error('the "supervisor" entry answered a module without runSupervisor')
-      module.runSupervisor()
+      const run = runOf(module, input.run)
+      if (run === undefined) throw new Error(`the "${input.name}" entry answered a module without ${input.run}`)
+
+      return run()
     })
 
-/** Whether what the `keeper` entry answered is the keeper this entry runs: one function, `runKeeper`. */
-const isKeeper = (module: unknown): module is { readonly runKeeper: () => void } =>
-  typeof module === 'object' && module !== null && 'runKeeper' in module && typeof module.runKeeper === 'function'
+/** The one function an entry exports (`runKeeper`, `runBackupChild`, …), or `undefined` when the module carries none. */
+const runOf = (module: EntryModule, name: string): (() => void) | undefined => {
+  const value = (module as Record<string, unknown>)[name]
+
+  return typeof value === 'function' ? (value as () => void) : undefined
+}
+
+/** The loader of a hidden entry by name, or the one error that says which plugin would declare it. */
+const entryNamed =
+  (input: { readonly name: string; readonly missing: string }) =>
+  (table: EntryTable): (() => Promise<EntryModule>) => {
+    const load = table.get(input.name)
+    if (load === undefined) throw new Error(input.missing)
+
+    return load
+  }
+
+/* oxlint-enable antislop/no-unsafe-dictionary-type, antislop/require-safety-comment-for-type-assertion */
 
 /**
- * `notre __keeper`: the agent runtimes' per-turn keeper (`notrecode.entries` "keeper"), re-entered from a bundle or a compiled
- * binary that has no `keeper-main.ts` to spawn. It reads its spec on stdin, like the source entry.
+ * `notre __supervisor`: the processes plugin's daemon. A compiled binary has no source supervisor to spawn, so it runs the
+ * daemon from inside the bundle instead: `notre __supervisor --home <NOTRECODE_HOME>`.
+ */
+const startSupervisor = () => startContributed({ name: 'supervisor', run: 'runSupervisor', lookup: table => supervisorEntryOf(table) })
+
+/**
+ * `notre __keeper`: the agent runtimes' per-turn keeper, re-entered from a bundle or a compiled binary that has no
+ * `keeper-main.ts` to spawn. It reads its spec on stdin, like the source entry.
  */
 const startKeeper = () =>
-  import('./contributed-entries.gen.ts')
-    .then(table => {
-      const load = table.contributedEntries.get('keeper')
-      if (load === undefined)
-        throw new Error('this build ships no keeper: no plugin declares the "keeper" entry; enable agent-runtimes (notre plugins enable agent-runtimes)')
-      return load()
-    })
-    .then(module => {
-      if (!isKeeper(module)) throw new Error('the "keeper" entry answered a module without runKeeper')
-      module.runKeeper()
-    })
+  startContributed({
+    name: 'keeper',
+    run: 'runKeeper',
+    lookup: entryNamed({
+      name: 'keeper',
+      missing: 'this build ships no keeper: no plugin declares the "keeper" entry; enable agent-runtimes (notre plugins enable agent-runtimes)',
+    }),
+  })
+
+/**
+ * `notre __backup`: one gate backup, re-entered from a bundle or a compiled binary that has no `backup-main.ts` to spawn
+ * (`plugins/backup/src/child-command.ts`). It reads its paths from its arguments, like the source entry.
+ */
+const startBackupChild = () =>
+  startContributed({
+    name: 'backup',
+    run: 'runBackupChild',
+    lookup: entryNamed({
+      name: 'backup',
+      missing: 'this build ships no backup child: no plugin declares the "backup" entry; enable backup (notre plugins enable backup)',
+    }),
+  })
+
+/** `notre __check-archive`: the full check of one archive, re-entered the same way, and printing its JSON line. */
+const startArchiveCheck = () =>
+  startContributed({
+    name: 'check-archive',
+    run: 'runCheckArchive',
+    lookup: entryNamed({
+      name: 'check-archive',
+      missing: 'this build ships no archive check: no plugin declares the "check-archive" entry; enable backup (notre plugins enable backup)',
+    }),
+  })
+
+/** `notre __browser-sidecar <profile>`: one thread's browser (`plugins/agent-browser/src/supervisor.ts`), re-entered the same way. */
+const startBrowserSidecar = () =>
+  startContributed({
+    name: 'browser-sidecar',
+    run: 'runSidecar',
+    lookup: entryNamed({
+      name: 'browser-sidecar',
+      missing: 'this build ships no browser: no plugin declares the "browser-sidecar" entry; enable agent-browser (notre plugins enable agent-browser)',
+    }),
+  })
 
 /** A daemon entry leases the build it started on, as `start.ts` does for every other command (`entry-lease.ts`). */
 const leaseDaemonBuild = () =>
@@ -87,7 +149,15 @@ const args = globalThis.process?.argv.slice(2) ?? []
 // knows its port, project or plugin. This entry owns the name: a test runner that imports a command keeps its own.
 // On macOS the setter costs ~10 ms, so a command is named there once it outlives a brief run (`afterMs`).
 claimProcessName()
-titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
+/**
+ * The backup plugin's two children keep the argv they were started with: their server proves that a recorded pid is still
+ * the live attempt by reading the command line `ps` prints (`plugins/backup/src/gate-backup.ts`), and a title rewrites
+ * argv in place (`@notrecode/host/process-name`), which would hide `__backup` and make a running backup look dead — its
+ * working copies reaped under it. The browser sidecar keeps its own too: the profile directory in it says which browser a
+ * process serves. Every other command is named as before.
+ */
+const keepsArgv = ['__backup', '__check-archive', '__browser-sidecar'].includes(args[0] ?? '')
+if (!keepsArgv) titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
 // The build `notre-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.NOTRECODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */
@@ -138,9 +208,13 @@ const boot = () => {
   if (bareVersion) console.log(`notre ${versionLabel}`)
   // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
   // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
-  // name the plugin's manifest gives it (`startSupervisor`).
+  // name the plugin's manifest gives it (`startSupervisor`). The per-turn keeper, the backup plugin's two children
+  // and the browser sidecar are re-entered the same way, and each leases the build it started on: they can outlive a rebuild.
   else if (args[0] === '__supervisor') startSupervisor().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__keeper') startKeeper().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__backup') startBackupChild().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__check-archive') startArchiveCheck().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
   else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
 }
 

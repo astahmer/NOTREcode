@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Schema } from 'effect'
 import { Created, jjIdentity, makeProject, panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { pairedTools, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The panels the round-28 audit redesigned, on the real dev app at 1280 and
@@ -23,7 +25,7 @@ describe('web: the round-28 panels', () => {
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }]), {
             browserArgs: webmcpBrowser,
             devArgs: ['--project', project],
             env: { NOTRECODE_WEB_ENABLE: 'code-intel,compositions', ...jjIdentity },
@@ -89,7 +91,7 @@ describe('web: the round-28 panels', () => {
 
             // Problems with no thread in view, then bound to the thread (which wrote no file yet).
             const unbound = yield* openKind('problems', {})
-            yield* seeAttached(page, '[data-problems-no-thread], [data-problems-no-files]')
+            yield* seeText(page, '[data-wb-panel-unbound="problems"]', 'No thread is focused')
             yield* paths.shoot(page, `panels-r28/problems-unbound-${viewport.name}.png`)
             yield* close(unbound)
             const bound = yield* openKind('problems', { threadId })
@@ -101,8 +103,7 @@ describe('web: the round-28 panels', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, then three views opened and driven in two viewports, each awaiting its drawn body.
-      240_000,
+      liveTimeout,
     )
   })
 })

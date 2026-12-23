@@ -17,7 +17,7 @@ import { usagePlugin } from '../src/usage-plugin.ts'
  */
 
 /** The query through the operation's Schema, as the CLI boundary does it: `groupBy` is a closed set of keys. */
-const query = (groupBy: UsageGroupBy) => Schema.decodeUnknownSync(UsageQuery)({ groupBy })
+const query = (groupBy: UsageGroupBy, model?: string) => Schema.decodeUnknownSync(UsageQuery)({ groupBy, ...(model === undefined ? {} : { model }) })
 
 type UsageGroupBy = 'participant' | 'thread' | 'model' | 'provider' | 'account' | 'project' | 'hour'
 
@@ -172,4 +172,53 @@ describe('usage group order is the same on the memory and the SQL store', () => 
       )
     }),
   )
+})
+
+describe('the model filter takes the names the model report prints', () => {
+  const rows = [
+    // One model recorded two ways: a CLI runtime's bare id and an import's full id.
+    call({ provider: 'claude-code', model: 'opus', costMicros: 1 }),
+    call({ provider: 'claude-code', model: 'claude-code/opus', costMicros: 2 }),
+    // The same printed name from another provider: one grouped row, so one filter.
+    call({ provider: 'copilot', model: 'copilot/opus', costMicros: 4 }),
+    // A slash that is not this provider's prefix stays in the name.
+    call({ provider: 'openrouter', model: 'copilot/mini', costMicros: 8 }),
+    call({ provider: 'copilot', model: 'mini', costMicros: 16 }),
+  ]
+
+  for (const [name, store] of [
+    ['memory', memoryUsageStore],
+    ['SQL', sqlStore],
+  ] as const) {
+    it.effect(`finds each printed row whole, and a full id as recorded, on the ${name} store`, () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([usagePlugin])
+        for (const row of rows) yield* kernel.invoke(usageRecord, row)
+
+        const printed = yield* kernel.invoke(usageReport, query('model'))
+        assert.deepStrictEqual(
+          printed.groups.map(group => [group.key, group.costMicros]),
+          [
+            ['copilot/mini', 8],
+            ['mini', 16],
+            ['opus', 7],
+          ],
+        )
+        for (const group of printed.groups) {
+          const filtered = yield* kernel.invoke(usageReport, query('model', group.key ?? undefined))
+          assert.deepStrictEqual(filtered.groups, [group])
+        }
+
+        const cost = (model: string) =>
+          kernel.invoke(usageReport, query('provider', model)).pipe(Effect.map(report => report.groups.map(group => [group.key, group.costMicros])))
+        assert.deepStrictEqual(yield* cost('opus'), [
+          ['claude-code', 3],
+          ['copilot', 4],
+        ])
+        assert.deepStrictEqual(yield* cost('claude-code/opus'), [['claude-code', 2]])
+        assert.deepStrictEqual(yield* cost('copilot/opus'), [['copilot', 4]])
+        assert.deepStrictEqual(yield* cost('nothing'), [])
+      }).pipe(Effect.provide(store)),
+    )
+  }
 })

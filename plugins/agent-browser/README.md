@@ -15,6 +15,10 @@ It never falls back to the browser you are signed into: the profile is a fresh d
 directory (or `profileRoot`), and a browser it cannot start is a refusal that names the fix. Navigating off loopback
 asks a person first (`Verdict.ask`): leaving this machine is a decision, never a default.
 
+The browser runs in a child, `src/sidecar.ts`: a checkout starts that file, an installed `notre` starts itself again as
+`notre __browser-sidecar <profile>`. Both load `playwright-core` when the first page opens, and an ended child refuses the
+call at once with its last line of stderr.
+
 ## Operations
 
 1. `browser.navigate` — open a URL in the thread's browser; `notre browser navigate <thread> <url>`. Off loopback asks a

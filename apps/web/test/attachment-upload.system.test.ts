@@ -8,10 +8,11 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
-import { Base64 } from 'effect/encoding'
+import { Base64, Hex } from 'effect/encoding'
 import { webBuiltins } from '../src/server/profile.ts'
 import { provideAttachmentReads } from '../src/web/shell/attachment-reads.ts'
-import { uploadAttachments } from '@notrecode/threads/web/attachment-io'
+import { partBytes, uploadAttachments } from '@notrecode/threads/web/attachment-io'
+import { maxBytes } from '@notrecode/threads/web/attachments'
 
 const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }
 const maxFrameBytes = 64 * 1024
@@ -68,6 +69,49 @@ describe('sending many attachments from the web composer', () => {
           }),
         ),
       30_000,
+    )
+
+    it.effect(
+      'the largest file the composer takes goes in parts of about 1 MB and is stored whole, byte for byte',
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-upload-' }), 'home')
+            yield* fs.makeDirectory(home, { recursive: true })
+            yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({}))
+            const runtime = local({ project: null, pluginLoad: 'off', builtins: webBuiltins({ scriptedTurns: undefined, project: null }) })
+            const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
+            yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const server = yield* serve({ expose: ['artifacts.put', 'artifacts.putPart'], maxFrameBytes: 2 * partBytes }).pipe(
+                Effect.provide(layerStaticTokens(new Map([['owner-token', owner]]))),
+              )
+              const client = yield* connect(server.wsUrl, { token: 'owner-token' })
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'annual report' })
+              // Every megabyte differs, so a part lost, repeated or out of place changes the digest.
+              const bytes = new Uint8Array(maxBytes)
+              for (let at = 0; at < maxBytes; at += 4096) bytes[at] = (at / 4096) % 251
+              bytes.set(new TextEncoder().encode('%PDF-1.7\n'))
+              const report = {
+                name: 'report.pdf',
+                mediaType: 'application/pdf',
+                size: maxBytes,
+                dataUrl: `data:application/pdf;base64,${Base64.encode(bytes)}`,
+              }
+
+              provideAttachmentReads()
+
+              const [part] = yield* uploadAttachments(client, { threadId: thread.id, files: [report], correlationId: '' })
+              assert.strictEqual(part?.size, maxBytes)
+              assert.strictEqual(part?.mediaType, 'application/pdf')
+              const digest = new Uint8Array(yield* Effect.promise(() => crypto.subtle.digest('SHA-256', bytes)))
+              assert.strictEqual(part?.uri, `artifact:sha256:${Hex.encode(digest)}`)
+            }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+          }),
+        ),
+      60_000,
     )
   })
 })

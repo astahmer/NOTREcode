@@ -1,6 +1,7 @@
 import { Effect, Option, Result, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { type PasskeyAssertion, type PasskeyAttestation, WebFailure, type WebParticipant, WebRateLimited } from './contracts.ts'
+import { locksAt } from './phone-pin-store.ts'
 import { liveSession } from './resolver.ts'
 import type { WebStore } from './store.ts'
 
@@ -93,6 +94,11 @@ export const makePasskeys = (deps: {
       const found = yield* liveSession({ store, hash, now, idleHours: deps.idleHours }, input.token, { host: input.host.toLowerCase() })
       if (found._tag !== 'Live') return yield* refused('this browser session was revoked or expired')
       if (!found.session.paired) return yield* refused('only a paired phone saves a passkey: this is a browser session')
+
+      // A passkey signs in past the PIN, so a locked phone saves none.
+      const locked = locksAt(found.session, yield* store.phonePins.find(found.session.participant.id))
+      if (locked !== null && (yield* now) >= locked)
+        return yield* new WebFailure({ message: 'this phone is locked', hint: 'Unlock it with your PIN, then save a passkey.' })
 
       return found.session
     })

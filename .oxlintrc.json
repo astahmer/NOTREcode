@@ -144,7 +144,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/web-testing/src/**", "packages/cli-testing/src/**"],
+      "files": ["packages/web-testing/src/**", "packages/cli-testing/src/**", "packages/serve-testing/src/**"],
       "rules": { "notrecode/no-raw-error-in-effect": "off", "antislop/no-export-bag": "off", "effect-antislop/no-domain-effect-run": "off" }
     },
     {

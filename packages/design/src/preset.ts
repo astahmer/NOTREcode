@@ -173,7 +173,7 @@ export const notrecodePreset = define.preset(
       wide: '@media (min-width: 768px)',
       /**
        * Inside the dock's phone layout (`data-phone` on its root): one panel fills the screen. A pane's recipe keys its
-       * phone shape off the layout it is drawn in, never the viewport (`test/stylesheet-rules.test.ts`).
+       * phone shape off the layout it is drawn in, never the viewport (`tooling/tree-rules/rules/styles.ts`).
        */
       phoneLayout: '[data-phone] &',
       /**

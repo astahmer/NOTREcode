@@ -104,6 +104,8 @@ describe('web: asking to view one thread from the sign-in page', () => {
           // Sam's inbox names what she asks and which thread; Approve grants exactly that.
           yield* Effect.promise(() => sam.locator('#open-notifications:visible').click({ timeout: 15_000 }))
           yield* Effect.promise(() => sam.locator('[data-inbox-popover] [data-inbox-open-tab]').click({ timeout: 15_000 }))
+          // The tab opens on For you (mentions and replies); a request to decide waits under Needs action.
+          yield* Effect.promise(() => sam.locator('#notification-inbox [data-inbox-view="needs-action"]').click({ timeout: 15_000 }))
           const row = sam.locator('#notification-inbox li', { hasText: match })
           yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
           assert.include(yield* Effect.promise(() => row.innerText()), 'asks to view “Review”')

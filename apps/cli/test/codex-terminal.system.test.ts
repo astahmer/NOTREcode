@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty } from './pty.ts'
 import { cli, eventually, platform } from './shared-server.ts'
 

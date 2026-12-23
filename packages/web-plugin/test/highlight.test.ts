@@ -54,31 +54,13 @@ describe('Highlight', () => {
   })
 })
 
-/** Golden rule 15: one highlighter. Only this module loads shiki, and both views that draw code go through it. */
+/** Golden rule 15: one highlighter. That only this module loads shiki is the `one-highlighter` rule of `node --run tree:check`. */
 describe('one highlighter', () => {
-  it.effect('shiki is imported by highlight.ts alone, and the timeline and the Files viewer both draw code with it', () =>
+  it.effect('the timeline and the Files viewer both draw code with it', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repo = path.resolve(import.meta.dirname, '../../..')
-      const sources = (yield* Effect.forEach(['apps', 'packages', 'plugins'], group =>
-        Effect.flatMap(fs.readDirectory(path.join(repo, group)), names =>
-          Effect.forEach(names, name => {
-            const src = path.join(repo, group, name, 'src')
-            return fs.exists(src).pipe(
-              Effect.flatMap(exists => (exists ? fs.readDirectory(src, { recursive: true }) : Effect.succeed([]))),
-              Effect.map(files => files.filter(file => file.endsWith('.ts')).map(file => path.join(src, file))),
-            )
-          }),
-        ),
-      )).flat(2)
-      const importers = yield* Effect.filter(sources, file =>
-        Effect.map(fs.readFileString(file), text => /from '(shiki|@shikijs)\//u.test(text) || /import\('(shiki|@shikijs)\//u.test(text)),
-      )
-      assert.deepStrictEqual(
-        importers.map(file => path.relative(repo, file)),
-        ['packages/web-plugin/src/highlight.ts'],
-      )
       for (const view of ['packages/web-plugin/src/markdown.ts', 'plugins/tools-core/src/ui/files.ts'])
         assert.match(yield* fs.readFileString(path.join(repo, view)), /Highlight\.lines/u, `${view} draws code with the one highlighter`)
     }).pipe(Effect.provide(NodeServices.layer)),

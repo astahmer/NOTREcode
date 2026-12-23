@@ -8,7 +8,7 @@ import { ConfigProvider, Context, Deferred, Effect, Layer, Option } from 'effect
 import { SqlClient, Statement } from 'effect/sql'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { cliRuntimeLayer } from '../src/profile.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** One statement a boot ran: its SQL, and the fiber context it ran in, to ask afterwards whether a transaction was open. */
 interface Seen {

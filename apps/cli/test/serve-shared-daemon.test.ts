@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { served } from '../src/served.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** A shared-server slot as `notre server` writes it: `servers/<build>-<env>/server.json`, with a pid and an address. */
 const slot = (options: { readonly home: string; readonly name: string; readonly pid: number }) =>

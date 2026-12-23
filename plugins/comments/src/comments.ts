@@ -1,6 +1,6 @@
 import { ContentHash } from '@notrecode/kernel/hash'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, redactedArguments } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
@@ -190,8 +190,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
   const readsCallsWhole = (thread: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const loaded = yield* kernel.operations
-      if (!loaded.some(operation => operation.id === 'threads.access')) return true
+      if (!(yield* isLoaded(kernel, 'threads.access'))) return true
 
       return yield* kernel.invokeEncoded('threads.access', { thread }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Access)),

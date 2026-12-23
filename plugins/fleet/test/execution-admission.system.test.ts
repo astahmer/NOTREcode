@@ -275,6 +275,11 @@ describe('fleet execution admission', () => {
           const during = yield* namedRun(cluster.kernel, workspace.root)
           const failure = refusalOf(during)
           assert.strictEqual(failure._tag, 'PlacementFailed')
+          assert.include(
+            failure._tag === 'PlacementFailed' ? failure.hint : '',
+            'notre fleet hosts',
+            'the refusal names the command that shows who is not draining',
+          )
           assert.deepStrictEqual((yield* received(worker.frames)).filter(tag => tag === 'Prepare').length, 1, 'a draining worker got no second sync')
 
           // The attempt ends, the drain settles with nothing left and answers 0.

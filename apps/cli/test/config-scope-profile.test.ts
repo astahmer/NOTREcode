@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 it.live(
   'notre config set names the profile that masks an installation write, and without a scope writes the profile that sets the key',
@@ -32,6 +34,7 @@ it.live(
       assert.include(undone.stdout, `backlog.enabled = true  [profile: ${path.join(dirs.home, 'profiles', 'mine.json')}]`)
 
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'config-scope-profile',
         command: 'notre config set backlog.enabled false --scope installation && notre config set backlog.enabled false && notre config undo',
         text: `${masked.output}${there.output}${undone.output}`,

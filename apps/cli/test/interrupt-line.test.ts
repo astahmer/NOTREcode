@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
 import { interruptLine } from '../src/interrupt-line.ts'
-import { runCliIn, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * M52: Ctrl-C on a `notre chat` or `notre -p` whose turn went to this home's `notre serve` leaves the turn running there,

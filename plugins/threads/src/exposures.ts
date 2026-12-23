@@ -396,4 +396,6 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   { _tag: 'Internal', operation: 'threads.watch', reason: 'subscription: the thread list and `notre threads tail` follow it; tools are unary calls' },
+
+  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
 ]

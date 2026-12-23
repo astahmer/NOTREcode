@@ -7,6 +7,7 @@ import { LaneGate, makeLandingLane } from '../src/landing-lane.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
+import { gitRunner, readyRepositories } from './ready-repositories.ts'
 
 /**
  * One batch on one lane (integration-queue-step2 S6b) against a scratch origin and a lander that runs here: its gate is
@@ -17,28 +18,22 @@ const consumer = '4242'
 const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, tickMillis: 20 }
 
 /**
- * Each case here builds its own git repositories and runs its gate through bash, and some scenarios' gates are slow on
- * purpose (a `sleep 2` twice, a split's fresh budget). That is 3-6 s of real work on an idle host, so the file names its
- * own budget: the gate's own waits are what these tests assert, and no clock can shorten a subprocess.
+ * Each case runs its gate through bash, and some scenarios' gates are slow on purpose (a `sleep 2` twice, a split's
+ * fresh budget). That is 3-6 s of real work on an idle host, so the file names its own budget: the gate's own waits are
+ * what these tests assert, and no clock can shorten a subprocess. The cases wait far more than they compute, so ten run
+ * side by side instead of Vitest's five; more would eat the one-second budgets' margin on a loaded host.
  */
-vi.setConfig({ testTimeout: 30_000 })
+vi.setConfig({ testTimeout: 30_000, maxConcurrency: 10 })
+
+const copyRepositories = readyRepositories()
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lane-' })
-  const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  const git = (cwd: string, args: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      const handle = yield* spawner.spawn(ChildProcess.make('git', [...args], { cwd, stdin: 'ignore', env, extendEnv: true }))
-      const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-      yield* handle.exitCode
-
-      return out.trim()
-    }).pipe(Effect.scoped)
-  const origin = path.join(root, 'origin.git')
-  const lander = path.join(root, 'lander')
+  const git = yield* gitRunner
+  const { origin, lander } = yield* copyRepositories(root)
   const queue = path.join(root, 'q')
   const gates = path.join(root, 'gates')
   yield* fs.makeDirectory(path.join(queue, 'consumer.lock'), { recursive: true })
@@ -50,13 +45,6 @@ const fixture = Effect.gen(function* () {
     path.join(queue, 'probe', 'host-a.env'),
     `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
   )
-  yield* git(root, ['init', '-q', '--bare', origin])
-  yield* git(root, ['init', '-q', '-b', 'main', lander])
-  yield* fs.writeFileString(path.join(lander, 'a.txt'), 'a\n')
-  yield* git(lander, ['add', '-A'])
-  yield* git(lander, ['commit', '-qm', 'base'])
-  yield* git(lander, ['remote', 'add', 'origin', origin])
-  yield* git(lander, ['push', '-q', 'origin', 'main'])
   // The stand-in gate: what it prints is chosen by <root>/scenario.
   const script = path.join(root, 'land-git.sh')
   yield* fs.writeFileString(
@@ -76,6 +64,17 @@ const fixture = Effect.gen(function* () {
       '    echo "LANDED $LANDQ_TOKEN $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
       '  pair) git checkout -qB _lander main && for b in "$@"; do date +%s%N >"f-$b" && git add -A && git commit -qm "$b" && sha=$(git rev-parse HEAD)',
       '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$b READY (git batch of $#) $sha gate 1m"; done ;;',
+      // The first line lands; the second is gated only once origin's main holds the first, which `early` then says.
+      '  split) echo "BATCH_FAILED gate=tests {}"; git checkout -qB _lander main && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m"',
+      `    for _ in $(seq 1 150); do git fetch -q origin main; [ "$(git rev-parse FETCH_HEAD)" = "$sha" ] && { : >'${root}/early'; break; }; sleep 0.1; done`,
+      `    while [ -f '${root}/hold' ]; do sleep 0.1; done`,
+      `    if [ -f '${root}/second-red' ]; then echo "VERDICT agent-imp-$2 NOT_PUSHED agent-imp-$2 gate=tests first=reds"; else`,
+      '    date +%s%N >"f-$2" && git add -A && git commit -qm "$2" && sha=$(git rev-parse HEAD); echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$2 READY (git batch of 1) $sha gate 1m"; fi ;;',
+      // Another lane pushes while this gate runs, every time.
+      '  outrun) git fetch -q origin main && git checkout -qB _lander FETCH_HEAD && date +%s%N >"f-$1" && git add -A && git commit -qm "$1" && sha=$(git rev-parse HEAD)',
+      `    git push -q origin "$(git commit-tree -p FETCH_HEAD -m other 'FETCH_HEAD^{tree}'):refs/heads/main"`,
+      '    echo "LANDED $LANDQ_TOKEN $sha"; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
       '  bisect-slow) echo "BATCH_FAILED gate=tests {}"; sleep 2',
       '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
@@ -204,11 +203,12 @@ const appears = (file: string, seconds: number) =>
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-describe('fleet lane', () => {
+/** Concurrent: each case has its own root, repositories, queue and gate, and spends its time waiting on that gate. */
+describe.concurrent('fleet lane', () => {
   it('builds the gate command as the shell does, and turns pushed records READY to PUSHED', () => {
     const host = { name: 'h', config: '/c', command: 'bash /b/land-git.sh', ssh: 'h', local: false }
     const command = LaneGate.command({ token: 't1', host, mode: 'alone', branches: ['l-a', 'l-b'] })
-    assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
+    assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_PUSH_WAIT=30 LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
     assert.isTrue(command.includes('--why=landq-gate:l-a,l-b --mode=block)'))
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
     const stamped = LaneGate.command({
@@ -249,7 +249,7 @@ describe('fleet lane', () => {
     assert.deepStrictEqual(LaneGate.staleRefusals({ rows, branches }), ['l-pushed', 'l-cancelled'])
     const host = { name: 'h', config: '/c', command: 'bash /b/land-git.sh', ssh: 'h', local: false }
     const command = LaneGate.command({ token: 't1', host, mode: 'selected', branches, regateDrop: ['l-pushed', 'l-cancelled'] })
-    assert.isTrue(command.startsWith("LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_REGATE_DROP='l-pushed l-cancelled' $(command -v systemd-inhibit"))
+    assert.isTrue(command.startsWith("LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_PUSH_WAIT=30 LAND_REGATE_DROP='l-pushed l-cancelled' $(command -v systemd-inhibit"))
   })
 
   it.live('pushes a verified commit fast-forward, records it pushed, appends its gate record and leaves the trailer', () =>
@@ -494,6 +494,69 @@ describe('fleet lane', () => {
         yield* bash(LaneGate.stopAndClear(LaneGate.quote(base)))
         const ended = Effect.map(Effect.timeoutOption(other.exitCode.pipe(Effect.exit), Duration.millis(500)), Option.isSome)
         assert.isFalse(yield* ended, 'a process the pid file named but that is no gate was signalled')
+      }),
+    ),
+  )
+
+  it.live('a launch ends only once the lander can tell its gate from any other process', () =>
+    live(
+      Effect.gen(function* () {
+        const { path, root, spawner } = yield* fixture
+        const base = LaneGate.attachBase(path.join(root, 'starting'), '1797887482-777-1-5')
+        // The gate's output is a pipe nobody reads yet: opening it holds the forked shell right before it becomes the gate,
+        // for as long as the case wants. Twenty looks later the launch must still wait, or what it started must be known.
+        const script = `b=${base}; mkdir -p "$(dirname "$b")"; mkfifo "$b.out" "$b.hold"
+          bash -c "$1" & l=$!
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do state=$(bash -c "$2"); done
+          kill -0 $l 2>/dev/null && echo waits || echo "ended: $state"
+          cat "$b.out" >/dev/null & wait $l; echo "launch $?"; bash -c "$2"; echo >"$b.hold"; wait`
+        const said = yield* Effect.scoped(
+          Effect.flatMap(
+            spawner.spawn(
+              ChildProcess.make('bash', ['-c', script, 'bash', LaneGate.launch(base, `read -r _ <${base.slice(0, -1)}.hold'`), LaneGate.probe(base)], {
+                stdin: 'ignore',
+              }),
+            ),
+            handle => Stream.mkString(Stream.decodeText(handle.stdout)),
+          ),
+        )
+        assert.deepStrictEqual(said.trim().split('\n'), ['waits', 'launch 0', 'running'])
+      }),
+    ),
+  )
+
+  it.live('a gate that dies before it named itself, or never starts, ends the launch with its own exit and leaves nothing', () =>
+    live(
+      Effect.gen(function* () {
+        const { path, root, spawner } = yield* fixture
+        const base = LaneGate.attachBase(path.join(root, 'dead'), '1797887482-777-1-5')
+        // First a `nohup` that dies at once, then an output nobody ever reads, so the gate can never start.
+        const script = `b=${base}; mkdir -p "$(dirname "$b")" "$1/bin"; printf '#!/bin/sh\\nexit 1\\n' >"$1/bin/nohup"; chmod +x "$1/bin/nohup"
+          PATH="$1/bin:$PATH" bash -c "$2"; echo "died $?"; [ -e "$b.pid" ] && echo "left a pid"
+          rm -f "$b.out"; mkfifo "$b.out"; bash -c "$2"; echo "held $?"; [ -e "$b.pid" ] && echo "left a pid"
+          ps -ax -ww -o command= | grep -F 'dead-attach/1797887482-777-1-5' | grep -qE '^(nohup )?bash -c (set -m|echo)' && echo "left a process"
+          [ -e "$1/gate-ran" ] && echo "the gate ran"; echo end`
+        const said = yield* Effect.scoped(
+          Effect.flatMap(
+            spawner.spawn(ChildProcess.make('bash', ['-c', script, 'bash', root, LaneGate.launch(base, `touch ${root}/gate-ran`, 5)], { stdin: 'ignore' })),
+            handle => Stream.mkString(Stream.decodeText(handle.stdout)),
+          ),
+        )
+        assert.deepStrictEqual(said.trim().split('\n'), ['died 253', 'held 253', 'end'])
+      }),
+    ),
+  )
+
+  it.live('a lander where no gate can start is a host failure that says so, and the line is queued again', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, gates, lane, events } = yield* fixture
+        yield* fs.writeFileString(`${gates}-attach`, 'a file where the folder of detached gates belongs\n')
+        yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }])
+        assert.deepStrictEqual(yield* events(2), [
+          'host-failed lander host-a answered nothing (its gate never started)',
+          'queued requeued after a host failure',
+        ])
       }),
     ),
   )
@@ -831,11 +894,82 @@ describe('fleet lane', () => {
           { seq: 14, branch: 'l-n' },
         ])
         const [requeued = '', ...rest] = yield* events(13)
-        assert.lengthOf(rest, 0)
+        assert.deepStrictEqual(rest, [], requeued)
         // git's own reason rides along, one line: `fetch-failed` alone hid why cachyos refused #2925's commit.
         assert.match(requeued, /^queued verified commit not pushed: fetch-failed \(git: [^\n]+\); re-gating$/u)
         const pushed = yield* git(origin, ['rev-parse', 'main'])
         assert.deepStrictEqual(yield* events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])
+      }),
+    ),
+  )
+
+  for (const second of ['green', 'red'])
+    it.live(`a split batch's green half is on main while the other half is still gated, which ends ${second}`, () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, git, origin, lane, scenario, events } = yield* fixture
+          const base = yield* git(origin, ['rev-parse', 'main'])
+          yield* scenario('split')
+          if (second === 'red') yield* fs.writeFileString(path.join(root, 'second-red'), '')
+          yield* (yield* lane()).land('selected', [
+            { seq: 15, branch: 'l-o' },
+            { seq: 16, branch: 'l-p' },
+          ])
+          assert.isTrue(yield* fs.exists(path.join(root, 'early')), 'the green half waited for the whole batch')
+          const main = yield* git(origin, ['rev-parse', 'main'])
+          const first = second === 'red' ? main : yield* git(origin, ['rev-parse', 'main^'])
+          assert.strictEqual(yield* git(origin, ['rev-parse', `${first}^`]), base)
+          // Recorded once, when the batch ended.
+          assert.deepStrictEqual(yield* events(15), [`pushed (git batch of 1) ${first} gate 1m`])
+          assert.deepStrictEqual(
+            yield* events(16),
+            second === 'red'
+              ? ['refused NOT_PUSHED (full reds: landq.sh log 16) agent-imp-l-p gate=tests first=reds']
+              : [`pushed (git batch of 1) ${main} gate 1m`],
+          )
+        }),
+      ),
+    )
+
+  it.live('a consumer that dies after it pushed a green half finds that half on main and closes its line, never gating it again', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, queue, git, origin, lane, scenario, events, ledger } = yield* fixture
+        const lines = [
+          { seq: 17, branch: 'l-q' },
+          { seq: 18, branch: 'l-r' },
+        ]
+        const running = 'batch of 2 on host-a (lane 1) mode=selected'
+        yield* Effect.forEach(lines, line => ledger.append(line.seq, line.branch, 'running', running))
+        yield* scenario('split')
+        yield* fs.writeFileString(path.join(root, 'hold'), '')
+        const first = yield* Effect.forkChild((yield* lane()).land('selected', lines))
+        assert.isTrue(yield* appears(path.join(root, 'early'), 15), 'the green half was never pushed')
+        const [token = '', , , at = ''] = (yield* fs.readFileString(path.join(queue, 'push.lane1.lock'))).split('\t')
+        yield* Fiber.interrupt(first)
+        const half = yield* git(origin, ['rev-parse', 'main'])
+        assert.deepStrictEqual(yield* events(17), [`running ${running}`], 'the ledger does not say it was pushed yet')
+        yield* fs.remove(path.join(root, 'hold'))
+        yield* (yield* lane()).land('selected', lines, Option.some({ token, startedAt: Number(at) }))
+        assert.deepStrictEqual(yield* events(17), [`running ${running}`, `pushed (git batch of 1) ${half} gate 1m`])
+        const main = yield* git(origin, ['rev-parse', 'main'])
+        assert.deepStrictEqual(yield* events(18), [`running ${running}`, `pushed (git batch of 1) ${main} gate 1m`])
+        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), 'l-r\nl-q\nbase')
+      }),
+    ),
+  )
+
+  it.live('a green line another lane outruns every time is gated again, never refused for it, and never pushed on a main it was not gated on', () =>
+    live(
+      Effect.gen(function* () {
+        const { git, origin, lane, scenario, events } = yield* fixture
+        yield* scenario('outrun')
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- three landings of one line, one after the other
+        for (let round = 0; round < 3; round++) yield* (yield* lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        const regated = 'running re-gating on new main (lane 1, the other lane pushed first)'
+        const requeued = 'queued verified commit not pushed: main-moved; re-gating'
+        assert.deepStrictEqual(yield* events(6), [regated, requeued, regated, requeued, regated, requeued])
+        assert.strictEqual(yield* git(origin, ['log', '--format=%s', 'main']), [...Array.replicate('other', 6), 'base'].join('\n'))
       }),
     ),
   )

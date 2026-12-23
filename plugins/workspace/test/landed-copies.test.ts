@@ -41,14 +41,16 @@ const scratch = () =>
     return { root, jj, write, commitIdOf, landed }
   })
 
-describe('landed copies', () => {
+// Concurrent: each case waits on the `jj` processes of a repository of its own.
+describe.concurrent('landed copies', () => {
   it.live(
-    'the 63-chain shape: copies that folded regenerated paths and copy-only edits all hide (19 → 0)',
+    'the 63-chain shape: copies that folded regenerated paths and copy-only edits all hide',
     () =>
       Effect.gen(function* () {
         const { root, jj, write, commitIdOf, landed } = yield* scratch()
         const candidates: Array<{ readonly commitId: string; readonly subject: string }> = []
-        for (let index = 0; index < 19; index += 1) {
+        // Six, because the rule compares four candidates at a time.
+        for (let index = 0; index < 6; index += 1) {
           const subject = `feat: app change ${String(index)}`
           const source = `const app = ${String(index + 2)}\n`
           yield* jj.text(['new', 'main', '-m', subject], { cwd: root })

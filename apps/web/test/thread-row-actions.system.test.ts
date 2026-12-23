@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeAttached, seeText, type Viewport, openRowMenu } from '@notrecode/web-testing'
+import { listOption, openRowMenu, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The thread list's row actions (plans/plugin-ui.md K, QA #6, #13, #14, #25): rename from the row (F2 or
@@ -191,7 +193,7 @@ describe('thread list project groups and search', () => {
       'groups threads under a collapsible project header and keeps the search in the URL',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(turns))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify(turns))
           const desktop = viewports[0]
           if (desktop === undefined) return
           const page = yield* open(desktop)
@@ -245,8 +247,7 @@ describe('thread list project groups and search', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, scripted turns and a reload.
-      120_000,
+      liveTimeout,
     )
   })
 })

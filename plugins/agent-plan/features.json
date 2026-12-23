@@ -70,7 +70,7 @@
         {
           "kind": "system",
           "file": "plugins/agent-plan/test/pinned-step.system.test.ts",
-          "test": "names the active step in the header, lists every step with its time, and opens from a 44 px seat on a phone"
+          "test": "names the active step in the header and lists every step with its time"
         },
         {
           "kind": "unit",

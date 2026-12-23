@@ -12,9 +12,10 @@ import { treeGuardsIn } from './tree-guards.ts'
  * Order, each tier shortest first:
  * 1. test files the change touched, and files no record knows (Vitest runs a file without a record);
  * 2. the tree guards, which read the tree and so are near every change;
- * 3. test files of a workspace package the change touched (`plugins/x`, `apps/y`);
- * 4. test files whose own source imports a changed module by name;
- * 5. the rest.
+ * 3. test files an earlier gate refused a line for (`redBefore`);
+ * 4. test files of a workspace package the change touched (`plugins/x`, `apps/y`);
+ * 5. test files whose own source imports a changed module by name;
+ * 6. the rest.
  *
  * Tiers 1 and 2 always run. A file whose recorded time is over `maxFileSeconds` never runs in a gate whatever its tier:
  * it is deferred and named in `slow`, so the slowest file in a gate is the cap, not a 296 s site build.
@@ -36,17 +37,24 @@ interface BudgetInput {
   /** The paths the change touched, relative to the checkout. */
   readonly changed: ReadonlyArray<string>
   readonly durations: Durations
-  /** The seconds tiers 3–5 may spend: recorded time plus `fileOverheadSeconds` per file. */
+  /** Test files that were a new red in an earlier gate: they come before the rest of the selection. */
+  readonly redBefore?: ReadonlySet<string> | undefined
+  /** The seconds tiers 3–6 may spend: recorded time plus `fileOverheadSeconds` per file. */
   readonly budgetSeconds: number
   /**
    * A wall-time bound over these hosts instead (owner, 2026-12-13: a gate's tests take at most 10 minutes): the whole
    * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred. `budgetSeconds` then
-   * caps tiers 3–5 on top of it.
+   * caps tiers 3–6 on top of it.
    */
   readonly wall?: { readonly seconds: number; readonly hosts: ReadonlyArray<TestHost> } | undefined
   readonly maxFileSeconds: number
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
+  /**
+   * Leaves tier 6 out however much budget is left (default: it fills the budget). For a run an agent waits for: when the
+   * record cannot answer, that tier is the whole project, and nothing connects it to the change.
+   */
+  readonly deferOthers?: boolean | undefined
   /** A test file's source, by path relative to the checkout (`''` when unreadable). */
   readonly text: (file: string) => Effect.Effect<string>
 }
@@ -151,13 +159,14 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
 
   const always = candidates.filter(file => changed.has(file) || unrecorded.has(file) || guards.has(file))
   const rest = candidates.filter(file => !always.includes(file))
-  const near = rest.filter(file => packages.has(packageOf(file)))
-  const pending = rest.filter(file => !near.includes(file))
+  const redBefore = rest.filter(file => input.redBefore?.has(file) === true)
+  const near = rest.filter(file => !redBefore.includes(file) && packages.has(packageOf(file)))
+  const pending = rest.filter(file => !redBefore.includes(file) && !near.includes(file))
   const importers =
     importsChanged === undefined
       ? []
       : (yield* Effect.forEach(pending, file => Effect.map(input.text(file), text => (importsChanged.test(text) ? [file] : [])), { concurrency: 32 })).flat()
-  const others = rest.filter(file => !near.includes(file) && !importers.includes(file))
+  const others = pending.filter(file => !importers.includes(file))
 
   // The wall bound in recorded seconds: what the hosts run together after startup, every tier included. The touched
   // files, the unrecorded ones and the guards come first; a wall too short even for them defers the slowest of them too.
@@ -175,7 +184,9 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     } else deferred.push(file)
   }
   let spent = 0
-  for (const file of [...shortestFirst(near), ...shortestFirst(importers), ...shortestFirst(others)]) {
+  if (input.deferOthers === true) deferred.push(...others)
+  const fill = [redBefore, near, importers, input.deferOthers === true ? [] : others]
+  for (const file of fill.flatMap(shortestFirst)) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
       spent += costOf(file)

@@ -118,9 +118,14 @@ Seconds are per gate and overlap: do not add them. "Alone" is the replay over th
 | 6 | **Built and booted once**: one bundle per input hash, one server and browser per worker, a copied seeded home, recorded provider replies | Ramp, Playwright | about 27 s off `bundle-smoke`; 3 points more gates under 180 s in the replay | [test-cost](test-cost.md) estimate; _calculated_ | browser-share, process-share |
 | 7 | **Static steps reuse unchanged parts**: `regen`, `map`, `features` and typecheck units by declared inputs | Buck2, Turborepo | 0 s alone; p95 204 → 193 s in the −30 % row of §5 | _calculated_ | static-steps |
 | 8 | **One admission controller per host**: tokens for CPU and memory, gate before agents | Bazel, outside answers | no seconds of its own; keeps nos. 1 and 2 true under load | _estimate_ | dispatcher |
+| – | **Finer selection**: leave out a file that loads the changed module and reads no name that moved, and run formerly red files first; on in the gate (`LAND_RELATED`, `LAND_RED_BEFORE`) | NameRTS, Ekstazi | gate wall removed: median 0 s, 119 s in total over the newest 27 landings, 102 s of it from one shared-module edit; about 0.7 s more selection each. Possible later step: skip the names under 150 selected files (18 of the 27), which spares about 1 s and gives up 0.6 s in total. A cut by function saves 1–2 % more files and misses 5 of 20 caught faults; a cut by test keeps 99.7 % of the seconds: both rejected. The names missed 0 of 60 planted faults; former reds first: late reds 15 → 7 in 59 red gates | files and selection time _measured_ on m1; wall and order _calculated_ from records; branch `poc-fine-select` | fine-select |
 
-Not in the list: a new runner as judge (1.0–1.8x on groups, tests lost without an error), trained selection, speculation, a Bazel or Buck migration, and
-finer selection before nos. 1 and 2. Turning browser tests into scenes makes the check after the push cheaper; it hardly moves a gate.
+Not in the list: a new runner as judge (1.0–1.8x on groups, tests lost without an error), trained selection, speculation, and a Bazel or Buck
+migration. Turning browser tests into scenes makes the check after the push cheaper; it hardly moves a gate.
+
+| Rejected | Status | Why |
+| --- | --- | --- |
+| A second run beside a system file that runs far past its recorded time, first pass wins | `REJECTED`, 2026-12-23 | Replayed over 324 gates with system files (12-21 to 12-23): at 4 times the record and at least 45 s it shortens 2 gates (84 s in all, _calculated_) and starts 18 reruns, 7 for nothing. The system step was the longest step in 16 of the 324 |
 
 ## 5. One design
 

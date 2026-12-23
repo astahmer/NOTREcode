@@ -236,7 +236,7 @@ describe('accounts.login', () => {
   )
   // Owner 2026-12-17: `notre accounts login` answered `status: null`, the person ran `claude auth login` by hand, and the
   // card stayed on "Sign in again": nothing read the status again until its TTL ran out.
-  it.live(
+  it.effect(
     'a handed-out sign-in line is watched: the account reads signed in once the CLI says so, without another call',
     () =>
       Effect.gen(function* () {
@@ -250,10 +250,15 @@ describe('accounts.login', () => {
         const instructions = yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
         assert.isNull(instructions.status)
         yield* fs.writeFileString(signedInFile, '')
+        // The watch is asleep after one yield, and reads for the first time five seconds later. The CLI's own bound is on
+        // the same stopped clock, so only the read's end moves on from here.
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('5 seconds')
         const auth = yield* kernel.invoke(accountsList, {}).pipe(
           Effect.map(views => views.find(view => view.account.id === 'cc-1')?.auth?.state ?? null),
-          Effect.repeat({ until: state => state === 'authenticated', schedule: Schedule.spaced('250 millis') }),
+          Effect.repeat({ until: state => state === 'authenticated', schedule: Schedule.spaced('20 millis') }),
           Effect.timeout('12 seconds'),
+          TestClock.withLive,
         )
         assert.strictEqual(auth, 'authenticated')
       }).pipe(Effect.provide(NodeServices.layer)),

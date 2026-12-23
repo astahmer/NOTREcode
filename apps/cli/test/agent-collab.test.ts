@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** Ids, dids and times differ per run; the recording keeps their shape only. */
 const stable = (text: string) =>
@@ -60,6 +62,7 @@ describe('notre agents send / notre tasks', () => {
         assert.include(listed.stdout, 'completed')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'agents-send-tasks-session',
           command:
             'notre agents send … / notre tasks … (one session: a message and its state, a refusal, a task published, claimed, contributed, verified failing then passing)',

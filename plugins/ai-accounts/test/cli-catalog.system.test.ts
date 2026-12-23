@@ -124,12 +124,46 @@ const catalogKernel = (options: { readonly models?: ReadonlyArray<string>; reado
   return accountsKernel({ accounts: { cli: { codex: configured }, cliTimeoutMs: 10_000, probeOnSelect: false } })
 }
 
-/** `opencode models`, as OpenCode prints it: one `<provider>/<model>` per line, among lines that are not ids. */
-const opencodeModels = `
-if (process.argv.at(-2) !== 'models' || process.argv.at(-1) !== '--standalone') {
+/**
+ * `opencode models`, as OpenCode prints it: one `<provider>/<model>` per line, among lines that are not ids. Beside it,
+ * `opencode acp` as 2.4 answers it: a session's options name the levels of the model it is set to, `default` among them,
+ * and it refuses a model it does not know. `acp` breaks off after its first model when `breaksOff`.
+ */
+const opencodeCli = (breaksOff = false) => `
+if (process.argv.at(-1) === 'acp') {
+  const levels = { 'opencode-go/kimi-k3': ['none', 'high', 'thinking', 'default'], 'opencode/deepseek-v4.1-flash-free': [], 'opencode-go/glm-5.4': ['minimal', 'default'] }
+  const options = model => [
+    { id: 'model', category: 'model', type: 'select', currentValue: model, options: Object.keys(levels).map(value => ({ value, name: value })) },
+    ...(levels[model].length === 0 ? [] : [{ id: 'effort', category: 'thought_level', type: 'select', currentValue: 'default', options: levels[model].map(value => ({ value, name: value })) }]),
+  ]
+  const answer = ({ id, method, params }) => {
+    const refused = { jsonrpc: '2.0', id, error: { code: -32602, message: 'unavailable' } }
+    if (method === 'initialize') return { jsonrpc: '2.0', id, result: { protocolVersion: 1 } }
+    if (method === 'session/new') return { jsonrpc: '2.0', id, result: { sessionId: 'ses-1', configOptions: options('opencode-go/kimi-k3') } }
+    if (params.sessionId !== 'ses-1') return refused
+    if (method === 'session/delete') return { jsonrpc: '2.0', id, result: {} }
+    if (method !== 'session/set_config_option' || levels[params.value] === undefined) return refused
+    return { jsonrpc: '2.0', id, result: { configOptions: options(params.value) } }
+  }
+  let buffer = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    let index = buffer.indexOf('\\n')
+    while (index >= 0) {
+      const line = buffer.slice(0, index)
+      buffer = buffer.slice(index + 1)
+      index = buffer.indexOf('\\n')
+      if (line.trim() === '') continue
+      const request = JSON.parse(line)
+      if (${breaksOff} && request.params?.value === 'opencode/deepseek-v4.1-flash-free') process.exit(1)
+      process.stdout.write(JSON.stringify(answer(request)) + '\\n')
+    }
+  })
+} else if (process.argv.at(-2) !== 'models' || process.argv.at(-1) !== '--standalone') {
   process.stderr.write('fake opencode: unexpected args\\n')
   process.exitCode = 2
-} else process.stdout.write(['Models:', 'opencode-go/kimi-k3', 'opencode/deepseek-v4.1-flash-free', '{"json":true}', ''].join('\\n'))
+} else process.stdout.write(['Models:', 'opencode-go/kimi-k3', 'opencode/deepseek-v4.1-flash-free', 'opencode-go/glm-5.4', '{"json":true}', ''].join('\\n'))
 `
 
 const idsOf = (catalog: { readonly choices: ReadonlyArray<{ readonly id: string; readonly source: string }> }) =>
@@ -294,13 +328,19 @@ describe('an account-backed CLI model catalog', () => {
         const added = yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const model = (id: string, chat = true) => ({ id, label: id, aliases: [], capabilities: { completion_chat: chat, function_calling: chat } })
+        const model = (id: string, chat = true, reasoning: ReadonlyArray<string> | null = null) => ({
+          id,
+          label: id,
+          aliases: [],
+          capabilities: { completion_chat: chat, function_calling: chat },
+          parameters: { reasoning },
+        })
         // As Vibe 3.2 writes it: one entry per login it fetched for, keyed by a hash, stamped in seconds. The newest wins.
         const cache = {
           older: { stored_at_timestamp: 1_700_000_000, payload: { models: [model('mistral-old')] } },
           newer: {
             stored_at_timestamp: 1_800_000_000,
-            payload: { models: [model('mistral-next-flash'), model('mistral-large-4-0'), model('mistral-embed-next', false)] },
+            payload: { models: [model('mistral-next-flash', true, ['none', 'high', 'max']), model('mistral-large-4-0'), model('mistral-embed-next', false)] },
           },
         }
         yield* fs.writeFileString(path.join(added.profileDir ?? '', 'model_catalog_cache.json'), JSON.stringify(cache))
@@ -310,6 +350,11 @@ describe('an account-backed CLI model catalog', () => {
             ['mistral-next-flash', 'discovered'],
             ['mistral-large-4-0', 'discovered'],
           ])
+          assert.deepStrictEqual(
+            effortsById(catalog),
+            { 'mistral-next-flash': ['off', 'high', 'max'], 'mistral-large-4-0': ['low', 'medium', 'high'] },
+            'each model takes what the cache names, else what AI accounts keeps for it',
+          )
           assert.strictEqual(catalog.state, 'discovered')
           assert.notInclude(JSON.stringify(catalog), profilesRoot)
         }
@@ -401,19 +446,42 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
-    'OpenCode answers its own `opencode models` list in the profile, and falls back to the kept ids when it cannot',
+    'OpenCode answers its own `opencode models` list and the levels each model takes, and falls back to the kept ones when it cannot',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* accountsKernel({
-          accounts: { cli: { opencode: { binary: process.execPath, args: ['-e', opencodeModels] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
-        })
-        yield* kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'opencode', read: true })
+        const readFrom = (cli: string) =>
+          Effect.gen(function* () {
+            const { kernel } = yield* accountsKernel({
+              accounts: { cli: { opencode: { binary: process.execPath, args: ['-e', cli] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
+            })
+            yield* kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
+            return yield* Effect.provideService(kernel.invoke(agentExternalModels, { agent: 'opencode', read: true }), Tracer.Tracer, tracer)
+          })
+        const { spans, tracer } = recordingTracer()
+        const catalog = yield* readFrom(opencodeCli())
+        // Never both at once: two OpenCode processes setting up one new profile make one of them fail.
+        const [list, levels] = ['account catalog run', 'account efforts run'].map(name => spans.find(span => span.name === name)?.status)
+        assert.isTrue(list?._tag === 'Ended' && levels?._tag === 'Ended' && levels.startTime >= list.endTime, 'the levels are asked after the list')
         assert.deepStrictEqual(idsOf(catalog), [
           ['opencode-go/kimi-k3', 'discovered'],
           ['opencode/deepseek-v4.1-flash-free', 'discovered'],
+          ['opencode-go/glm-5.4', 'discovered'],
         ])
         assert.strictEqual(catalog.state, 'discovered')
+        assert.deepStrictEqual(effortsById(catalog), {
+          'opencode-go/kimi-k3': ['off', 'high'],
+          'opencode/deepseek-v4.1-flash-free': [],
+          'opencode-go/glm-5.4': ['minimal'],
+        })
+
+        // Levels it broke off before answering are the kept ones; the ones it answered stay, and so does the list.
+        const broken = yield* readFrom(opencodeCli(true))
+        assert.strictEqual(broken.state, 'discovered')
+        assert.deepStrictEqual(effortsById(broken), {
+          'opencode-go/kimi-k3': ['off', 'high'],
+          'opencode/deepseek-v4.1-flash-free': [],
+          'opencode-go/glm-5.4': ['low', 'high', 'max'],
+        })
 
         // A CLI that cannot answer (missing, signed out) never empties the list.
         const missing = yield* accountsKernel({ accounts: { cli: { opencode: { binary: '/nonexistent/opencode' } }, probeOnSelect: false } })

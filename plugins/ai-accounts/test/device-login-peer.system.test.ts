@@ -335,7 +335,7 @@ describe('a device login is relayed to the target’s owner, and its challenge g
             yield* eventually(fixtureRows, rows => rows.length === 0, 'a cancelled login left its CLI running')
 
             // The owner withdraws the invitation: the next read stops at the target, before any state is answered.
-            yield* target.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation }).pipe(withInvocation(as(target.did)))
+            yield* target.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation, confirm: true }).pipe(withInvocation(as(target.did)))
             const revoked = yield* Effect.flip(relay(relayDeviceLogin.read(ask)))
             assert.match(`${revoked.message} ${revoked.hint}`, /revoked|capability/u)
 

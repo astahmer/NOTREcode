@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 it.live(
   'confirmed import without applicable changes gives install advice without a retry hint',
@@ -34,6 +36,7 @@ it.live(
       assert.include(result.output, 'Nothing was written: no applicable changes.')
       assert.notInclude(result.output, 'Re-run with --apply')
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'config-import-noop',
         command: 'notre config import <tmp>/import.json --apply --yes',
         text: result.output,

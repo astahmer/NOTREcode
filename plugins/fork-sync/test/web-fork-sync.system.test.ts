@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { notreCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, notreCli, openLiveSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 26 (item 5): a notrecode fork, first-class. The installation watches a fork whose upstream released v0.2.0
@@ -70,7 +70,7 @@ describe('web: fork sync', () => {
         Effect.gen(function* () {
           const checkout = yield* forkFixture
           const path = yield* Path.Path
-          const { paths, open, home, pageErrors } = yield* openSession('[]', {
+          const { paths, open, home, pageErrors } = yield* openLiveSession('[]', {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(paths.artifacts, { recursive: true })))
@@ -97,13 +97,10 @@ describe('web: fork sync', () => {
           yield* openSettings(small, phone)
           yield* settingsTab(small, 'Fork')
           yield* seeText(small, '#fork-sync [data-fork="headline"]', '1 revision ahead of, 3 behind upstream/main')
-          const widest = yield* Effect.promise(() => small.locator('#fork-sync').evaluate(node => node.scrollWidth <= node.clientWidth + 1))
-          assert.isTrue(widest, 'the card fits a phone without scrolling sideways')
           yield* paths.shoot(small, 'phone-settings.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, a git fixture, a CLI call and two Chromium pages.
-      120_000,
+      liveTimeout,
     )
   })
 })

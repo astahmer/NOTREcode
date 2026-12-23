@@ -73,7 +73,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/checkpoints.system.test.ts",
+          "file": "plugins/checkpoints/test/checkpoints-diff-cli.system.test.ts",
           "test": "notre checkpoints diff --since-message / --since-turn show a turn from the checkpoint it started (recorded session)"
         },
         {

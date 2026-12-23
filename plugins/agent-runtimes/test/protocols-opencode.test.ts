@@ -170,6 +170,18 @@ describe('opencode run --format json', () => {
     assert.notInclude(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--model')
   })
 
+  it('names the reasoning level as the variant of the model, `off` as `none`, and leaves an id that names one alone', () => {
+    const modelOf = (model: string, effort: 'off' | 'max') => {
+      const args = opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model, effort })
+      return args[args.indexOf('--model') + 1]
+    }
+    assert.strictEqual(modelOf('opencode-go/kimi-k3', 'max'), 'opencode-go/kimi-k3#max')
+    assert.strictEqual(modelOf('opencode-go/hy4', 'off'), 'opencode-go/hy4#none')
+    assert.strictEqual(modelOf('opencode-go/kimi-k2#fast', 'max'), 'opencode-go/kimi-k2#fast')
+    const modelless = opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, effort: 'max' })
+    assert.notInclude(modelless.join(' '), 'max', 'a level belongs to a model, so none is sent without one')
+  })
+
   it('auto-approves permission asks only when the thread approval mode is full-access', () => {
     assert.notInclude(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '--auto')
     assert.include(opencodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true }), '--auto')

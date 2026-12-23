@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./sidecar": "./src/sidecar.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/browser-panel": "./src/ui/browser-panel.ts"
   },
@@ -20,15 +21,23 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@playwright/test": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "playwright-core": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
+    "@playwright/test": "catalog:",
     "vite": "catalog:"
+  },
+  "notrecode": {
+    "id": "agent-browser",
+    "entries": {
+      "browser-sidecar": "./sidecar"
+    }
   }
 }

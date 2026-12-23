@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { ImportScan } from '../tree-rules/rules/imports.ts'
 
 /**
  * One plugin of the workspace and the specifiers its `exports` map publishes. A plugin is a package like any other: the
@@ -20,10 +20,10 @@ export interface SourceFile {
   readonly text: string
 }
 
-/** An import one file writes, and the line it sits on. */
-interface ImportedSpecifier {
-  readonly specifier: string
-  readonly line: number
+/** One source file as the check judges it: the specifiers it imports, each with the line it sits on. */
+interface ImportingFile {
+  readonly path: string
+  readonly imports: ReadonlyArray<{ readonly specifier: string; readonly line: number }>
 }
 
 /** Why an import crossed into another plugin's files instead of its contract. */
@@ -36,7 +36,7 @@ type CrossingReason =
   | 'non-contract-subpath'
 
 /** One import that reaches into another plugin's `src/` instead of importing what that package publishes. */
-export interface CrossPluginImport {
+interface CrossPluginImport {
   /** The importing file, repository-relative. */
   readonly from: string
   /** Its plugin directory, `plugins/models`. */
@@ -55,49 +55,6 @@ export const AllowedCrossing = Schema.Struct({
   reason: Schema.NonEmptyString,
 })
 export type AllowedCrossing = typeof AllowedCrossing.Type
-
-const lineStarts = (text: string): ReadonlyArray<number> => {
-  const starts = [0]
-  for (let index = 0; index < text.length; index++) if (text[index] === '\n') starts.push(index + 1)
-  return starts
-}
-
-const lineAt = (starts: ReadonlyArray<number>, offset: number): number => {
-  let low = 0
-  let high = starts.length - 1
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if ((starts[middle] ?? 0) <= offset) low = middle
-    else high = middle - 1
-  }
-  return low + 1
-}
-
-/**
- * Every module specifier one file imports: a static `import`, a re-`export`, and a dynamic `import()`. Comments and
- * plain strings never count, and a type-only import counts like any other: it still names the module a plugin depends on.
- */
-const importsIn = (file: SourceFile): ReadonlyArray<ImportedSpecifier> => {
-  // A file without the keyword cannot import anything: the prefilter keeps the scan to the parses that can report.
-  if (!file.text.includes('import') && !file.text.includes('export')) return []
-  const starts = lineStarts(file.text)
-  const found: Array<ImportedSpecifier> = []
-  const record = (source: { readonly value?: string; readonly start: number } | null | undefined) => {
-    if (source === null || source === undefined) return
-    if (typeof source.value !== 'string') return
-    found.push({ specifier: source.value, line: lineAt(starts, source.start) })
-  }
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
-  new Visitor({
-    ImportDeclaration: node => record(node.source),
-    ExportNamedDeclaration: node => record(node.source),
-    ExportAllDeclaration: node => record(node.source),
-    ImportExpression: node => {
-      if (node.source.type === 'Literal' && typeof node.source.value === 'string') record({ value: node.source.value, start: node.source.start })
-    },
-  }).visit(parsed.program)
-  return found
-}
 
 /** The plugin directory a repository-relative path belongs to, `plugins/models`, or `undefined` outside `plugins/`. */
 const pluginPathOf = (path: string): string | undefined => {
@@ -129,13 +86,13 @@ const ownerOf = <Candidate extends Pick<PluginPackage, 'name'>>(specifier: strin
  * business: the rule is plugin to plugin, through the exported surface.
  */
 const crossingsIn = (options: {
-  readonly files: ReadonlyArray<SourceFile>
+  readonly files: ReadonlyArray<ImportingFile>
   readonly plugins: ReadonlyArray<PluginPackage>
 }): ReadonlyArray<CrossPluginImport> =>
   options.files.flatMap(file => {
     const importer = pluginPathOf(file.path)
     if (importer === undefined) return []
-    return importsIn(file).flatMap(({ specifier, line }): ReadonlyArray<CrossPluginImport> => {
+    return file.imports.flatMap(({ specifier, line }): ReadonlyArray<CrossPluginImport> => {
       if (specifier.startsWith('.')) {
         const reached = pluginPathOf(resolveRelative(file.path, specifier))
         if (reached === undefined || reached === importer) return []
@@ -161,14 +118,14 @@ const contractSubpaths: ReadonlySet<string> = new Set(['contracts', 'settings', 
  * per package, the extension subpaths its manifest declares (`notrecode.extends`).
  */
 const nonContractIn = (options: {
-  readonly files: ReadonlyArray<SourceFile>
+  readonly files: ReadonlyArray<ImportingFile>
   readonly plugins: ReadonlyArray<Pick<PluginPackage, 'directory' | 'name'>>
   readonly extensions: ReadonlyMap<string, ReadonlySet<string>>
 }): ReadonlyArray<CrossPluginImport> =>
   options.files.flatMap(file => {
     const importer = pluginPathOf(file.path)
     if (importer === undefined) return []
-    return importsIn(file).flatMap(({ specifier, line }): ReadonlyArray<CrossPluginImport> => {
+    return file.imports.flatMap(({ specifier, line }): ReadonlyArray<CrossPluginImport> => {
       const owner = ownerOf(specifier, options.plugins)
       if (owner === undefined || owner.directory === importer) return []
       const subpath = specifier.slice(owner.name.length + 1)
@@ -190,9 +147,10 @@ const reasons = {
 
 const describe = (crossing: CrossPluginImport): string => `${crossing.from}:${crossing.line} imports ${crossing.specifier} (${reasons[crossing.reason]})`
 
-/** Reading plugin imports, and judging which of them cross a plugin boundary. Pure: the test hands it the sources. */
+/** Reading plugin imports, and judging which of them cross a plugin boundary. Pure: the test hands it the imports. */
 export class PluginImports {
-  static readonly of = importsIn
+  /** Every module specifier one file imports: a static `import`, a re-`export`, and a dynamic `import()`, type-only or not. */
+  static readonly of = ImportScan.of
   static readonly pluginOf = pluginPathOf
   static readonly cross = crossingsIn
   static readonly nonContract = nonContractIn

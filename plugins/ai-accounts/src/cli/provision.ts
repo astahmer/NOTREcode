@@ -137,7 +137,7 @@ const approve = Effect.fn('ai-accounts approve')(function* (options: { readonly 
   const caller = yield* Caller
   const out = yield* Output
   const approved = yield* caller
-    .invokeTyped(accountsProvisionApprove, options)
+    .invokeTyped(accountsProvisionApprove, { ...options, confirm: true as const })
     .pipe(
       Effect.catchTag('ProvisionFailure', error =>
         Effect.fail(

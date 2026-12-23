@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openSession, pairedTools, platform, type Viewport, webmcpBrowser } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, pairedTools, platform, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, Schema } from 'effect'
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -35,7 +35,7 @@ describe('webmcp: an agent drives a typed page command and reads the frame as da
       'runs a catalogue command through the page controller, answers with the frame, and refuses a command the frame forbids',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const { open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }]))
           const page = yield* open(desktop)
           // The tab pairs, and the agent reaches its tools through the pairing: `page.tools` lists them, `page.call`
           // runs one exactly as a click would.
@@ -82,8 +82,7 @@ describe('webmcp: an agent drives a typed page command and reads the frame as da
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process and one Chromium; the calls themselves are single tool invocations.
-      120_000,
+      liveTimeout,
     )
   })
 })

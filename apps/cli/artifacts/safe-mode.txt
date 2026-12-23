@@ -1,4 +1,4 @@
-$ pnpm exec vitest run apps/cli/test/profiles.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file
+$ pnpm exec vitest run plugins/config/test/profiles-cli.test.ts  # NOTRECODE_SCREENSHOTS=1 refreshes this file
 $ notre config get backlog.enabled
 backlog.enabled = true
   source  project

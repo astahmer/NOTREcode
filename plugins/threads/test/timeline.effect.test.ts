@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
-import type { AuthorName, Item } from '@notrecode/threads/timeline'
+import type { AuthorName, Item, SteerWait } from '@notrecode/threads/timeline'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
@@ -1385,6 +1385,98 @@ describe('an agent wears one face wherever it speaks (M33)', () => {
       s.expect(Locator.attr('data-agent-glyph', 'letter')).toHaveCount(1)
       s.expect(Locator.attr('data-part', 'author-face')).toHaveCount(3)
       s.expect(Locator.attr('data-agent-identity')).toHaveCount(2)
+    }).pipe(Effect.scoped),
+  )
+})
+
+/** A queued steering message and the call its turn is in: what its bubble says while it waits. */
+const steering = (wait: SteerWait | null, at: number): ReadonlyArray<Item> => [
+  {
+    _tag: 'User',
+    key: 'm1:0',
+    messageId: 'm1',
+    author: undefined,
+    authorName: undefined,
+    text: 'also clean the bookmarks',
+    steer: { state: 'queued', mode: 'next-step' },
+    wait,
+    files: [],
+    quotes: [],
+    at,
+  },
+]
+
+/** A call that started long ago, so the line says it whatever the page's clock reads (its words are `SteerWaitWords`'). */
+const runningCall = (state: SteerWait['state'] = 'running'): SteerWait => ({ tool: 'bash', input: { command: 'Clean up bookmarks' }, since: 1, state })
+
+describe('a queued steering message says what it waits for', () => {
+  it.effect('it names the call and its clock, beside one press that takes it now', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-steer-long', { items: steering(runningCall(), 1) })
+      s.expect(Locator.attr('data-part', 'steer-wait')).toHaveText(/^Waiting for: Clean up bookmarks, /u)
+      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/Queued for the next stepWaiting for:/u)
+      s.expect(Locator.attr('data-part', 'steer-send-now')).toHaveText('Send now')
+      s.click(Locator.attr('data-part', 'steer-send-now')).emitted(TimelineEvents.DeliverSteer({ messageId: 'm1' }))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a call whose start this page never saw keeps the words it always had', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-steer-unknown', { items: steering({ ...runningCall(), since: 0 }, 0) })
+      s.expect(Locator.attr('data-part', 'steer-status')).toHaveText(/^Queued for the next step/u)
+      s.expect(Locator.attr('data-part', 'steer-wait')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a turn parked on a person says that instead of a clock', () =>
+    Effect.gen(function* () {
+      const permission = yield* opened('t-steer-approval', { items: steering(runningCall('approval'), 1) })
+      permission.expect(Locator.attr('data-part', 'steer-wait')).toHaveAttribute('data-wait', 'approval')
+      permission.expect(Locator.attr('data-part', 'steer-wait')).toHaveText('Waiting for your approval')
+      const question = yield* opened('t-steer-question', { items: steering(runningCall('question'), 1) })
+      question.expect(Locator.attr('data-part', 'steer-wait')).toHaveAttribute('data-wait', 'question')
+      question.expect(Locator.attr('data-part', 'steer-wait')).toHaveText('Waiting for your answer')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a steer that already went carries no press and no wait', () =>
+    Effect.gen(function* () {
+      const delivered = steering(runningCall(), 1).map(item =>
+        item._tag === 'User' ? { ...item, steer: { state: 'delivered' as const, mode: 'next-step' as const } } : item,
+      )
+      const s = yield* opened('t-steer-delivered', { items: delivered })
+      s.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'steer-wait')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('the running line names the call a long turn is in', () => {
+  const working = (callSince: number): ReadonlyArray<Item> => [
+    { _tag: 'Working', key: 'working', since: 1, thought: '', runId: 'r1', tool: { ...runningCall(), since: callSince } },
+    {
+      _tag: 'Tool',
+      key: 'call-1',
+      callId: 'call-1',
+      tool: 'bash',
+      input: { command: 'Clean up bookmarks' },
+      result: undefined,
+      status: 'running',
+      at: callSince,
+    },
+  ]
+
+  it.effect('a call that has run a minute is named beside the clock', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-working-tool', { items: working(1) })
+      s.expect(Locator.attr('data-part', 'working-tool')).toHaveText('Clean up bookmarks')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a call whose start is unknown leaves the line as it was', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-working-short', { items: working(0) })
+      s.expect(Locator.attr('data-part', 'working-tool')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 })

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { ChildProcess } from 'effect/process'
 import { Duration, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { acpMethods, SessionUpdate } from '../src/schema.ts'
@@ -11,7 +12,7 @@ import { acpMethods, SessionUpdate } from '../src/schema.ts'
  * `initialize`, `session/new`, one `session/prompt` answered by the scripted model, and the reply.
  *
  * One substitution, and only one: the executable. The release asset is the compiled form of `apps/cli/src/main.ts`
- * (`.github/workflows/release-cli.yml`), so the throwaway home the test spawns runs that file with `node` and keeps the
+ * (`.github/workflows/release-cli.yml`), so the throwaway home the test spawns runs its bundle with `node` and keeps the
  * entry's `args`. The entry's `cmd` is checked against the asset it downloads, so a wrong command fails here too.
  *
  * Format: the ACP registry's `FORMAT.md` and `CONTRIBUTING.md` (https://github.com/agentclientprotocol/registry, read
@@ -19,7 +20,6 @@ import { acpMethods, SessionUpdate } from '../src/schema.ts'
  */
 
 const entryFile = new URL('../registry/notrecode.json', import.meta.url)
-const repository = new URL('../../../', import.meta.url)
 
 /** One platform's binary distribution: what the entry says to download, then run. */
 const BinaryTarget = Schema.Struct({
@@ -103,7 +103,7 @@ describe('acp registry entry', () => {
         if (target === undefined) return yield* Effect.die(new Error(`the registry entry has no binary for this host (${machine})`))
 
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acp-registry-' })
-        const root = yield* path.fromFileUrl(repository)
+        const cli = yield* builtCli
         const project = path.join(home, 'project')
         yield* fs.makeDirectory(project, { recursive: true })
         const script = path.join(home, 'turns.json')
@@ -115,7 +115,7 @@ describe('acp registry entry', () => {
             const stdin = yield* Queue.unbounded<Uint8Array>()
             const lines = yield* Queue.unbounded<string>()
             const diagnostics = yield* Ref.make('')
-            const child = yield* ChildProcess.make('node', [path.join(root, 'apps/cli/src/main.ts'), ...(target.args ?? [])], {
+            const child = yield* ChildProcess.make('node', [cli, ...(target.args ?? [])], {
               cwd: project,
               // The installation the editor's child writes to, and the model it answers with: the scripted one.
               env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_SCRIPTED_MODEL: script, NOTRECODE_OPEN: '0', ...target.env },

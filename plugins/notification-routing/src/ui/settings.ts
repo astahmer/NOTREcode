@@ -285,7 +285,7 @@ const styles = {
   kindOne: css.class({ fontWeight: 'normal' }),
   boxCell: css.class({ borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border', textAlign: 'center' }),
   // The checkbox keeps its 20 px; the label around it is the 44 px target.
-  boxTarget: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '44px', minHeight: '40px', cursor: 'pointer' }),
+  boxTarget: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '44px', minHeight: '44px', cursor: 'pointer' }),
   box: css.class({ width: '16px', height: '16px', margin: 0, cursor: 'pointer', _disabled: { cursor: 'default' } }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   link: css.class({

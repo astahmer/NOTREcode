@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { centerGroup, openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { centerGroup, platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * One instance per single-instance kind (VISION §10.22, opening focuses, never crashes): the shell draws Usage
@@ -64,7 +66,7 @@ describe('one instance per panel kind', () => {
       'closes a second Usage panel restored from a layout in the browser',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
           yield* storeLayout(page, twoUsagePanels)
@@ -85,8 +87,7 @@ describe('one instance per panel kind', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process and Chromium, one page and one reload; the dev server alone boots in ~40 s here.
-      120_000,
+      liveTimeout,
     )
   })
 })

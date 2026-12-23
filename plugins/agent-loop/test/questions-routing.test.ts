@@ -242,7 +242,7 @@ describe('questions waiting together', () => {
   )
 })
 
-describe("a subagent's question goes to its parent agent first", () => {
+describe.concurrent("a subagent's question goes to its parent agent first", () => {
   it.live('the parent agent is woken in its own thread and answers from its context: the person is never asked', () =>
     withQuestions({ pollMillis: 10 }, (kernel, wakes) =>
       Effect.gen(function* () {
@@ -351,7 +351,7 @@ describe("a subagent's question goes to its parent agent first", () => {
   )
 })
 
-describe('a timeout with a recommended option', () => {
+describe.concurrent('a timeout with a recommended option', () => {
   it.live('applies the recommended option as the answer; a question without one still expires', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
@@ -450,7 +450,7 @@ describe('answering a question asked without waiting', () => {
 
 // Owner 2026-12-20: questions asked deep in an orchestrator's tree never reached it. A question climbs one agent at a
 // time, even when no call waits on it, and only the top of the chain hands it to the person.
-describe('a question climbs the delegation chain one agent at a time', () => {
+describe.concurrent('a question climbs the delegation chain one agent at a time', () => {
   it.live('a question asked without waiting goes to the parent, then the grandparent, and only the top passes it to the person', () =>
     withQuestions({ pollMillis: 10 }, (kernel, wakes) =>
       Effect.gen(function* () {
@@ -521,7 +521,7 @@ describe('a question climbs the delegation chain one agent at a time', () => {
 })
 
 // Owner 2026-12-20: questions asked without waiting stayed open for days. Nothing timed them out: only a waiting call did.
-describe('a question asked without waiting times out on the server', () => {
+describe.concurrent('a question asked without waiting times out on the server', () => {
   it.live('takes its recommended option and tells the asking thread; without one it stays with the person', () =>
     withQuestions({ pollMillis: 10, sweepMillis: 20 }, (kernel, wakes) =>
       Effect.gen(function* () {

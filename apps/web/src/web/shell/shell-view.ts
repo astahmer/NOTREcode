@@ -955,8 +955,6 @@ export const makeShellView = (options: ShellViewOptions) => {
                   side === 'left' && model.pluginsLoaded && Regions.scopesProject(registry, model) ? railProjects(h, model, { compact: true }) : null,
                 // Beside the rail: the project's apps, VP8's second column, drawn by the bubblify plugin while scope is on.
                 railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model) : null),
-                // A phone shows one panel under its own header; the bottom bar and its More sheet replace the strip.
-                phoneSwitcher: false,
               }),
             ),
           // The phone's bottom bar: Threads, Inbox, New, Search, More (research/mobile-nav-2026-12-15.md).

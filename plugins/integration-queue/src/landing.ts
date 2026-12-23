@@ -38,6 +38,7 @@ import {
 import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import type { LedgerMirror } from './landing-ledger-mirror.ts'
+import type { QueueState } from './landing-queue-state.ts'
 import { makeStoredLandingLedger } from './landing-ledger-stored.ts'
 import { ConsumerLockStatus, output, unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
@@ -71,6 +72,8 @@ export interface LandingDeps {
    * verdict already in the file is never missing from a reply; `landing.queue` stays on the files themselves.
    */
   readonly mirror?: LedgerMirror | undefined
+  /** R3b-3: the lanes and the local lease book in plugin storage, built only with `fleet.state: storage`. */
+  readonly queueState?: QueueState | undefined
 }
 
 type Line = { readonly id: string; readonly bookmark: string }
@@ -485,7 +488,8 @@ const storeOf = Effect.fn('fleet landing store open')(function* (deps: LandingDe
       }),
     )
   if (fleet.leases !== 'local') return yield* httpStoreOf(fleet.leases)
-  return yield* makeLocalLandingStore({ directory: deps.path.dirname(fleet.ledger) }).pipe(
+  const stored = fleet.state === 'storage' && deps.queueState !== undefined ? { ledger: yield* ledgerOf(deps), state: deps.queueState } : undefined
+  return yield* makeLocalLandingStore({ directory: deps.path.dirname(fleet.ledger), stored }).pipe(
     Effect.provideService(FileSystem.FileSystem, deps.fs),
     Effect.provideService(Path.Path, deps.path),
     Effect.mapError(ledgerFailure(fleet.ledger)),

@@ -304,16 +304,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       })
       /**
        * The effort the CLI is started with: a setting, a palette action or a chat command names a level without knowing the
-       * model, and a CLI handed one its model does not take fails the turn. The recorded catalog says which it takes; a model
-       * it does not list, or lists no level for, is passed the level as asked.
+       * model, and a CLI handed one its model does not take fails the turn. The recorded catalog says which it takes; for a
+       * model it does not list, or lists no level for, the protocol says what its CLI takes (`ExternalProtocol.efforts`).
        */
-      const effortFor = Effect.fn('effort fit')(function* (asked: ReasoningEffort | undefined, model: string | undefined) {
+      const effortFor = Effect.fn('effort fit')(function* (asked: ReasoningEffort | undefined, model: string) {
+        if (asked === undefined) return undefined
         const kernel = yield* Kernel
-        if (asked === undefined || model === undefined || Option.isNone(yield* Effect.option(kernel.operation(agentExternalModels.id)))) return asked
-        const catalog = yield* kernel.invoke(agentExternalModels, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
-        const choice = catalog?.choices.find(choice => choice.id === model || choice.resolves === model)
+        const catalog = Option.isNone(yield* Effect.option(kernel.operation(agentExternalModels.id)))
+          ? null
+          : yield* kernel.invoke(agentExternalModels, { agent: definition.id }).pipe(Effect.orElseSucceed(() => null))
+        const listed = catalog?.choices.find(choice => choice.id === model || choice.resolves === model)?.efforts ?? []
+        const taken = listed.length > 0 ? listed : protocol.efforts
 
-        return choice === undefined ? asked : (Efforts.within(asked, choice.efforts) ?? asked)
+        return taken === undefined ? asked : Efforts.within(asked, taken)
       })
       /**
        * A steer on a warm session's running turn: posted to the thread, then written to the CLI's stdin named by the
@@ -764,6 +767,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteStallMs: definition.remoteStallMs ?? 60_000,
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
+        keeperLostMs: definition.keeperLostMs,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
@@ -774,6 +778,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 idleMs: definition.claudeIdleMs ?? 600_000,
                 /** Four hours, as t3code pins a session that still runs background work. */
                 backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
+                /** Fifteen minutes: a restart or an update is over long before (plans/09-decisions.md). */
+                unansweredMs: definition.claudeUnansweredMs ?? 900_000,
+                wakeIdleMs: definition.claudeWakeIdleMs,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,
@@ -1021,12 +1028,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 !resumes || input.freshSession === true
                   ? null
                   : yield* ExternalThreadHistory.latestSession({ threadId: thread.id, read: messages, agent: definition.id })
-              // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
-              // with: a different requested model starts a fresh session instead of running the previous model unasked.
+              // A CLI that takes a model and an effort only when it opens a session (Vibe) keeps running the ones that session
+              // started with: a different one starts a fresh session instead of running the previous one unasked.
               const asked = route?.model ?? input.model ?? selectedModel
               const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(definition.id, asked))
-              const effort = yield* effortFor(askedEffort, requested)
-              const session = stored !== null && definition.protocol === vibeProtocolId && requested !== undefined && stored.model !== requested ? null : stored
+              const effort = yield* effortFor(askedEffort, requested ?? stored?.model ?? definition.model ?? protocol.defaultModel)
+              const switched = stored !== null && ((requested !== undefined && stored.model !== requested) || stored.effort !== (effort ?? null))
+              const session = switched && definition.protocol === vibeProtocolId ? null : stored
               const freshCause = freshCauseOf({
                 neverResumes: definition.resume === false,
                 asked: input.freshSession === true,

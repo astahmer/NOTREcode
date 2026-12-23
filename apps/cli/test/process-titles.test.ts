@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, type Scope } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The thin TUI reads the shared-server mode from `Host.env` (a snapshot of the process's own environment), so the test

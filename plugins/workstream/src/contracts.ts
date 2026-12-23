@@ -339,7 +339,7 @@ export const workstreamBackendWrite = defineOperation({
   kind: 'mutation',
   seam: true,
   description:
-    'Internal seam: one registered tracker backend sends one frozen write (create under the idempotency key, update the given fields, archive) and answers the object as the tracker stored it. Runs only from a `workstream.sync` a person asked for (`dryRun: false`).',
+    'Internal seam: one registered tracker backend sends one frozen write (create under the idempotency key, update the given fields, archive) and answers the object as the tracker stored it. Runs only when a `workstream.sync` a person asked for writes (`dryRun: false`).',
   input: Schema.Struct({ backend: Schema.NonEmptyString, kind: WorkBackendKind, request: WriteRequest }),
   output: Written,
   error: WorkstreamFailure,
@@ -888,7 +888,7 @@ export const workstreamSyncAfterLanding = defineOperation({
   id: 'workstream.syncAfterLanding',
   kind: 'mutation',
   description:
-    'Run the tracker sync for a window a landing pushed: every registered backend gets its pass run for `from..to`, and a backend that fails is a warning rather than a failure, so a landing is never failed by its tracker. With no backend registered it starts nothing. Runs only from a landing hook or a sync a person asked for.',
+    'Run the tracker sync for a window a landing pushed: every registered backend gets its pass run for `from..to`, and a backend that fails is a warning rather than a failure, so a landing is never failed by its tracker. With no backend registered it starts nothing. Runs only when a landing hook calls it or a person asked for a sync.',
   input: Schema.Struct({
     root: Root,
     from: Revision.annotate({ description: 'The base the landing moved from.' }),

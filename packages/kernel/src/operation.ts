@@ -29,10 +29,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * An implementation that calls other plugins' operations by id, outside any plan `explain` can name, and reports a
    * missing one itself instead of failing (`multiplayer.exposure` lists share-links, invites and members; `inbox.email.test`
    * asks the notification router). A narrowed boot would load this plugin alone and answer with less, never knowing it:
-   * such an operation never narrows. The plugin declares it on its own contract, so the CLI's boot reads this flag instead
-   * of keeping a list of other plugins' operation ids.
+   * such an operation names what it looks up, and the narrowed boot loads the plugins behind those names too; `true` says
+   * the names cannot be known (what it reads depends on every plugin loaded), so it never narrows. The plugin declares it
+   * on its own contract, so the CLI's boot reads this instead of keeping a list of other plugins' operation ids. A
+   * narrowed command that looks up an operation it neither loaded nor named stops and names it.
    */
-  readonly callsOthersById?: boolean
+  readonly callsOthersById?: true | ReadonlyArray<string>
   /**
    * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
    * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding

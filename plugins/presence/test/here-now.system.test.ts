@@ -8,7 +8,7 @@ import { Effect, Path, Schema } from 'effect'
  * (a scratch home, the run's shared bundle) with presence on and a one-second heartbeat. The teammate reads a thread the
  * owner shared with her; the owner's sidebar, at 1280 and 390 px, lists her with the thread's title, and nothing of a
  * thread nobody else reads. A press on her row jumps to her thread and follows no one; the row's eye follows her. On the
- * phone the thread header carries a 44 px chip that opens the same list in a bottom sheet. Once she closes her page, the
+ * phone the header of any other thread carries a 44 px chip that opens the same list in a bottom sheet. Once she closes her page, the
  * section goes quiet.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/presence/artifacts/here-now-{desktop,phone}-01-mate-here.webp` and
  * `here-now-phone-{02-chip,03-sheet}.webp`.
@@ -48,7 +48,7 @@ describe('web: "Here now" in the sidebar', () => {
           const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
           const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CreatedThread))
           const shared = decode(yield* call('owner', 'threads.create', { title: 'Pairing notes' }))
-          decode(yield* call('owner', 'threads.create', { title: 'Nobody here' }))
+          const quiet = decode(yield* call('owner', 'threads.create', { title: 'Nobody here' }))
           yield* call('owner', 'threads.share', { thread: shared.id, with: 'mate' })
 
           // The teammate reads the shared thread: her header heartbeats a lease there.
@@ -95,8 +95,15 @@ describe('web: "Here now" in the sidebar', () => {
             assert.strictEqual(yield* Effect.promise(() => owner.locator('#follow-frame').count()), 0, 'a press on the row follows no one')
 
             if (viewport.touch === true) {
-              // On a phone the thread header carries the chip: one press opens the same list in a bottom sheet.
+              // In her own thread the watching chip already draws her, so the "Here now" chip stays out of the header.
               const chip = owner.locator('[data-here-now="chip"] [data-part="here-chip"]')
+              yield* waitStep({ page: owner, step: 'no second chip in her thread', locator: owner.locator('[data-here-now="chip-empty"]'), state: 'attached' })
+              assert.strictEqual(yield* Effect.promise(() => chip.count()), 0, 'her own thread draws her once')
+              // In another thread the phone's header carries the chip: one press opens the same list in a bottom sheet.
+              yield* openThreads(owner, viewport)
+              yield* showRow(owner, quiet.id)
+              yield* Effect.promise(() => owner.locator(`#threads li[data-thread="${quiet.id}"] button`).first().click())
+              yield* waitStep({ page: owner, step: 'the other thread', locator: owner.locator(`[data-thread-panel="${quiet.id}"]`), state: 'attached' })
               yield* waitStep({ page: owner, step: 'the "Here now" chip in the header', locator: chip, state: 'visible' })
               const chipBox = yield* Effect.promise(() => chip.boundingBox())
               assert.isAtLeast(chipBox?.height ?? 0, 44, 'the chip is a 44 px target')

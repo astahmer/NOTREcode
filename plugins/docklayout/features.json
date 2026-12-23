@@ -111,7 +111,7 @@
         {
           "kind": "unit",
           "file": "plugins/docklayout/test/rail-polish.test.ts",
-          "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
+          "test": "a phone's More sheet lists the rail's views, its folders as sections that open in place"
         }
       ]
     },

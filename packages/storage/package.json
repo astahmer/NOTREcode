@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./fresh-database": "./src/fresh-database.ts",
     "./settings": "./src/settings.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
     "./testing": "./src/testing.ts",

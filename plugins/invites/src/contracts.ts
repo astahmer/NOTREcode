@@ -319,7 +319,7 @@ export const invitesCode = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'A six-character code for one unused invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner.',
+    'A six-character code for one unused invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({
     id: Schema.String,
@@ -358,7 +358,7 @@ export const invitesPhoneLink = defineOperation({
 export const invitesJoinRequested = defineOperation({
   id: 'invites.joinRequested',
   kind: 'mutation',
-  description: 'In-process: a browser waits on a named person’s link; notify the person who shared it.',
+  description: 'In-process: notifies the person who shared a named person’s link. Runs only when a browser or a phone waits on that link.',
   input: Schema.Struct({
     prefix: Schema.String.check(Schema.isMaxLength(120)),
     id: Schema.String.check(Schema.isMaxLength(100)),
@@ -383,7 +383,7 @@ export const invitesJoinRequested = defineOperation({
 export const invitesJoinClosed = defineOperation({
   id: 'invites.joinClosed',
   kind: 'mutation',
-  description: 'In-process: a phone waiting on an invitation was let in or turned away outside Share; close its inbox row.',
+  description: 'In-process: closes the inbox row of a phone that waited on an invitation. Runs only when it was let in or turned away outside Share.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMaxLength(100)) }),
   output: Schema.Struct({}),
   error: InviteFailure,
@@ -398,7 +398,7 @@ export const invitesAdmit = defineOperation({
   id: 'invites.admit',
   kind: 'mutation',
   description:
-    'In-process: admit the browser behind an approved View or Comment request as the one guest of a new invitation to that thread, listed in Share with no link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists.',
+    'In-process: admit the browser behind an approved View or Comment request as the one guest of a new invitation to that thread, listed in Share with no link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists. Runs only when that person approved the request.',
   input: Schema.Struct({
     thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     role: Schema.Literals(['viewer', 'commenter']),
@@ -467,7 +467,7 @@ export const invitesAskLink = defineOperation({
 export const invitesRelayAsked = defineOperation({
   id: 'invites.relayAsked',
   kind: 'mutation',
-  description: 'In-process: a phone asks through the relay to view or comment on a thread; notify who opened it to requests.',
+  description: 'In-process: notifies who opened a thread to requests. Runs only when a phone asks through the relay to view or comment on it.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMaxLength(100)),
     thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
 import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
@@ -12,9 +13,6 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
-
-/** The repository's own `notre`, so a run starts the code under test rather than an installed release. */
-const notre = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
 
 /** A home for the installation that runs the eval, and the directory its runs make their scratch homes in. */
 const scratch = Effect.gen(function* () {
@@ -34,6 +32,8 @@ const session = <A, E>(
 ) =>
   Effect.gen(function* () {
     const host = yield* Host
+    // The repository's own `notre`, so a run starts the code under test rather than an installed release.
+    const notre = yield* builtCli
     const evals: EvalsOptions = { cli: { command: host.execPath, args: ['--no-warnings', notre] }, ...options.evals }
     // A priced scripted model, so the estimate has a price to gate on; the runs themselves start their own `notre`.
     const models = builtin({
@@ -161,6 +161,7 @@ describe('evals', () => {
         yield* fs.writeFileString(credentials, '{"original":true}\n')
         // The run reads its copy (the profile sits beside the run's home), then rotates it as a CLI refreshing a token would.
         const copy = '"$NOTRECODE_HOME/../profiles/codex-eval/auth.json"'
+        const notre = yield* builtCli
         const rotates: EvalTask = {
           id: 'rotates',
           title: 'Reads and rotates the account copy',
@@ -395,6 +396,7 @@ describe('evals', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const notre = yield* builtCli
         // A question would park the turn until its time limit: the run's home turns questions off, so the agent never has the tool.
         const asks: EvalTask = {
           id: 'asks',

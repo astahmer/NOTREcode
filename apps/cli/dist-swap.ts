@@ -1,4 +1,4 @@
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { BuildLease } from './src/build-lease.ts'
 
@@ -42,6 +42,7 @@ const leasedBuilds = Effect.fn('cli dist leases')(function* (dist: string) {
  * build carries the chunks of the build it replaces and of every build a live process leases, then two renames swap the
  * directories and the previous one is removed. Carrying one generation only broke every MCP child that outlived two
  * rebuilds ("Cannot find module …/dist/chunks/dist-BECTI0IQ.mjs", 2026-12-17); a build nobody runs any more is dropped.
+ * Each build's entry goes with its chunks, under its own name (`OwnEntry`), so a server starts its keepers from its build.
  */
 export const publishDist = Effect.fn('cli dist publish')(function* (options: { readonly stage: string; readonly dist: string; readonly build: string }) {
   const fs = yield* FileSystem.FileSystem
@@ -64,6 +65,8 @@ export const publishDist = Effect.fn('cli dist publish')(function* (options: { r
     const carry = yield* Effect.filter([...wanted], name => (freshSet.has(name) ? Effect.succeed(false) : fs.exists(path.join(previousChunks, name))))
     yield* Effect.forEach(carry, name => fs.copyFile(path.join(previousChunks, name), path.join(stageChunks, name)), { discard: true })
     yield* Effect.forEach(kept, build => fs.copyFile(path.join(previousChunks, buildsDir, build), path.join(stageChunks, buildsDir, build)), { discard: true })
+    const entries = yield* Effect.filter(kept.map(OwnEntry.fileName), name => fs.exists(path.join(options.dist, name)))
+    yield* Effect.forEach(entries, name => fs.copyFile(path.join(options.dist, name), path.join(options.stage, name)), { discard: true })
   }
   if (!(yield* fs.exists(options.dist))) return yield* fs.rename(options.stage, options.dist)
   const previous = `${options.dist}.prev`

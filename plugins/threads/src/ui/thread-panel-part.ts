@@ -813,6 +813,8 @@ const styles = {
     backgroundColor: 'bg',
     '@container (inline-size >= 56rem)': { display: 'none' },
     '&:not(:has(button))': { display: 'none' },
+    // The sheet is drawn inside this strip, so the strip's level is the sheet's: over the turn rail (6) while it is open.
+    '&:has([data-part="context-sheet"])': { zIndex: 41 },
   }),
   /** Under the composer while a question waits: one gap token between the two, so the strip does not read as its footer. */
   stripBelow: css.class({ marginTop: 1 }),
@@ -924,10 +926,6 @@ const styles = {
     // runs out, the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many
     // fit and the rest move into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
-    // The dock's phone switcher folds to this bar's end ([tab icon] [×] [More panels], `plugins/docklayout`): its room.
-    // A thread's bar names the thread itself, so that switcher keeps More panels alone there and the title takes the
-    // strip's room; the layout counts the room once (`--wb-panel-bar-room`), for this bar to keep.
-    phoneLayout: { $raw: { paddingRight: 'var(--wb-panel-bar-room, 8px)' } },
     phone: {
       minHeight: '52px',
       // The title starts the row (the bottom bar is the way around), on the page's 16 px edge; the ⋯ keeps 8 px.
@@ -1086,7 +1084,8 @@ const styles = {
     flexDirection: 'column',
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
     // The anchor the phone's turn arrows sit on (`rail`): the composer's top moves with the draft and the dock.
-    phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
+    // The rail's marks end above the composer, so it takes their 44 px gutter back (`conversation`): its busy row needs them.
+    phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px', paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
     '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */

@@ -54,7 +54,7 @@ const readJson = (file: string) => Effect.flatMap(Effect.service(FileSystem.File
 // Each test boots a runtime (SQLite, built-ins, the plugin host) and imports plugin modules from disk: seconds, not milliseconds.
 const boots = 30_000
 
-describe('plugin manager', () => {
+describe.concurrent('plugin manager', () => {
   it.live(
     'installs a local directory: lockfile, shim, config, live operation, list and info',
     () =>
@@ -264,6 +264,39 @@ export default definePlugin({
             assert.include(diagnostics, 'broken on purpose', 'the generation diagnostic carries the reason')
             assert.include(diagnostics, 'notre plugins info broken', 'the diagnostic names the next step')
             assert.include(diagnostics, 'notre plugins disable broken')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'plugins configured and switched at the same moment all stay saved',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.sources, 'greeter')
+        yield* writeGreeter({ directory: source })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* installFixture(source)
+            yield* Effect.all(
+              [
+                kernel.invoke(pluginsConfigure, { id: 'greeter', config: { greeting: 'hey' } }),
+                kernel.invoke(pluginsConfigure, { id: 'runs', config: { pollIntervalMillis: 750 } }),
+                kernel.invoke(pluginsConfigure, { id: 'budgets', config: { operations: [], budgets: [] } }),
+                kernel.invoke(pluginsDisable, { id: 'tracing' }),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            const { plugins } = yield* readJson(path.join(dirs.home, 'config.json'))
+            assert.deepInclude(plugins.installed.greeter, { config: { greeting: 'hey' } })
+            assert.deepInclude(plugins.builtin.runs, { config: { pollIntervalMillis: 750 } })
+            assert.deepInclude(plugins.builtin.budgets, { config: { operations: [], budgets: [] } })
+            assert.deepInclude(plugins.builtin.tracing, { enabled: false })
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -787,7 +820,7 @@ const kindsListed = Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('notif
  * M69 (D165): an untrusted install runs isolated, so its code never declares anything in this process: the kinds its
  * manifest lists as data reach Notification rules through the shim, and go with the plugin.
  */
-describe('an installed plugin whose manifest declares notification kinds', () => {
+describe.concurrent('an installed plugin whose manifest declares notification kinds', () => {
   it.live(
     'runs isolated, lists its kinds in Notification rules, and takes them away when it is removed',
     () =>

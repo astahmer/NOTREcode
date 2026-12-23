@@ -569,7 +569,7 @@ export const processesGuardAcquire = defineOperation({
   id: 'processes.guardAcquire',
   kind: 'mutation',
   description:
-    'Internal spawn-guard seam: claims one slot for a command line before it is spawned, refusing or waiting according to the configured per-command limit. Called by shell, code-intel and supervised starts; no agent tool.',
+    'Internal spawn-guard seam: claims one slot for a command line before it is spawned, refusing or waiting according to the configured per-command limit. Called by shell, code-intel and supervised starts; no agent tool. Runs only when one of them is about to spawn a command.',
   input: SpawnLimits.GuardAcquireInput,
   output: SpawnLimits.GuardAcquireResult,
   error: ProcessesError,
@@ -579,7 +579,7 @@ export const processesGuardRelease = defineOperation({
   id: 'processes.guardRelease',
   kind: 'mutation',
   description:
-    'Internal spawn-guard seam: releases the slot a ticket (or a supervised process name) holds. Idempotent: an unknown ticket answers released: false.',
+    'Internal spawn-guard seam: releases the slot a ticket (or a supervised process name) holds. Idempotent: an unknown ticket answers released: false. Runs only when a guarded command ends or did not start.',
   input: SpawnLimits.GuardReleaseInput,
   output: Schema.Struct({ released: Schema.Boolean }),
   error: ProcessesError,

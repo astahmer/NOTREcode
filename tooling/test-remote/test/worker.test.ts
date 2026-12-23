@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defaultJoinTimeoutSeconds, joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, parseWorkerList, parseWorkersFile } from '../worker.ts'
+import { parseRemoteWorkers, parseWorkerList, parseWorkersFile } from '../worker.ts'
 
 describe('the workers a run enrolls', () => {
   it('refuses to invent one: nothing configured names no machine and says where to put one', () => {
@@ -14,7 +14,7 @@ describe('the workers a run enrolls', () => {
   it('keeps the one-worker pair working and refuses half of it', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: 'worker-b-lan', file: undefined }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'worker-b', sshTarget: 'worker-b-lan', slots: 2 }],
+      workers: [{ workerId: 'worker-b', sshTarget: 'worker-b-lan' }],
     })
     const noTarget = parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: '', file: undefined })
     assert.equal(noTarget._tag, 'Invalid')
@@ -29,8 +29,8 @@ describe('the workers a run enrolls', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: ' worker-a=you@worker-a , worker-b=worker-b ', worker: 'ignored', ssh: 'ignored', file: undefined }), {
       _tag: 'Workers',
       workers: [
-        { workerId: 'worker-a', sshTarget: 'you@worker-a', slots: 2 },
-        { workerId: 'worker-b', sshTarget: 'worker-b', slots: 2 },
+        { workerId: 'worker-a', sshTarget: 'you@worker-a' },
+        { workerId: 'worker-b', sshTarget: 'worker-b' },
       ],
     })
   })
@@ -52,7 +52,7 @@ describe('the workers a run enrolls', () => {
   it('reads the untracked file, and says so when it is not that list', () => {
     assert.deepEqual(parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}' }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'worker-a', sshTarget: 'you@worker-a', slots: 2 }],
+      workers: [{ workerId: 'worker-a', sshTarget: 'you@worker-a' }],
     })
 
     const notJson = parseWorkersFile('worker-a=you@worker-a')
@@ -64,42 +64,11 @@ describe('the workers a run enrolls', () => {
     assert.include(empty._tag === 'Invalid' ? empty.message : '', 'names no worker')
   })
 
-  it('reads how many runs at once a worker takes from the file, and refuses a slot count that is not 1 to 16', () => {
-    assert.deepEqual(parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":1}]}'), {
+  it('reads a list that still names the slots and join timeout of the shards: each host measures its own room', () => {
+    assert.deepEqual(parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":1,"joinTimeoutSeconds":120}]}'), {
       _tag: 'Workers',
-      workers: [{ workerId: 'build-box', sshTarget: 'you@build-box', slots: 1 }],
+      workers: [{ workerId: 'build-box', sshTarget: 'you@build-box' }],
     })
-    const zero = parseWorkersFile('{"workers":[{"name":"build-box","ssh":"you@build-box","slots":0}]}')
-    assert.equal(zero._tag, 'Invalid')
-    assert.include(zero._tag === 'Invalid' ? zero.message : '', 'slots')
-  })
-
-  it('defaults a worker join to 60 s, and reads a join timeout from the file and the environment', () => {
-    assert.strictEqual(joinTimeoutMsOf({}), defaultJoinTimeoutSeconds * 1000)
-    const fromFile = parseWorkersFile('{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":120}]}')
-    assert.deepEqual(fromFile, {
-      _tag: 'Workers',
-      workers: [{ workerId: 'slow-box', sshTarget: 'you@slow-box', slots: 2, joinTimeoutSeconds: 120 }],
-    })
-    const bad = parseWorkersFile('{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":0}]}')
-    assert.equal(bad._tag, 'Invalid')
-    assert.include(bad._tag === 'Invalid' ? bad.message : '', 'join timeout')
-
-    assert.strictEqual(parseJoinTimeoutSeconds('90'), 90)
-    assert.strictEqual(parseJoinTimeoutSeconds(''), undefined)
-    assert.strictEqual(parseJoinTimeoutSeconds('junk'), undefined)
-    const overridden = parseRemoteWorkers({
-      workers: '',
-      worker: '',
-      ssh: '',
-      file: '{"workers":[{"name":"slow-box","ssh":"you@slow-box","joinTimeoutSeconds":120}]}',
-      joinTimeoutSeconds: 90,
-    })
-    assert.deepEqual(overridden, {
-      _tag: 'Workers',
-      workers: [{ workerId: 'slow-box', sshTarget: 'you@slow-box', slots: 2, joinTimeoutSeconds: 90 }],
-    })
-    assert.strictEqual(joinTimeoutMsOf({ joinTimeoutSeconds: 120 }), 120_000)
   })
 
   it('lets the environment win over the file', () => {
@@ -110,7 +79,7 @@ describe('the workers a run enrolls', () => {
         ssh: '',
         file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}',
       }),
-      { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c', slots: 2 }] },
+      { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c' }] },
     )
   })
 
@@ -118,7 +87,7 @@ describe('the workers a run enrolls', () => {
     const userFile = '{"workers":[{"name":"worker-user","ssh":"you@worker-user"}]}'
     assert.deepEqual(parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: undefined, userFile }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'worker-user', sshTarget: 'you@worker-user', slots: 2 }],
+      workers: [{ workerId: 'worker-user', sshTarget: 'you@worker-user' }],
     })
     assert.deepEqual(
       parseRemoteWorkers({
@@ -128,7 +97,7 @@ describe('the workers a run enrolls', () => {
         file: '{"workers":[{"name":"worker-ws","ssh":"you@worker-ws"}]}',
         userFile,
       }),
-      { _tag: 'Workers', workers: [{ workerId: 'worker-ws', sshTarget: 'you@worker-ws', slots: 2 }] },
+      { _tag: 'Workers', workers: [{ workerId: 'worker-ws', sshTarget: 'you@worker-ws' }] },
     )
     const invalidWorkspace = parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: 'not json', userFile })
     assert.equal(invalidWorkspace._tag, 'Invalid')

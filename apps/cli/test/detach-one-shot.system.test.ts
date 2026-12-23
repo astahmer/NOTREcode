@@ -4,7 +4,7 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
@@ -80,10 +80,12 @@ describe('notre -p --detach', () => {
           PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
         }
         const command = yield* oneShot({ args: ['-p', 'detach-me', '--detach'], project: dirs.project, env })
-        // The pattern the CLI prints, per the one-shot contract.
+        // The pattern the CLI prints, per the one-shot contract. The one-shot boots every built-in plugin from sources before
+        // it prints: 20 s on a loaded fleet host when nothing in this process loaded the CLI first, so it gets the dial's 30 s.
         const threadId = yield* eventually(
           Effect.map(command.text(), both => /^thread (\S+)$/mu.exec(`${both.stdout}${both.stderr}`)?.[1]),
           'the one-shot command printed no thread id',
+          '30 seconds',
         )
         // Killed the moment it printed: a turn the command itself ran would die here, wired to its session.
         yield* command.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds'))

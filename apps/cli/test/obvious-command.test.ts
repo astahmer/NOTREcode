@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Schema, type Scope } from 'effect'
 import { mistypedCommand } from '../src/obvious-command.ts'
-import { recordOutput, runMainIn, scratch } from './harness.ts'
+import { runMainIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -52,7 +54,7 @@ describe('notre refuses an obvious command typo before booting', () => {
         assert.include(result.stderr, 'notre chat "seerve"', 'the hint names the thread form')
         // Booted no runtime: no manifest cache, SQLite, plugin directory or thread was written.
         assert.deepStrictEqual(yield* fs.readDirectory(dirs.home), before)
-        yield* recordOutput({ name: 'unknown-command', command: 'notre seerve', text: result.output, replace: [] })
+        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'unknown-command', command: 'notre seerve', text: result.output, replace: [] })
       }),
     10_000,
   )

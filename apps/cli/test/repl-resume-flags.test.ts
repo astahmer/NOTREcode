@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema, type Scope } from 'effect'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre -r` with no id off a terminal, `notre repl -c` and a short id prefix (QA 2026-11-26): `-r` alone was "Missing value

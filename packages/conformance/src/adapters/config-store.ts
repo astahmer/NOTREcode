@@ -60,6 +60,23 @@ const configStoreCases = (options: { readonly project: string }): ReadonlyArray<
       }),
   },
   {
+    name: 'edits made at once through exclusive are all kept',
+    run: store =>
+      Effect.gen(function* () {
+        const add = (key: string) =>
+          store.exclusive(
+            Effect.gen(function* () {
+              const current = Option.getOrElse(yield* store.read(installation), (): JsonObject => ({}))
+              yield* Effect.yieldNow
+              yield* store.write(installation, { ...current, [key]: true })
+            }),
+          )
+        yield* Effect.all([add('a'), add('b'), add('c')], { concurrency: 'unbounded' })
+
+        return Option.getOrNull(yield* store.read(installation))
+      }),
+  },
+  {
     name: 'every target has a distinct location',
     run: store =>
       Effect.gen(function* () {

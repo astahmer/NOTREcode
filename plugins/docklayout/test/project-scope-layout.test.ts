@@ -65,6 +65,27 @@ describe('a layout with project scope', () => {
     }).pipe(Effect.provide(services)),
   )
 
+  const withOrder = (apps: ReadonlyArray<string>): LayoutDocument => ({ ...scoped(true), layout: { ...scoped(true).layout, apps } })
+
+  // VP26 (owner, 2026-12-22): the project apps' order is the layout's too, so a saved layout brings it back.
+  it.effect('keeps the project apps’ order through a preset saved and applied', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel([layoutPlugin()])
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: withOrder(['workspace.history', 'threads']) })
+      yield* kernel.invoke(layoutPresetsSave, { name: 'A', device: 'laptop' })
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: withOrder(['threads']) })
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document?.layout.apps, ['threads'])
+      yield* kernel.invoke(layoutPresetsApply, { name: 'A', device: 'laptop' })
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document?.layout.apps, ['workspace.history', 'threads'])
+    }).pipe(Effect.provide(services)),
+  )
+
+  it('refuses a project apps order that is not panel kinds', () => {
+    const document = scoped(true)
+    assert.strictEqual(Schema.decodeUnknownExit(LayoutDocument)({ ...document, layout: { ...document.layout, apps: [1] } })._tag, 'Failure')
+  })
+
   it('refuses an empty project path, and absent stays absent', () => {
     const document = scoped(true)
     assert.strictEqual(Schema.decodeUnknownExit(LayoutDocument)({ ...document, layout: { ...document.layout, projects: [''] } })._tag, 'Failure')

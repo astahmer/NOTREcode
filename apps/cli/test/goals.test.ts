@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -78,6 +80,7 @@ describe('notre goals', () => {
           .replaceAll(/run [0-9a-f-]{36}/g, 'run <run>')
           .replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'goals-session',
           command: 'notre goals … (one session: create, show, pause, refusals, complete with evidence, history, list)',
           text,

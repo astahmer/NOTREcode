@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `--detach` submits the turn to the shared-server daemon, whose slot lives at `servers/<build>-<envKey>/server.json`

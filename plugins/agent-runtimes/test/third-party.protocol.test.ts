@@ -10,7 +10,9 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { builtinProtocols, externalAgentPlugin, withProtocols } from '../src/index.ts'
-import { live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, type Scratch } from './harness.ts'
+import { live, messagesOf, firstBootInSetup, scratch, session, sessionMarkers, spawns, textOf, threadWith, type Scratch } from './harness.ts'
+
+firstBootInSetup()
 
 /** Provides a plugin's spawner from the test entry point, as an entry point does at boot. */
 const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>

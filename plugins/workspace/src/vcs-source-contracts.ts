@@ -239,7 +239,7 @@ export const vcsSnapshot = defineOperation({
   exposure: ['ui'],
   idempotent: true,
   description:
-    "A read-only folder holding one side of a source as its commit holds it, for a language server to run in: the live checkout when the commit is its clean working copy, else an export of the commit under notrecode's cache (never a jj workspace or a git worktree), with dependency folders (`node_modules`, `target`) linked read-only from the live checkout. `partial` says the lockfile differs, so answers may point at other dependency versions. The export is owned and swept when its owners are gone; asking again for the same commit reuses it. Writes only notrecode's cache folder, never the repository.",
+    "A read-only folder holding one side of a source as its commit holds it, for a language server to run in: the live checkout when the commit is its clean working copy, else an export of the commit under notrecode's cache (never a jj workspace or a git worktree), with dependency folders (`node_modules`, `target`) linked read-only from the live checkout. `partial` says the lockfile differs, so answers may point at other dependency versions. The export is owned and swept when its owners are gone; asking again for the same commit reuses it. Writes only notrecode's cache folder, never the repository. Runs only when code navigation opens that source.",
   input: Schema.Struct({
     source: CodeSource,
     side: SourceSide,
@@ -255,7 +255,7 @@ export const vcsSnapshotRelease = defineOperation({
   exposure: ['ui'],
   idempotent: true,
   description:
-    "Drops one owner of a commit's snapshot; the export is removed when no owner is left (a live checkout is never removed). Language servers running in it are stopped first. Releasing an unknown snapshot changes nothing. Writes only notrecode's cache folder.",
+    "Drops one owner of a commit's snapshot; the export is removed when no owner is left (a live checkout is never removed). Language servers running in it are stopped first. Releasing an unknown snapshot changes nothing. Writes only notrecode's cache folder. Runs only when an owner is done with the snapshot or is gone.",
   input: Schema.Struct({
     commitId: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
       description: 'The commit whose snapshot is released, as `vcs.snapshot` answered its commit id.',
@@ -292,7 +292,7 @@ export const vcsPullRequestRefs = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   idempotent: true,
-  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are owned by the forge plugin and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched.`,
+  description: `Fetches a pull request's head and base into \`refs/pr/<number>/head\` and \`refs/pr/<number>/base\` (git; on jj the backing git store) and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork. The refs are owned by the forge plugin and swept when the pull request closes or the owner is gone. Writes only the \`refs/pr/*\` namespace notrecode owns: branches, bookmarks and the working copy are untouched. Runs only when a pull request is opened as a source.`,
   input: Schema.Struct({ ...Locator, number: PullRequestNumber, remote: Schema.optionalKey(RemoteName) }),
   output: Schema.Struct({ root: Schema.String, vcs: VcsKind, pullRequest: PullRequestRefs }),
   error: Schema.Union([VcsRepositoryNotFound, ...PullRequestError.members, JjCommandFailed, GitCommandFailed]),

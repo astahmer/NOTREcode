@@ -49,7 +49,8 @@ describe('web: the composer chips on a phone', () => {
             })
             yield* seeAttached(page, '[data-thread-agent="default"] [data-thread-tools]:not([disabled])')
             // The row settles once the model chip names its model: the agent chip shares what is left.
-            yield* seeText(page, '#model-chip', 'scripted')
+            // The desktop reads `scripted/default`, a phone the short name alone.
+            yield* seeText(page, '#model-chip', 'default')
             yield* seeAttached(page, 'button[data-meter="stats"]')
             yield* seeVisible(page, '[data-thread-tools] [data-agent-glyph]')
             yield* paths.shoot(page, `composer-chips/${viewport.name}.png`)

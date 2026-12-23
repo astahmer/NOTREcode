@@ -35,7 +35,7 @@ describe('a host paused on the fleet takes no test run', () => {
   })
 
   it('keeps every worker when the roster names no pause', () => {
-    const workers = [{ workerId: 'emi', sshTarget: 'emi-wsl', slots: 1 }]
+    const workers = [{ workerId: 'emi', sshTarget: 'emi-wsl' }]
     assert.deepEqual(withoutPaused({ workers, paused: [], now }).kept, workers)
   })
 })

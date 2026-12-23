@@ -3,7 +3,7 @@ import { Host } from '@notrecode/host'
 import { Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { scratch, withScript } from './harness.ts'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { spawnPty, type PtySession } from './pty.ts'
 import { daemonKnobs, eventually, platform, readServer, spawnDaemon } from './shared-server.ts'
 

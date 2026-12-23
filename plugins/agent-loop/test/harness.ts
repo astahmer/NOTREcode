@@ -19,6 +19,15 @@ import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '../src/index
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
+/** Their plugin modules load here, before a test's clock starts: else the first case of a worker pays for all of them. */
+await Effect.runPromise(
+  Effect.forEach(
+    builtinPlugins.filter(entry => entry.enabledByDefault || entry.people === true),
+    entry => entry.resolve({}),
+    { discard: true },
+  ),
+)
+
 const NoConfig = Schema.Struct({})
 
 /** Provides a plugin's setup with services the runtime does not offer (tools-core needs a workspace, a spawner and the job table). */

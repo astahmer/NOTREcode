@@ -10,6 +10,7 @@ import { LanderGit } from './lander-git.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderMapAge } from './lander-map-age.ts'
 import { LanderRebase } from './lander-rebase.ts'
+import { LanderRedFirst } from './lander-red-first.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
 import { LanderSelection } from './lander-selection.ts'
@@ -159,6 +160,20 @@ const triageRerun = Effect.fn('lander triage rerun split')(function* (input: { r
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` }), lines: split.flaky })
 })
 
+/** `triage-rerun <gates> <gate> cut`: the deadline stopped the rerun; prints the files it did not finish. */
+const triageCut = Effect.fn('lander triage cut rerun split')(function* (input: { readonly gates: string; readonly gate: string }) {
+  const log = yield* readLog(yield* gateFile({ gates: input.gates, name: `${input.gate}-rerun.log` }))
+  const redIds = yield* inTree(LanderTestLog.finishedRedIds(log))
+  const newFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.new` })
+  const split = LanderTriage.afterCut({ newIds: yield* readLines(newFile), ranFiles: LanderTestLog.ranFiles(log), redIds })
+  const flakyFile = yield* gateFile({ gates: input.gates, name: `${input.gate}.flaky` })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: `${input.gate}.rerun` }), lines: redIds })
+  yield* writeLines({ file: newFile, lines: split.newIds })
+  yield* writeLines({ file: flakyFile, lines: [...(yield* readLines(flakyFile)), ...split.flaky] })
+
+  return split.unanswered
+})
+
 const triageFlakes = Effect.fn('lander triage flakes record')(function* (input: {
   readonly gates: string
   readonly gate: string
@@ -186,6 +201,18 @@ const triageVerdict = Effect.fn('lander triage verdict')(function* (input: { rea
     flaky: yield* read(`${input.gate}.flaky`),
     strict: input.strict,
     rerunWhere,
+  })
+})
+
+const triageEarly = Effect.fn('lander early triage')(function* (gates: string) {
+  const fs = yield* FileSystem.FileSystem
+  const file = (name: string) => gateFile({ gates, name })
+
+  return LanderTriage.refusesEarly({
+    newIds: yield* readLines(yield* file('floor.new')),
+    untriaged: yield* fs.exists(yield* file('floor.untriaged')),
+    rerunWhere: LanderTriage.rerunWhere(yield* readLog(yield* file('floor.rerunwhere'))),
+    readsGenerated: LanderDerived.readsGenerated,
   })
 })
 
@@ -483,6 +510,67 @@ const floorSplit = Effect.fn('lander floor split')(function* (input: {
   yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'extra.files' }), lines: split.extra })
 })
 
+/** The earlier gates kept under the gate logs that name a red test, oldest first; a folder without both files says nothing. */
+const gateHistory = Effect.fn('lander gate history')(function* (gateLogs: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folders = yield* fs.readDirectory(gateLogs).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const gates = yield* Effect.forEach(
+    folders,
+    folder =>
+      Effect.all({
+        changed: readLines(path.join(gateLogs, folder, 'changed.files')),
+        red: Effect.map(readLines(path.join(gateLogs, folder, 'tests.failing')), ids => ids.map(LanderKnownReds.fileOf)),
+      }),
+    { concurrency: 16 },
+  )
+
+  return gates.filter(gate => gate.red.length > 0)
+})
+
+/**
+ * The test files an earlier gate on this host refused a line for: its `tests.new`, which already leaves out main's reds
+ * and what passed on a second try. This gate's own folder is not kept yet, so nothing here is later than its start.
+ */
+const redBefore = Effect.fn('lander red before')(function* (gateLogs: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folders = yield* fs.readDirectory(gateLogs).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const reds = yield* Effect.forEach(folders, folder => readLines(path.join(gateLogs, folder, 'tests.new')), { concurrency: 16 })
+
+  return LanderRedFirst.before(reds.map(ids => ids.map(LanderKnownReds.fileOf)))
+})
+
+/**
+ * Moves the files most likely red to the front of the floor (2026-12-23): the deadline cuts the end of the rest, and the
+ * rest ran longest first, so a red in a short file showed last or went to main-check. Prints them in order, for
+ * `LAND_RED_FIRST`; with no scored file the floor and the rest stay as `floor-split` wrote them.
+ */
+const redFirst = Effect.fn('lander red first')(function* (input: {
+  readonly gates: string
+  readonly gateLogs: string
+  readonly results: string
+  readonly count: number
+}) {
+  const floorFile = yield* gateFile({ gates: input.gates, name: 'floor.files' })
+  const extraFile = yield* gateFile({ gates: input.gates, name: 'extra.files' })
+  const floor = yield* readLines(floorFile)
+  const extra = yield* readLines(extraFile)
+  const head = LanderRedFirst.head({
+    files: [...floor, ...extra],
+    changed: yield* readLines(yield* gateFile({ gates: input.gates, name: 'changed.files' })),
+    history: yield* gateHistory(input.gateLogs),
+    durations: LanderBudget.durationsOf(yield* readLog(input.results)),
+    count: input.count,
+  })
+  if (head.length === 0) return head
+  const first = new Set(head)
+  yield* writeLines({ file: floorFile, lines: [...head, ...floor.filter(file => !first.has(file))] })
+  yield* writeLines({ file: extraFile, lines: extra.filter(file => !first.has(file)) })
+
+  return head
+})
+
 /** What each test step the deadline can cut keeps: the floor's own log (the system floor runs first into the step's log), the rest's files, the step's log. */
 const cutFiles = {
   tests: { floor: 'floor.log', extra: 'extra.files', log: 'tests.log' },
@@ -566,6 +654,7 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
       added: selection.value.added,
       bounded: selection.value.bounded,
       deferred: selection.value.deferred,
+      unrelated: selection.value.unrelated,
       fallbacks: selection.value.fallbacks,
     })}\n`,
   )
@@ -575,7 +664,7 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
 
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const [command, ...logs] = args
   const first = logs[0]
@@ -587,7 +676,7 @@ const program = Effect.gen(function* () {
   if (first === undefined) {
     return yield* new LanderUsage({
       message:
-        'usage: lander-main.ts failing-ids|ran-files|complete <log>... | deadline-cut <gates> <log>... | kr-drop-passed <known reds> <log>... | kr-reds <known reds> | repro … | log-tail …',
+        'usage: lander-main.ts failing-ids|finished-red-ids|test-times|ended-files|ran-files|complete <log>... | deadline-cut <gates> <log>... | kr-drop-passed <known reds> <log>... | kr-reds <known reds> | repro … | log-tail …',
       hint: 'Run it as land-git.sh does.',
     })
   }
@@ -623,6 +712,7 @@ const program = Effect.gen(function* () {
   }
   if (command === 'known-flaky') return yield* knownFlaky({ flakes: first, gates: second, gate: third, cut: rest[0] ?? '', tests: rest.slice(1) })
   if (command === 'triage-new') return yield* triageNew({ gates: first, gate: second })
+  if (command === 'triage-rerun' && third === 'cut') return yield* printLines(yield* triageCut({ gates: first, gate: second }))
   if (command === 'triage-rerun') return yield* triageRerun({ gates: first, gate: second, rerunCode: Number.parseInt(third, 10) || 0 })
   if (command === 'triage-flakes') return yield* triageFlakes({ gates: first, gate: second, flakes: third, time: rest[0] ?? '', members: rest[1] ?? '' })
   if (command === 'triage-verdict') {
@@ -631,6 +721,11 @@ const program = Effect.gen(function* () {
     if (verdict.pass) return
 
     return yield* new LanderRefused({ gate: second, hint: 'Fix the new reds the gate names, or quarantine a flaky test.' })
+  }
+  if (command === 'triage-early') {
+    if (yield* triageEarly(first)) return
+
+    return yield* new LanderRefused({ gate: 'floor', hint: 'No red of the floor refuses the line yet: the rest runs on.' })
   }
   if (command === 'derived-owned') {
     if (yield* derivedOwned(first)) return
@@ -719,19 +814,24 @@ const program = Effect.gen(function* () {
     return yield* Console.log(note)
   }
   if (command === 'floor-split') return yield* floorSplit({ gates: first, guards: second, changed: third, files: rest })
+  if (command === 'red-first') return yield* printLines(yield* redFirst({ gates: first, gateLogs: second, results: third, count: Number(rest[0]) }))
+  if (command === 'red-before') return yield* printLines(yield* redBefore(first))
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
+  if (command === 'finished-red-ids') return yield* printLines(yield* inTree(LanderTestLog.finishedRedIds(yield* readLog(first))))
   if (command === 'failing-ids') return yield* printLines(yield* inTree(LanderTestLog.failingIds(yield* readLog(first))))
+  if (command === 'test-times') return yield* printLines(LanderTestLog.testTimes(yield* readLog(first)).map(({ id, ms }) => `${String(ms)}\t${id}`))
   if (command === 'deadline-cut') {
     const step = logs[1]
     if (step !== 'tests' && step !== 'system')
       return yield* new LanderUsage({ message: 'usage: deadline-cut <gates> tests|system <log...>', hint: 'Run it as land-git.sh does.' })
     return yield* deadlineCut({ gates: first, step, logs: logs.slice(2) })
   }
+  if (command === 'ended-files') return yield* printLines(LanderTestLog.endedFiles(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

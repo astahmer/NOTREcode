@@ -5,7 +5,10 @@ import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { SetupWalk } from '@notrecode/plugin-manager/cli/setup-walk'
 import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { fixtureClis, onlyOnPath, recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { fixtureClis, onlyOnPath } from '@notrecode/cli-testing/fixture-clis'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -66,7 +69,7 @@ describe('notre setup: a real first run', () => {
         assert.notInclude(listed.stdout, 'offline/default', 'a live install never offers the offline demo')
         assert.notInclude(listed.stdout, '<provider/model>', 'no unresolved placeholder in the command setup prints')
         assert.notInclude(listed.stdout, 'operation: plugins.configure', 'the wall of rows is what --json prints')
-        yield* recordOutput({ name: 'setup-first-run', command: 'notre setup', text: listed.output, replace })
+        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'setup-first-run', command: 'notre setup', text: listed.output, replace })
 
         const freshRun = yield* notre('--json', 'setup')
         assert.isFalse(freshRun.success, 'the report goes to stdout, the exit code still says incomplete')
@@ -142,7 +145,7 @@ describe('notre setup: a real first run', () => {
         assert.include(text.stdout, 'setup complete', 'the last line says it is complete')
         assert.include(text.stdout, 'recommended step', 'and how many are left to improve it, the model account among them')
         assert.strictEqual(text.exitCode, 0, 'a model account is recommended, so leaving it does not fail the run')
-        yield* recordOutput({ name: 'setup-yes', command: 'notre --json setup --yes', text: yes.output, replace })
+        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'setup-yes', command: 'notre --json setup --yes', text: yes.output, replace })
 
         const accounts = JSON.parse((yield* notre('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
         assert.deepStrictEqual(
@@ -408,7 +411,13 @@ describe('notre setup: a real first run', () => {
         assert.notInclude(output, 'done is false')
         assert.notInclude(output, 'ran, but the check still fails')
         assert.deepStrictEqual(invoked, ['onboarding.status', 'stepper.run', 'onboarding.status', 'onboarding.status'])
-        yield* recordOutput({ name: 'setup-step-did-not-take-effect', command: 'notre setup --yes', text: output, replace: [] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'setup-step-did-not-take-effect',
+          command: 'notre setup --yes',
+          text: output,
+          replace: [],
+        })
       }),
     10_000,
   )

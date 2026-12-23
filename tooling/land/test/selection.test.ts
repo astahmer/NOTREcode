@@ -5,7 +5,7 @@ describe('what a land runs on this machine', () => {
   it('runs the unit project only by default, with the system always-run test left out', () => {
     const selection = planSelection({ localHeavy: false, workersConfigured: false })
     assert.deepEqual(selection.projects, ['unit'])
-    assert.deepEqual(selection.alwaysRun, ['packages/transport/test/no-node-imports.test.ts'])
+    assert.deepEqual(selection.alwaysRun, ['tooling/tree-rules/test/tree-rules.test.ts'])
     assert.equal(selection.heavy, 'ci')
     assert.notInclude(selection.projects, 'system')
     assert.notInclude(selection.alwaysRun.join(' '), 'docs-current.system.test.ts')
@@ -26,7 +26,7 @@ describe('what a land runs on this machine', () => {
     const local = planSelection({ localHeavy: true, workersConfigured: true })
     assert.equal(local.heavy, 'local')
     assert.deepEqual(local.projects, ['unit', 'system'])
-    assert.deepEqual(local.alwaysRun, ['packages/transport/test/no-node-imports.test.ts', 'docs/test/docs-current.system.test.ts'])
+    assert.deepEqual(local.alwaysRun, ['tooling/tree-rules/test/tree-rules.test.ts', 'docs/test/docs-current.system.test.ts'])
     assert.equal(local.notice, '')
     assert.include(localHeavyWarning, '--local-heavy')
     assert.include(localHeavyWarning, 'saturate the host')

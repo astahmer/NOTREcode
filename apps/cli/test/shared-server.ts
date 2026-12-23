@@ -5,6 +5,8 @@ import { connect } from '@notrecode/transport/client'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ServerFile } from '../src/shared-server/slot.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What every test that drives a terminal against the shared server needs before its first line: the same platform
@@ -104,3 +106,21 @@ export const killDaemons = (pids: ReadonlyArray<number>) =>
     const host = yield* Host
     yield* Effect.forEach(pids, pid => host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore), { discard: true })
   })
+
+/**
+ * Stops the daemon a terminal started on its own (`cli.sharedServer: auto`) when the scope closes. That daemon is
+ * detached: it outlives its terminal and keeps writing into the home while the scratch directory is removed (ENOTEMPTY).
+ * Register it after the scratch and before the terminal, so it runs once the terminal left and before the removal.
+ * `notre server stop --now` answers once the daemon's pid is gone.
+ */
+export const stopDaemonOnClose = (dirs: Pick<Scratch, 'home' | 'project'>) =>
+  Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      const slot = yield* readServer(dirs.home)
+      if (slot === undefined) return
+      const stopped = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['server', 'stop', '--now', '--yes'] })
+      const host = yield* Host
+      if (!stopped.success || (yield* host.isAlive(slot.file.pid)))
+        return yield* Effect.die(new Error(`the shared server ${slot.file.pid} outlived its test: ${stopped.output}`))
+    }).pipe(Effect.orDie),
+  )

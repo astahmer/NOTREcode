@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
-import { fill, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A view's own actions in the frame round it (owner round 29: a mix of both layouts). The Processes kind declares New
@@ -88,7 +90,7 @@ describe('web: panel header actions', () => {
       'one declaration: the title row in the main area and on a phone, the sidebar bar in a sidebar, the same commands in both',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           const project = yield* makeProject
           let seeded = false
           for (const viewport of viewports) {
@@ -177,8 +179,7 @@ describe('web: panel header actions', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then two viewports.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -186,7 +187,7 @@ describe('web: panel header actions', () => {
       () =>
         Effect.gen(function* () {
           // The backlog and tracing are off on a fresh installation; the session turns them on, so Usage's Show traces runs.
-          const { paths, open, pageErrors } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'backlog,tracing' } })
+          const { paths, open, pageErrors } = yield* openLiveSession(script, { env: { NOTRECODE_WEB_ENABLE: 'backlog,tracing' } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `panel-header-actions/${viewport.name}-${name}.png`)
@@ -213,8 +214,7 @@ describe('web: panel header actions', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

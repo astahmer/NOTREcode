@@ -10,7 +10,8 @@ const listChunks = (fs: FileSystem.FileSystem, dir: string) => Effect.map(fs.rea
 const writeBuild = (fs: FileSystem.FileSystem, path: Path.Path, dir: string, build: string, chunks: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     yield* fs.makeDirectory(path.join(dir, 'chunks'), { recursive: true })
-    yield* fs.writeFileString(path.join(dir, 'notre.mjs'), 'export {}\n')
+    yield* fs.writeFileString(path.join(dir, `notre-${build}.mjs`), `the entry of ${build}\n`)
+    yield* fs.writeFileString(path.join(dir, 'notre.mjs'), `import './notre-${build}.mjs'\n`)
     yield* Effect.forEach(chunks, chunk => fs.writeFileString(path.join(dir, 'chunks', chunk), `export const build = ${JSON.stringify(build)}\n`), {
       discard: true,
     })
@@ -96,6 +97,30 @@ describe('publishing a CLI build over the ones running processes loaded', () => 
       const loaded = yield* Effect.promise(() => import(chunk.href))
       assert.strictEqual(loaded.build, 'a', 'the keeper’s build is still on disk after two rebuilds')
       assert.lengthOf(yield* fs.readDirectory(BuildLease.leasesOf(dist)), 1, 'the lease outlives the effect that wrote it')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-23: a server started its keepers from `notre.mjs`, which an update had replaced by a build with another spec.
+  it.effect('a running build keeps its own entry through two publishes, and loses it with its lease', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const dist = path.join(root, 'dist')
+      const entries = Effect.map(fs.readDirectory(dist), names => names.filter(name => name.endsWith('.mjs')).sort())
+
+      yield* publish(fs, path, dist, 'a', ['src-A.mjs'])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* BuildLease.lease({ build: 'a', dist })
+          yield* publish(fs, path, dist, 'b', ['src-B.mjs'])
+          yield* publish(fs, path, dist, 'c', ['src-C.mjs'])
+          assert.deepStrictEqual(yield* entries, ['notre-a.mjs', 'notre-b.mjs', 'notre-c.mjs', 'notre.mjs'])
+          assert.strictEqual(yield* fs.readFileString(path.join(dist, 'notre-a.mjs')), 'the entry of a\n', 'it is a’s entry, not the newest one')
+        }),
+      )
+      yield* publish(fs, path, dist, 'd', ['src-D.mjs'])
+      assert.deepStrictEqual(yield* entries, ['notre-c.mjs', 'notre-d.mjs', 'notre.mjs'], 'once released, it goes with the build’s chunks')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

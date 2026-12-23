@@ -2,7 +2,7 @@
 import { Schema } from 'effect'
 
 /**
- * The workers a run fans its shards out to. No machine is named here: which hosts a person has is theirs, so the list
+ * The hosts that take test runs. No machine is named here: which hosts a person has is theirs, so the list
  * comes from `NOTRECODE_TEST_REMOTE_WORKERS` (`name=ssh-target` pairs), from `NOTRECODE_TEST_REMOTE_WORKER` plus
  * `NOTRECODE_TEST_REMOTE_SSH` for one, from the untracked workspace `.notrecode/test-workers.json`, or from the user-level
  * `$NOTRECODE_HOME/test-workers.json` (`~/.notrecode/test-workers.json` by default) when the workspace has none. With none
@@ -13,19 +13,9 @@ import { Schema } from 'effect'
 export interface RemoteWorker {
   readonly workerId: string
   readonly sshTarget: string
-  /** How many test:remote runs this host takes at once, whoever sends them; the next one waits for a free slot. */
-  readonly slots: number
-  /** How long this worker may take to join after SSH starts, in seconds; defaults to `defaultJoinTimeoutSeconds`. */
-  readonly joinTimeoutSeconds?: number | undefined
   /** The id or name this machine has on the installation's own fleet, when it differs from `workerId`: its pause there holds test runs too. */
   readonly fleetHost?: string | undefined
 }
-
-const defaultSlots = 2
-const maxSlots = 16
-/** How long a worker may take to join: enough for a loaded host and a flaky tailnet, never a hung connect forever. */
-export const defaultJoinTimeoutSeconds = 60
-const maxJoinTimeoutSeconds = 3600
 
 export type RemoteWorkers =
   | { readonly _tag: 'Workers'; readonly workers: ReadonlyArray<RemoteWorker> }
@@ -47,8 +37,6 @@ const workersFileSchema = Schema.fromJsonString(
       Schema.Struct({
         name: Schema.String,
         ssh: Schema.String,
-        slots: Schema.optional(Schema.Number),
-        joinTimeoutSeconds: Schema.optional(Schema.Number),
         host: Schema.optional(Schema.String),
       }),
     ),
@@ -58,8 +46,6 @@ const workersFileSchema = Schema.fromJsonString(
 interface WorkerPair {
   readonly name: string
   readonly ssh: string
-  readonly slots?: number | undefined
-  readonly joinTimeoutSeconds?: number | undefined
   readonly host?: string | undefined
 }
 
@@ -79,20 +65,6 @@ const toWorker = (pair: WorkerPair, source: string) => {
       message: `${source} gives "${workerId}" an unusable ssh target`,
       hint: 'Use an SSH alias or user@host.',
     } satisfies RemoteWorkers
-  const slots = pair.slots ?? defaultSlots
-  if (!Number.isInteger(slots) || slots < 1 || slots > maxSlots)
-    return {
-      _tag: 'Invalid',
-      message: `${source} gives "${workerId}" ${String(slots)} slots`,
-      hint: `Give it a whole number of slots from 1 to ${String(maxSlots)} (default ${String(defaultSlots)}).`,
-    } satisfies RemoteWorkers
-  const joinTimeoutSeconds = pair.joinTimeoutSeconds
-  if (joinTimeoutSeconds !== undefined && (!Number.isInteger(joinTimeoutSeconds) || joinTimeoutSeconds < 1 || joinTimeoutSeconds > maxJoinTimeoutSeconds))
-    return {
-      _tag: 'Invalid',
-      message: `${source} gives "${workerId}" a ${String(joinTimeoutSeconds)}s join timeout`,
-      hint: `Give it a whole number of seconds from 1 to ${String(maxJoinTimeoutSeconds)} (default ${String(defaultJoinTimeoutSeconds)}).`,
-    } satisfies RemoteWorkers
   const fleetHost = pair.host?.trim() ?? ''
   return {
     _tag: 'Workers',
@@ -100,8 +72,6 @@ const toWorker = (pair: WorkerPair, source: string) => {
       {
         workerId,
         sshTarget,
-        slots,
-        ...(joinTimeoutSeconds === undefined ? {} : { joinTimeoutSeconds }),
         ...(fleetHost === '' ? {} : { fleetHost }),
       },
     ],
@@ -148,14 +118,8 @@ export const parseWorkersFile = (text: string, source = '.notrecode/test-workers
   return parseWorkerPairs(decoded.success.workers, source)
 }
 
-/** The environment override over a parsed list: one timeout for every worker this run enrolls. */
-const withJoinTimeout = (parsed: RemoteWorkers, joinTimeoutSeconds: number | undefined): RemoteWorkers => {
-  if (joinTimeoutSeconds === undefined || parsed._tag !== 'Workers') return parsed
-  return { _tag: 'Workers', workers: parsed.workers.map(worker => ({ ...worker, joinTimeoutSeconds })) }
-}
-
 /**
- * The workers this run enrolls, from configuration only. `NOTRECODE_TEST_REMOTE_WORKERS` wins, then the one-worker pair
+ * The hosts that may take this run, from configuration only. `NOTRECODE_TEST_REMOTE_WORKERS` wins, then the one-worker pair
  * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of the workspace's
  * `.notrecode/test-workers.json` when that file exists, then the user-level `$NOTRECODE_HOME/test-workers.json` (the entry
  * point reads both). Nothing configured is `Unconfigured`, with the hint saying where to put one.
@@ -166,11 +130,9 @@ export const parseRemoteWorkers = (input: {
   readonly ssh: string | undefined
   readonly file: string | undefined
   readonly userFile?: string | undefined
-  /** `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS`, already parsed: overrides every worker's own join timeout. */
-  readonly joinTimeoutSeconds?: number | undefined
 }): RemoteWorkers => {
   const listed = input.workers?.trim() ?? ''
-  if (listed !== '') return withJoinTimeout(parseWorkerList(listed), input.joinTimeoutSeconds)
+  if (listed !== '') return parseWorkerList(listed)
 
   const workerId = input.worker?.trim() ?? ''
   const sshTarget = input.ssh?.trim() ?? ''
@@ -179,7 +141,7 @@ export const parseRemoteWorkers = (input: {
       return {
         _tag: 'Invalid',
         message: 'NOTRECODE_TEST_REMOTE_SSH is set but NOTRECODE_TEST_REMOTE_WORKER is not',
-        hint: 'Name the worker this ssh target enrolls as, or put both in .notrecode/test-workers.json.',
+        hint: 'Name the host this ssh target is, or put both in .notrecode/test-workers.json.',
       }
     if (sshTarget === '')
       return {
@@ -187,128 +149,21 @@ export const parseRemoteWorkers = (input: {
         message: 'NOTRECODE_TEST_REMOTE_WORKER is set but NOTRECODE_TEST_REMOTE_SSH is not',
         hint: 'Name the ssh alias or user@host that worker answers on; there is no default machine.',
       }
-    return withJoinTimeout(toWorker({ name: workerId, ssh: sshTarget }, 'NOTRECODE_TEST_REMOTE_WORKER'), input.joinTimeoutSeconds)
+    return toWorker({ name: workerId, ssh: sshTarget }, 'NOTRECODE_TEST_REMOTE_WORKER')
   }
 
   const file = input.file?.trim() ?? ''
-  if (file !== '') return withJoinTimeout(parseWorkersFile(file), input.joinTimeoutSeconds)
+  if (file !== '') return parseWorkersFile(file)
 
   const userFile = input.userFile?.trim() ?? ''
-  if (userFile !== '') return withJoinTimeout(parseWorkersFile(userFile, '$NOTRECODE_HOME/test-workers.json'), input.joinTimeoutSeconds)
+  if (userFile !== '') return parseWorkersFile(userFile, '$NOTRECODE_HOME/test-workers.json')
 
   return { _tag: 'Unconfigured', message: 'no remote worker is configured', hint: workersHint }
 }
 
 /**
- * `NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS`: how long each worker this run enrolls may take to join. Empty, zero or
- * junk keeps the worker's file value or the default rather than failing the run, like the shard timeout.
- */
-export const parseJoinTimeoutSeconds = (raw: string | undefined): number | undefined => {
-  const seconds = Number(raw ?? '')
-  return Number.isInteger(seconds) && seconds >= 1 && seconds <= maxJoinTimeoutSeconds ? seconds : undefined
-}
-
-/** How long one worker may take to join, in milliseconds. */
-export const joinTimeoutMsOf = (worker: Pick<RemoteWorker, 'joinTimeoutSeconds'>): number => (worker.joinTimeoutSeconds ?? defaultJoinTimeoutSeconds) * 1000
-
-/** Why a shard holds the machine it runs on awake: both tools record this one line. */
-export const keepAwakeWhy = 'notrecode test shard'
-
-/** The programs a worker found on its PATH; an absent one is a tool that machine does not have. */
-export interface KeepAwakeTools {
-  readonly systemdInhibit?: string | undefined
-  readonly caffeinate?: string | undefined
-  /** The inhibitor is installed but refused the lock when worker.sh tried it (polkit denies it to an SSH login). */
-  readonly refused?: boolean | undefined
-}
-
-/** Which tool holds this machine awake: the one its platform ships, or none of them. */
-type KeepAwakeKind = 'systemd-inhibit' | 'caffeinate' | 'none'
-
-export interface KeepAwake {
-  readonly kind: KeepAwakeKind
-  /** The shard as it runs: the inhibitor first, then the command it holds. Arguments only, never a shell string. */
-  readonly argv: ReadonlyArray<string>
-  /** One line for the shard report, naming the tool that holds the machine or saying none does. */
-  readonly note: string
-}
-
-const kindOfPlatform = (platform: string): KeepAwakeKind => {
-  switch (platform) {
-    case 'linux':
-      return 'systemd-inhibit'
-    case 'darwin':
-      return 'caffeinate'
-    default:
-      return 'none'
-  }
-}
-
-/**
- * The command one shard runs as, on `platform`: its host's sleep inhibitor wrapped around the shard itself, so the hold
- * lasts exactly as long as the shard — no timer and no watched pid — and ends with it, or with the cancel that kills the
- * shard's process group. Neither tool installed runs the shard directly and says so in the report.
- *
- * The argv shape is the one `plugins/keep-awake` holds, copied rather than imported: tooling never loads a plugin.
- */
-export const keepAwakeFor = (input: { readonly platform: string; readonly tools: KeepAwakeTools; readonly shard: ReadonlyArray<string> }): KeepAwake => {
-  const kind = kindOfPlatform(input.platform)
-  if (input.tools.refused === true)
-    return {
-      kind: 'none',
-      argv: input.shard,
-      note: `[remote] ${kind} refused the sleep lock here (no session allows it over SSH): the shard runs without it and may be cut short if the machine sleeps`,
-    }
-  const tool = kind === 'systemd-inhibit' ? input.tools.systemdInhibit : kind === 'caffeinate' ? input.tools.caffeinate : undefined
-  if (kind === 'systemd-inhibit' && tool !== undefined)
-    return {
-      kind,
-      // `--who` and `--why` are what the desktop session and `systemd-inhibit --list` show while the shard runs.
-      argv: [tool, '--what=sleep:idle', '--who=notrecode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...input.shard],
-      note: '[remote] this machine is held awake by systemd-inhibit (sleep:idle) until the shard ends',
-    }
-  if (kind === 'caffeinate' && tool !== undefined)
-    return {
-      kind,
-      // `-i` keeps the system awake without the display: a shard is headless work.
-      argv: [tool, '-i', ...input.shard],
-      note: '[remote] this machine is held awake by caffeinate -i until the shard ends',
-    }
-  return {
-    kind: 'none',
-    argv: input.shard,
-    note: `[remote] no sleep inhibitor on this machine (no ${kind === 'none' ? 'tool for this platform' : kind}): the shard runs anyway and may be cut short if the machine sleeps, so keep it plugged in and awake`,
-  }
-}
-
-/**
- * `worker.sh` asks this file for the command a shard runs under, because that command is argv, not a shell string. The
- * paths arrive already found (`command -v`), so no PATH walk happens here; the words leave NUL-separated and the note
- * leaves on stderr, where the shard report keeps it.
- */
-if (import.meta.main) {
-  const [command = '', systemdInhibit = '', caffeinate = '', refused = ''] = process.argv.slice(2)
-  if (command !== 'keep-awake') {
-    process.stderr.write(`unknown command "${command}": worker.sh runs \`keep-awake <systemd-inhibit> <caffeinate> [refused]\`\n`)
-    process.exitCode = 2
-  } else {
-    const plan = keepAwakeFor({
-      platform: process.platform,
-      tools: {
-        systemdInhibit: systemdInhibit === '' ? undefined : systemdInhibit,
-        caffeinate: caffeinate === '' ? undefined : caffeinate,
-        refused: refused === 'refused',
-      },
-      shard: [],
-    })
-    process.stderr.write(`${plan.note}\n`)
-    process.stdout.write(plan.argv.map(word => `${word}\0`).join(''))
-  }
-}
-
-/**
  * The workers a person paused on the installation's fleet (`notre fleet pause`) take no test run either: they are left
- * out before any enrolls, each with the line that says why and how long. A worker matches a paused host by its
+ * out before anything is sent, each with the line that says why and how long. A worker matches a paused host by its
  * `fleetHost` (the file's `host`), else by its own name, against the host's id or display name.
  */
 export const withoutPaused = (input: {

@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, type Scratch, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * A one-shot `notre threads list --remote` reaches the `notre serve` this home is running, whatever address it bound: a

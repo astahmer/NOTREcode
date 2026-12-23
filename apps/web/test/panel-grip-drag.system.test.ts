@@ -81,6 +81,52 @@ describe('a panel header grip starts the tab drag', () => {
           )
           yield* shoot('desktop-header-grip.png')
 
+          // The column's width handle runs down the same inset, below the header: it still resizes the page.
+          const handle = page.locator('[data-wb-center] [data-part="column-handle"][data-drag="ready"]')
+          yield* wait(handle)
+          const widthNow = () => handle.getAttribute('aria-valuenow').then(Number)
+          const before = yield* Effect.promise(widthNow)
+          yield* Effect.promise(async () => {
+            const box = await handle.boundingBox()
+            if (box === null) throw new Error('the width handle is not drawn')
+            for (const y of [box.y + 4, box.y + box.height - 4]) {
+              const part = await page.evaluate(([x, top]) => document.elementFromPoint(x, top)?.closest('[data-part]')?.getAttribute('data-part'), [
+                box.x + box.width / 2,
+                y,
+              ] as const)
+              if (part !== 'column-handle') throw new Error(`the width handle is covered at ${y}: ${part}`)
+            }
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height - 4)
+            await page.mouse.down()
+            await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height - 4, { steps: 4 })
+            await page.mouse.up()
+          })
+          assert.isBelow(yield* Effect.promise(widthNow), before, 'the page is narrower after a drag at the foot of its edge')
+          yield* Effect.promise(() => handle.dblclick())
+
+          // Scrolled, the header stays at the top and its grip is still the thing under the pointer.
+          const under = yield* Effect.promise(() =>
+            page
+              .locator('[data-wb-center] [data-grip]')
+              .first()
+              .evaluate(async grip => {
+                const body = grip.closest('[data-wb-body]')
+                const content = grip.closest('header')?.parentElement ?? null
+                if (body === null || content === null) return 'the grip sits on no panel page'
+                // A fresh home's Discover fits its pane: taller here, so there is something to scroll.
+                content.style.minHeight = `${body.clientHeight + 400}px`
+                const scrolled = new Promise(resolve => body.addEventListener('scroll', resolve, { once: true }))
+                body.scrollTop = 120
+                await scrolled
+                const box = grip.getBoundingClientRect()
+                const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+                body.scrollTop = 0
+                content.style.minHeight = ''
+                return hit !== null && grip.contains(hit) ? 'grip' : (hit?.outerHTML.slice(0, 120) ?? 'nothing')
+              }),
+          )
+          assert.strictEqual(under, 'grip')
+
           // Onto the rail: the same drop target a tab uses, so the panel becomes a rail item.
           yield* drag(page, page.locator('[data-wb-center] [data-grip]').first(), yield* bottomOfRail(page))
           yield* wait(page.locator('[data-wb-dock="left"] #discover'))

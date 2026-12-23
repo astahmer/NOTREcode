@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput, runCliIn, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * PR3 (plans/17-verification-debt.md): what a channel offers is what a real client sees after a plugin lands. A fixture
@@ -77,8 +79,9 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const requests = yield* Queue.unbounded<string>()
+    const cli = yield* builtCli
     const child = yield* spawner.spawn(
-      ChildProcess.make(options.node, ['apps/cli/src/main.ts', 'mcp', 'serve'], {
+      ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
         cwd: options.root,
         env: options.env,
         extendEnv: true,
@@ -120,6 +123,10 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
     return { listTools }
   })
 
+/** One command with its own limit: each answers in seconds, so a minute is a stop, and the report names the command. */
+const within = <A, E, R>(name: string, wait: Effect.Effect<A, E, R>) =>
+  wait.pipe(Effect.timeoutOrElse({ duration: '60 seconds', orElse: () => Effect.die(new Error(`\`notre ${name}\` did not answer in 60 seconds`)) }))
+
 /** The fixture ids one channel does not reach: empty is parity, and only these ids are compared. */
 const unreached = (reachable: ReadonlySet<string>) => fixture.filter(id => !reachable.has(id))
 
@@ -144,7 +151,7 @@ describe('the installed surface reaches every channel', () => {
             yield* fs.writeFileString(path.join(source, name), text)
           }
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project, NOTRECODE_OPEN: '0' }
-          const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args, env })
+          const notre = (...args: ReadonlyArray<string>) => within(args.join(' '), runCliIn({ home, project, args, env }))
 
           // Installing is the step every channel follows; `plugins info` names the operations it now serves.
           const installed = yield* notre('plugins', 'install', source, '--grant', 'trusted')
@@ -177,18 +184,14 @@ describe('the installed surface reaches every channel', () => {
 
           // The served owner: `notre serve` mints its own owner token for a loopback bind, and the CLI's remote call uses it.
           const server = yield* startCli({ home, project, args: ['serve', '--port', '0'], env })
-          const url = yield* server.nextLine
-          const listed = yield* runCliIn({
-            home,
-            project,
-            args: ['--json', 'ops', 'run', 'tools.list', '{"scope":"exposed"}', '--remote-url', url],
-            env,
-          })
+          const url = yield* within('serve --port 0', server.nextLine)
+          const listed = yield* notre('--json', 'ops', 'run', 'tools.list', '{"scope":"exposed"}', '--remote-url', url)
           assert.isTrue(listed.success, listed.output)
           const owner = new Set(Schema.decodeUnknownSync(ToolCatalog)(listed.stdout).tools.map(tool => tool.operation))
           assert.deepStrictEqual(unreached(owner), [], 'the served owner tools.list reaches both fixture operations')
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'surface-parity',
             command:
               'notre plugins install <fixture>, then notre --help --all, notre guide commands surfaceparity --json, notre mcp serve (claude-code) and notre serve + ops run tools.list',

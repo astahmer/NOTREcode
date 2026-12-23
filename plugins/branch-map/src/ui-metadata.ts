@@ -14,6 +14,8 @@ export const branchMapPanel = {
   description: 'Every agent’s branch off main, coloured by what it needs: an answer, a conflict fixed, a landing, or nothing yet.',
   keywords: 'branch map stack jj bookmarks agents waiting conflicts landing graph',
   params: ['threadId'],
+  // The map’s own bar (find, zoom, fit) is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/branch-map/ui/branch-map' },
 } satisfies UiContribution
 

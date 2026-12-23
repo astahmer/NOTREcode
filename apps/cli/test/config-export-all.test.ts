@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { ConfigExport } from '@notrecode/config/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const skillMd = '---\nname: checklist\ndescription: Keep a checklist per change.\n---\n\nTick every box.\n'
 
@@ -37,6 +39,7 @@ it.live(
       assert.strictEqual(yield* fs.readFileString(path.join(target.home, 'skills', 'checklist', 'SKILL.md')), skillMd)
 
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'config-export-all',
         command: 'notre config export --all --out <tmp>/setup.json && notre config import <tmp>/setup.json',
         text: `${exported.output}${preview.output}`,

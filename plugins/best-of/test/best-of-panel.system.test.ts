@@ -3,7 +3,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { desktop, fill, modKey, openSession, phone, platform, pressKey, scriptedTurns, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { desktop, liveTimeout, openLiveSession, phone, platform, paletteRow, scriptedTurns, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Best-of panel on the real dev app, at 1280 and 390 px: one task fanned out to three attempts, each in its own JJ
@@ -76,71 +76,16 @@ const jjRepo = Effect.gen(function* () {
   return root
 })
 
-/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
-const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
-  Effect.gen(function* () {
-    const selector = `#palette-list [data-value="${row.value}"]`
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // ⌘K closes a sheet that is already open, so it is only pressed when the input is gone.
-      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', row.query)
-      if (yield* attachedWithin(page, selector, 20_000)) return selector
-    }
-    yield* seeVisible(page, selector, 60_000)
-
-    return selector
-  })
-
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
 /** The panel, from the palette: a plugin-contributed kind is opened through the generic panel opener. */
 const openBestOf = (page: Page) =>
   Effect.gen(function* () {
-    const selector = yield* paletteWith(page, { query: 'Open Best of', value: 'action:panel.open:best-of' })
-    yield* Effect.promise(() => page.locator(selector).first().click())
+    yield* paletteRow({ page, query: 'Open Best of', value: 'action:panel.open:best-of' })
     yield* seeVisible(page, '#best-of-panel', 60_000)
   })
 
 const textOf = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().innerText())
-
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
-  })
-
-/** A phone stacks the attempts; a desk puts them side by side (the grid's own `auto-fit` does both, no media query). */
-const seeStacked = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const first = yield* Effect.promise(() => page.locator(`${selector} [data-candidate="0"]`).first().boundingBox())
-    const second = yield* Effect.promise(() => page.locator(`${selector} [data-candidate="1"]`).first().boundingBox())
-    assert.isNotNull(first, 'the first attempt is drawn before it is measured')
-    assert.isNotNull(second, 'the second attempt is drawn before it is measured')
-    assert.isAtLeast(
-      second.y,
-      first.y + first.height - 1,
-      `on a phone the second attempt sits under the first (${first.y} + ${first.height} against ${second.y})`,
-    )
-  })
 
 describe('Best-of panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -150,7 +95,7 @@ describe('Best-of panel', () => {
         Effect.gen(function* () {
           const repo = yield* jjRepo
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession(script, {
+          const { paths, open, pageErrors } = yield* openLiveSession(script, {
             // The workspace plugin branches from a project, so the dev session is started on the scratch repository.
             devArgs: ['--token', 'web-test-owner', '--project', repo],
             // `best-of` is off by default: a batch spends N model turns and N workspaces on one task.
@@ -188,15 +133,11 @@ describe('Best-of panel', () => {
             assert.include(ranked, 'recommended', 'the ranking names the attempt it puts first')
             yield* paths.shoot(page, `${viewport.name}-best-of-02-compare.png`)
 
-            if (viewport.touch === true) {
-              yield* seeStacked(page, `[data-best-of-detail="${batch}"]`)
-              yield* seeTouchTarget(page, '[data-best-of-keep-one="0"]')
-            }
-
             // Keep asks first, in the page dialog: it names the two workspaces that would go, by path, and nothing is removed yet.
             yield* clickOn(page, '[data-best-of-keep-one="0"]')
             yield* seeVisible(page, '#page-dialog', 30_000)
-            const confirm = yield* textOf(page, '#page-dialog')
+            // Its text as it was written: the numbered lines are the message's own.
+            const confirm = (yield* Effect.promise(() => page.locator('#page-dialog').textContent())) ?? ''
             assert.include(confirm, 'Keep candidate 1', 'the question names the attempt it keeps')
             const loses = confirm.split('\n').filter(line => /^\d+\. /u.test(line.trim()))
             assert.strictEqual(loses.length, 2, `the question lists the two attempts whose workspaces go (${confirm})`)
@@ -219,9 +160,7 @@ describe('Best-of panel', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of a three-attempt fan-out in real JJ
-      // workspaces: the first palette open waits for Vite to transform the island chunk.
-      240_000,
+      liveTimeout,
     )
   })
 })

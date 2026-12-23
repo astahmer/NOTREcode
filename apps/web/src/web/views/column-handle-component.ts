@@ -26,6 +26,7 @@ const styles = {
   // width, so there is nothing to drag there.
   page: css.class({
     position: 'absolute',
+    // `placeHandle` moves it below the panel's header.
     top: '12px',
     bottom: '12px',
     width: '24px',
@@ -106,13 +107,24 @@ const measureColumn = (column: HTMLElement): number => {
   return Number.isFinite(maxWidth) && maxWidth > 0 ? Math.round(maxWidth) : defaultPageWidth
 }
 
-/** Puts the handle strip just outside the page's left edge, wherever the page's column starts. */
+/** What the strip keeps free at the pane's top and bottom. */
+const stripInset = 12
+
+/**
+ * Puts the handle strip just outside the page's left edge, wherever the page's column starts, and below the panel's
+ * header: the header's grip sits in that same inset and drags the panel. The header stays at the pane's top while the
+ * page scrolls, so the strip follows the scroll with it. A sidebar hides the header; the strip starts at the top there.
+ */
 const placeHandle = (node: HTMLElement, column: HTMLElement): void => {
   const host = hostOf(node)
   if (host === null) return
   const page = column.getBoundingClientRect()
   const wrapper = host.getBoundingClientRect()
+  const header = host.querySelector('[data-panel-header]')?.getBoundingClientRect()
+  const start = header === undefined || header.height === 0 ? stripInset : Math.max(stripInset, Math.round(header.bottom - wrapper.top))
   node.style.left = `${Math.max(0, Math.round(page.left - wrapper.left) - 24)}px`
+  node.style.top = `${host.scrollTop + start}px`
+  node.style.bottom = `${stripInset - host.scrollTop}px`
 }
 
 /** Writes the page's width on it (the class default holds when there is none to write). */
@@ -172,6 +184,13 @@ const DocumentColumnMount = Mount.makeStream('DocumentColumnWidth', { args: { wi
       // A splitter drag or a window resize moves the dock's width: the room a drag may reach follows the panel.
       const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
       resized?.observe(host)
+      const onScroll = () => {
+        if (seen !== null) placeHandle(node, seen)
+      }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => host.addEventListener('scroll', onScroll, { passive: true })),
+        () => Effect.sync(() => host.removeEventListener('scroll', onScroll)),
+      )
       yield* Effect.acquireRelease(
         Effect.sync(() => observer),
         found => Effect.sync(() => found.disconnect()),

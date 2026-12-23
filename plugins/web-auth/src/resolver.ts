@@ -5,6 +5,7 @@ import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { webAuthDefaults } from './settings.ts'
+import { locksAt } from './phone-pin-store.ts'
 import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrationLedger, migrations, type WebStore } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -109,6 +110,12 @@ const webCredentials =
           if (found._tag !== 'Live') return found
           const ceiling = yield* ceilingOfSession(options, found.session.ceiling)
 
+          // A phone past its person's delay answers no call until the PIN is typed. A guest's session has no PIN.
+          if (found.session.phone && found.session.ceiling === null) {
+            const end = locksAt(found.session, yield* options.store.phonePins.find(found.session.participant.id).pipe(Effect.orDie))
+            if (end !== null && (yield* options.now) >= end) return { _tag: 'Locked' } as const
+          }
+
           // A capped session whose ceiling name nobody resolves is refused, never admitted with the server's exposure.
           if (ceiling === null) return { _tag: 'Ended' } as const
           return { _tag: 'Live', session: found.session, ceiling } as const
@@ -119,6 +126,7 @@ const webCredentials =
       const recheck = Effect.gen(function* () {
         const again = yield* resolve()
         if (again._tag === 'Idle') return yield* new Unauthenticated({ reason: idleHint(again.hours) })
+        if (again._tag === 'Locked') return yield* new Unauthenticated({ reason: 'this phone is locked; type its PIN on the page to go on' })
         if (again._tag === 'Ended')
           return yield* new Unauthenticated({ reason: 'this browser session was revoked or expired; sign in again with a link from `notre web login`' })
       })

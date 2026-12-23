@@ -14,9 +14,9 @@ import { fixtureTools, scratch, session, settled } from './harness.ts'
 const model = 'scripted/default'
 
 /**
- * Every case boots a runtime with its SQLite files through `session`, and the nine run concurrently. Alone on build-box
- * (2026-12-09, load 12 on 12 cores) the slowest took 5.8 s; in a full run at load 20 five of them hit the 10 s default.
- * 15 s is the kernel-boot budget the sibling files (reasoning-effort, model-visibility) already give.
+ * Every case boots a runtime with its SQLite files through `session`. They run one after another: a case is computation,
+ * not waiting, so on one thread cases that run together finish no sooner and each is charged for all of them (the longest
+ * 8.6 s against 1.7 s alone, on a loaded M4; on a loaded Linux host two of them passed 15 s and failed).
  */
 const kernelBoot = 15_000
 
@@ -44,7 +44,7 @@ const resultsOf = (messages: ReadonlyArray<Message>) =>
 
 const human = (threadId: string) => withInvocation(asHuman('local', { scope: { thread: threadId }, correlationId: `note-${threadId}` }))
 
-describe.concurrent('agent modes, prompt prefix and context inspector', () => {
+describe('agent modes, prompt prefix and context inspector', () => {
   live(
     'plan mode offers queries only and approving the plan switches to build, posts it and runs it',
     () =>

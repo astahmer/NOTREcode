@@ -89,6 +89,30 @@ describe('fleet status', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('counts how often a line lost its push, in text and JSON, and says nothing of a line that lost none', () =>
+    Effect.gen(function* () {
+      const { status, write, at } = yield* fixture(new Set())
+      const row = (seq: number, state: string, detail: string) => `${String(seq)}\t${at(60)}\tl-${String(seq)}\t${state}\t${detail}\n`
+      yield* write(
+        'ledger.tsv',
+        [
+          row(1, 'queued', 'by=x'),
+          row(1, 'running', 'batch of 1 on m1 (lane 1) mode=selected'),
+          row(1, 'running', 're-gating on new main (lane 1, the other lane pushed first)'),
+          row(1, 'queued', 'verified commit not pushed: main-moved; re-gating'),
+          row(1, 'running', 'batch of 1 on m1 (lane 1) mode=selected'),
+          row(2, 'queued', 'verified commit not pushed: fetch-failed (git: x); re-gating'),
+        ].join(''),
+      )
+      const text = yield* status.text(false)
+      assert.match(text, / l-1 +running {2}lost its push 2x; batch of 1 on m1/u)
+      assert.match(text, / l-2 +queued {2}verified commit not pushed: fetch-failed/u)
+      const json = yield* status.json(false)
+      assert.strictEqual(json.match(/"lostPushes":2/gu)?.length, 1)
+      assert.strictEqual(json.match(/lostPushes/gu)?.length, 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('unlock never removes a live lock and removes a dead one', () =>
     Effect.gen(function* () {
       const { fs, path, directory, status, lock } = yield* fixture(new Set(['queue:42']))

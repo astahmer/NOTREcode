@@ -15,12 +15,14 @@
     "@lydell/node-pty": "catalog:",
     "@notrecode/acp": "workspace:*",
     "@notrecode/activity": "workspace:*",
+    "@notrecode/agent-browser": "workspace:*",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/agents": "workspace:*",
     "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/annotations": "workspace:*",
     "@notrecode/assist": "workspace:*",
+    "@notrecode/backup": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/cli-chat": "workspace:*",
@@ -80,11 +82,13 @@
     "@notrecode/whiteboard": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:",
-    "oxc-parser": "catalog:"
+    "oxc-parser": "catalog:",
+    "playwright-core": "catalog:"
   },
   "devDependencies": {
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/serve-testing": "workspace:*",
     "@playwright/test": "catalog:",
     "rolldown": "catalog:"
   }

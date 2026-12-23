@@ -38,6 +38,7 @@ import {
   runsPause,
   runsReconcile,
   runsRecover,
+  runsRelease,
   runsReject,
   runsResume,
   runsRetry,
@@ -261,8 +262,8 @@ const defaultMaxRedrives = 3
  * What a run past its redrive cap says. A restart recovery redrove it this many times and it did not get past the same
  * point, so the harness stops driving it; a person starts it again deliberately, once it is worth another try.
  */
-const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number }) =>
-  `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); read it with \`notre runs show ${input.runId} --json\`, fix what stops it, then run it again with \`notre runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
+const redriveCapReason = (input: { readonly runId: string; readonly redrives: number; readonly maxRedrives: number; readonly notes: ReadonlyArray<string> }) =>
+  `stopped redriving: ${input.redrives} restarts did not get it past the same point (maxRedrives ${input.maxRedrives}); ${input.notes.map(note => `${note}; `).join('')}read it with \`notre runs show ${input.runId} --json\`, fix what stops it, then run it again with \`notre runs retry ${input.runId}\` — or raise \`plugins.builtin.runs.config.maxRedrives\``
 
 /**
  * What a stranded run says when the process recovering it no longer loads a plugin it pinned: no server can continue it
@@ -1205,9 +1206,19 @@ const makeEngine = (options: {
       if (request.redrive === true) {
         const redrives = yield* journal.countRedrive({ runId, epoch, handedOver })
         if (redrives > maxRedrives) {
+          // Nobody drives this run again, so what it left running outside this process ends first. A release that breaks
+          // is logged and the run still fails: leaving it `running` would have every restart come back here.
+          const { notes } = yield* kernel.invoke(runsRelease, { runId, kind: row.kind }).pipe(
+            Effect.timeout('30 seconds'),
+            Effect.catchCause(cause =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.interrupt
+                : Effect.as(Effect.logWarning('what a capped run left running could not be stopped', { runId, kind: row.kind, cause }), { notes: [] }),
+            ),
+          )
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
           if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
-          yield* cursor.transition({ type: 'fail', reason: redriveCapReason({ runId, redrives, maxRedrives }) })
+          yield* cursor.transition({ type: 'fail', reason: redriveCapReason({ runId, redrives, maxRedrives, notes }) })
           const capped = yield* load(runId)
           yield* afterSettled(capped, epoch, pinOf(row))
           yield* settlePin(capped)
@@ -2694,6 +2705,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsElsewhereLines,
       runsDrive,
       runsBody,
+      runsRelease,
     ],
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'runs', migrations })
@@ -3036,6 +3048,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).
         contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
+        contribute(runsRelease).impl({ name: 'journal', run: () => Effect.succeed({ notes: [] }) }),
         contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({

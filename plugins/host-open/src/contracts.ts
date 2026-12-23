@@ -68,7 +68,7 @@ export const hostOpenUrl = defineOperation({
   id: 'host.openUrl',
   kind: 'mutation',
   description:
-    "Opens one http(s) address in the default browser of the machine notrecode runs on, as a link pressed in the installed web app does. Only the installation's own user may run it, never an agent: the address opens in the browser the person is signed in with, on the server's screen.",
+    "Opens one http(s) address in the default browser of the machine notrecode runs on, as a link pressed in the installed web app does. Only the installation's own user may run it, never an agent: the address opens in the browser the person is signed in with, on the server's screen. Runs only when that person pressed a link.",
   input: Schema.Struct({
     url: Schema.String.check(Schema.isMaxLength(8_192)).annotate({ description: 'The http or https address to open.' }),
   }),

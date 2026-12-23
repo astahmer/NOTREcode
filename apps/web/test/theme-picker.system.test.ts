@@ -1,7 +1,9 @@
 import { describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Settings › Appearance's theme picker and the palette's quick pick, at a desk and on a phone: Light | Dark | System as
@@ -56,7 +58,7 @@ describe('web: the theme picker', () => {
       'the picker at 1280 and the palette quick pick beside it',
       () =>
         Effect.gen(function* () {
-          const { paths, open } = yield* openSession('[]')
+          const { paths, open } = yield* openLiveSession('[]')
           const page = yield* open(desktop)
           yield* openSettings(page, desktop)
           yield* settingsTab(page, 'General')
@@ -75,15 +77,14 @@ describe('web: the theme picker', () => {
           yield* paths.shoot(page, 'theme-picker/03-quick-pick-desktop.png')
           yield* closeRestores(page, had)
         }).pipe(Effect.scoped),
-      // Justified: one dev process and a browser.
-      120_000,
+      liveTimeout,
     )
 
     it.effect(
       'the picker at 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open } = yield* openSession('[]')
+          const { paths, open } = yield* openLiveSession('[]')
           const small = yield* open(phone)
           yield* openSettings(small, phone)
           yield* settingsTab(small, 'General')
@@ -97,8 +98,7 @@ describe('web: the theme picker', () => {
           yield* paths.shoot(small, 'theme-picker/05-quick-pick-phone.png')
           yield* closeRestores(small, had)
         }).pipe(Effect.scoped),
-      // Justified: one dev process and a browser.
-      120_000,
+      liveTimeout,
     )
   })
 })

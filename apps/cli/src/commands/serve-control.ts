@@ -133,7 +133,8 @@ const stop = Effect.fn('serve stop')(function* (options: { readonly drain: boole
   const out = yield* Output
   const host = yield* Host
   const home = yield* served.home
-  const uid = (yield* captureProcess({ command: 'id', args: ['-u'], timeout: '5 seconds', maxBytes: 64 })).stdout.trim()
+  // Only a launchd unit needs the uid; Windows has no `id`, and no unit either.
+  const uid = host.platform === 'win32' ? '' : (yield* captureProcess({ command: 'id', args: ['-u'], timeout: '5 seconds', maxBytes: 64 })).stdout.trim()
   const plan = planStop({ state: yield* inspect(home), drain: options.drain, uid })
   if (plan._tag === 'Nothing') return yield* render({ home, stopped: false, running: false }, out.line(`no notre serve runs for ${home}; nothing to stop`))
   if (plan._tag === 'Refused')

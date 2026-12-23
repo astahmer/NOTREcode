@@ -4,9 +4,9 @@
     {
       "id": "headless-turn",
       "title": "One headless turn as text, JSON or JSON lines",
-      "summary": "`notre -p` runs one turn: stream-json prints system, deltas, tool calls and a result with strictly increasing seq; json prints one result whose text is what text mode prints; -c and --resume continue a thread. When the owner runs this home's `notre serve` (not --safe, same trusted settings) the turn runs there and Ctrl-C detaches; --local keeps it here.",
+      "summary": "`notre -p` runs one turn: stream-json prints system, deltas, tool calls and a result with strictly increasing seq; json prints one result whose text is what text mode prints; -c and --resume continue a thread. When the owner runs this home's `notre serve` (not --safe, same trusted settings) the turn runs there and Ctrl-C detaches; --local keeps it here. A turn run here stops on Ctrl-C: the run is interrupted, cancelled and the command exits 130.",
       "surfaces": ["cli"],
-      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch"],
+      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch", "agent.interrupt"],
       "proof": [
         {
           "kind": "unit",
@@ -27,6 +27,16 @@
           "kind": "unit",
           "file": "plugins/cli-headless/test/headless-hands-to-serve.test.ts",
           "test": "a serve in --safe mode is not handed the turn, and the command says why"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cli-headless/test/headless.system.test.ts",
+          "test": "printf … | notre -p --output-format stream-json: JSON lines on stdout, nothing on stderr, exit 0"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cli-headless/test/headless.system.test.ts",
+          "test": "Ctrl-C mid-turn interrupts the run (agent.interrupt), exits 130, and the run is cancelled"
         }
       ]
     },
@@ -41,6 +51,11 @@
           "kind": "unit",
           "file": "plugins/cli-headless/test/headless-delegated.test.ts",
           "test": "delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cli-headless/test/headless.system.test.ts",
+          "test": "notre -p that delegates waits for its subagent and answers with the turn its report woke"
         }
       ],
       "evidence": {

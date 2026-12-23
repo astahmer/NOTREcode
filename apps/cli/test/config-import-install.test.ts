@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const files = {
   'notrecode.plugin.json': JSON.stringify({
@@ -68,6 +70,7 @@ it.live(
       assert.strictEqual(written.plugins.installed.trophy.config.label, 'gold')
 
       yield* recordOutput({
+        directory: 'apps/cli/artifacts',
         name: 'config-import-install',
         command: 'notre config import <tmp>/setup.json --install && notre config import <tmp>/setup.json --install --apply --yes',
         text: `${preview.output}${applied.output}`,

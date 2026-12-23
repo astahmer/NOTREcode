@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { centerGroup, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { centerGroup, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Layouts persist through the kernel (`docklayout.*`), per device, not in `localStorage`: a split survives a reload with
@@ -44,7 +46,7 @@ describe('layouts in the kernel', () => {
       'saves per device through docklayout.*, restores presets, and ignores the retired browser layout',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
           assert.strictEqual(yield* groups(page), 1, 'the default arrangement')
@@ -122,8 +124,7 @@ describe('layouts in the kernel', () => {
           yield* Effect.promise(() => retired.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, three pages and three reloads.
-      120_000,
+      liveTimeout,
     )
   })
 })

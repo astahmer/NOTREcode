@@ -9,6 +9,7 @@ import { local, requiredPlugins, type RuntimeServices, distributionBuiltins } fr
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).
 import { capabilities, cliBuiltins } from '../../../apps/cli/src/profile.ts'
+import { adapters } from '../../../tooling/tree-rules/node-adapters.ts'
 import { checkNoNodeImports, type ConformanceReport, formatReport, runConformance } from '../src/index.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -23,8 +24,14 @@ const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effec
 const Baseline = Schema.Record(Schema.String, Schema.Array(Schema.String))
 const BaselineJson = Schema.fromJsonString(Baseline)
 
-// Same reviewed exceptions as packages/transport/test/no-node-imports.test.ts.
-const allowedNodeImports = new Map([['codemode', ['sandbox-runner.ts: node:module', 'sandbox-runner.ts: node:vm']]])
+/** The reviewed adapters of one plugin, in the form `checkNoNodeImports` reads (`<file>: <specifier>`). */
+const allowedNodeImports = (name: string) =>
+  adapters.flatMap(entry => {
+    const prefix = `plugins/${name}/src/`
+    if (!entry.startsWith(prefix)) return []
+    const [file, found] = entry.slice(prefix.length).split(': ')
+    return [`${file}: ${found?.replace(/^.*['"]/u, '')}`]
+  })
 
 const markdownOf = (reports: ReadonlyArray<ConformanceReport>, sources: ReadonlyArray<{ readonly plugin: string; readonly findings: ReadonlyArray<string> }>) =>
   [
@@ -103,7 +110,7 @@ describe('built-in plugin conformance', () => {
 
         const packages = (yield* fs.readDirectory(path.join(repo, 'plugins'))).sort()
         const sources = yield* Effect.forEach(packages, name =>
-          Effect.map(checkNoNodeImports({ directory: path.join(repo, 'plugins', name, 'src'), allow: allowedNodeImports.get(name) ?? [] }), result => ({
+          Effect.map(checkNoNodeImports({ directory: path.join(repo, 'plugins', name, 'src'), allow: allowedNodeImports(name) }), result => ({
             plugin: name,
             findings: result.findings.map(finding => finding.message),
           })),

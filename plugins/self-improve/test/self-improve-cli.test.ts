@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { type RecordedOutput, recordOutput as recordOutputIn } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { type RecordedOutput, recordOutput as recordOutputIn } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** `notre improve …` recordings, beside the plugin: `artifacts/improve-{signals,review,retro,retros}.txt`. */
 const recordOutput = (options: Omit<RecordedOutput, 'directory'>) =>

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The palette's one scope control on the running page: the chip names the list, its menu offers every scope the plugins
@@ -20,7 +22,7 @@ describe('web: the palette’s scope chip on the running page', () => {
       'names Everything, lists the scopes its plugins contribute, and takes a typed prefix',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(desktop)
           yield* seeAttached(page, '#message-draft')
           yield* Effect.promise(() => page.locator('#sidebar-palette').click())
@@ -45,8 +47,7 @@ describe('web: the palette’s scope chip on the running page', () => {
           yield* seeText(page, '#palette-scope', 'Everything')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, one palette open.
-      90_000,
+      liveTimeout,
     )
   })
 })

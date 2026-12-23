@@ -175,6 +175,8 @@ describe('setup-lander', () => {
           'm1|m2',
           '--main-check-leads',
           'lead-a lead-b',
+          '--main-check-total-minutes',
+          '45',
           '--main-system-workers',
           path.join(dir, 'workers.json'),
           '--retake-main',
@@ -189,6 +191,8 @@ describe('setup-lander', () => {
           'shadow',
           '--post-merge',
           'revert',
+          '--batch',
+          '4',
           '--queue-file',
           path.join(dir, 'land-queue.txt'),
           '--host',
@@ -217,6 +221,7 @@ describe('setup-lander', () => {
         assert.strictEqual(yield* shellValue(conf, 'main_check_out'), path.join(dir, 'out'))
         assert.strictEqual(yield* shellValue(conf, 'main_check_reserve'), 'm1|m2')
         assert.strictEqual(yield* shellValue(conf, 'main_check_leads'), 'lead-a lead-b')
+        assert.strictEqual(yield* shellValue(conf, 'main_check_total_minutes'), '45')
         assert.strictEqual(yield* shellValue(conf, 'main_system_workers'), path.join(dir, 'workers.json'))
         assert.strictEqual(yield* shellValue(conf, 'retake_main'), retake)
         assert.strictEqual(yield* shellValue(conf, 'stats_cmd'), stats)
@@ -224,6 +229,7 @@ describe('setup-lander', () => {
         assert.strictEqual(yield* shellValue(conf, 'origin'), 'git@example.invalid:org/repo.git')
         assert.strictEqual(yield* shellValue(conf, 'hold_on_red'), 'shadow')
         assert.strictEqual(yield* shellValue(conf, 'post_merge'), 'revert')
+        assert.strictEqual(yield* shellValue(conf, 'batch'), '4')
         assert.strictEqual(yield* shellValue(conf, 'queue'), path.join(dir, 'land-queue.txt'))
       }),
     ),

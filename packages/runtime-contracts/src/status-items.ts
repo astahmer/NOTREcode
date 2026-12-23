@@ -216,6 +216,8 @@ export class StatusItems {
 export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',
+  // Any plugin may contribute an item, and each item names its own query: only every plugin gives every item.
+  callsOthersById: true,
   exposure: ['ui'],
   description:
     "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`, the row `unknown: true`). Read-only.",

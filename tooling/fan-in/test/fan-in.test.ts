@@ -1,4 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
 import { FanInGraph, type SourceFile, type WorkspacePackage } from '../graph.ts'
 import { FanInGuard } from '../guard.ts'
 
@@ -91,6 +93,38 @@ describe('the static import graph', () => {
     const reversed = countFanIn(graphOf(base({ barrel: "export * from './core.ts'\nexport * from './leaf.ts'" }).toReversed()))
     assert.deepStrictEqual(new Map([...reversed.byModule].toSorted()), new Map([...forward.byModule].toSorted()))
   })
+})
+
+describe('the closure of one entry', () => {
+  it.effect('follows relative, package and lazy imports to the end of the chain, and leaves types and unrelated files out', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const files = {
+        'packages/hub/package.json': JSON.stringify({ name: '@fixture/hub', exports: { '.': './src/index.ts' } }),
+        'packages/hub/src/index.ts': "export { core } from './core.ts'",
+        'packages/hub/src/core.ts': "export const core = () => import('./lazy.ts')",
+        'packages/hub/src/lazy.ts': 'export const lazy = 1',
+        'packages/hub/src/unrelated.ts': 'export const unrelated = 1',
+        'plugins/app/src/main.ts': "import { near } from './near.ts'\nimport type { Shape } from './shape.ts'\nexport const main: Shape = near",
+        'plugins/app/src/near.ts': "import { core } from '@fixture/hub'\nexport const near = core",
+        'plugins/app/src/shape.ts': 'export type Shape = unknown',
+      }
+      yield* Effect.forEach(Object.entries(files), ([file, text]) =>
+        Effect.andThen(fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true }), fs.writeFileString(path.join(root, file), text)),
+      )
+      const closure = yield* FanInGraph.closure({ root, entry: 'plugins/app/src/main.ts' })
+      assert.deepStrictEqual(closure.toSorted(), [
+        'packages/hub/src/core.ts',
+        'packages/hub/src/index.ts',
+        'packages/hub/src/lazy.ts',
+        'plugins/app/src/main.ts',
+        'plugins/app/src/near.ts',
+      ])
+      assert.deepStrictEqual(yield* FanInGraph.closure({ root, entry: 'plugins/app/src/gone.ts' }), [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
 
 describe('G15: no module becomes a hub of the unit test files', () => {

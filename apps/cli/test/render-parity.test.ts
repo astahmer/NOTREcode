@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
-import { scratch, withScript } from './harness.ts'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { firstId, notre, parityRecorder } from './parity.ts'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Parity of the commands whose hand-written renderer moved into an exposure `render` spec (P-9). Each baseline under

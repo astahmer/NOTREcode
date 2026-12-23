@@ -5,7 +5,8 @@ import { notrecodeVersion } from '@notrecode/runtime-contracts/build-stamp'
 import { compareVersions, detectInstallation, type Installation } from '../src/lkg/install-kind.ts'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runUpdate } from '../src/lkg/run-update.ts'
-import { scratch, runCliIn } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const checkout = '/work/notrecode'
 

@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Pull request panel on the real dev app, at 1280 and 390 px: a plugin-owned panel (`ui-metadata.ts` in
@@ -102,7 +104,7 @@ describe('Pull request panel', () => {
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
-          const { paths, openAt, pageErrors } = yield* openSession('[]', { devArgs: ['--project', project] })
+          const { paths, openAt, pageErrors } = yield* openLiveSession('[]', { devArgs: ['--project', project] })
 
           // One thread on the scratch project, through the app's own door: the panel's thread is a real thread.
           const thread = yield* Effect.gen(function* () {
@@ -142,8 +144,7 @@ describe('Pull request panel', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports' palette open of a lazy island chunk.
-      240_000,
+      liveTimeout,
     )
   })
 })

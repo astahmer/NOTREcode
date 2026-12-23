@@ -10,8 +10,9 @@
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
 #   landq.sh landers                            probe each candidate and print whether it can land, and why not
-#   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
+#   landq.sh system-run                         one system-test run on main (tooling/land-queue/main-system.ts)
 #   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
+#   landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
 #   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)
 #
 # Everything the queue does lives in that TypeScript tool (the plugin README, "The landing queue CLI"); this file only
@@ -47,4 +48,5 @@ export LANDQ_CONFIG=$CONF LANDQ_LAUNCHER=$self
 [ "${1:-}" = run ] && exec node "$main" --conf "$CONF" run --pid "$$"
 [ "${1:-}" = system-run ] && { shift; exec node "$checkout/tooling/land-queue/main-system.ts" "$@"; }
 [ "${1:-}" = base-status ] && { shift; exec node "$checkout/tooling/land-queue/main-check.ts" --static-only "$@"; }
+[ "${1:-}" = deferred-system ] && { shift; exec node "$checkout/tooling/land-queue/main-check.ts" --deferred-system "$@"; }
 exec node "$main" --conf "$CONF" "$@"

@@ -4,6 +4,7 @@ import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
+import { DrawnLayout } from './shell/drawn-layout.ts'
 import { webClients } from './web-clients.gen.ts'
 import { followSettingReads } from './web-settings.ts'
 import { Array, type Effect as EffectType, Effect, Layer, Option, Predicate, Stream } from 'effect'
@@ -146,8 +147,9 @@ export const kernelClientLayer = (options: {
         (wrapped, part) => part.wrap(wrapped),
       )
 
-      // Signing this device out drops the kept answers too, not only the thread pages.
-      return { ...kept, forget: kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear) }
+      // Signing this device out drops the kept answers too, not only the thread pages, and the arrangement it drew last.
+      const forget = kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear)
+      return { ...kept, forget: Effect.andThen(Effect.sync(DrawnLayout.clear), forget) }
     }).pipe(
       Effect.provide(answers.layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(holdingEndedReads(client)))),

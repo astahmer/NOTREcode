@@ -4,7 +4,8 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
-  { name: 'phone', width: 390, height: 844 },
+  // A phone has a finger, not a mouse: the row's unfold answers a finger's focus (`hover: none`), never a mouse press.
+  { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
 /**

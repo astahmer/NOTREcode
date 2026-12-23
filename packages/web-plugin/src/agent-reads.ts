@@ -194,6 +194,12 @@ export interface AgentReads {
     client: TransportClient,
     input: { readonly runId: string; readonly force?: boolean },
   ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
+  /**
+   * Takes a steering message the running turn already holds now (`agent.steer.deliver`): the command it is in is
+   * interrupted, so the message it waits with is read next, without being posted again. `delivered: false` when the
+   * turn's runtime reads a message only at the turn's end.
+   */
+  deliver(client: TransportClient, input: { readonly runId: string; readonly messageId: string }): Effect.Effect<{ readonly delivered: boolean }, unknown>
   /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
   events(
     client: TransportClient,
@@ -226,6 +232,7 @@ const empty: AgentReads = {
   run: unavailable,
   steer: unavailable,
   interrupt: unavailable,
+  deliver: unavailable,
   events: () => Stream.empty,
   agents: never,
   ofThread: unavailable,

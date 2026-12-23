@@ -16,7 +16,7 @@ export const inputsFile = '.inputs.json'
 
 const rootFiles = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.node-version']
 const scannedDirectories = ['apps/web', 'packages/design/src', 'packages/web-plugin/src', 'plugins/docklayout/src']
-const skippedNames = new Set(['node_modules', 'dist', 'test', '.git'])
+const skippedNames = new Set(['node_modules', 'dist', 'test', 'artifacts', '.runtime', '.git'])
 
 /** The files under `directory`, repository-relative, never entering a skipped name: `node_modules` alone holds the store. */
 const walk: (root: string, directory: string) => Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> = Effect.fnUntraced(function* (
@@ -77,16 +77,34 @@ const moduleFiles = (root: string, ids: ReadonlyArray<string>) =>
     return [file.slice(root.length + 1)]
   })
 
-/** Writes the record of the build just written to `outDir`. */
+/**
+ * Writes the record of the build just written to `outDir`. With `unchangedSince` (the build's start), a tree that moved
+ * under the build gets no record: the digest would name the new bytes for a build of the old ones.
+ */
 const record = Effect.fn('web build inputs record')(function* (input: {
   readonly root: string
   readonly outDir: string
   readonly moduleIds: ReadonlyArray<string>
+  readonly unchangedSince?: number
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const modules = [...new Set(moduleFiles(input.root, input.moduleIds))].sort()
-  const digest = yield* digestOf(input.root, [...modules, ...(yield* listedInputs(input.root))])
+  const files = [...modules, ...(yield* listedInputs(input.root))]
+  const since = input.unchangedSince
+  if (since !== undefined) {
+    const moved = yield* Effect.filter(
+      files,
+      file =>
+        fs.stat(path.join(input.root, file)).pipe(
+          Effect.map(info => Option.exists(info.mtime, at => at.getTime() >= since)),
+          Effect.orElseSucceed(() => false),
+        ),
+      { concurrency: 32 },
+    )
+    if (moved.length > 0) return
+  }
+  const digest = yield* digestOf(input.root, files)
   yield* fs.writeFileString(path.join(input.outDir, inputsFile), `${JSON.stringify({ modules, digest })}\n`)
 })
 

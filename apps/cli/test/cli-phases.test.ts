@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Clock, Effect } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Where one process system test's seconds go, as a measurement rather than a claim: five in-process boots of the CLI,

@@ -23,16 +23,7 @@ import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import {
-  type AuthorName,
-  type Coauthor,
-  type FileRef,
-  type Item,
-  MessageLines,
-  type SteerStatus,
-  TimelineRead,
-  type ToolRow,
-} from '@notrecode/threads/timeline'
+import { type AuthorName, type Coauthor, type FileRef, type Item, MessageLines, type SteerWait, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -73,6 +64,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String },
   /** A long message's "Show all N lines" or "Show less". */
   ToggledLines: { messageId: Schema.String },
+  /** The press beside a queued steering message: take it now, stopping the command the turn is in. */
+  DeliverSteer: { messageId: Schema.String },
   ShowedEarlier: {},
   OpenedImage: { uri: Schema.String },
   /** A picture did not load from `src` (a read handle past its expiry): the thread view asks for a fresh one. */
@@ -168,6 +161,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledCalls: { callId: Schema.String },
   /** `root`: the id of this tab's scroller, where the opened row is looked for. */
   RevealedTool: { callId: Schema.String, root: Schema.String },
+  /** A queued steering message's Send now: the thread view takes the message the turn already holds, now. */
+  DeliverSteer: { messageId: Schema.String },
   ShowedEarlier: {},
   /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
   OpenedImage: { uri: Schema.String },
@@ -715,6 +710,15 @@ const styles = {
   toolError: css.class({ color: 'danger-ink' }),
   steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
   /**
+   * A steering message's line under its bubble: its words, what it waits for, and the one press that takes it now. It
+   * wraps on a phone, where the press keeps a 44 px target of its own.
+   */
+  steerLine: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, marginTop: 0.25 }),
+  /** What a queued message waits for: the call's own title and its clock. */
+  steerWait: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
+  /** The press beside it: text-sized, a finger's 44 px target where a phone presses it. */
+  steerSendNow: css.class({ flex: 'none', marginInlineStart: 'auto', phone: { minHeight: '44px', paddingInline: 1.5 } }),
+  /**
    * The read-ahead mark above the oldest row (owner round 52: no "Show earlier messages" button): one pixel nobody sees,
    * which `ReachEdge` watches two screens ahead, so older pages arrive while the reader still scrolls through the last.
    */
@@ -1048,6 +1052,8 @@ const styles = {
   workingLabel: css.class({ flex: 'none', color: 'fg' }),
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
+  /** The call a long-running turn is in, beside its clock: quiet, whole words until the row runs out. */
+  workingTool: css.class({ minWidth: 0, color: 'fg-muted' }),
   /** The fold and thought rows: one quiet line, a chevron that turns when open. */
   /** A group's box, so its indent guide can span the rows it holds. */
   group: css.class({ position: 'relative' }),
@@ -1477,6 +1483,37 @@ class TimelineFolds {
   static readonly grouped = grouped
 }
 
+/**
+ * What a queued steering message waits for, once that is worth saying (owner 2026-12-22: a steer sat "queued for the next
+ * step" for an hour beside a long command, and nothing said which): the call the turn is in and how long it has run, or
+ * the person it is parked on. The clock is the call's own start, or the message's own when this page never saw the call
+ * start; under 10 s the line keeps the words it always had. `title` is the call's title as the page reads tools.
+ */
+export class SteerWaitWords {
+  static readonly of = (input: {
+    readonly wait: SteerWait | null | undefined
+    readonly at: number
+    readonly now: number
+    readonly title: (call: { readonly tool: string; readonly input: Schema.Json }) => string
+  }): { readonly state: SteerWait['state']; readonly words: string } | null => {
+    const wait = input.wait
+    if (wait === undefined || wait === null) return null
+    if (wait.state === 'approval') return { state: 'approval', words: 'Waiting for your approval' }
+    if (wait.state === 'question') return { state: 'question', words: 'Waiting for your answer' }
+    const since = wait.since > 0 ? wait.since : input.at
+    if (since <= 0 || input.now - since < 10_000) return null
+    return { state: 'running', words: `Waiting for: ${input.title(wait)}, ${TextKit.elapsed({ since, now: input.now })}` }
+  }
+}
+
+/**
+ * Whether the page's second has anything to say in this timeline: the Working line's clock, or a queued steering
+ * message's wait, whose line appears at 10 s and whose clock moves after. A wait parked on a person reads a fixed
+ * sentence, and an idle thread keeps no timer at all.
+ */
+const clockRuns = (items: ReadonlyArray<Item>): boolean =>
+  items.some(item => item._tag === 'Working' || (item._tag === 'User' && item.steer?.state === 'queued' && item.wait?.state === 'running'))
+
 const TimelineDef = Html.component({
   name: 'Timeline',
   props: TimelineProps,
@@ -1505,8 +1542,9 @@ export const Timeline = TimelineDef.make({
     return [
       Subscription.make('registry', registryChanges),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
-      // The clock runs only while a turn works: an idle thread costs no timer.
-      $.model.facts.items.some(item => item._tag === 'Working')
+      // The clock runs only while a turn works, or while a queued steer says what it waits for: an idle thread costs no
+      // timer.
+      clockRuns($.model.facts.items)
         ? Subscription.make(
             'working-clock',
             // The page's wall-second tick: the Working line agrees with every subagent timer on the page.
@@ -1560,6 +1598,7 @@ export const Timeline = TimelineDef.make({
     ToggledCalls: ($, { callId }) => $.emit(TimelineEvents.ToggledCalls({ callId })),
     RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
+    DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
@@ -1831,13 +1870,51 @@ export const Timeline = TimelineDef.make({
         )
     }
 
-    const steerView = (steer: SteerStatus) =>
-      h.p
-        .class(styles.steerStatus)
-        .attr('data-part', 'steer-status')
-        .attr('data-state', steer.state)
-        .attr('data-mode', steer.mode)
-        .children(steerWords[steer.state][steer.mode])
+    /**
+     * A call's own title, as its row heads it: the plugin's summary of the call (the command, the query), else its label.
+     * The timeline's data names the call; the page's registry says how it reads.
+     */
+    const callTitle = (call: { readonly tool: string; readonly input: Schema.Json }): string => {
+      const view = pageRegistry.of().toolView(TimelineRead.kernelTool(call.tool))
+      const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
+      return summary !== '' ? summary : (view?.label ?? Format.toolLabel(call.tool))
+    }
+
+    const waitWords = (item: Extract<Item, { _tag: 'User' }>) => SteerWaitWords.of({ wait: item.wait, at: item.at, now: model.now, title: callTitle })
+
+    /**
+     * The one press beside a queued steering message that takes it now: it interrupts the command the turn runs, so the
+     * runtime reads the message it already holds. It never posts the message again — the copy the turn waits with is the
+     * one it reads — and a long command is never cut on its own, which is why a person presses.
+     */
+    const sendNow = (item: Extract<Item, { _tag: 'User' }>) =>
+      h.button
+        .attr('type', 'button')
+        .class(classes(buttonClasses.ghostXs, styles.steerSendNow))
+        .attr('data-part', 'steer-send-now')
+        .attr('data-tip', 'Stops the command the turn runs, so the agent reads this message now.')
+        .attr('aria-label', 'Send this message now: it stops the command the turn is in and delivers this message')
+        .on('click', TimelineMessage.DeliverSteer({ messageId: item.messageId }))
+        .children('Send now')
+
+    const steerView = (item: Extract<Item, { _tag: 'User' }>) => {
+      const steer = item.steer
+      if (steer === undefined) return []
+      const queued = steer.state === 'queued'
+      const wait = queued ? waitWords(item) : null
+      return [
+        h.div
+          .class(styles.steerLine)
+          .attr('data-part', 'steer-status')
+          .attr('data-state', steer.state)
+          .attr('data-mode', steer.mode)
+          .children(
+            h.span.class(styles.steerStatus).children(steerWords[steer.state][steer.mode]),
+            ...(wait === null ? [] : [h.span.class(styles.steerWait).attr('data-part', 'steer-wait').attr('data-wait', wait.state).children(wait.words)]),
+            ...(queued && item.messageId !== '' ? [sendNow(item)] : []),
+          ),
+      ]
+    }
 
     /**
      * A sent message's files, one tidy row (DSH's): images as small thumbnails once loaded, everything else as a chip with
@@ -2594,7 +2671,7 @@ export const Timeline = TimelineDef.make({
                         .children(unfolded ? 'Show less' : `Show all ${lineCount} lines`),
                     ]
                   : []),
-                ...(item.steer === undefined ? [] : [steerView(item.steer)]),
+                ...steerView(item),
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
                 ...(item.pending === true
                   ? [h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…')]
@@ -2709,6 +2786,18 @@ export const Timeline = TimelineDef.make({
               .children(
                 h.span.class(styles.workingLabel).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
                 h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${TextKit.elapsed({ since: item.since, now: model.now })}`),
+                // A command that has run a minute is the turn's work: the line names it instead of only timing the turn
+                // (owner 2026-12-22: "not even sure what" it waits on).
+                ...(item.tool === undefined ||
+                item.tool === null ||
+                item.tool.state !== 'running' ||
+                item.tool.since <= 0 ||
+                model.now - item.tool.since < 60_000
+                  ? []
+                  : [
+                      h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                      h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(callTitle(item.tool)),
+                    ]),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
                 ...(live.length === 0
                   ? []

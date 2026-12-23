@@ -238,7 +238,7 @@ export class TrustDevice extends Command.Service<TrustDevice>()('devices-island/
       const client = yield* KernelClient
 
       return ({ id }: { readonly id: string }) =>
-        client.invoke(devicesTrust, { id, owner: true }).pipe(
+        client.invoke(devicesTrust, { id, owner: true, confirm: true }).pipe(
           Effect.match({
             onSuccess: device => DevicesMessage.Trusted({ device }),
             onFailure: error => DevicesMessage.Failed({ message: describeError(error) }),
@@ -257,7 +257,7 @@ export class UntrustDevice extends Command.Service<UntrustDevice>()('devices-isl
       const client = yield* KernelClient
 
       return ({ id }: { readonly id: string }) =>
-        client.invoke(devicesTrust, { id, owner: false }).pipe(
+        client.invoke(devicesTrust, { id, owner: false, confirm: true }).pipe(
           Effect.match({
             onSuccess: device => DevicesMessage.Trusted({ device }),
             onFailure: error => DevicesMessage.Failed({ message: describeError(error) }),

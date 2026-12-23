@@ -60,9 +60,9 @@ Read first, do not repeat here:
    `secondarySm`. Colours are `var(--notre-color-*)` tokens; styles via `css` from `@notrecode/design/css`.
 8. Live refresh: `changeSignals({ watch: [...] })` (`@notrecode/web-plugin/change-signals`) and `pageTurns.steps`.
    No jj/VCS change stream exists.
-9. No native `title` attribute inside the shell (`apps/web/test/native-title-guard.test.ts`): use `data-tip`.
+9. No native `title` attribute inside the shell (`tooling/tree-rules/test/tree-rules.test.ts`): use `data-tip`.
 10. A `Component.provide` whose layers read the panel's params (`IslandParams`, `FocusedThread`) takes `{ local: true }`,
-    or every panel of the kind shares the first one's params (`apps/web/test/island-local-provide.test.ts`).
+    or every panel of the kind shares the first one's params (`tooling/tree-rules/test/tree-rules.test.ts`).
 11. Canvas perf: keep long strokes out of the transformed world group. A long (dashed or `vector-effect:
     non-scaling-stroke`) line there is re-rasterised whole on every pan frame: the branch-map mockup's 200k-unit dashed
     line made pan frames 250 ms, 17 ms once it moved to a screen-space layer clipped to the viewport. Draw such lines in

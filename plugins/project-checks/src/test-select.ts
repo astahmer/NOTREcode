@@ -1,11 +1,13 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Array, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { Array, Config, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
+import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
+import { TsconfigScope } from './tsconfig-scope.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
 
@@ -37,6 +39,18 @@ export { type Selection, TestSelectFailed, type TestSelection }
 /** The cache directory `vitest.config.ts` pins, and the record inside it: `<cacheDir>/vitest/<hash>/dependencies.json`. */
 const cacheDir = 'node_modules/.vitest'
 const recordFile = 'dependencies.json'
+
+/**
+ * Where a checkout's record is read: `cacheDir`, or `LAND_TEST_RECORD` (relative to the checkout), a copy no Vitest run
+ * writes. The lander names one, because its first tests run while the selection and the cache plan still read. Not a
+ * `NOTRECODE_` name: those are part of every cached result's key, and the plan would then miss what the run stored.
+ */
+const recordDirectory = Effect.fn('test-select record directory')(function* (cwd: string) {
+  const path = yield* Path.Path
+  const named = yield* Effect.orElseSucceed(Config.NonEmptyString('LAND_TEST_RECORD'), () => cacheDir)
+
+  return path.join(cwd, named)
+})
 
 /** The Vitest entry point this asks for the unit project's files, inside the checkout the record belongs to. */
 const vitestBin = 'node_modules/vitest/vitest.mjs'
@@ -93,6 +107,8 @@ interface Traces {
   readonly read: ReadonlyMap<string, ReadonlySet<string>>
   readonly listed: ReadonlyMap<string, ReadonlySet<string>>
   readonly probed: ReadonlyMap<string, ReadonlySet<string>>
+  /** The unit files that went through a link nobody can follow: what they read is unknown, so every change selects them. */
+  readonly unplaced: ReadonlySet<string>
 }
 
 const traceFile = 'reads.json'
@@ -100,8 +116,11 @@ const traceFolder = 'reads'
 
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.')
 
-/** The traces of every unit file, inverted: per path, who read, listed or probed it. */
-const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Type]>): Traces => {
+/**
+ * The traces of every unit file, inverted: per path, who read, listed or probed it. A path through a tracked symlink is
+ * indexed as the file behind it too, because that is the path a change names.
+ */
+const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Type]>, links: Links): Traces => {
   const read = new Map<string, Set<string>>()
   const listed = new Map<string, Set<string>>()
   const probed = new Map<string, Set<string>>()
@@ -110,20 +129,40 @@ const indexTraces = (files: ReadonlyArray<readonly [string, typeof FileTrace.Typ
     readers.add(file)
     index.set(path, readers)
   }
+  const unplaced = new Set<string>()
   for (const [file, trace] of files) {
-    for (const path of trace.read) add(read, path, file)
-    for (const path of trace.listed) add(listed, path, file)
-    for (const path of trace.probed) add(probed, path, file)
+    for (const [index, named] of [
+      [read, trace.read],
+      [listed, trace.listed],
+      [probed, trace.probed],
+    ] as const) {
+      for (const path of named) add(index, path, file)
+      const behind = TrackedLinks.behind(links, named)
+      if (behind === undefined) unplaced.add(file)
+      else if (behind.followed.length > 0) for (const path of behind.paths) add(index, path, file)
+    }
   }
-  return { read, listed, probed }
+  return { read, listed, probed, unplaced }
 }
 
 /** The traces of the texts given: a merged `reads.json`, or the per-file traces of an unmerged run; `none` when none decodes. */
-const foldTraces = (input: { readonly merged: Option.Option<string>; readonly files: ReadonlyArray<string> }): Option.Option<Traces> => {
+const foldTraces = (input: {
+  readonly merged: Option.Option<string>
+  readonly files: ReadonlyArray<string>
+  readonly links?: Links
+}): Option.Option<Traces> => {
+  const links = input.links ?? new Map<string, string | undefined>()
   const merged = Option.flatMap(input.merged, Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile)))
-  if (Option.isSome(merged)) return Option.some(indexTraces(Object.entries(merged.value.files)))
+  if (Option.isSome(merged)) return Option.some(indexTraces(Object.entries(merged.value.files), links))
   const files = input.files.flatMap(text => Option.toArray(Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))(text)))
-  return files.length === 0 ? Option.none() : Option.some(indexTraces(files.map(trace => [trace.file, trace] as const)))
+  return files.length === 0
+    ? Option.none()
+    : Option.some(
+        indexTraces(
+          files.map(trace => [trace.file, trace] as const),
+          links,
+        ),
+      )
 }
 
 /**
@@ -135,9 +174,9 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const decode = Schema.decodeUnknownOption(Schema.fromJsonString(TraceFile))
-  const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, traceFile)))
+  const merged = yield* Effect.option(fs.readFileString(path.join(yield* recordDirectory(cwd), traceFile)))
   if (Option.isSome(merged)) return Option.map(decode(merged.value), decoded => new Map(Object.entries(decoded.files)))
-  const folder = path.join(cwd, cacheDir, traceFolder)
+  const folder = path.join(yield* recordDirectory(cwd), traceFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(TracedFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
@@ -194,10 +233,10 @@ const unfoldCoverage = (merged: typeof CoverageFile.Type): Option.Option<Readonl
 const coverageOf = Effect.fn('test-select coverage')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const merged = yield* Effect.option(fs.readFileString(path.join(cwd, cacheDir, coverageFile)))
+  const merged = yield* Effect.option(fs.readFileString(path.join(yield* recordDirectory(cwd), coverageFile)))
   const decodedMerged = Option.flatMap(Option.flatMap(merged, Schema.decodeUnknownOption(Schema.fromJsonString(CoverageFile))), unfoldCoverage)
   if (Option.isSome(decodedMerged)) return decodedMerged
-  const folder = path.join(cwd, cacheDir, coverageFolder)
+  const folder = path.join(yield* recordDirectory(cwd), coverageFolder)
   const entries = yield* Effect.orElseSucceed(fs.readDirectory(folder), () => [])
   const own = Schema.decodeUnknownOption(Schema.fromJsonString(CoveredFile))
   const texts = yield* Effect.forEach(entries, entry => Effect.option(fs.readFileString(path.join(folder, entry))), { concurrency: 32 })
@@ -228,6 +267,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
   const loaded = yield* Effect.option(Effect.tryPromise(() => import('./function-carry.ts')))
   if (Option.isNone(loaded)) return []
   const { FunctionCarry } = loaded.value
+  const parser = yield* Effect.promise(FunctionCarry.loadParser)
   const paths = [...new Set(candidates.flatMap(candidate => Object.keys(candidate.coverage.modules)))]
   const texts = new Map<string, string>()
   yield* Effect.forEach(paths, file => Effect.map(input.after(file), text => Option.map(text, value => texts.set(file, value))), {
@@ -237,7 +277,7 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
 
   const tables = new Map<string, EntityTable | undefined>()
   const table = (file: string, text: string) => {
-    if (!tables.has(file)) tables.set(file, FunctionCarry.entityTable(file, text))
+    if (!tables.has(file)) tables.set(file, FunctionCarry.entityTable(parser, file, text))
     return tables.get(file)
   }
   return candidates
@@ -245,11 +285,32 @@ const carriedOf = Effect.fn('test-select carry')(function* (input: {
     .map(candidate => candidate.file)
 })
 
+/** The symlinks the checkout tracks, as its VCS names them. */
+const trackedLinks = Effect.fn('test-select tracked links')(function* (cwd: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const jj = yield* fs.exists(path.join(cwd, '.jj'))
+  const [command, args] = jj
+    ? ['jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'list', '-T', 'if(file_type == "symlink", path ++ "\\0")']]
+    : ['git', ['ls-files', '-s', '-z']]
+  const result = yield* runCommand({ command, args, cwd, timeout: '60 seconds' })
+  if (result.code !== 0 || result.timedOut)
+    return yield* new TestSelectFailed({
+      message: `\`${command}\` could not list the tracked symlinks: ${result.stderr.trim() || `exit ${result.code}`}`,
+      hint: `Run \`${command} status\` in this checkout, then \`node --run test:select\` again.`,
+    })
+  const entries = result.stdout.split('\0').filter(entry => entry !== '')
+
+  return jj ? entries : entries.filter(entry => entry.startsWith('120000 ')).map(entry => entry.slice(entry.indexOf('\t') + 1))
+})
+
 /** The traces in the pinned cache directory, inverted to "which unit files touched this path". */
 const tracedReads = Effect.fn('test-select read traces')(function* (cwd: string) {
   const files = yield* traceOf(cwd)
+  if (Option.isNone(files)) return Option.none<Traces>()
+  const links = yield* TrackedLinks.read({ cwd, tracked: yield* trackedLinks(cwd) })
 
-  return Option.map(files, decoded => indexTraces([...decoded]))
+  return Option.some(indexTraces([...files.value], links))
 })
 
 /**
@@ -278,6 +339,21 @@ const tracedReaders = (input: { readonly traces: Traces; readonly change: Change
     take(input.traces.probed, path)
     take(input.traces.listed, folderOf(path))
   }
+  return readers
+}
+
+/** The unit files that read, listed or probed a path under one that changed itself: a symlink that moved, or a file that was a folder. */
+const throughChanged = (input: { readonly traces: Traces; readonly changes: ReadonlyArray<Change> }) => {
+  const changed = new Set(input.changes.map(change => change.path))
+  const readers = new Map<string, Set<string>>()
+  for (const index of [input.traces.read, input.traces.listed, input.traces.probed])
+    for (const [path, files] of index)
+      for (let folder = folderOf(path); folder !== '.' && folder !== ''; folder = folderOf(folder)) {
+        if (!changed.has(folder)) continue
+        const through = readers.get(folder) ?? new Set<string>()
+        for (const file of files) through.add(file)
+        readers.set(folder, through)
+      }
   return readers
 }
 
@@ -429,7 +505,7 @@ const toolchain = (path: string): boolean =>
   path === 'pnpm-lock.yaml' ||
   path === 'pnpm-workspace.yaml' ||
   path === '.node-version' ||
-  /(^|\/)tsconfig[^/]*\.json$/.test(path) ||
+  TsconfigScope.isTsconfig(path) ||
   path.startsWith('tooling/vitest/')
 
 const manifest = (path: string) => path === 'package.json' || path.endsWith('/package.json')
@@ -562,6 +638,17 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
 /** The one file that decides which test files the `unit` project collects: `vitest.config.ts` reads it. */
 const quarantinePath = 'tooling/quarantine/quarantine.json'
 
+/**
+ * Two inputs of `vitest.config.ts` that start and end a run and decide neither which files it collects nor what a file
+ * loads: the heavy queue's admission and the leak check's setup. Every selected file runs through both, so a broken one
+ * turns any selection red; what else can notice an edit is their own tests, their importers and the files that read them.
+ * Named one by one: any other config or setup input keeps the whole project.
+ */
+const runnerInputs: ReadonlyMap<string, string> = new Map([
+  ['tooling/heavy-queue/admit.ts', 'tooling/heavy-queue/test/'],
+  ['tooling/test-leaks/global.ts', 'tooling/test-leaks/test/'],
+])
+
 const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) })
 
 /** The test files a quarantine list names, or `none` when the text is not that shape (a broken edit answers nothing). */
@@ -680,7 +767,14 @@ const folders = (input: {
     for (let folder = folderOf(path); !known.has(folder); folder = folderOf(folder)) known.add(folder)
   }
   const prefix = `${input.root.replace(/\/+$/u, '')}/`
-  for (const loaded of input.records.files.values()) for (const module of loaded) if (module.startsWith(prefix)) add(module.slice(prefix.length))
+  const seen = new Set<string>()
+  for (const loaded of input.records.files.values()) {
+    for (const module of loaded) {
+      if (seen.has(module)) continue
+      seen.add(module)
+      if (module.startsWith(prefix)) add(module.slice(prefix.length))
+    }
+  }
   for (const file of input.universe) add(file)
   for (const change of input.changes) if (change.status !== 'A') add(change.path)
   return known
@@ -730,7 +824,7 @@ const completeRecord = (record: ProjectRecord): boolean => {
 const recordedFiles = Effect.fn('recorded files')(function* (cwd: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = path.join(cwd, cacheDir, 'vitest')
+  const directory = path.join(yield* recordDirectory(cwd), 'vitest')
   const entries = yield* Effect.option(fs.readDirectory(directory))
   if (Option.isNone(entries)) return Option.none<RecordedFiles>()
   // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
@@ -790,7 +884,16 @@ export const recordOf = Effect.fn('test-select record')(function* (cwd: string) 
   const recorded = yield* recordedFiles(cwd)
 
   if (Option.isNone(recorded)) return Option.none<CheckoutClosure>()
-  const relative = (file: string) => path.relative(cwd, file).split(path.sep).join('/')
+  // The files share most of their modules: each path is made relative once, not once per test file that imports it.
+  const known = new Map<string, string>()
+  const relative = (file: string) => {
+    const seen = known.get(file)
+    if (seen !== undefined) return seen
+    const made = path.relative(cwd, file).split(path.sep).join('/')
+    known.set(file, made)
+
+    return made
+  }
   const files = new Map<string, ReadonlyArray<string>>()
   for (const [file, modules] of recorded.value.files) files.set(file, [...modules].map(relative).sort())
   return Option.some<CheckoutClosure>({ files, inputs: [...recorded.value.inputs].map(relative).sort() })
@@ -872,23 +975,29 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   const readers = new Map<string, Set<string>>()
   if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks))) return readers
   const sources = new Set<string>()
+  const loadedModules = new Set<string>()
   for (const [file, loaded] of input.records) {
     sources.add(absolute(input.root, file))
-    for (const module of loaded) if (ownModule(input.root, module)) sources.add(module)
+    for (const module of loaded) loadedModules.add(module)
   }
+  for (const module of loadedModules) if (ownModule(input.root, module)) sources.add(module)
   // Per source, the changed paths one of whose marks it carries.
   const marked = new Map<string, ReadonlyArray<string>>()
+  const markedBy = (text: string) =>
+    input.traced && !untraced.test(text)
+      ? []
+      : input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
+  // The text with its comments is asked first, and only a source it marks is parsed to ask its code: parsing every loaded
+  // module took 14.8 of the selection's 26.7 s on a 12-thread Linux host (2026-12-23).
   yield* Effect.forEach(
     [...sources],
     source =>
-      Effect.map(
-        Effect.flatMap(input.text(source), text => codeOf({ path: source, text })),
-        text => {
-          if (input.traced && !untraced.test(text)) return
-          const paths = input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
-          if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
-        },
-      ),
+      Effect.gen(function* () {
+        const text = yield* input.text(source)
+        if (Array.isReadonlyArrayEmpty(markedBy(text))) return
+        const paths = markedBy(yield* codeOf({ path: source, text }))
+        if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
+      }),
     { concurrency: 32, discard: true },
   )
 
@@ -1129,14 +1238,28 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       : quarantineReleased({ before: quarantineSides[0], after: quarantineSides[1] })
   const quarantineNarrow = Option.isSome(quarantineMove)
   const released = Option.match(quarantineMove, { onNone: (): ReadonlyArray<string> => [], onSome: move => move.released })
+  // A tsconfig edit that moved only which files it covers reaches the files it now covers or no longer does.
+  const scoped = new Map<string, (file: string) => boolean>()
+  yield* Effect.forEach(
+    changes.filter(change => change.status === 'M' && TsconfigScope.isTsconfig(change.path)),
+    ({ path }) =>
+      Effect.map(Effect.all([input.before(path), input.after(path)]), ([before, after]) =>
+        Option.map(TsconfigScope.covers({ path, before, after }), covers => scoped.set(path, covers)),
+      ),
+    { discard: true },
+  )
+  // Their readers are known only from a read trace, and a deleted or renamed one stops every run: both keep the wide rule.
+  const traced = traceable(input.traces, records)
+  const runnerEdits = Option.isSome(traced) ? changes.filter(change => change.status === 'M' && runnerInputs.has(change.path)).map(change => change.path) : []
   const toolchainPaths = changes
     .map(change => change.path)
+    .filter(path => !runnerEdits.includes(path))
     .filter(path => path !== quarantinePath || !quarantineNarrow)
     .filter(path => !(path === 'pnpm-lock.yaml' && impact?._tag === 'Importers'))
     .filter(path => !(path === 'pnpm-workspace.yaml' && workspaceYaml))
+    .filter(path => !scoped.has(path) || inputs.has(absolute(root, path)))
     .filter(path => toolchain(path) || rootToolchain.includes(path) || inputs.has(absolute(root, path)) || addedRootManifest(path, changes))
   if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
-  const traced = traceable(input.traces, records)
   // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it. A new module is
   // answered by its importers (modified files the record selects) and whoever listed its folder; a new data file by
   // whoever probed it or listed its folder. Without a trace, nothing can name those readers.
@@ -1171,11 +1294,15 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const fallbacks: Array<string> = []
   const docsInert: Array<string> = []
   if (Option.isSome(traced)) {
+    if (changes.length > 0) because(traced.value.unplaced, 'unplaced-link')
+    const through = throughChanged({ traces: traced.value, changes })
     for (const change of [...changes, ...inertChanges]) {
       const readers = tracedReaders({ traces: traced.value, change, existed: folder => knownFolders.has(folder) })
+      for (const file of through.get(change.path) ?? []) readers.add(file)
       for (const file of readers) tracedFiles.add(file)
       because(readers, `traced ${change.path}`)
-      if (readers.size === 0 && dataPaths.includes(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
+      // A tsconfig's scope edit has no fallback: the trace names its readers and the record who loads what it covers.
+      if (readers.size === 0 && dataPaths.includes(change.path) && !scoped.has(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
     }
   }
   // A data path no trace names (the trace predates it, or its reader never ran on main) is read by a file that spells
@@ -1204,6 +1331,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // The quarantine edit's own dependents: the files it released back into the unit project, and the tooling that validates
   // an entry. Nothing else on disk reads that list.
   const quarantineReaders = quarantineEdit ? [...released, ...universe.filter(file => file.startsWith('tooling/quarantine/test/'))] : []
+  // The tests beside a runner input check what it does to a run (the run's own temporary root), which no read names.
+  const runnerTests = universe.filter(file => runnerEdits.some(path => file.startsWith(runnerInputs.get(path) ?? path)))
   // A data path also carries its name as a mark: a test that spells it and finds the tree may read it in a child process,
   // which no trace sees.
   const marks = [
@@ -1222,12 +1351,27 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const buildReaders = changes.some(change => webBuildInputs.some(pattern => pattern.test(change.path))) ? universe.filter(file => webBuildTests.has(file)) : []
   // The importers the lockfile edit reaches: their own unit files, and every unit file that loaded one of their modules.
   const reachedImporters = new Set([...(impact?._tag === 'Importers' ? impact.importers : []), ...packageDirs])
-  const owned = (file: string) => reachedImporters.has(LockfileImpact.owner(lockImporters, file))
+  // The files share most of their modules: each path's owner is looked up once, not once per test file that loaded it
+  // (2026-12-23: 1,380,849 lookups over 281 importers for 9,724 modules).
+  const ownedPaths = new Map<string, boolean>()
+  const owned = (file: string) => {
+    const seen = ownedPaths.get(file)
+    if (seen !== undefined) return seen
+    const made = reachedImporters.has(LockfileImpact.owner(lockImporters, file))
+    ownedPaths.set(file, made)
+
+    return made
+  }
   const relative = (module: string) => (module.startsWith(`${root}/`) ? module.slice(root.length + 1) : module)
   const consumers =
     reachedImporters.size === 0
       ? []
       : universe.filter(file => owned(file) || [...(records.value.files.get(file) ?? [])].some(module => owned(relative(module))))
+  for (const [path, covers] of scoped)
+    because(
+      universe.filter(file => covers(file) || [...(records.value.files.get(file) ?? [])].some(module => covers(relative(module)))),
+      `tsconfig-scope ${path}`,
+    )
   because(tables, 'table-reader')
   because(guards, 'tree-guard')
   because(loaders, `folder-loader ${newModules.join(', ')}`)
@@ -1235,8 +1379,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   because(buildReaders, 'web-build')
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
+  because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
   const selectedAll = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
-  const { unrecorded } = selectedAll
   // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
   // the code that moved, keeps its pass.
   // Only beside a read trace: the import record cannot see a file a test opens (a generated file it compares), and the
@@ -1246,8 +1390,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
       ? yield* carriedOf({ why: selectedAll.why, coverage: input.coverage.value, after: input.after })
       : []
 
-  const files = selectedAll.files.filter(file => !carried.includes(file))
-  const why = new Map([...selectedAll.why].filter(([file]) => !carried.includes(file)))
+  // Records are folded over many runs, so they still name test files that were deleted or renamed since.
+  const kept = new Set(universe).difference(new Set(carried))
+  const files = selectedAll.files.filter(file => kept.has(file))
+  const unrecorded = selectedAll.unrecorded.filter(file => kept.has(file))
+  const why = new Map([...selectedAll.why].filter(([file]) => kept.has(file)))
   const selected = {
     _tag: 'Selected' as const,
     files,
@@ -1267,6 +1414,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     ...(buildReaders.length > 0 ? (['web-build-readers'] as const) : []),
     ...(impact?._tag === 'Importers' ? (['lockfile-consumers'] as const) : []),
     ...(packageDirs.size > 0 ? (['package-consumers'] as const) : []),
+    ...(scoped.size > 0 ? (['tsconfig-scope'] as const) : []),
     ...(tracedFiles.size > 0 ? (['traced-readers'] as const) : []),
     ...(fallbacks.length > 0 ? (['package-fallback'] as const) : []),
   ]
@@ -1305,6 +1453,20 @@ const checkoutOf = Effect.fn('checkout of')(function* (directory: string) {
   return root
 })
 
+/** A file's text at `base`, or `none` when the base has no such file. */
+const textAt = (at: { readonly root: string; readonly base: string; readonly jj: boolean }) => (file: string) =>
+  Effect.map(
+    Effect.option(
+      runCommand({
+        command: at.jj ? 'jj' : 'git',
+        args: at.jj ? ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', at.base, file] : ['show', `${at.base}:${file}`],
+        cwd: at.root,
+        timeout: '30 seconds',
+      }),
+    ),
+    result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
+  )
+
 /**
  * The files a change has to run, or the reason the whole `unit` project runs instead.
  *
@@ -1342,18 +1504,7 @@ export const select = (input: {
       universe: unitFiles(root),
       text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
       after: file => Effect.option(fs.readFileString(path.join(root, file))),
-      before: file =>
-        Effect.map(
-          Effect.option(
-            runCommand({
-              command: jj ? 'jj' : 'git',
-              args: jj ? ['--no-pager', '--color=never', '--ignore-working-copy', 'file', 'show', '-r', base, file] : ['show', `${base}:${file}`],
-              cwd: root,
-              timeout: '30 seconds',
-            }),
-          ),
-          result => Option.flatMap(result, done => (done.code === 0 && !done.timedOut ? Option.some(done.stdout) : Option.none())),
-        ),
+      before: textAt({ root, base, jj }),
     })
 
     return { root, base, changed: changes.map(change => change.path), selection }
@@ -1377,12 +1528,30 @@ export class QuarantineSelect {
   static readonly released = quarantineReleased
 }
 
+/** Why the whole project runs, in the user's words, and what to do about it. */
+const fullReason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
+  switch (selection.reason) {
+    case 'toolchain':
+      return `${selection.paths.join(', ')} decides which files run, so nothing can be carried.`
+    case 'added':
+      return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
+    case 'deleted':
+      return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
+    case 'unrecorded-input':
+      return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
+    case 'no-record':
+      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
+  }
+}
+
 /** The selector's pure core and its readers, for a caller that brings its own change and record (verification/bench/test-select). */
 export class TestSelectCore {
+  static readonly textAt = textAt
   /** Every `unit` file Vitest collects in a checkout: what a bounded answer to a refusal is cut from. */
   static readonly unitFiles = unitFiles
   /** The tree guards among a list of unit files: what the preflight adds to a selection that carries none. */
   static readonly treeGuardsIn = treeGuardsIn
+  static readonly fullReason = fullReason
   static readonly answer = answer
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces
@@ -1418,6 +1587,9 @@ export const whyLines = (selection: Selection): ReadonlyArray<string> => {
     ...(selection.added ?? []).map(reason => `added: ${reason}`),
     ...(Array.isReadonlyArrayNonEmpty(selection.files) && selection.why !== undefined ? [`selected by: ${ruleCounts(selection.files, why)}`] : []),
     ...(selection.inert ?? []).map(each => `${each.path}: ${each.why} — ${inertWords[each.why]}`),
+    ...(selection.unrelated?.files ?? []).map(
+      file => `not related ${file}: it loads what moved and reads none of it (selected by ${(why[file] ?? ['?']).join('; ')})`,
+    ),
     ...(selection.carried ?? []).map(file => `carried ${file}: its recorded run executed none of the code that moved`),
     ...(selection.deferred?.files ?? []).map(
       file =>

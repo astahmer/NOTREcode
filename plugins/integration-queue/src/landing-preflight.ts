@@ -33,7 +33,7 @@ type PreflightStamp = typeof PreflightStamp.Type
 
 const StampJson = Schema.fromJsonString(PreflightStamp)
 
-const command = 'node --run test:remote -- preflight'
+const stampCommand = 'node --run test:remote -- preflight'
 
 const fileOf = (input: { readonly path: Path.Path; readonly root: string; readonly tree: string }) =>
   input.path.join(input.root, '.notrecode', 'preflight', `${input.tree}.json`)
@@ -86,7 +86,40 @@ const modeOf = (raw: Option.Option<string>): Mode => {
   return 'shadow'
 }
 
-/** The enqueue's preflight step: refuses (enforce), logs (shadow) or skips (off) a line whose tree has no fresh stamp. */
+/** Exit codes of the check command: 1 is a red line, anything else but 0 is a check that could not run. */
+type Checked =
+  | { readonly _tag: 'Green'; readonly notices: ReadonlyArray<string> }
+  | { readonly _tag: 'Red'; readonly reds: ReadonlyArray<string> }
+  | { readonly _tag: 'Unavailable'; readonly why: string }
+
+/**
+ * Asks `LANDQ_PREFLIGHT_COMMAND <branch>` (the quick preflight on a host with a warm checkout): exit 0 is green, 1 is red
+ * with one `red: <what>` line per finding. A `notice: <what>` line on a green one is for whoever enqueues it. A red it cannot name, a timeout or a host that is down is not a verdict on the
+ * line, so it never refuses one.
+ */
+const runCheck = Effect.fn('preflight check command')(function* (input: { readonly spawner: Spawner; readonly command: string; readonly bookmark: string }) {
+  const [program = '', ...args] = input.command.split(' ').filter(word => word !== '')
+  const ran = yield* captureProcess({ command: program, args: [...args, input.bookmark], timeout: '4 minutes', maxBytes: 1024 * 1024 }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+    Effect.option,
+  )
+  if (Option.isNone(ran)) return { _tag: 'Unavailable', why: `${program} could not start` } satisfies Checked
+  const { exitCode, timedOut, stdout, stderr } = ran.value
+  if (timedOut) return { _tag: 'Unavailable', why: 'it ran past 4 minutes' } satisfies Checked
+  const named = (prefix: string) => `${stdout}\n${stderr}`.split('\n').flatMap(line => (line.startsWith(prefix) ? [line.slice(prefix.length)] : []))
+  if (exitCode === 0) return { _tag: 'Green', notices: named('notice: ') } satisfies Checked
+  const reds = named('red: ')
+  if (exitCode === 1 && reds.length > 0) return { _tag: 'Red', reds } satisfies Checked
+
+  const said = stderr.trim().split('\n').at(-1) ?? ''
+  return { _tag: 'Unavailable', why: `it exited ${String(exitCode)} and named no red${said === '' ? '' : ` (${said})`}` } satisfies Checked
+})
+
+/**
+ * The enqueue's preflight step. A fresh stamp passes. With `LANDQ_PREFLIGHT_COMMAND` set the line is checked now and a red
+ * one is refused with every red named; without it a line with no stamp is refused (enforce), logged (shadow) or let
+ * through (off). Answers the notices of a green check, and keeps them in the queue's log.
+ */
 export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
   input: CheckInput & {
     /** The queue file: the shadow log is `queue-ops.log` beside it. */
@@ -95,16 +128,35 @@ export const preflightIntake = Effect.fn('fleet queue preflight')(function* (
   },
 ) {
   const mode = modeOf(yield* Config.option(Config.String('LANDQ_PREFLIGHT_STAMP')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
-  if (mode === 'off') return
+  if (mode === 'off') return []
   const verdict = yield* check(input)
-  if (verdict._tag === 'Fresh') return
-  const hint = `Run \`${command}\` in the workspace of ${input.id}, then enqueue again.`
-  if (mode === 'enforce') return yield* new LandingWriteFailed({ message: verdict.message, hint })
+  if (verdict._tag === 'Fresh') return []
+  const command = Option.getOrElse(
+    yield* Config.option(Config.String('LANDQ_PREFLIGHT_COMMAND')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+    () => '',
+  )
+  const checked = command.trim() === '' ? undefined : yield* runCheck({ spawner: input.spawner, command, bookmark: input.bookmark })
+  if (checked?._tag === 'Red')
+    return yield* new LandingWriteFailed({
+      message: `${input.bookmark} was not queued, ${String(checked.reds.length)} red: ${checked.reds.join('; ')}`,
+      hint: 'Fix them all (`node --run preflight:quick` checks them again), push, then enqueue again.',
+    })
   const at = DateTime.formatIso(yield* DateTime.now)
-  const log = input.path.join(input.path.dirname(input.queue), 'queue-ops.log')
-  yield* input.fs
-    .writeFileString(log, `${at} preflight-stamp ${input.id} ${input.bookmark} would refuse: ${verdict.message}. ${hint}\n`, { flag: 'a' })
-    .pipe(Effect.ignore)
+  const log = (text: string) =>
+    input.fs
+      .writeFileString(input.path.join(input.path.dirname(input.queue), 'queue-ops.log'), `${at} preflight-stamp ${input.id} ${input.bookmark} ${text}\n`, {
+        flag: 'a',
+      })
+      .pipe(Effect.ignore)
+  if (checked?._tag === 'Green') {
+    for (const notice of checked.notices) yield* log(`notice: ${notice}`)
+    return checked.notices
+  }
+  const hint = `Run \`${stampCommand}\` in the workspace of ${input.id}, then enqueue again.`
+  if (mode === 'enforce') return yield* new LandingWriteFailed({ message: verdict.message, hint })
+  yield* log(checked === undefined ? `would refuse: ${verdict.message}. ${hint}` : `not checked: ${checked.why}; queued`)
+
+  return []
 })
 
 /** Writes a stamp where the enqueue reads it: `<root>/.notrecode/preflight/<merged tree>.json`. */
@@ -149,8 +201,8 @@ export const stampIntake = Effect.fn('fleet queue stamp intake')(function* (inpu
     Effect.map(ran => (ran.exitCode === 0 && !ran.timedOut ? Option.some(ran.stdout.trim()) : Option.none<string>())),
     Effect.orElseSucceed(() => Option.none<string>()),
   )
-  if (Option.isNone(tip) || tip.value === '') return
-  yield* preflightIntake({
+  if (Option.isNone(tip) || tip.value === '') return []
+  return yield* preflightIntake({
     fs: input.fs,
     path: input.path,
     spawner: input.spawner,

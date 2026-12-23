@@ -192,7 +192,11 @@ describe('web: budgets', () => {
           assert.isNotEmpty(spilled, 'four pinned chips do not fit beside the title on a 390 px phone')
           yield* paths.shoot(page, 'budgets-phone-05-every-chip.png')
           yield* Effect.promise(() => page.locator('#thread-menu').click())
-          for (const id of spilled) yield* seeVisible(page, `[data-wb-slot-item="${id}"]`)
+          for (const id of spilled) {
+            // The people chip draws nothing while nobody is on another thread, wherever it sits: this home has one person.
+            if (id === 'presence.here-now-chip') yield* seeAttached(page, `[data-wb-slot-item="${id}"] [data-here-now="chip-empty"]`)
+            else yield* seeVisible(page, `[data-wb-slot-item="${id}"]`)
+          }
           yield* paths.shoot(page, 'budgets-phone-06-menu-chips.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

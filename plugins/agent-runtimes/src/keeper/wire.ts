@@ -41,11 +41,20 @@ export const KeeperSpec = Schema.Struct({
   /**
    * A warm session (a Claude Code that answers many turns on one stdin) instead of one turn: the keeper then outlives
    * each turn, and stops its CLI only once nobody attached for `idleMs` (closing its stdin), never while a background task
-   * of the CLI runs, unless that lasts past `backgroundPinMs`.
+   * of the CLI runs, unless that lasts past `backgroundPinMs`. A CLI that waits for an answer is stopped once nobody
+   * attached for `unansweredMs`.
    */
-  session: Schema.NullOr(Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int, threadId: Schema.optionalKey(Schema.String) })),
+  session: Schema.NullOr(
+    Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int, unansweredMs: Schema.Int, threadId: Schema.optionalKey(Schema.String) }),
+  ),
 })
 export type KeeperSpec = typeof KeeperSpec.Type
+
+/**
+ * How a keeper that never listened exits. The code is all the server gets: a keeper outlives the server that started it,
+ * so it holds no pipe to it, and an error text could quote the spec's credentials.
+ */
+export const keeperStartExits = { spec: 64, listen: 69, record: 73 } as const
 
 export const KeeperRecord = Schema.Struct({
   runId: Schema.String,
@@ -61,19 +70,21 @@ export const KeeperRecord = Schema.Struct({
   threadId: Schema.optionalKey(Schema.String),
   /** A warm session's CLI took a user line it has not answered yet. */
   answering: Schema.optionalKey(Schema.Boolean),
+  /** The process groups of the tools a warm session's CLI runs now, as last seen (`ToolGroups`). */
+  toolGroups: Schema.optionalKey(Schema.Array(Schema.Int)),
 })
 export type KeeperRecord = typeof KeeperRecord.Type
 
 /**
  * One line of a keeper's end log, beside its record: the keeper appends it when it ends its CLI, naming what ended it
- * (`Kill`, `Done` or `EndInput` from a server, the session's idle or background-pin timer, an abandoned turn, or the CLI
+ * (`Kill`, `Done` or `EndInput` from a server, the session's idle, background-pin or unanswered timer, an abandoned turn, or the CLI
  * exiting itself) and, for a frame, the caller's pid from `Hello`. Unlike the spool it outlives the record, so a lost
  * CLI can be attributed after the fact.
  */
 export const KeeperEnd = Schema.Struct({
   runId: Schema.String,
   keeper: Schema.Int,
-  cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'abandoned', 'cli-exit', 'never-launched']),
+  cause: Schema.Literals(['kill', 'done', 'end-input', 'idle', 'background-pin', 'unanswered', 'abandoned', 'cli-exit', 'never-launched']),
   by: Schema.optionalKey(Schema.Int),
   at: Schema.Number,
 })
@@ -119,6 +130,8 @@ export const KeeperFrame = Schema.Union([
     exitCode: Schema.NullOr(Schema.Int),
     signal: Schema.NullOr(Schema.String),
     stderr: Schema.Array(Schema.String),
+    /** Somebody asked for this end (a stop, a closed stdin, a timer): the CLI did not end by itself. */
+    asked: Schema.optionalKey(Schema.Boolean),
   }),
 ])
 export type KeeperFrame = typeof KeeperFrame.Type

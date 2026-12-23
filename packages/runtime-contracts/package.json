@@ -29,6 +29,7 @@
     "./http-streams": "./src/http-streams.ts",
     "./personal-fields": "./src/personal-fields.ts",
     "./installation-directories": "./src/installation-directories.ts",
+    "./field-forms": "./src/field-forms.ts",
     "./kebab": "./src/kebab.ts",
     "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",

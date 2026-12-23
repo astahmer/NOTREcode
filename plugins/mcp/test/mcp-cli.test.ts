@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { PageToolsLayout } from '@notrecode/webmcp/cli/page'
 import { Effect, Path, type Scope } from 'effect'
 

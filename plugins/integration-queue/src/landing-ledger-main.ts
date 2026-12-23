@@ -62,8 +62,9 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
   landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
-  landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
+  landq.sh system-run                         every system file on main, in the hosts' queue (tooling/land-queue/main-system.ts)
   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
+  landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
 
 const stageUsage = 'usage: landq.sh stage <tip-commit-id> <bookmark> [--repo <workspace>] [--forget-workspace <name>] [--by <who>]'
@@ -85,6 +86,9 @@ const positional = (args: ReadonlyArray<string>) => {
   }
   return out
 }
+
+/** A path as one POSIX shell word, for a command to copy. */
+const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
 const row = (r: { seq: number; at: string; branch: string; state: string; detail: string }) => `${String(r.seq)}\t${r.at}\t${r.branch}\t${r.state}\t${r.detail}`
 
@@ -114,6 +118,27 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
   return decoded
 })
 
+/**
+ * landq.conf's folder holds a copy of landq.sh the owner's commands go through. Nothing refreshes that copy, and an old one
+ * silently lacks what the repository's gained: until 2026-12-23 the copy had no `base-status`, so its records were never made.
+ */
+const launcherDrift = Effect.fnUntraced(function* (config: QueueConfig) {
+  if (Option.isNone(config.launcher) || Option.isNone(config.checkout)) return Option.none<string>()
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const copy = config.launcher.value
+  // Only the copy beside landq.conf: a thread's own checkout may hold a newer launcher on purpose.
+  if (path.dirname(copy) !== path.dirname(path.resolve(config.conf))) return Option.none<string>()
+  const current = path.join(config.checkout.value, 'tooling/land-queue/landq.sh')
+  const text = (file: string) => fs.readFileString(file).pipe(Effect.option)
+  const [mine, theirs] = [yield* text(copy), yield* text(current)]
+  if (Option.isNone(mine) || Option.isNone(theirs) || mine.value === theirs.value) return Option.none<string>()
+
+  return Option.some(
+    `WARNING landq: ${copy} differs from the repository's launcher, so newer commands may be missing: cp ${shellWord(current)} ${shellWord(copy)} (settings such as batch= belong in ${config.conf})`,
+  )
+})
+
 /** `enqueue` starts the consumer: a second start exits at once while one holds the lock. */
 const startConsumer = Effect.fnUntraced(function* (config: QueueConfig) {
   if ((yield* Config.String('LANDQ_NO_START').pipe(Config.withDefault('0'))) === '1') return
@@ -132,7 +157,7 @@ const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
   const real = (dir: string) => fs.realPath(dir).pipe(Effect.orElseSucceed(() => ''))
   const running = yield* real(path.resolve(import.meta.dirname, '../../..'))
   if (running === '' || running !== (yield* real(config.checkout.value))) return Option.none()
-  const checkout = makeConsumerCheckout({ checkout: running })
+  const checkout = yield* makeConsumerCheckout({ checkout: running })
   const provide = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner)
 
   return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
@@ -191,10 +216,15 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  // Every branch before the first ledger write: a refused line must not hold a place in the queue, nor leave half a batch in it.
+  if (Option.isSome(input.config.queue))
+    for (const branch of input.branches) {
+      const notices = yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
+      for (const notice of notices) yield* Console.log(`landq: ${branch}: ${notice}`)
+    }
   for (const branch of input.branches) {
     const result = yield* input.ledger.enqueue(branch, input.by)
     yield* Console.log(result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`)
-    if (Option.isSome(input.config.queue)) yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
     yield* stampWork({ config: input.config, branch, by: input.by }).pipe(
       Effect.catch(error => Console.log(`landq: ${branch} queued without its work stamp: ${error.message}`)),
     )
@@ -419,6 +449,11 @@ const program = Effect.gen(function* () {
   const hostname = yield* output('hostname', ['-s'])
   const pid = flag(args, 'pid') ?? (yield* Config.String('LANDQ_CONSUMER_PID').pipe(Config.withDefault('')))
   const steps = yield* makeLandingHostSteps({ config, ledger, pid, hostname })
+
+  if (command === 'status' || command === 'run') {
+    const drift = yield* launcherDrift(config)
+    if (Option.isSome(drift)) yield* Console.error(drift.value)
+  }
 
   if (command === 'status') {
     const all = args.includes('--all')

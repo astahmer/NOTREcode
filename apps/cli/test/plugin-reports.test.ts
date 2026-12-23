@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre presets catalog` and `notre plugins isolation` are generated commands, so their whole screen is the `render` spec
@@ -77,7 +79,7 @@ describe('presets and isolation draw the screen their exposures declare', () => 
           [['agent-loop', 'threads', 'runs', 'inbox']],
           '--json is the operation output, unchanged by the render spec',
         )
-        yield* recordOutput({ name: 'presets-catalog', command: 'notre presets catalog', text: listed.output, replace: [] })
+        yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'presets-catalog', command: 'notre presets catalog', text: listed.output, replace: [] })
         // `presets` is a description-only group in the command table: `notre presets --help` says what the group is for
         // instead of naming the generator that filled it.
         const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['presets', '--help'] })
@@ -109,6 +111,7 @@ describe('presets and isolation draw the screen their exposures declare', () => 
         if (decoded.refused.length > 0) assert.include(status.stdout, `refused: ${decoded.refused.join(', ')}`)
         else assert.notInclude(status.stdout, 'refused: ', 'nothing is refused, so nothing claims it is')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'plugins-isolation',
           command: 'notre plugins isolation',
           text: status.output,

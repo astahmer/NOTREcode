@@ -16,7 +16,7 @@ import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 /**
  * Rail polish (owner round 12): a rail icon's × hides it in one click; a ⌘- or Ctrl-drag opens a second instance where it
  * drops and leaves the icon where it was (VS Code's split of one editor, Finder's copy-drag cursor); a sidebar's new tab is
- * the rail's compact list; a press outside a rail popover closes it (the kit's Popover, pressed in `bar-popovers.system.test.ts`); a phone's sheet lists the rail's folders as sections.
+ * the rail's compact list; a press outside a rail popover closes it (the kit's Popover, pressed in `bar-popovers.system.test.ts`); a phone's More sheet lists the rail's folders as sections.
  */
 
 const setup = async () => {
@@ -183,7 +183,7 @@ const scene = (phone: boolean) =>
     const registry = createRegistry<IslandParams>()
     registerDemoKinds(registry)
     yield* Effect.promise(() => Promise.all([registry.load('notes'), registry.load('counter')]))
-    const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+    const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, phone ? { part: 'phone-more' } : {})
     const s = yield* HtmlScene.make(Host, {})
 
     const { layout, folder, idOf } = railed()
@@ -243,11 +243,10 @@ describe('rail polish scenes', () => {
     }),
   )
 
-  it.effect("a phone's rail sheet lists the rail's views, its folders as sections that open in place", () =>
+  it.effect("a phone's More sheet lists the rail's views, its folders as sections that open in place", () =>
     Effect.gen(function* () {
       const { s, folder, idOf } = yield* scene(true)
-      s.click(Locator.attr('data-wb-rail-add', 'left'))
-        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+      s.mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.attr('data-wb-rail-row', idOf('notes')))
         .toExist()
         .expect(Locator.attr('data-wb-rail-section', folder))

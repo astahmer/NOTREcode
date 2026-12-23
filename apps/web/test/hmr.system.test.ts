@@ -53,7 +53,7 @@ describe('hot reload keeps the page’s state', () => {
           // A test that fails mid-run must still leave the repository as it found it.
           yield* Effect.addFinalizer(() => fs.writeFileString(fixture, source).pipe(Effect.orDie))
 
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { page: 'vite' })
           const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
 
           // A thread to come back to: sending the message opens it, and its draft is what the edit must keep.

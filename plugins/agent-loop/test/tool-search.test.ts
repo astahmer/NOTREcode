@@ -97,7 +97,8 @@ const namesOf = (request: ModelRequest | undefined) => (request?.tools ?? []).ma
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
 
-describe.concurrent('deferred tools', () => {
+// One after another: a case is computation, not waiting (`agent-modes.test.ts`).
+describe('deferred tools', () => {
   live('the model searches the catalog, the match is loaded into the next call and the agent calls it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

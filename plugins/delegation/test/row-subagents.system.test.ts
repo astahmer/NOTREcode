@@ -42,6 +42,8 @@ describe('web: a working thread lists its subagents under its row', () => {
               { match: `Lead on ${viewport.name}`, text: ['Both done.'] },
               { match: `Gated child on ${viewport.name}`, toolCalls: [{ name: 'shell_run', params: { command: held(viewport) } }] },
               { match: `Gated child on ${viewport.name}`, text: ['Child done.'] },
+              // `delegation.handbackAdvice` is on by default (plans/32, owner 2026-12-20): one judge call reads the child's answer.
+              { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'row-subagents'), { recursive: true })
@@ -51,7 +53,8 @@ describe('web: a working thread lists its subagents under its row', () => {
           })
           const agents = [
             { id: 'default', tools: ['shell.run', 'agent.delegate'] },
-            { id: 'worker', tools: ['shell.run'] },
+            // A child of another agent runs on that agent's own model, never the lead's (#59): the worker names the scripted one.
+            { id: 'worker', tools: ['shell.run'], model: 'scripted/default' },
           ]
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify(agents)],
@@ -103,9 +106,8 @@ describe('web: a working thread lists its subagents under its row', () => {
                 ],
               }),
             ])
-            // Owner 2026-12-17: a row draws its subagents only once its Subagents chevron is open.
-            const chevron = page.locator(`[data-row-children="${threadId}"][aria-expanded="false"]`)
-            yield* Effect.promise(() => chevron.click())
+            // Expand subagents is on by default: a running row opens its subagents by itself, with no press on its chevron.
+            yield* seeVisible(page, `[data-row-children="${threadId}"][aria-expanded="true"]`, 30_000)
             yield* seeVisible(page, `[data-row-subagent="cli-${viewport.name}"]`, 30_000)
             // The row mounts again once the subagent's thread is linked under the lead's: read it once it settled.
             const listed = (texts: ReadonlyArray<string>) =>

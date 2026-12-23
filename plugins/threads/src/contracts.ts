@@ -516,7 +516,8 @@ export const threadsImport = defineOperation({
 export const threadsAdopt = defineOperation({
   id: 'threads.adopt',
   kind: 'mutation',
-  description: 'Adopt an exported thread keeping its thread id, message ids and seq, for a hosting move. Refuses a thread this installation already stores.',
+  description:
+    'Adopt an exported thread keeping its thread id, message ids and seq, for a hosting move. Refuses a thread this installation already stores. Runs only when a hosting move the user asked for brings a thread here.',
   input: Schema.Struct({ document: ThreadExport }),
   output: Thread,
   error: Schema.Union([ThreadAlreadyExists, ThreadsStorageFailure]),
@@ -935,9 +936,9 @@ export const messagesWatch = defineOperation({
           'Open on the newest N messages instead of every message after `cursor`. The snapshot then carries `earlier`, the seq to page backwards from. Omit it for the whole history.',
       }),
     ),
-    view: Schema.optionalKey(Schema.Literals(['full', 'page'])).annotate({
+    view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. Default `full`.',
+        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,
@@ -1051,6 +1052,8 @@ export type ThreadReplay = typeof ThreadReplay.Type
 export const threadsReplay = defineOperation({
   id: 'threads.replay',
   kind: 'query',
+  // A tool call is an edit when its operation is a write, read from every registered operation: one left out reads as no edit.
+  callsOthersById: true,
   exposure: ['default'],
   description:
     "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",

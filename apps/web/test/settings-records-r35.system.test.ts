@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { fill, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 35 (images 16, 17, 19): Settings drew a map as `entry1` plus a switch or a red refusal, and a list of
@@ -32,7 +34,7 @@ describe('Settings record and object-list editors (r35)', () => {
       'a map adds an entry from its Key and Value row, and server tokens are folded rows, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
           for (const viewport of viewports) {
@@ -66,8 +68,7 @@ describe('Settings record and object-list editors (r35)', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports that each save one edit.
-      120_000,
+      liveTimeout,
     )
   })
 })

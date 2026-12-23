@@ -3,7 +3,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The models surface a person drives from the CLI (golden rules 4 and 7): `models list` flags a configured account

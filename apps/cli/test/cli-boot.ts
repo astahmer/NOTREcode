@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { registerCliBoot, type CliBoot, type CliMainResult, type CliResult, type CliRunOptions, type CliStream } from '@notrecode/cli-plugin/testing'
-import { recordingClock } from '@notrecode/cli-plugin/testing/clock'
+import { type CliBoot, type CliMainResult, type CliResult, type CliRunOptions, type CliStream, registerCliBoot } from '@notrecode/cli-testing'
+import { recordingClock } from '@notrecode/cli-testing/clock'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Cause, Clock, ConfigProvider, Effect, Exit, Fiber, Layer, Option, Queue, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
 import { runCli, runMain } from '../src/cli.ts'
@@ -177,7 +177,7 @@ const runMainIn = (options: CliRunOptions): Effect.Effect<CliMainResult> =>
   })
 
 /**
- * The boot this checkout hands `@notrecode/cli-plugin/testing`: a plugin's `test/` imports the contract, and the first
+ * The boot this checkout hands `@notrecode/cli-testing`: a plugin's `test/` imports the contract, and the first
  * boot loads this module by path. It is not imported statically by anything, which is the point (knip.jsonc lists it as
  * an entry): the app keeps its own assembly, and no package depends on it.
  */

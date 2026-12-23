@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 // Boots the runtime per command, and the Python example starts its own interpreter: seconds, not milliseconds.
 const boots = 60_000
@@ -28,6 +29,7 @@ describe.skipIf(!hasPython)('notre plugins: plugins written in Python, WebAssemb
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.join(' ').replaceAll(examples, '<examples>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,

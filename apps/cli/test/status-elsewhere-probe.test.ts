@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -321,6 +323,7 @@ describe('notre status --probe', () => {
         assert.isTrue(remoteProbe.success, remoteProbe.output)
         assert.match(remoteProbe.stdout, /^ {2}machine peer-b \(worker\) unreachable: timed out after 2 s · notre harness peers$/mu)
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'status-elsewhere-probe',
           command: 'notre status',
           // The four answers a person compares: the places this installation knows, what asking them said, an

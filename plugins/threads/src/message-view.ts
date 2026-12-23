@@ -100,6 +100,15 @@ type MessagePage = typeof messagesList.output.Type
  */
 const page = (message: Message): Message => ({ ...message, parts: message.parts.map(pagePart) })
 
+/**
+ * A message as a reader that only asks "did the thread change, and how" needs it: who wrote it, when, and the kinds of
+ * its extension parts. No text, no tool payload and no extension data: the timeline beside it already carries those.
+ */
+const outline = (message: Message): Message => ({
+  ...message,
+  parts: message.parts.flatMap((part): Message['parts'] => (part._tag === 'Extension' ? [{ ...part, data: null }] : [])),
+})
+
 export class MessageViews {
   static readonly text = text
 
@@ -121,4 +130,5 @@ export class MessageViews {
     return { messages, next: messages.at(-1)?.seq ?? page.next }
   }
   static readonly page = page
+  static readonly outline = outline
 }

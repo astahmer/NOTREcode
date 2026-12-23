@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, notreCli, openSession, platform, runPageCommand, seeAttached, seeGone, seeVisible } from '@notrecode/web-testing'
+import { desktop, liveTimeout, notreCli, openLiveSession, platform, runPageCommand, seeAttached, seeGone, seeVisible } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 
@@ -26,7 +26,7 @@ describe('web: project bubbles, the plugin off and on', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openSession('[]')
+          const { open, pageErrors, home } = yield* openLiveSession('[]')
           const project = path.join(home, '..', 'combos-app')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* notreCli(home, ['projects', 'add', project])
@@ -58,7 +58,7 @@ describe('web: project bubbles, the plugin off and on', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }),
-      300_000,
+      liveTimeout,
     )
   })
 })

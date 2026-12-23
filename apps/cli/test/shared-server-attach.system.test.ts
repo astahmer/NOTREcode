@@ -15,7 +15,7 @@ import { buildKey } from '../src/shared-server/build-id.ts'
 import { envKey } from '../src/shared-server/environment.ts'
 import { serverBind, serverDetach, serverSession } from '../src/shared-server/server-plugin.ts'
 import { type ServerFile, homeKey, slotPaths } from '../src/shared-server/slot.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { dial, eventually, killDaemons, platform as basePlatform } from './shared-server.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

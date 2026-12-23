@@ -41,7 +41,7 @@ failing line of its receipt and the command to read the rest.
 | `tests`     | `pnpm exec vitest run --maxWorkers=4`             | a test failed: read the receipt's file results and failure blocks       |
 
 **The suite runs whole, with no file filter.** Naming files would make the gate a reduced suite, and the tests a land
-must always run — `no-node-imports`, `render-parity`, `thin-import-graph`, `bundle-budget`, `builtins`, `w1`,
+must always run — `tree-rules`, `render-parity`, `thin-import-graph`, `bundle-budget`, `builtins`, `w1`,
 `exposed-flag-descriptions`, `agents-md` — are collected by the unfiltered run rather than listed beside it. The
 always-run list belonged to the shell lander; the whole suite subsumes it.
 

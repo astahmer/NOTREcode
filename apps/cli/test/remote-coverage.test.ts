@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { commandTable } from '../src/command-table.ts'
-import { runCliIn, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { expand } from './distributed-operations.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -200,7 +201,7 @@ describe('remote coverage', () => {
   it('the web login and session operations are @admin, and web.redeem and web.resume are in no exposure group', () => {
     const admin = expand(['@default', '@admin'])
     const refused = [expand(['@default']), expand(['@default', '@ui']), expand(['@default', '@ui', '@tools'])]
-    for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.passkeyRemove', 'web.servers', 'web.open']) {
+    for (const operation of ['web.login', 'web.sessions', 'web.revoke', 'web.passkeyRemove', 'web.pinRemove', 'web.servers', 'web.open']) {
       assert.include(admin, operation, `@admin serves ${operation}`)
       for (const expose of refused)
         assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)
@@ -210,6 +211,11 @@ describe('remote coverage', () => {
         'web.redeem',
         'web.resume',
         'web.tailnet',
+        'web.pinStatus',
+        'web.pinSave',
+        'web.pinClear',
+        'web.pinUnlock',
+        'web.pinActivity',
         'web.passkeyChallenge',
         'web.passkeySave',
         'web.passkeyRecoverChallenge',

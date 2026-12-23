@@ -36,9 +36,8 @@ printf '%s' '{"projects":{"unit":{"files":{"packages/a.test.ts":{"duration":5000
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 # A selector that cannot narrow the stack: the full branch. Everything else is the real node (the list mapping, the
-# reason parse).
-for a in "\$@"; do case "\$a" in tooling/test-select/main.ts) printf '%s\n' '{"_tag":"Full","reason":"toolchain tooling/quarantine/quarantine.json","paths":["tooling/quarantine/quarantine.json"]}'; exit 0 ;; esac; done
-case "\$*" in *'s.reason'*) printf '%s\n' 'toolchain tooling/quarantine/quarantine.json'; exit 0 ;; esac
+# reason).
+for a in "\$@"; do case "\$a" in tooling/test-select/main.ts) printf '%s\n' '{"_tag":"Full","reason":"toolchain","paths":["tooling/quarantine/quarantine.json"]}'; exit 0 ;; esac; done
 exec "$REAL_NODE" "\$@"
 EOF
 cat >"$T/bin/pnpm" <<EOF

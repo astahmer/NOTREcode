@@ -16,6 +16,8 @@ import {
   seeVisible,
   type Viewport,
 } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
@@ -319,7 +321,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
       'the thread list is one Tab stop (J/K, arrows, Enter into the composer); Alt+Up/Down step threads and / searches',
       () =>
         Effect.gen(function* () {
-          const { home, open, paths, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { home, open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           // A thread nothing was sent in is an empty draft, folded away: pinned, each one is a row of its own.
           for (const title of ['alpha', 'beta', 'gamma']) {
             const created = yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
@@ -401,8 +403,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* Effect.promise(() => page.close())
           }
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
-      90_000,
+      liveTimeout,
     )
   })
 })

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { BuiltinOperationsMissing, missingBuiltinOperations, requireBuiltinOperations } from '../coverage.ts'
+import { requireComparedSets } from '../compared.ts'
 
 /** A built-in entry as the catalogue declares it: on, with the operation prefixes its manifest names. */
 const placement = (id: string, operations: ReadonlyArray<string>, enabled = true) => ({ id, enabled, conditional: false, operations })
@@ -61,6 +62,15 @@ describe('the exposed snapshot covers every enabled built-in', () => {
         placements: [placement('web-tools', ['web.*']), placement('threads', ['threads.*'])],
         operations: [exposed('web.fetch', 'web-tools'), exposed('threads.list', 'threads')],
       })
+    }),
+  )
+
+  it.effect('fails naming a compared operation that lost its boot set', () =>
+    Effect.gen(function* () {
+      const operations = [{ ...exposed('threads.list', 'threads'), builtins: ['threads'] }, exposed('config.get', 'config')]
+      yield* requireComparedSets({ operations, compared: new Set(['threads.list']) })
+      const error = yield* Effect.flip(requireComparedSets({ operations, compared: new Set(['threads.list', 'config.get', 'gone.read']) }))
+      assert.deepStrictEqual(error.operations, ['config.get', 'gone.read'])
     }),
   )
 })

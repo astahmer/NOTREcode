@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { checkout, platform } from '@notrecode/web-plugin/testing'
+import { builtCli, platform } from '@notrecode/web-plugin/testing'
 import { Effect, Fiber, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ViewerRequest } from '../src/contracts.ts'
@@ -33,14 +33,14 @@ const failureOf = (answer: { readonly exitCode: number; readonly stderr: string 
 
 const source = { _tag: 'Revision', revision: 'c0ffee12' } as const
 
-/** One `notre` process in the scratch installation, from this checkout's source; it dies with the test's scope. */
+/** One `notre` process in the scratch installation, this checkout's built CLI; it dies with the test's scope. */
 const notre = (home: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const { cliMain } = yield* checkout
+    const cli = yield* builtCli
 
     return yield* spawner.spawn(
-      ChildProcess.make(globalThis.process.execPath, [cliMain, ...args], {
+      ChildProcess.make(globalThis.process.execPath, [cli, ...args], {
         env: {
           HOME: home,
           NOTRECODE_HOME: home,

@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Host panel on the real app (owner round 28 item 6): opened from the palette, it reads this machine through
@@ -64,7 +66,7 @@ describe('web: Host panel', () => {
       'opens from the palette, draws the machine and what notrecode runs on it, and asks before ending a process',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['On it.'] }]))
+          const { paths, open, pageErrors, home } = yield* openLiveSession(JSON.stringify([{ text: ['On it.'] }]))
           // A thread with a supervised process: the panel names the process by its owner and sums it under the thread.
           const first = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
           yield* seeAttached(first, '#message-draft')
@@ -109,8 +111,7 @@ describe('web: Host panel', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, starts one supervised process, then two viewports.
-      120_000,
+      liveTimeout,
     )
   })
 })

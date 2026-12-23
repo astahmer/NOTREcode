@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, pressKey, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Add a machine in the Fleet panel (owner round 29, item 7): the join command with its copy icon, and the tailnet's
@@ -49,7 +51,7 @@ describe('fleet: Add a machine', () => {
         Effect.gen(function* () {
           const bin = yield* fakeTailscaleOnPath
           const pathVariable = Option.getOrElse(yield* Config.option(Config.String('PATH')), () => '/usr/bin:/bin')
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'fleet,tailscale', PATH: `${bin}:${pathVariable}` } })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'fleet,tailscale', PATH: `${bin}:${pathVariable}` } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openFleet(page)
@@ -67,7 +69,7 @@ describe('fleet: Add a machine', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      120_000,
+      liveTimeout,
     )
   })
 })

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Dogfood 2026-12-05 d-phone #12: the rail's + made a silent, unnamed "Folder" and stayed open. A desktop's New folder
@@ -18,7 +20,7 @@ describe('web: New folder on the rail', () => {
       'a desktop names the new folder at once; a phone offers no folder to make',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]))
 
           const wide = yield* open(desktop)
           yield* Effect.promise(() => wide.locator('[data-wb-rail-add="left"]').first().click())
@@ -41,8 +43,7 @@ describe('web: New folder on the rail', () => {
           yield* paths.shoot(small, 'rail-new-folder/phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // One dev process and two pages that each open the + once.
-      90_000,
+      liveTimeout,
     )
   })
 })

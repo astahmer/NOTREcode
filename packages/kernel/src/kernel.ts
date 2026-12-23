@@ -20,6 +20,7 @@ import {
   type KernelShape,
   type PinRef,
   PlanObserver,
+  AbsentOperation,
   type ReloadOptions,
 } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
@@ -571,6 +572,12 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       message: `${operation.id} is not registered in this generation`,
     })
 
+  /** Fails with `error`, after telling the caller that watches for it (`AbsentOperation`) which operation is not here. */
+  const absent = (error: ResolutionError): Effect.Effect<never, ResolutionError> =>
+    Effect.flatMap(Effect.service(AbsentOperation), report =>
+      report === undefined ? Effect.fail(error) : Effect.andThen(report(error.operationId), Effect.fail(error)),
+    )
+
   /** The generation serving a pin: the current one if its identity matches, else the newest retained one that does. */
   const generationFor = (pin: PinRef | undefined): Generation | PlanDrift => {
     if (pin === undefined || current.info.identity === pin.identity) return current
@@ -611,7 +618,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
     const operation = generation.operations.get(operationId)
     return operation
       ? Effect.succeed(operation)
-      : Effect.fail(resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
+      : absent(resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
   }
   const lookup = (operationId: string) => Effect.suspend(() => lookupIn(current, operationId))
 
@@ -761,7 +768,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         }
         const generation = generationFor(pin)
         if (generation instanceof PlanDrift) return Effect.fail(generation)
-        if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
+        if (!generation.operations.has(operation.id)) return absent(unknownOperation(operation))
         return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin, context)
       })
       const key = operation.idempotencyKey?.(input)
@@ -782,7 +789,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
           Effect.flatMap(Effect.context<never>(), (context): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
             const generation = generationFor(pin)
             if (generation instanceof PlanDrift) return Effect.fail(generation)
-            if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
+            if (!generation.operations.has(operation.id)) return absent(unknownOperation(operation))
             const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
             if (plan instanceof ResolutionError) return Effect.fail(plan)
             Context.get(context, PlanObserver)?.(plan.explanation)

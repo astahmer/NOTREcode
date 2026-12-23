@@ -33,6 +33,14 @@ describe('LanderTriage', () => {
     assert.deepStrictEqual(LanderTriage.newReds({ failing: [real], mainReds: [] }), [real])
   })
 
+  it('answers the files a stopped rerun finished and names the ones it did not', () => {
+    assert.deepStrictEqual(LanderTriage.afterCut({ newIds: [real, known, flake], ranFiles: ['apps/b.test.ts', 'apps/c.test.ts'], redIds: [real] }), {
+      newIds: [real, known],
+      flaky: [flake],
+      unanswered: ['apps/a.test.ts'],
+    })
+  })
+
   it('splits the rerun: still failing stays new, the rest is a flake; a rerun that named nothing and failed proves nothing', () => {
     assert.deepStrictEqual(LanderTriage.afterRerun({ newIds: [real, flake], rerunIds: [real, 'apps/z.test.ts > noise'], rerunCode: 1 }), {
       newIds: [real],
@@ -127,7 +135,7 @@ describe('LanderTriage', () => {
     )
   })
 
-  it.effect('answers land-git.sh from the command line: triage-new, triage-rerun, triage-verdict, triage-skip and host-death', () =>
+  it.effect('answers land-git.sh from the command line: triage-new, triage-rerun and triage-verdict', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -158,7 +166,15 @@ describe('LanderTriage', () => {
         stdout: `tests: 1 already red on main\ntests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt\n`,
         code: 0,
       })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 
+  it.effect('answers land-git.sh from the command line: triage-skip and host-death', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-skip-' })
+      const file = (name: string) => path.join(root, name)
       yield* fs.writeFileString(file('typecheck.rc'), '0\n')
       yield* fs.writeFileString(file('lint.rc'), '1\n')
       assert.deepStrictEqual(yield* lander(['triage-skip', root]), { stdout: 'lint\n', code: 0 })

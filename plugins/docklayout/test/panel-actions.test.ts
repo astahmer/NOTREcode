@@ -161,8 +161,6 @@ describe('panel header actions', () => {
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged(), states: {} }, notice: '' }))
         .expect(inline(title))
         .toHaveCount(2)
-        .expect(Locator.inside(Locator.attr('data-wb-switcher'), Locator.attr('data-wb-panel-action')))
-        .toBeAbsent()
         .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))

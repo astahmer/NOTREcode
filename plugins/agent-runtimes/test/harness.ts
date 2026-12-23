@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { it } from '@effect/vitest'
+import { beforeAll, it } from '@effect/vitest'
 import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { runsGet } from '@notrecode/runs'
+import { runsGet, runsPlugin } from '@notrecode/runs'
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
@@ -69,6 +69,16 @@ const agentLoop = builtin({
   config: NoConfig,
   plugins: () => [agentLoopPlugin()],
 })
+
+/** The run engine with another redrive cap, in place of the built-in entry. */
+const runsCappedAt = (maxRedrives: number) =>
+  builtin({
+    id: 'runs',
+    description: 'The run engine with a redrive cap a test sets.',
+    enabledByDefault: true,
+    config: NoConfig,
+    plugins: () => [runsPlugin({ maxRedrives })],
+  })
 
 /** A fresh installation home and workspace directory, with the fake CLIs beside them. */
 export const scratch = Effect.gen(function* () {
@@ -143,8 +153,11 @@ export interface SessionOptions {
         readonly quotaResume?: boolean
         readonly handoverRetry?: 'manual' | 'auto'
         readonly keeperAttachTimeoutMs?: number
+        readonly keeperLostMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
+        readonly claudeUnansweredMs?: number
+        readonly claudeWakeIdleMs?: number
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
         /** The niceness a CLI of this boot starts at: `null` is off, unset is the default (10). */
@@ -177,6 +190,8 @@ export interface SessionOptions {
    * without spawning anything else. Unset keeps the real one.
    */
   readonly spawner?: (real: ChildProcessSpawner.ChildProcessSpawner['Service']) => ChildProcessSpawner.ChildProcessSpawner['Service']
+  /** How many restarts may redrive one run before recovery fails it; the plugin's default when unset. */
+  readonly maxRedrives?: number
 }
 
 /**
@@ -258,6 +273,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     for (const provider of options.providers ?? [])
       runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(nodeServices, withProtocols(provider.protocols))))
   const plainChatRoot = options.plainChatRoot
+  const maxRedrives = options.maxRedrives
   const chatting = (plugin: Plugin<RuntimeServices>): Plugin<RuntimeServices> =>
     plainChatRoot === undefined
       ? plugin
@@ -272,12 +288,29 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     pluginLoad: 'off',
     // A turn here runs on a fixture workspace root and an approval policy the case may mount, so the tooling the default
     // ships (the queue, and the `workspace` and `tools` it requires) stays out of this boot.
-    builtins: distribution => [...withoutToolingBuiltins(distribution), agentLoop],
+    builtins: distribution => [
+      ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && maxRedrives !== undefined ? runsCappedAt(maxRedrives) : entry)),
+      agentLoop,
+    ],
     plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(nodeServices, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
+
+/**
+ * The first boot in a worker loads every builtin plugin module through Vite: measured 6.2 and 9.1 s on a loaded fleet host
+ * against 0.6 and 1.2 s for the boot after it. A file calls this once, so its cases' timeouts cover their own turns; the
+ * 60 s hook timeout is for this shared boot alone.
+ */
+export const firstBootInSetup = () =>
+  beforeAll(
+    () =>
+      Effect.runPromise(
+        Effect.flatMap(scratch, dirs => session({ ...dirs, mode: 'protocols' }, Effect.void)).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      ),
+    60_000,
+  )
 
 /**
  * Runs one case in a scratch installation, with `mode`'s runtimes loaded: the shape every external-runtime test needs,

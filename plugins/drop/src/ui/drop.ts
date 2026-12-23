@@ -251,7 +251,7 @@ export class DeclineDrop extends Command.Service<DeclineDrop>()('drop-island/Dec
       const client = yield* KernelClient
 
       return ({ id }: { readonly id: string }) =>
-        client.invoke(dropDecline, { id }).pipe(
+        client.invoke(dropDecline, { id, confirm: true }).pipe(
           Effect.match({
             onSuccess: () => DropMessage.Declined({ id }),
             onFailure: error => DropMessage.Failed({ message: describeError(error) }),

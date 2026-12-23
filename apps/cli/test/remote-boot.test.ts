@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { runCliIn, type Scratch, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What a `--remote-url` read costs before it reaches the server (TRACKER S4): the address and the token are the only

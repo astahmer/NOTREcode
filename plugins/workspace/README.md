@@ -354,7 +354,7 @@ frozen revision, a bookmark, this project's other workspaces, jj's config. A rea
 recorded keeps the snapshot, and it is the first read of its request: the reads after it take `--ignore-working-copy`, so one
 request records a working copy once, not once per read. The rule exists because a snapshot writes an operation under the repository lock: the Workspaces panel took 5.9 s
 at one operation per row and 0.44 s once its reads stopped snapshotting (`verification/bench/jj-reads/`). A plugin or a tool that
-spawns jj without the flags fails `plugins/project-checks/test/jj-spawn-flags.test.ts`, and the operation counts are
+spawns jj without the flags fails the `jj-spawns` rule of `node --run tree:check`, and the operation counts are
 pinned in `test/jj-reads.system.test.ts`.
 
 Setup needs `SqlClient` (the `@notrecode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,

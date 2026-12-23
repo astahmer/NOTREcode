@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Frame, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openThreads, platform, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { builtCli, openSession, openThreads, platform, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The page and diagram cards the artifacts plugin draws under an `artifacts.put` tool row, in the real app.
@@ -38,13 +38,12 @@ const agentTurns = [
   { text: ['Stored the page and its diagram.'] },
 ]
 
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /** `notre chat new` on this session's home: the agent turn whose two tool rows hold the cards. Answers its thread id. */
 const storeBothCards = (options: { readonly home: string; readonly project: string; readonly script: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     yield* fs.writeFileString(options.script, JSON.stringify(agentTurns))
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {

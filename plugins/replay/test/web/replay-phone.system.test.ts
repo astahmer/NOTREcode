@@ -99,7 +99,7 @@ describe('web: replay page on a phone', () => {
       () =>
         Effect.gen(function* () {
           const file = yield* fixturePath
-          const { paths, openAt, pageErrors } = yield* openSession('[]')
+          const { paths, openAt, pageErrors } = yield* openSession('[]', { page: 'vite' })
           const page = yield* openAt(phone, `/?replay=${encodeURIComponent(servedPath)}`, coldLoad)
           // The banner says it is a replay and the recorded turn is drawn in the real timeline, at phone width.
           yield* seeVisible(page, '#replay-banner')

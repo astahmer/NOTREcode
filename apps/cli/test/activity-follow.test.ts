@@ -8,7 +8,8 @@ import { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
-import { runCliIn, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**

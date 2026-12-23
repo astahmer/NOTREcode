@@ -2,11 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents } from '@notrecode/agent-loop/contracts'
 import { KeeperClient } from '@notrecode/agent-runtimes/keeper/client'
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { Lock, runNotre as notre, servedBundle, startOwnedServe } from '@notrecode/cli-testing/served'
+import { Lock, runNotre as notre, servedBundle } from '@notrecode/cli-testing/served'
+import { startOwnedServe } from '@notrecode/serve-testing/owned-serve'
 import { publishDist } from '../dist-swap.ts'
 
 /**
@@ -721,6 +722,89 @@ const interruptAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     yield* next.closeOwnerPipe
   })
 
+/**
+ * What `notre-update` publishes when the next commit changed the keeper's spec: the built bundle under new chunk names and
+ * a new build id, in which the keeper reads `unansweredForMs` where the running server writes `unansweredMs`.
+ */
+const publishChangedBuild = (options: { readonly built: string; readonly dist: string; readonly build: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const stage = `${options.dist}.next`
+    const chunks = path.join(stage, 'chunks')
+    yield* fs.copy(options.built, stage)
+    const builtId = (yield* fs.readFileString(path.join(chunks, '.current'))).trim()
+    yield* fs.remove(path.join(chunks, '.builds'), { recursive: true })
+    const names = (yield* fs.readDirectory(chunks)).filter(name => name.endsWith('.mjs'))
+    const known = new Set(names)
+    const renamed = (name: string) => `${name.slice(0, -'.mjs'.length)}-${options.build}.mjs`
+    const changed = (text: string) =>
+      text
+        .replaceAll(/[\w.-]+\.mjs/g, name => (known.has(name) ? renamed(name) : name))
+        .replaceAll('unansweredMs', 'unansweredForMs')
+        .replaceAll(builtId, options.build)
+    let respecced = 0
+    for (const name of names) {
+      const text = yield* fs.readFileString(path.join(chunks, name))
+      if (text.includes('unansweredMs')) respecced += 1
+      yield* fs.writeFileString(path.join(chunks, renamed(name)), changed(text))
+      yield* fs.remove(path.join(chunks, name))
+    }
+    assert.isAbove(respecced, 0, "the bundle names the keeper spec's field, so this build really changes it")
+    for (const name of ['notre.mjs', OwnEntry.fileName(builtId)]) {
+      const text = changed(yield* fs.readFileString(path.join(stage, name)))
+      yield* fs.remove(path.join(stage, name))
+      yield* fs.writeFileString(path.join(stage, name.replace(builtId, options.build)), text)
+    }
+    yield* publishDist({ stage, dist: options.dist, build: options.build })
+  })
+
+/**
+ * A server whose build was replaced on disk (2026-12-23): its next warm turn started a keeper from the new `notre.mjs`,
+ * which could not read the old server's spec, exited at once, and the turn failed two minutes later.
+ */
+const warmTurnAfterUpdates = (options: { readonly built: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const dirs = yield* warmScratch
+    const dist = path.join(dirs.root, 'dist')
+    yield* fs.copy(options.built, dist)
+    const served = yield* startOwnedServe({ bundle: path.join(dist, 'notre.mjs'), home: dirs.home, cwd: dirs.project, env: dirs.env })
+    const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
+    const call = (id: string, input: Schema.Json) => invoke({ url: served.url, token, id, input })
+    yield* eventually(fs.exists(path.join(`${dist}.live`, String(served.pid))), '60 seconds', 'the server to lease its build')
+    yield* publishChangedBuild({ built: options.built, dist, build: 'updated1' })
+    yield* publishChangedBuild({ built: options.built, dist, build: 'updated2' })
+
+    const thread = yield* Effect.flatMap(call('threads.create', { title: 'a warm turn after two updates' }), Schema.decodeUnknownEffect(Created))
+    yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+    yield* fs.writeFileString(dirs.gate, '')
+    const run = yield* Effect.flatMap(call('agent.run', { threadId: thread.id, agent: 'claude-code' }), Schema.decodeUnknownEffect(Started))
+    const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+    // The warm session outlives its turn: this case stops the keeper and the CLI it started, also when it fails.
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        for (const name of (yield* fs.readDirectory(keepers)).filter(name => name.startsWith('session-') && name.endsWith('.json'))) {
+          const record = yield* Schema.decodeUnknownEffect(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)))
+          yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+          if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+        }
+      }).pipe(Effect.ignore),
+    )
+    yield* eventually(
+      Effect.map(call('runs.get', { runId: run.runId }), answer => ['completed', 'failed'].includes(stateOf(answer))),
+      '60 seconds',
+      'the turn to settle',
+    )
+    const settled = yield* call('runs.get', { runId: run.runId })
+    assert.strictEqual(stateOf(settled), 'completed', `the turn runs under a keeper of the server’s own build: ${JSON.stringify(settled)}`)
+    const page = JSON.stringify(yield* call('messages.list', { thread: thread.id, limit: 500 }))
+    assert.strictEqual(page.split('echo: first').length - 1, 1, 'the answer is in the thread once')
+    yield* served.closeOwnerPipe
+  })
+
 describe('notre serve --restart', () => {
   live(
     'a plain `notre serve` from a checkout at another commit takes over with the calling entry and reports the source versions',
@@ -825,6 +909,13 @@ describe('notre serve --restart', () => {
         yield* interruptAcrossAWarmTurn({ bundle: path.join(yield* servedBundle, 'notre.mjs') })
       }),
     // A bundle build on a cold run, two server boots and a warm turn.
+    420_000,
+  )
+
+  live(
+    'a server whose build two updates replaced on disk still starts a warm Claude turn, with a keeper of its own build',
+    () => Effect.flatMap(servedBundle, built => warmTurnAfterUpdates({ built })),
+    // A bundle build on a cold run, one server boot, its 10 s lease and a warm turn.
     420_000,
   )
 

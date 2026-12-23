@@ -65,6 +65,8 @@ const served = (callAs: CallAs | undefined) =>
     const host = yield* makeLanguageHost()
     const spec = { id: 'probe', version: '1.0.0', kind: 'lua' as const, root, entry: ['probe.lua'], grant: { ...noGrant, operations: ['demo.*'] } }
     const kernel = yield* makeKernel([demo, witness, host.plugin(spec, [], callAs)])
+    // A Lua plugin that failed to start is left out of the generation; the reason is here, not in the call's refusal.
+    assert.deepStrictEqual((yield* kernel.generation).diagnostics, [])
     // A person reaching the plugin through a token: their grant restricts what their own calls reach.
     return yield* kernel
       .invokeEncoded('probe.run', {})

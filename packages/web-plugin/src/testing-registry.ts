@@ -34,6 +34,10 @@ interface SessionOptions {
   readonly lastFolder?: string
   /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. */
   readonly artifacts?: string
+  /** `vite` for a test that reads modules through Vite or edits a source; every other session gets the page built once per content. */
+  readonly page?: 'built' | 'vite'
+  /** `own` for a test about the server's process; every other session may get one that already served another home. */
+  readonly server?: 'warm' | 'own'
 }
 
 interface WebSession {
@@ -132,7 +136,7 @@ interface WebServedSession {
 }
 
 /** What a checkout's `apps/web/test/web-boot.ts` registers: the browser harness a plugin's `test/` drives. */
-interface WebBoot {
+export interface WebBoot {
   readonly platform: Layer.Layer<NodeServices>
   readonly desktop: Viewport
   readonly phone: Viewport
@@ -140,6 +144,10 @@ interface WebBoot {
   readonly modKey: string
   readonly webmcpBrowser: ReadonlyArray<string>
   readonly openSession: (script: string, options?: SessionOptions) => WebEffect<WebSession>
+  /** `openSession` without a browser: for a claim about content, state, commands, the address or keys, never about layout. */
+  readonly openLiveSession: (script: string, options?: Omit<SessionOptions, 'browserArgs'>) => WebEffect<WebSession>
+  /** The time one case of `openLiveSession` may take: a server's boot, and a browser's when the pictures are taken. */
+  readonly liveTimeout: number
   readonly checkout: WebEffect<CheckoutPaths>
   readonly openSettings: (page: Page, viewport: Viewport) => WebEffect<void>
   readonly openThreads: (page: Page, viewport: Viewport) => WebEffect<void>
@@ -154,6 +162,7 @@ interface WebBoot {
   readonly text: (page: Page, selector: string) => WebEffect<string>
   readonly count: (page: Page, selector: string, text: string) => WebEffect<number>
   readonly seeText: (page: Page, selector: string, text: string) => WebEffect<void>
+  readonly seeCount: (page: Page, selector: string, total: number) => WebEffect<void>
   readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
@@ -178,7 +187,11 @@ interface WebBoot {
   readonly clearApprovalsChoice: (home: string) => WebEffect<string>
   readonly runPageCommand: (options: { readonly page: Page; readonly command: string; readonly input?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly openPanel: (options: { readonly page: Page; readonly kind: string; readonly params?: Schema.Json }) => WebEffect<SeamToolResult>
+  /** Picks a palette row as a person does; any other proof runs the command (`runPageCommand`). */
+  readonly paletteRow: (options: { readonly page: Page; readonly query: string; readonly value: string }) => WebEffect<void>
   readonly servedBundle: WebEffect<string>
+  /** The run's built `notre.mjs`, for a test that starts `notre` as a child without a claim about the start from source. */
+  readonly builtCli: WebEffect<string>
   readonly setupLeft: <C extends object>(
     config: C & { readonly plugins?: { readonly builtin?: object } },
   ) => C & { readonly plugins: { readonly builtin?: object } }

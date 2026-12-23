@@ -7,7 +7,7 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { helpTiers } from '../src/help-tiers.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { CliRequirements } from '../src/runtime.ts'
-import { scratch, type Scratch } from './harness.ts'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre --help` lists commands, not flags: planning all the operations' input schemas (`fieldsOf`) was 166 ms of a 480 ms

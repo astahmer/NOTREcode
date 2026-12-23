@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { type CliResult, runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre integrations` on a scratch installation with a real project repository: two thread workspaces land one after
@@ -205,6 +207,7 @@ describe('notre integrations: one landing at a time, and queue control', () => {
           [entry.id.slice(0, 8), `<entry${index + 1}:8>`],
         ])
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'integration-queue-one-at-a-time',
           command: 'notre plugins enable integration-queue, workspaces create, integrations enqueue|list (one session)',
           text,
@@ -250,6 +253,7 @@ describe('notre integrations: one landing at a time, and queue control', () => {
 
         const text = transcript.text()
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'integration-queue-queue-control',
           command: 'notre config set integration-queue.paused true, integrations enqueue|cancel|list (one session)',
           text,

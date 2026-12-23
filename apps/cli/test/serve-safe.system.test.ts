@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ServedAddress } from '../src/served.ts'
-import { recordOutput, runMainIn, scratch, startCli } from './harness.ts'
+import { runMainIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -82,6 +84,7 @@ describe('notre serve --safe', () => {
         assert.notInclude(stderr, 'a project plugin must never load')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'serve-safe',
           command: 'notre serve --safe --port 0',
           text: [

@@ -44,7 +44,7 @@ describe('the thread header on a phone', () => {
           yield* ready(page)
           yield* type(page, 'A second thread with a title long enough to truncate')
           yield* Effect.promise(() => page.locator('[data-thread-panel]:not([data-thread-panel=""])').first().waitFor({ timeout: 30_000 }))
-          yield* Effect.promise(() => page.getByText('Done.').first().waitFor({ timeout: 30_000 }))
+          yield* Effect.promise(() => page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 }))
           yield* paths.shoot(page, 'thread-header-01-desktop.png')
           yield* Effect.promise(async () => {
             await page.setViewportSize(phone)

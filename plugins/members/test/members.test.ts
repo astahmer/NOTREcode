@@ -226,12 +226,12 @@ describe('members', () => {
       ] as const) {
         const set = yield* Effect.flip(kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['*'] }).pipe(withInvocation(caller)))
         assert.strictEqual(why(set), 'forbidden', `${who} defined a role`)
-        const removed = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(caller)))
+        const removed = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused', confirm: true }).pipe(withInvocation(caller)))
         assert.strictEqual(why(removed), 'forbidden', `${who} removed a role`)
       }
       // The role nobody holds is still there, and an owner may remove it; one held by carol is refused even to the owner.
-      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(root))).removed)
-      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'everything' }).pipe(withInvocation(root)))
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused', confirm: true }).pipe(withInvocation(root))).removed)
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'everything', confirm: true }).pipe(withInvocation(root)))
       assert.strictEqual(why(held), 'conflict')
     }).pipe(Effect.provide(database)),
   )
@@ -244,12 +244,12 @@ describe('members', () => {
       const kernel = yield* acme
       yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['messages.list'] }).pipe(withInvocation(root))
       const invited = yield* kernel.invoke(membersInvite, { org: 'acme', role: 'triager' }).pipe(withInvocation(root))
-      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root)))
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager', confirm: true }).pipe(withInvocation(root)))
       assert.strictEqual(why(held), 'conflict')
       assert.include(held.message, invited.invitation.id, 'the refusal names the invitation that holds the role')
       assert.include(held._tag === 'MembersFailure' ? held.hint : '', `notre members uninvite ${invited.invitation.id}`)
-      yield* kernel.invoke(membersUninvite, { id: invited.invitation.id }).pipe(withInvocation(root))
-      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root))).removed)
+      yield* kernel.invoke(membersUninvite, { id: invited.invitation.id, confirm: true }).pipe(withInvocation(root))
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager', confirm: true }).pipe(withInvocation(root))).removed)
     }).pipe(Effect.provide(database)),
   )
 

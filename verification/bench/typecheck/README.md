@@ -76,7 +76,7 @@ each loading the project) are outside it; code-intel bounds its own to two, and 
 ## Per-package typecheck and the fleet tsbuildinfo cache (2026-12-16)
 
 Measured on the fleet worker `emi` (Linux x86_64 WSL2, Node 24.22.3, pnpm 12.23.0, tsrs 7.1.0-beta.tsrs4) through
-`node --run test:remote -- unit --shards 1` on one worker snapshot; each row is a `node tooling/typecheck/main.ts ...
+`test:remote` as it was then (one shard on one worker snapshot); each row is a `node tooling/typecheck/main.ts ...
 --no-cache` child's wall time, so Node startup is included. `fresh` removes the workspace
 `node_modules/.cache/notrecode-typecheck` while keeping the host state cache, which is what a materialized
 `test:remote` snapshot sees; `warm` keeps the same workspace; `change` rewrites one probe file

@@ -224,7 +224,7 @@ const multiplayerSession = (invite: InviteAsk) =>
     )
     const bundle = path.join(yield* servedBundle, 'notre.mjs')
     // The page's Processes count starts the home's detached supervisor: stopped after the server, before the removal.
-    yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+    yield* stopSupervisorOnClose({ home: serveHome })
     const serve = yield* Effect.acquireRelease(
       startServe({
         bundle,

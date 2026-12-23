@@ -125,8 +125,12 @@ const claude = prompt => {
       ],
     },
   })
-  // A prompt asking for it exits cleanly before its result line, as a CLI whose stdin closed mid-turn does.
-  if (prompt.includes('stop-early')) return
+  // A prompt asking for it exits cleanly before its result line, as a CLI whose stdin closed mid-turn does. It exits by
+  // itself once its lines are printed: with `--permission-prompt-tool stdio` its stdin stays open and would keep it alive.
+  if (prompt.includes('stop-early')) {
+    process.stdout.write('', () => process.exit(0))
+    return
+  }
   const rest = () => {
     write({
       type: 'user',

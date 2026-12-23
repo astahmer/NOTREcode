@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { Effect, Path, Schema } from 'effect'
 import { orgsRulesSet } from '../src/contracts.ts'
 

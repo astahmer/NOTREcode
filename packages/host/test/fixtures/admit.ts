@@ -16,7 +16,7 @@ Effect.runPromise(
     env: process.env,
     workspace: workspace ?? '/w',
     command: command ?? 'vitest:system',
-    fleet: 'node --run test:remote -- system --shards 1 <files>',
+    fleet: 'node --run test:remote -- system <files>',
     waitMs: Number(waitMs ?? 0),
     // A test's own patience: these processes meet in a scratch directory, not on a person's machine.
     pollMs: 20,

@@ -21,9 +21,12 @@ const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
-/** The public host the fake Funnel prints; the browser maps it to this machine, as Tailscale's edge would carry it. */
+/**
+ * The public host the fake Funnel prints. The browser maps it, whatever the port, to the served port of this machine and
+ * keeps the public `Host`, port included, as Tailscale's edge does: an invitation opens only on the `Host` it was made for.
+ */
 const publicHost = 'box-a.tail0000.ts.net'
-const browserArgs = [`--host-resolver-rules=MAP ${publicHost} 127.0.0.1`] as const
+const browserArgs = (port: number) => [`--host-resolver-rules=MAP ${publicHost} 127.0.0.1:${String(port)}`]
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
@@ -138,7 +141,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
-          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+          yield* stopSupervisorOnClose({ home: serveHome })
           const tailscale = yield* fakeTailscale({ dir: scratch })
           const ownerToken = `owner-${WallClock.randomId()}`
           const port = yield* reservePort
@@ -178,7 +181,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           const secret = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title: 'Payroll' })).id
 
           const browser = yield* Effect.acquireRelease(
-            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            Effect.promise(() => chromium.launch({ args: browserArgs(port) })),
             (instance: Browser) => Effect.promise(() => instance.close()),
           )
           const open = (viewport: Viewport, headers: Readonly<Record<string, string>> = {}) =>
@@ -231,7 +234,7 @@ describe('web: Share reaches a friend outside this computer', () => {
           yield* shoot(sam, 'desktop-02-reachable.png')
 
           // Bea, through the tunnel: the public host, TLS ended at the edge, and the header Funnel adds to every request.
-          const throughTunnel = link.replace(`https://${publicHost}:10000`, `http://${publicHost}:${String(port)}`)
+          const throughTunnel = link.replace('https://', 'http://')
           const funnel = { 'tailscale-funnel-request': '?1' }
           const stranger = yield* call({ url: `http://127.0.0.1:${String(port)}`, operation: 'threads.list', body: {} })
           assert.strictEqual(stranger.status, 401, 'without an invitation the API answers nothing')
@@ -247,7 +250,7 @@ describe('web: Share reaches a friend outside this computer', () => {
             bea.locator('text=Use a queue for the retries').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30_000 }),
           )
           // Another thread's address shows her nothing of it: the guest reads the one thread it was invited to.
-          yield* Effect.promise(() => bea.goto(`http://${publicHost}:${String(port)}/?thread=${secret}`))
+          yield* Effect.promise(() => bea.goto(`http://${publicHost}:10000/?thread=${secret}`))
           yield* connected(bea)
           assert.strictEqual(yield* Effect.promise(() => bea.locator('text=Payroll').count()), 0, 'the other thread stays invisible')
           assert.strictEqual(yield* Effect.promise(() => bea.locator('[data-share="open"]').count()), 0, 'and she cannot share anything')

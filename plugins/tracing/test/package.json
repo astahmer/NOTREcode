@@ -9,6 +9,7 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/decisions": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

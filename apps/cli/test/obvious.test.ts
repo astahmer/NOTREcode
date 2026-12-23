@@ -6,7 +6,8 @@ import { cliTree } from '../src/cli.ts'
 import { commandGroups } from '../src/command-table.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { runCliIn, type Scratch, scratch, sharingScratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { type Scratch, scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The obvious-or-guided rule (AGENTS.md 11) for the `notre` command line: every command group answers when run bare, a
@@ -93,7 +94,7 @@ const handWritten = (): HandWrittenTree => {
 const generatedGroups = (hand: { readonly names: ReadonlySet<string> }) =>
   [...new Set(Object.keys(commandGroups).map(path => path.split(' ')[0] ?? ''))].filter(name => name.length > 0 && !hand.names.has(name) && !skipped.has(name))
 
-describe('a bare command group answers', () => {
+describe.concurrent('a bare command group answers', () => {
   live('every group listed in --help answers, never with "unknown command"', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -131,7 +132,7 @@ describe('a bare command group answers', () => {
   )
 })
 
-describe('a typo names what was meant', () => {
+describe.concurrent('a typo names what was meant', () => {
   live('a near-miss subcommand lists the subcommand it meant', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -216,7 +217,7 @@ describe('a typo names what was meant', () => {
   )
 })
 
-describe('a generated command takes the id it acts on as an argument', () => {
+describe.concurrent('a generated command takes the id it acts on as an argument', () => {
   live('the one required identifier a command acts on is also its positional argument', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -3,18 +3,9 @@ import { SqlitePlatform } from '@notrecode/kernel-test/database'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import {
-  notreCli,
-  openSession,
-  openSettings,
-  pageCaller,
-  platform,
-  seeAttached,
-  seeText,
-  settingsTab,
-  type Viewport,
-  writeScreenshotReported,
-} from '@notrecode/web-testing'
+import { notreCli, openSettings, pageCaller, platform, seeAttached, seeText, settingsTab, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/usage/README.md`): Overview,
@@ -129,10 +120,10 @@ const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArra
   })
 
 /**
- * The Usage page inside the Settings dialog, reached by role and name: a panel scopes the page's control ids
- * (`usage-more-numbers--<panel>`, `usage-tab-requests--<panel>`), while `#usage` and the cards' ids stay bare.
+ * The Usage panel, reached by role and name: a panel scopes the page's control ids (`usage-more-numbers--<panel>`,
+ * `usage-tab-requests--<panel>`), while `#usage` and the cards' ids stay bare.
  */
-const usagePage = (page: Page) => page.getByRole('dialog').locator('#usage')
+const usagePage = (page: Page) => page.locator('#usage')
 
 const shoot = (page: Page, name: string) => {
   if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return Effect.void
@@ -141,11 +132,11 @@ const shoot = (page: Page, name: string) => {
     const fs = yield* FileSystem.FileSystem
     const directory = path.join(path.resolve(import.meta.dirname, '..'), 'artifacts', 'usage-panel')
     yield* fs.makeDirectory(directory, { recursive: true })
-    // The page scrolls inside the dialog, so a full-page capture is only the window: a tall window shows the whole page.
+    // The page scrolls inside its panel, so a full-page capture is only the window: a tall window shows the whole page.
     const size = page.viewportSize()
     const bytes = yield* Effect.promise(async () => {
       // Every capture starts at the page's tab row, whatever the steps scrolled to.
-      const usage = page.locator('[role="dialog"] #usage')
+      const usage = page.locator('#usage')
       if ((await usage.count()) > 0)
         await usage.evaluate(element => {
           for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) parent.scrollTop = 0
@@ -165,7 +156,7 @@ describe('web: Observe › Usage', () => {
       'draws a month of calls as dshfiles’ Overview, the request log, the quota of each account and the tools, at 1280 and 390',
       () =>
         Effect.gen(function* () {
-          const { open, home, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { open, home, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           const setup = yield* open(viewports[0]!)
           const call = yield* pageCaller(setup)
           const titles = ['Port the usage page from dshfiles', 'Fix the flaky web build', 'Write the release notes', 'Plan the fleet view']
@@ -211,42 +202,40 @@ describe('web: Observe › Usage', () => {
               yield* shoot(page, `${viewport.name}-00-narrow-dock.png`)
               yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Usage"]').click())
             }
-            // Settings › Usage: the same page at the dialog's width.
+            // Settings › Usage is a link to the panel, the page's one home (4aa925b29be).
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Usage')
-            if (viewport.width >= 768) yield* Effect.promise(() => page.locator('#settings-expand').click())
-            yield* seeAttached(page, '[role="dialog"] #usage-chart')
-            yield* seeText(page, '[role="dialog"] #usage-table', 'claude-opus-4.5')
-            yield* seeText(page, '[role="dialog"] #usage-top-threads', 'Port the usage page')
+            yield* seeAttached(page, '#usage-chart')
+            yield* seeText(page, '#usage-table', 'claude-opus-4.5')
+            yield* seeText(page, '#usage-top-threads', 'Port the usage page')
             yield* Effect.promise(() => usagePage(page).getByRole('button', { name: 'More numbers' }).click())
             // The reveal: the eight numbers the cards' clock lines keep out of sight, and the control naming itself back.
-            yield* seeText(page, '[role="dialog"] #usage-totals', 'Per day')
-            yield* seeAttached(page, '[role="dialog"] #usage-totals [aria-expanded="true"]')
+            yield* seeText(page, '#usage-totals', 'Per day')
+            yield* seeAttached(page, '#usage-totals [aria-expanded="true"]')
             yield* shoot(page, `${viewport.name}-01-overview.png`)
 
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage [data-usage-share="account"]').click())
-            yield* seeText(page, '[role="dialog"] #usage-where-map', 'claude-work')
+            yield* Effect.promise(() => page.locator('#usage [data-usage-share="account"]').click())
+            yield* seeText(page, '#usage-where-map', 'claude-work')
             yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Requests', exact: true }).click())
-            yield* seeAttached(page, '[role="dialog"] #usage-requests-table')
-            assert.include(page.url(), 'p.usage.tab=requests')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage [data-usage-outcome="failed"]').click())
-            yield* seeText(page, '[role="dialog"] #usage-requests-table', 'rate-limited')
+            yield* seeAttached(page, '#usage-requests-table')
+            assert.match(page.url(), /[?&]p\.usage\.[^.=&]+\.tab=requests/, 'the panel keeps its tab in the address bar')
+            yield* Effect.promise(() => page.locator('#usage [data-usage-outcome="failed"]').click())
+            yield* seeText(page, '#usage-requests-table', 'rate-limited')
             yield* shoot(page, `${viewport.name}-02-requests.png`)
 
             yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Quota', exact: true }).click())
-            yield* seeText(page, '[role="dialog"] #usage-quota', 'Claude Work')
+            yield* seeText(page, '#usage-quota', 'Claude Work')
             yield* shoot(page, `${viewport.name}-03-quota.png`)
 
             yield* Effect.promise(() => usagePage(page).getByRole('tab', { name: 'Tools', exact: true }).click())
             // A fresh install has tracing off: the tab names the plugin that fills it instead of failing.
-            yield* seeText(page, '[role="dialog"] [data-usage-tools-off]', 'Tools needs tracing')
+            yield* seeText(page, '#usage [data-usage-tools-off]', 'Tools needs tracing')
             yield* shoot(page, `${viewport.name}-04-tools.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process, three CLI calls, two Chromium pages of four tabs each.
-      180_000,
+      liveTimeout,
     )
   })
 })

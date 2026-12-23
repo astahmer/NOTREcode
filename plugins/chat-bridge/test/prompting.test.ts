@@ -135,7 +135,7 @@ describe('prompting from chat', () => {
           const profiles = yield* chat.command({ id: 'c-4', kind: 'suggest', name: 'profile', value: '', place: 'place-1', authorId: owner })
           assert.deepStrictEqual(profiles, { _tag: 'Choices', choices: ['default', 'reviewer'] })
           const efforts = yield* chat.command({ id: 'c-5', kind: 'suggest', name: 'effort', value: '', place: 'place-1', authorId: owner })
-          assert.deepStrictEqual(efforts, { _tag: 'Choices', choices: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] })
+          assert.deepStrictEqual(efforts, { _tag: 'Choices', choices: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] })
         }),
       ),
     timeout,

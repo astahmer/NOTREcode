@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A burst of commands is one row from its first call to its last, in the real app at 1280 and 390 px (owner
@@ -47,7 +49,7 @@ describe('web: a burst of commands is one row while it runs', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-burst'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
+          const { open, paths, pageErrors, home } = yield* openLiveSession(script, { devArgs: ['--project', project] })
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],
@@ -82,8 +84,7 @@ describe('web: a burst of commands is one row while it runs', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then per viewport one turn of three shell calls.
-      240_000,
+      liveTimeout,
     )
   })
 })

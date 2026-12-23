@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contractRows } from '../src/contract-loaders.gen.ts'
 import { runtimeContracts } from '../src/contracts.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -53,6 +54,7 @@ agent.mode
 agent.plan.approve
 agent.run
 agent.steer
+agent.steer.deliver
 agent.threadRoute
 agent.tools
 agents.enable

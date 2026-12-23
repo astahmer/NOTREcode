@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { createServer } from 'vite'
+import { bundleCopy, cliBundle } from '@notrecode/cli-testing/served'
 
 /**
  * The claim these tests make: `agent-browser` is a runtime built-in that stays off until the installation asks for it,
@@ -17,7 +18,6 @@ import { createServer } from 'vite'
  * tests: the OS sandbox, egress and portal grants are the plan's other chunks.
  */
 
-const repoRoot = new URL('../../../', import.meta.url)
 const profileMarker = 'notrecode-browser-'
 
 interface Spawned {
@@ -26,7 +26,15 @@ interface Spawned {
   readonly exitCode: number
 }
 
-/** A fresh installation home, a project directory and the directory a thread's browser profiles are made in. */
+/** The built CLI inside apps/cli, as `notre-update` installs it: it finds playwright-core in that directory's node_modules. */
+const installedCli = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const parent = yield* path.fromFileUrl(new URL('../../../apps/cli/.tmp', import.meta.url))
+
+  return path.join((yield* bundleCopy({ bundle: yield* cliBundle, parent })).dist, 'notre.mjs')
+})
+
+/** A fresh installation home, a project directory, the CLI and the directory a thread's browser profiles are made in. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -39,11 +47,12 @@ const scratch = Effect.gen(function* () {
 
   const writeJson = (file: string, value: Schema.Json) =>
     Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value)))
-  return { home, project, profileRoot, installationFile: path.join(home, 'config.json'), writeJson }
+  return { cli: yield* installedCli, home, project, profileRoot, installationFile: path.join(home, 'config.json'), writeJson }
 })
 
-/** `node apps/cli/src/main.ts …` as a real process, in the scratch installation and the scratch project. */
+/** The built `notre …` as a real process, in the scratch installation and the scratch project. */
 const notre = (options: {
+  readonly cli: string
   readonly args: ReadonlyArray<string>
   readonly home: string
   readonly cwd: string
@@ -51,12 +60,10 @@ const notre = (options: {
 }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const root = yield* path.fromFileUrl(repoRoot)
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(root, 'apps/cli/src/main.ts'), ...options.args], {
+          ChildProcess.make('node', [options.cli, ...options.args], {
             cwd: options.cwd,
             env: { NOTRECODE_HOME: options.home },
             extendEnv: true,
@@ -83,15 +90,13 @@ const notre = (options: {
   })
 
 /** The `notre serve` process a live browser needs: it answers with the address it bound before the first call arrives. */
-const serve = (options: { readonly home: string; readonly cwd: string }) =>
+const serve = (options: { readonly cli: string; readonly home: string; readonly cwd: string }) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const path = yield* Path.Path
-      const root = yield* path.fromFileUrl(repoRoot)
       const bound = yield* Deferred.make<string>()
       const child = yield* spawner.spawn(
-        ChildProcess.make('node', [path.join(root, 'apps/cli/src/main.ts'), 'serve', '--no-hot', '--port', '0'], {
+        ChildProcess.make('node', [options.cli, 'serve', '--no-hot', '--port', '0'], {
           cwd: options.cwd,
           env: { NOTRECODE_HOME: options.home },
           extendEnv: true,
@@ -173,7 +178,7 @@ describe('the thread browser as a runtime built-in', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const run = (args: ReadonlyArray<string>) => notre({ args, home: dirs.home, cwd: dirs.project })
+        const run = (args: ReadonlyArray<string>) => notre({ cli: dirs.cli, args, home: dirs.home, cwd: dirs.project })
         // The installation names its profile root, so the assertions below look at a directory this test owns.
         yield* dirs.writeJson(dirs.installationFile, {
           plugins: { builtin: { 'agent-browser': { config: { profileRoot: dirs.profileRoot } } } },
@@ -211,8 +216,8 @@ describe('the thread browser as a runtime built-in', () => {
             // A one-shot command closes its browser when it exits: the live lifecycle is the server's, over --remote.
             server: { expose: ['@default', '@ui', 'browser.navigate', 'browser.snapshot', 'threads.archive'] },
           })
-          const run = (args: ReadonlyArray<string>) => notre({ args, home: dirs.home, cwd: dirs.project })
-          const server = yield* serve({ home: dirs.home, cwd: dirs.project })
+          const run = (args: ReadonlyArray<string>) => notre({ cli: dirs.cli, args, home: dirs.home, cwd: dirs.project })
+          const server = yield* serve({ cli: dirs.cli, home: dirs.home, cwd: dirs.project })
           const remote = (args: ReadonlyArray<string>) => run([...args, '--remote-url', server.address])
 
           const thread = threadIdOf(yield* run(['threads', 'new', 'Read the fixture page', '--json']))

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { fill, openSession, pairedTools, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The composer's agent menu in the real composer row (`thread.composer.start`, `plugins/agent-presets/src/ui/tools.ts`),
@@ -25,7 +27,7 @@ describe('web: the composer agent menu', () => {
       '$name: offers the role profiles with their policy, runs the pick, and the default leads the menu',
       viewport =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }]))
           const page = yield* open(viewport)
           let tools = yield* pairedTools(page, viewport)
           const openThread = (threadId: string) =>
@@ -60,37 +62,13 @@ describe('web: the composer agent menu', () => {
                 glyph: element.getAttribute('data-agent-glyph'),
                 tone: element.getAttribute('data-agent-tone'),
                 text: element.textContent,
-                fill: getComputedStyle(element).backgroundColor,
               })),
           )
           assert.strictEqual(triggerTile.glyph, 'letter', 'a profile that declares no glyph wears its initial')
           assert.strictEqual(triggerTile.text, declaredName.slice(0, 1).toUpperCase(), `the tile wears ${declaredName}'s initial`)
-          assert.notStrictEqual(triggerTile.fill, 'rgba(0, 0, 0, 0)', 'the tile is tinted, never a colourless outline')
-          // On a phone the trigger is the 44 px mark alone; its accessible name and box keep it operable.
-          if (viewport.touch === true) {
-            const trigger = page.getByRole('button', { name: 'Agent for this thread: Agent' })
-            const box = yield* Effect.promise(() => trigger.boundingBox())
-            assert.isAtLeast(box?.width ?? 0, 44, 'a phone’s trigger is a 44 px target')
-            assert.isAtLeast(box?.height ?? 0, 44, 'a phone’s trigger is a 44 px target')
-          }
           yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
           yield* seeAttached(page, '[data-agent-option="reviewer"]')
-          // The popover floats against the control once it is measured, a frame after it opened.
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () =>
-                !['', '0px'].includes(
-                  document.querySelector('[data-agent-option]')?.closest('[role="menu"]')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '',
-                ),
-              null,
-              { timeout: 5_000 },
-            ),
-          )
           yield* paths.shoot(page, `presets-${viewport.name}-01-picker.png`)
-          // The details hug the shown row: a one-line brief no longer reserves the empty three-line block (94 px) it used
-          // to, so this fails on the old fixed height.
-          const detail = yield* Effect.promise(() => page.locator('[data-agent-detail]').boundingBox())
-          assert.isAtMost(detail?.height ?? 0, 64, 'the default profile’s one-line brief and policy fit one tight block')
 
           yield* Effect.promise(() => page.locator('[data-agent-option="reviewer"]').click())
           yield* seeAttached(page, '[data-thread-agent="reviewer"]')
@@ -125,21 +103,51 @@ describe('web: the composer agent menu', () => {
           yield* Effect.promise(() => again.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server boot and Chromium, a thread, a preset pick and a second page. One screen size per case: on
-      // the slowest fleet host (emi) a case with one viewport takes about 60 s, so both in one case ran out of its 90 s.
-      90_000,
+      liveTimeout,
     )
 
     // Owner 2026-12-13 (video): the pointer resting on the line between two rows flickered the menu. The menu hangs above
     // its trigger, so a taller brief under the pointer pushed every row up, the row under the still pointer changed to
     // one with a shorter brief, the rows dropped back, and so on. The details area keeps the height of the tallest brief.
     it.effect(
-      'the menu rows stay put while the pointer moves between agents with short and long briefs',
+      'the menu is tight, a thumb can open it, and its rows stay put between agents with short and long briefs',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
           const viewport = variants[0]!
           const first = yield* open(viewport)
+          yield* seeAttached(first, '[data-thread-tools]:not([disabled])')
+          const fill = yield* Effect.promise(() =>
+            first
+              .locator('[data-agent-glyph]')
+              .first()
+              .evaluate(element => getComputedStyle(element).backgroundColor),
+          )
+          assert.notStrictEqual(fill, 'rgba(0, 0, 0, 0)', 'the tile is tinted, never a colourless outline')
+          // The details hug the shown row: a one-line brief reserves no empty three-line block (94 px). Read before the
+          // long brief below exists, once the popover is measured, a frame after it opened.
+          yield* Effect.promise(() => first.locator('[data-thread-tools]').click())
+          yield* seeAttached(first, '[data-agent-option="reviewer"]')
+          yield* Effect.promise(() =>
+            first.waitForFunction(
+              () =>
+                !['', '0px'].includes(
+                  document.querySelector('[data-agent-option]')?.closest('[role="menu"]')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '',
+                ),
+              null,
+              { timeout: 5_000 },
+            ),
+          )
+          const detail = yield* Effect.promise(() => first.locator('[data-agent-detail]').boundingBox())
+          assert.isAtMost(detail?.height ?? Number.POSITIVE_INFINITY, 64, 'the default profile’s one-line brief and policy fit one tight block')
+          yield* Effect.promise(() => first.keyboard.press('Escape'))
+          // On a phone the trigger is the 44 px mark alone.
+          const phone = yield* open(variants[1]!)
+          yield* seeAttached(phone, '[data-thread-tools]:not([disabled])')
+          const trigger = yield* Effect.promise(() => phone.locator('[data-thread-tools]').boundingBox())
+          assert.isAtLeast(trigger?.width ?? 0, 44, 'a phone’s trigger is a 44 px target')
+          assert.isAtLeast(trigger?.height ?? 0, 44, 'a phone’s trigger is a 44 px target')
+          yield* Effect.promise(() => phone.close())
           // An agent is saved only with a model (c992a87aa7a): this session's turns run on the scripted provider's model.
           const saved = yield* (yield* pairedTools(first, viewport)).request('agents.save', {
             create: true,
@@ -183,9 +191,7 @@ describe('web: the composer agent menu', () => {
       'a new thread picks its agent profile before its first message, and that first turn runs as it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted.'] }]), {
-            browserArgs: webmcpBrowser,
-          })
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted.'] }]))
           for (const viewport of variants) {
             const page = yield* open(viewport)
             const tools = yield* pairedTools(page, viewport)
@@ -216,8 +222,7 @@ describe('web: the composer agent menu', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server boot and Chromium, then two viewports that each start a thread with a scripted turn.
-      90_000,
+      liveTimeout,
     )
   })
 })

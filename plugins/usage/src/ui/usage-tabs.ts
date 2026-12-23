@@ -737,7 +737,7 @@ const accountCard = (
                     .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
                   h.span.class(styles.windowMeter).children(
                     meterBar(h, {
-                      key: `meter-${window.id}`,
+                      key: `meter-${quota.id}-${window.id}`,
                       value: window.usedPercent,
                       label: `${window.label}: ${Math.round(window.usedPercent)}% used`,
                       tone: 'auto',

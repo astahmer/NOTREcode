@@ -51,7 +51,7 @@
       "title": "Steer a running turn, and see the message land",
       "summary": "agent.steer posts a message into the turn's thread: mode next-step (default) lets the tool and model call in flight finish and rides the next model call, while now cuts the model call at once, keeps its partial text and drops the calls the step had not started. Each message reports its delivery on agent.events as queued, delivered then applied. The web composer sends next-step on Enter and now on Cmd/Ctrl+Enter; the CLI has notre threads steer --now and the REPL /now.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["agent.steer"],
+      "operations": ["agent.steer", "agent.steer.deliver"],
       "settings": ["agent-loop.steering"],
       "proof": [
         {

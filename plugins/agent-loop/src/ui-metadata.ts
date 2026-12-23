@@ -21,6 +21,8 @@ export const questionsPanel = {
   params: ['thread', 'item'],
   instanceKey: 'thread',
   keywords: 'questions asks answers proposals open answered withdrawn',
+  // Title, thread filter and search share one row.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/questions' },
 } satisfies UiContribution
 

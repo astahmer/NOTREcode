@@ -4,8 +4,6 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { distributionBuiltins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { distributionProfile, UserProfileFile } from '../../../packages/runtime/src/config.ts'
-import { bundleExternals } from '../../build-externals.ts'
-import { classifyDependencies, CliDependencies } from '../dependencies.ts'
 import { readDistribution, surfaceNames } from '../distribution.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
@@ -46,15 +44,6 @@ const workspacePackageNames = (root: string) =>
     return new Set(names)
   })
 
-/** A package manifest as the dependency classification reads it: the two sections a direct dependency can sit in. */
-const DirectDependencies = Schema.Struct({
-  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-})
-
-/** The two manifests a thin CLI is argued on: the client, and the core that assembles the built-ins. */
-const manifests = ['apps/cli', 'packages/runtime']
-
 const plugin = (directory: string, name: string): PluginPackage => ({ directory, name })
 
 /** Two plugins and one test kit: enough for every kind, and no workspace read in the fixture tests. */
@@ -84,6 +73,7 @@ const inlineDefaultBuiltins =
 
 const packagesOf = (names: string) => names.split(' ').map(name => `@notrecode/${name}`)
 
+// What the sources import is judged over the one reading of the tree: tooling/tree-rules/composition-verdicts.ts.
 describe('composition boundary', () => {
   it('classifies a type clause, a contract subpath, a plugin entry, a test kit and a built-in registry', () => {
     const text = [
@@ -155,119 +145,6 @@ describe('composition boundary', () => {
     )
   })
 
-  // reason: reads and parses every CLI source (121 files) and, on the same run, the workspace's plugin manifests
-  it.effect(
-    'the CLI imports no plugin runtime code its allowlist does not review',
-    () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const [files, context, allow] = yield* Effect.all([
-          CompositionWorkspace.sources(root),
-          CompositionWorkspace.context(root),
-          CompositionWorkspace.allowlist(root),
-        ])
-        // A scan that read nothing would pass whichever way the CLI imports: say what it covered.
-        assert.isAbove(context.plugins.length, 40, 'the workspace lists its plugin packages')
-        assert.isAbove(files.length, 100, 'the scan reads every CLI source')
-        const crossings = CompositionImports.cross({ files, context })
-        assert.isAbove(crossings.length, 40, 'the CLI does read plugin code today; the allowlist is where that shows')
-        assert.deepStrictEqual(
-          crossings.filter(crossing => !CompositionImports.allowed(crossing, allow.imports)).map(CompositionImports.describe),
-          [],
-          'move plugin code behind the distribution, or review the import in tooling/composition/allow.json with its reason',
-        )
-        // An entry that matches nothing is a decision nobody revisited: the reviewed import moved or went away.
-        const stale = allow.imports.filter(
-          entry => !crossings.some(crossing => crossing.from === entry.file && (entry.specifier === undefined || entry.specifier === crossing.specifier)),
-        )
-        assert.deepStrictEqual(stale, [], 'drop the allowlist entries that no longer match an import')
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
-  // reason: reads and parses every CLI source once more, for the four specifiers a presentation helper must never be
-  it.effect(
-    'the CLI kebabs, names, renders and reads fields through the core, never through a plugin',
-    () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const files = yield* CompositionWorkspace.sources(root)
-        assert.isAbove(files.length, 100, 'the scan reads every CLI source')
-        // `notre mcp serve` is the plugin's own surface, and a generated table names plugin commands by design.
-        const judged = files.filter(file => file.path !== 'apps/cli/src/commands/mcp.ts' && !file.path.endsWith('.gen.ts'))
-        const presentation = new Set(['kebab', 'cli-naming', 'render', 'schema-fields'].map(helper => `@notrecode/mcp/${helper}`))
-        assert.deepStrictEqual(
-          judged.flatMap(file =>
-            CompositionImports.of(file)
-              .filter(entry => presentation.has(entry.specifier))
-              .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`),
-          ),
-          [],
-          'import it from @notrecode/runtime-contracts/<helper> (cli-naming is exposure-presentation): kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
-        )
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
-  // reason: reads and parses every CLI source once more (121 files) and reads the distribution's core
-  it.effect(
-    'the CLI reaches a plugin through a generated table, or from a package the distribution calls core',
-    () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const context = yield* CompositionWorkspace.context(root)
-        const files = yield* CompositionWorkspace.sources(root)
-        const distribution = yield* readDistribution({ root })
-        // A `*.gen.ts` table is the one place a plugin module may be named: a build writes it from the distribution, so a
-        // release with another plugin set has another table and this client is unchanged. Every other file that reaches a
-        // plugin's runtime code names a package the distribution must call core — the plugins a boot cannot defer.
-        const handWritten = files.filter(file => !file.path.endsWith('.gen.ts'))
-        assert.isAbove(handWritten.length, 100, 'the scan reads every hand-written CLI source')
-        assert.deepStrictEqual(
-          CompositionImports.cross({ files: handWritten, context })
-            .filter(crossing => !distribution.core.includes(crossing.packageName))
-            .map(CompositionImports.describe),
-          [],
-          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or add it to packages/runtime/profiles/core.json with why the core itself must name it',
-        )
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
-  // reason: reads and parses every CLI source once more (121 files), the distribution and the client's manifest
-  it.effect(
-    'the client installs the core plus what its generated tables name, and no plugin those tables dropped',
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const context = yield* CompositionWorkspace.context(root)
-        const files = yield* CompositionWorkspace.sources(root)
-        const [distribution, manifest] = yield* Effect.all([
-          readDistribution({ root }),
-          fs
-            .readFileString(path.join(root, 'apps/cli/package.json'))
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies)))),
-        ])
-        const expected = CliDependencies.expected({ core: distribution.core, tables: files.filter(file => file.path.endsWith('.gen.ts')) })
-        const declared = CliDependencies.declared({ manifest, plugins: new Set(context.plugins.map(plugin => plugin.name)), expected })
-        // A scan that declared nothing would pass either list: say what it covered.
-        assert.isAbove(declared.length, 10, 'the client declares the plugin packages its generated tables load')
-        // The install follows the distribution: a release whose tables change needs the same change in the manifest, so the
-        // client never installs a plugin nothing loads, and never loads one it does not install.
-        assert.deepStrictEqual(
-          CliDependencies.gap({ declared, expected }),
-          [],
-          'declare what `apps/cli/src/*.gen.ts` and the distribution’s core name, drop every other plugin from apps/cli/package.json',
-        )
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
   // reason: reads the workspace manifests and imports the runtime's registry (every built-in entry module) once
   it.effect(
     'the distribution names the shipped plugin packages, and the registry reads its built-in set from its default profile',
@@ -318,50 +195,15 @@ describe('composition boundary', () => {
     30_000,
   )
 
-  // reason: parses the runtime's 99 sources once more, for the imports a boot cannot defer
+  // reason: imports the generated loader table once
   it.effect(
-    'the core keeps only the plugin imports its own layer composition needs, and reviews each of them',
-    () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const allow = yield* CompositionWorkspace.allowlist(root)
-        const context = yield* CompositionWorkspace.context(root)
-        const files = yield* CompositionWorkspace.runtimeSources(root)
-        // A static import is a module edge the importer evaluates: only the boot's own Layer composition may keep one.
-        const statics = files
-          .flatMap(file => CompositionImports.classified({ file, context }))
-          .filter(entry => entry.kind === 'runtime' && !entry.dynamic)
-          .map(entry => `${entry.from} ${entry.specifier}`)
-        assert.deepStrictEqual(
-          statics,
-          allow.runtimeStatic.map(entry => `${entry.file} ${entry.specifier}`),
-          'defer the import with loadPlugin(...), move the module to a contract subpath, or review it in tooling/composition/allow.json with its reason',
-        )
-        assert.isBelow(statics.length, 20, 'a boot that statically imports every plugin is the problem, not a reviewed exception')
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
-  // reason: parses the runtime's 99 sources and imports the generated loader table once
-  it.effect(
-    'the core names a plugin package through the generated loader table, never with its own specifier',
+    'the generated loader table names only packages the distribution ships',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
         const allow = yield* CompositionWorkspace.allowlist(root)
-        const context = yield* CompositionWorkspace.context(root)
-        const files = yield* CompositionWorkspace.runtimeSources(root)
-        const shipped = new Set(context.plugins.map(plugin => plugin.name))
-        // A package root a source writes itself is a loader row nobody generated: the table is the only place for it.
-        const handWritten = files
-          .filter(file => !file.path.endsWith('plugin-loaders.gen.ts'))
-          .flatMap(file => CompositionImports.of(file))
-          .filter(entry => entry.dynamic && entry.subpath === '' && shipped.has(entry.specifier))
-          .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`)
-        assert.deepStrictEqual(handWritten, [], 'load it with loadPlugin(...) from packages/runtime/src/plugin-loaders.gen.ts')
         // The table is generated from that manifest: it can only name a package the distribution ships.
         const distribution = yield* fs
           .readFileString(path.join(root, allow.manifest))
@@ -373,46 +215,6 @@ describe('composition boundary', () => {
           [],
           'a package the distribution does not ship cannot be in the loader table',
         )
-      }).pipe(Effect.provide(NodeServices.layer)),
-    30_000,
-  )
-
-  // reason: parses both packages' sources (228 files) once, to judge every direct dependency of their manifests
-  it.effect(
-    'a direct dependency is what the package’s own imports say it is, never what its manifest section claims',
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        for (const directory of manifests) {
-          const manifest = yield* fs
-            .readFileString(path.join(root, directory, 'package.json'))
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
-          const sources = yield* CompositionWorkspace.packageSources(root, directory)
-          // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
-          assert.isAbove(sources.src.length, 60, `${directory} reads its whole \`src/\``)
-          const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
-          assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 25, `${directory} imports the packages it declares at runtime`)
-          // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
-          // would ship, install and be reported as a dependency while no line of the package reaches it.
-          assert.deepStrictEqual(
-            classes
-              .filter(entry => entry.verdict === 'unused')
-              .map(entry => `${directory}/package.json declares ${entry.name} in ${entry.section}, and no import names it`),
-            [],
-            'drop the declaration, or import the package where it belongs (a command surface loads through the generated table)',
-          )
-          // The section is the other half: `src/` loading a package needs it at runtime, so a dev dependency there is a
-          // release that fails to resolve, and a type-only or test-only package in `dependencies` is one an install pays for.
-          assert.deepStrictEqual(
-            classes
-              .filter(entry => (entry.verdict === 'runtime' || entry.verdict === 'built-in registry') !== (entry.section === 'dependencies'))
-              .map(entry => `${directory}/package.json puts ${entry.name} in ${entry.section}, but it is ${entry.verdict}`),
-            [],
-            'a package `src/` loads belongs in `dependencies`; one `src/` only erases, or only the tests name, belongs in `devDependencies`',
-          )
-        }
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )

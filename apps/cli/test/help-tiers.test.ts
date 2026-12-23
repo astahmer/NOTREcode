@@ -5,7 +5,9 @@ import type { CommandEntry } from '../src/command-table.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { helpTiers, renderEveryday, tiersOf } from '../src/help-tiers.ts'
-import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The tiered `notre --help` (QA 2026-11-28): a hand-written tree plus 321 generated commands listed on one page is not a
@@ -173,7 +175,7 @@ describe('notre --help on a fresh home', () => {
       assert.include(help.stdout, 'notre help <group>')
       assert.include(help.stdout, 'notre --help --all')
       assert.include(help.stdout, 'notre ops list --json')
-      yield* recordOutput({ name: 'help-tiers', command: 'notre --help', text: help.stdout, replace: [] })
+      yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'help-tiers', command: 'notre --help', text: help.stdout, replace: [] })
     }),
   )
 
@@ -187,7 +189,7 @@ describe('notre --help on a fresh home', () => {
       assert.include(helped.stdout, 'USAGE')
       assert.include(helped.stdout, 'notre budgets')
       assert.include(helped.stdout, 'set')
-      yield* recordOutput({ name: 'help-tiers-group', command: 'notre help budgets', text: helped.stdout, replace: [] })
+      yield* recordOutput({ directory: 'apps/cli/artifacts', name: 'help-tiers-group', command: 'notre help budgets', text: helped.stdout, replace: [] })
     }),
   )
 

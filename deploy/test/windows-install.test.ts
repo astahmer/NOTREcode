@@ -1,14 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Schema, Scope, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { ChildProcess } from 'effect/process'
 
 /**
  * `deploy/install/windows.ps1` through its own plan: PowerShell is started for real and asked for `-DryRun`, which prints
  * every step and changes nothing. That is the only part of the script a machine that is not Windows can exercise, and the
  * part a person reads before pasting the one-liner on the machine that is.
  *
- * PowerShell comes from `pwsh`, or from Nix (`nix run nixpkgs#powershell`) on a checkout that has no PowerShell yet.
+ * PowerShell comes from `pwsh`, or from Nix (`nixpkgs#powershell`) on a checkout that has no PowerShell yet: Nix is asked
+ * once for the store path, and every case starts that binary directly instead of evaluating nixpkgs again.
  */
 
 /** The checkout the test runs in: `deploy/install/windows.ps1` beside the test's own package. */
@@ -16,22 +17,24 @@ const repoRoot = `${import.meta.dirname}/../..`
 
 const script = `${repoRoot}/deploy/install/windows.ps1`
 
-/** A `pwsh` to start, and the words that must come before its own arguments (`nix run … --`). */
+class NoPowerShell extends Schema.TaggedError<NoPowerShell>()('NoPowerShell', { message: Schema.String }) {}
+
+/** The `pwsh` to start. */
 interface Runner {
   readonly command: string
-  readonly prefix: ReadonlyArray<string>
 }
 
-/**
- * `pwsh` when this machine has one, else the same binary out of Nix: a checkout without PowerShell still runs the plan,
- * which is why this file is not gated on an install nobody performs before `pnpm test`.
- */
-const runners: ReadonlyArray<Runner> = [
-  { command: 'pwsh', prefix: [] },
-  { command: 'nix', prefix: ['run', 'nixpkgs#powershell', '--'] },
-]
+/** The `pwsh` Nix has in its store, fetched there when it is not. */
+const nixPowerShell = Effect.scoped(
+  Effect.gen(function* () {
+    const child = yield* ChildProcess.make('nix', ['build', '--no-link', '--print-out-paths', 'nixpkgs#powershell'], { stdin: 'ignore', stderr: 'ignore' })
+    const [exitCode, stdout] = yield* Effect.all([child.exitCode, Stream.mkString(Stream.decodeText(child.stdout))], { concurrency: 'unbounded' })
+    const store = stdout.trim()
+    if (Number(exitCode) !== 0 || store === '') return yield* new NoPowerShell({ message: 'nix could not provide nixpkgs#powershell' })
 
-class NoPowerShell extends Schema.TaggedError<NoPowerShell>()('NoPowerShell', { message: Schema.String }) {}
+    return `${store}/bin/pwsh`
+  }),
+)
 
 interface Ran {
   readonly exitCode: number
@@ -42,15 +45,11 @@ interface Ran {
 const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* ChildProcess.make(
-        options.runner.command,
-        [...options.runner.prefix, '-NoProfile', '-NonInteractive', '-File', script, ...options.args],
-        {
-          cwd: repoRoot,
-          stdin: 'ignore',
-          ...(options.env === undefined ? {} : { env: options.env, extendEnv: true }),
-        },
-      )
+      const child = yield* ChildProcess.make(options.runner.command, ['-NoProfile', '-NonInteractive', '-File', script, ...options.args], {
+        cwd: repoRoot,
+        stdin: 'ignore',
+        ...(options.env === undefined ? {} : { env: options.env, extendEnv: true }),
+      })
       const [exitCode, stdout, stderr] = yield* Effect.all(
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
@@ -60,27 +59,29 @@ const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<st
     }),
   )
 
-/** The first runner that answers: a spawn failure (no `pwsh`) moves on to Nix, and both failing means no probe. */
-const probe = (index = 0): Effect.Effect<Runner, NoPowerShell, ChildProcessSpawner.ChildProcessSpawner> =>
-  index >= runners.length
-    ? Effect.fail(
-        new NoPowerShell({
-          message: 'no PowerShell to run deploy/install/windows.ps1: install `pwsh`, or Nix with `nix run nixpkgs#powershell -- -NoProfile -Command`',
-        }),
-      )
-    : Effect.gen(function* () {
-        const runner = runners[index] ?? { command: 'pwsh', prefix: [] }
-        const answered = yield* Effect.option(run({ runner, args: ['-Help'] }))
-        if (answered._tag === 'Some' && answered.value.exitCode === 0) return runner
-        return yield* probe(index + 1)
-      })
+/**
+ * `pwsh` when this machine has one, else the same binary out of Nix: a checkout without PowerShell still runs the plan,
+ * which is why this file is not gated on an install nobody performs before `pnpm test`.
+ */
+const probe = Effect.gen(function* () {
+  for (const command of [Effect.succeed('pwsh'), nixPowerShell]) {
+    const runner = yield* Effect.option(Effect.map(command, (found): Runner => ({ command: found })))
+    if (runner._tag === 'None') continue
+    const answered = yield* Effect.option(run({ runner: runner.value, args: ['-Help'] }))
+    if (answered._tag === 'Some' && answered.value.exitCode === 0) return runner.value
+  }
+
+  return yield* new NoPowerShell({
+    message: 'no PowerShell to run deploy/install/windows.ps1: install `pwsh`, or Nix with `nix run nixpkgs#powershell -- -NoProfile -Command`',
+  })
+})
 
 /**
  * The runner, probed once when the file loads: a machine with no `pwsh` and no working Nix cannot print this plan at all,
  * so its cases are reported as skipped with the reason instead of red for a tool nobody promised there.
  */
 const found: Runner | undefined = await Effect.runPromise(
-  probe().pipe(
+  probe.pipe(
     Effect.scoped,
     Effect.provide(NodeServices.layer),
     Effect.orElseSucceed((): Runner | undefined => undefined),
@@ -122,8 +123,8 @@ const fullPlan = [
 ]
 
 describe.skipIf(found === undefined)('the Windows one-line setup', () => {
-  // NodeServices is what the test provides; each case starts one PowerShell process (~0.4 s, plus one `nix run` per case
-  // on a machine that has no `pwsh`), and the plan is a dozen printed lines.
+  // NodeServices is what the test provides; each case starts a few PowerShell processes (~0.4 s
+  // each), and the plan is a dozen printed lines.
   type TestServices = Layer.Success<typeof NodeServices.layer> | Scope.Scope
 
   const live = (name: string, test: (runner: Runner) => Effect.Effect<void, unknown, TestServices>) =>
@@ -138,7 +139,7 @@ describe.skipIf(found === undefined)('the Windows one-line setup', () => {
           const runner = yield* powerShell()
           yield* test(runner)
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
-      // A machine without `pwsh` resolves PowerShell through Nix once per case; the case itself prints a plan.
+      // A few PowerShell starts, on a host that may be busy.
       60_000,
     )
 
@@ -161,15 +162,17 @@ describe.skipIf(found === undefined)('the Windows one-line setup', () => {
       /** A real `ssh-ed25519` public key: public by definition, and the one thing this script must not echo. */
       const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN7Hs0V0Yzq3I2P2nQ1Yy0Yl0zE0Q8u1bW7Q9c3n0abc someone@laptop'
 
-      const withoutKey = stepsOf((yield* run({ runner, args: ['-DryRun'] })).output)
+      const [bare, pasted, code] = yield* Effect.all(
+        [run({ runner, args: ['-DryRun'] }), run({ runner, args: ['-DryRun', '-Key', key] }), run({ runner, args: ['-DryRun', '-Key', 'k7m2qd'] })],
+        { concurrency: 'unbounded' },
+      )
+      const withoutKey = stepsOf(bare.output)
       assert.include(detailOf(withoutKey, 'authorized-key'), 'no key', 'with no -Key the step says password logins are what is left')
 
-      const pasted = yield* run({ runner, args: ['-DryRun', '-Key', key] })
       assert.strictEqual(pasted.exitCode, 0, pasted.output)
       assert.include(detailOf(stepsOf(pasted.output), 'authorized-key'), 'ssh-ed25519 key passed to -Key')
       assert.notInclude(pasted.output, 'AAAAC3NzaC1lZDI1NTE5', 'the key itself is never printed, in a plan or a log')
 
-      const code = yield* run({ runner, args: ['-DryRun', '-Key', 'k7m2qd'] })
       assert.strictEqual(code.exitCode, 0, code.output)
       assert.include(
         detailOf(stepsOf(code.output), 'authorized-key'),

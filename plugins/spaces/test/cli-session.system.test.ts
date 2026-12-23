@@ -1,10 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-/** The CLI from source: a plugin test cannot import `apps/cli/test/harness.ts`, so it spawns the entry itself. */
-const main = new URL('../../../apps/cli/src/main.ts', import.meta.url)
 const transcript = new URL('../artifacts/cli-session.txt', import.meta.url)
 
 /** One `--json` answer read back for its ids, which the recorded transcript replaces with placeholders. */
@@ -43,7 +42,7 @@ describe('spaces: a CLI session', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const entry = yield* path.fromFileUrl(main)
+        const entry = yield* builtCli
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-spaces-cli-' })
         // The one setting the session needs: spaces on. Nothing else is enabled, and nothing is shared but this home.
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { spaces: { enabled: true } } } }))
@@ -100,7 +99,7 @@ describe('spaces: a CLI session', () => {
           'the CLI session matches plugins/spaces/artifacts/cli-session.txt; re-record it with NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run --project system plugins/spaces/test/cli-session.system.test.ts',
         )
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer))),
-    // Ten CLI processes from source on one SQLite home, each booting the plugin set (~1 s).
+    // Ten CLI processes on one SQLite home, each booting the plugin set, after the bundle build when this file runs first.
     120_000,
   )
 })

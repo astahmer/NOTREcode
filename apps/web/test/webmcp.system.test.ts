@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { pageCallOp } from '@notrecode/webmcp/contracts'
-import { click, openSession, pageCaller, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { click, openMenu, openSession, pageCaller, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
 import { Effect, Schema } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -69,8 +69,8 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* seeAttached(page, `[data-wb-body="${usage?.id ?? ''}"]`)
             if (viewport.width < 768) {
               // A phone's layout menu is a command: opened by name, read back from page.state, closed by name again.
-              const listed = stateOf(yield* call('page.layout.menu', { menu: 'tabs:phone' }))
-              assert.strictEqual(listed.layout.menu, 'tabs:phone')
+              const listed = stateOf(yield* call('page.layout.menu', { menu: 'add:left' }))
+              assert.strictEqual(listed.layout.menu, 'add:left')
               assert.isTrue(listed.layout.phone)
               assert.isNull(stateOf(yield* call('page.layout.menu', { menu: null })).layout.menu)
             }
@@ -119,9 +119,10 @@ describe('webmcp: agents drive the real web UI through its tools', () => {
             yield* call('page.layout.activate', { panel: shown.thread.panel })
             yield* Effect.promise(() => page.locator('#messages', { hasText: 'written by an agent' }).first().waitFor({ timeout: 0 }))
             yield* shoot('03-thread-by-agent')
-            // A phone's strip is one row: Hide folds it into a chip, and Revoke moved behind that chip.
+            // A phone's strip is one row: Hide folds it into a chip in the status bar, which a phone has on its More sheet.
             if (viewport.width < 768) {
               yield* click(page, 'button', 'Hide')
+              yield* openMenu(page, viewport)
               yield* click(page, 'button', 'WebMCP paired')
             }
             yield* click(page, 'button', 'Revoke WebMCP')

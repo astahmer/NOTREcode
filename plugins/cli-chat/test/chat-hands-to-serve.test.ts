@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
-import { runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * VISION §6 item 10: a turn `notre chat` started in a one-shot process died with it, even while this home's `notre serve`

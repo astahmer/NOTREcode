@@ -95,18 +95,6 @@
     "overflow": 0,
     "noRing": 0
   },
-  "notification-routing-phone": {
-    "refused": 0,
-    "small": 22,
-    "overflow": 0,
-    "noRing": 0
-  },
-  "notification-routing-populated": {
-    "refused": 0,
-    "small": 22,
-    "overflow": 0,
-    "noRing": 0
-  },
   "plugin-manager-update-empty": {
     "refused": 0,
     "small": 1,

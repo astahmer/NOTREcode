@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Pausing a thread's queue from its card header on the real dev app: while paused a completed turn sends nothing, the
@@ -47,7 +47,7 @@ describe('web: pause and resume a thread’s queue from its card header', () => 
         `pauses at ${viewport.width} px: a completed turn sends nothing, the pause survives a reload, resume sends the next message`,
         () =>
           Effect.gen(function* () {
-            const { open, pageErrors, paths } = yield* openSession(script)
+            const { open, pageErrors, paths } = yield* openLiveSession(script)
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             yield* fs.makeDirectory(path.join(paths.artifacts, 'queue'), { recursive: true })
@@ -94,8 +94,7 @@ describe('web: pause and resume a thread’s queue from its card header', () => 
             yield* shoot('07-resumed')
             assert.deepStrictEqual(pageErrors, [])
           }).pipe(Effect.scoped),
-        // Justified: one dev process and Chromium, a held turn, a reload and the turn the resume sends.
-        120_000,
+        liveTimeout,
       )
   })
 })

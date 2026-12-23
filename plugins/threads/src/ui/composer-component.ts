@@ -107,9 +107,10 @@ const styles = {
     flex: 1,
     boxSizing: 'border-box',
     minWidth: 0,
-    minHeight: '44px',
     // About seven lines, then it scrolls (owner 2026-12-17: the old 40 % cap left one message in sight); a phone keeps
-    // 30 % of its height. A drag of the card's top edge sets another ceiling (`composer-height.ts`), on a desktop only.
+    // 30 % of its height. A drag of the card's top edge sets the field's height instead (`composer-height.ts`), on a
+    // desktop only: as a ceiling alone, a short draft never moved under the drag.
+    minHeight: 'var(--notre-composer-height, 44px)',
     maxHeight: 'var(--notre-composer-height, calc(7lh + 16px))',
     phone: { maxHeight: '30dvh', minHeight: '36px', paddingTop: 1 },
     overflowY: 'auto',

@@ -323,7 +323,7 @@ export const dropDecline = defineOperation({
   exposure: ['default'],
   description:
     'Decline a drop addressed to the caller: clears its payload, marks it declined and keeps only the metadata. The recipient only. Runs only when the user asked.',
-  input: Schema.Struct({ id: DropId }),
+  input: Schema.Struct({ id: DropId, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ drop: Drop }),
   error: DropFailure,
 })

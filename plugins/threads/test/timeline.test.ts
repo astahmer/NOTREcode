@@ -1,7 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '../src/contracts.ts'
 import { parseBlocks } from '@notrecode/runtime-contracts/markdown'
-import { type AuthorName, CallGroups, type Item, TimelineRead, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/ui/timeline.ts'
+import {
+  type AuthorName,
+  CallGroups,
+  type Item,
+  type SteerWait,
+  TimelineRead,
+  timelineItems,
+  timelinePage,
+  windowItems,
+  type TimelineInput,
+} from '../src/ui/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
   const base: ThreadMessage = {
@@ -1084,6 +1094,45 @@ describe('a CLI turn’s tool rows', () => {
     assert.deepStrictEqual(
       TimelineRead.conversation(items).map(item => item.key),
       ['d', 'u1', 'p2', 'e1', 'p3', 'e2'],
+    )
+  })
+})
+
+describe('what a queued steering message waits for', () => {
+  // Owner 2026-12-22: a steer read "queued for the next step" for an hour beside a long command, and nothing said which
+  // command, nor for how long. The rows carry the call the turn is in; the words and the clock are the page's.
+  const steering = (): ReadonlyArray<MessagePart> => [{ _tag: 'Text', text: 'also clean the bookmarks' }]
+  const steerOf = (drawn: ReadonlyArray<Item>, messageId: string) =>
+    drawn.find((item): item is Extract<Item, { readonly _tag: 'User' }> => item._tag === 'User' && item.messageId === messageId)
+
+  it('names the call the turn runs now on the steer’s row, and on the Working line', () => {
+    const messages = [
+      message(1, me, steering()),
+      stamped(2, 'r1', 1, 'Working on it'),
+      message(5, agent, [{ _tag: 'ToolCall', callId: 'call-1', tool: 'bash', input: { command: 'Clean up bookmarks' } }]),
+    ]
+    const drawn = rows(
+      input({ messages, busy: true, runId: 'r1', toolStatus: { 'call-1': 'running' }, steers: { m1: { state: 'queued', mode: 'next-step' } } }),
+    )
+    const call: SteerWait = { tool: 'bash', input: { command: 'Clean up bookmarks' }, since: 5, state: 'running' }
+    assert.deepStrictEqual(steerOf(drawn, 'm1')?.wait, call)
+    const working = drawn.find(item => item._tag === 'Working')
+    assert.deepStrictEqual(working?._tag === 'Working' ? working.tool : null, call)
+  })
+
+  it('says a call parked on a person is waiting, not running', () => {
+    const messages = [message(1, me, steering()), message(2, agent, [{ _tag: 'ToolCall', callId: 'call-1', tool: 'bash', input: { command: 'rm -rf build' } }])]
+    const drawn = rows(input({ messages, busy: true, toolStatus: { 'call-1': 'approval' }, steers: { m1: { state: 'queued', mode: 'next-step' } } }))
+    assert.strictEqual(steerOf(drawn, 'm1')?.wait?.state, 'approval')
+  })
+
+  it('gives a steer that already went no wait, and an idle thread no Working call', () => {
+    const messages = [message(1, me, steering()), message(2, agent, [{ _tag: 'ToolCall', callId: 'call-1', tool: 'bash', input: {} }])]
+    const drawn = rows(input({ messages, busy: true, toolStatus: { 'call-1': 'running' }, steers: { m1: { state: 'delivered', mode: 'next-step' } } }))
+    assert.strictEqual(steerOf(drawn, 'm1')?.wait, undefined)
+    assert.notInclude(
+      rows(input({ messages })).map(item => item._tag),
+      'Working',
     )
   })
 })

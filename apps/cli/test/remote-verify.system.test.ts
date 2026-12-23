@@ -3,7 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
-import { recordOutput, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The capture-and-read pair a person verifies a page with, reached over `--remote`: `notre browser screenshot` (the
@@ -120,6 +122,7 @@ describe('the verification and screenshot commands over --remote', () => {
         assert.deepStrictEqual(yield* fs.readDirectory(path.join(client.root, 'profiles')), [], 'this home started no browser')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'remote-verify',
           command: 'notre browser screenshot --thread-id <thread> --remote-url <url> --json',
           text: [

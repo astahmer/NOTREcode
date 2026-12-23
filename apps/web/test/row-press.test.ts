@@ -58,15 +58,14 @@ describe('a row long press', () => {
 })
 
 /**
- * iOS Safari never fires `contextmenu` on a long press, so the menus a right click opens — a phone switcher tab's (Rename,
- * Pin, Close…), a rail view's and a rail folder's — open from a held finger instead, and a drag past the slop is a scroll.
+ * iOS Safari never fires `contextmenu` on a long press, so the menus a right click opens — a rail view's (Rename,
+ * Pin, Close…) and a rail folder's — open from a held finger instead, and a drag past the slop is a scroll.
  */
-describe('a menu long press on a switcher tab or a rail item', () => {
+describe('a menu long press on a rail item', () => {
   const touch = (target: Element, type: string, at = 10) =>
     target.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', bubbles: true, isPrimary: true, clientX: at, clientY: 10 }))
 
   const markup = [
-    '<nav role="tablist"><div><button data-wb-switch="p2"><span id="switch-title">Release notes</span></button></div></nav>',
     '<div data-wb-tab="p3" data-wb-rail-item="p3"><span id="rail-title">Files</span></div>',
     '<div data-wb-rail-item="f1" data-wb-rail-folder="f1"><span id="folder-title">Tools</span></div>',
   ].join('')
@@ -90,7 +89,7 @@ describe('a menu long press on a switcher tab or a rail item', () => {
 
   it.effect('a tap shows the tab, never its menu', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* held('switch-title', target => touch(target, 'pointerup')), [])
+      assert.deepStrictEqual(yield* held('rail-title', target => touch(target, 'pointerup')), [])
     }),
   )
 
@@ -100,9 +99,8 @@ describe('a menu long press on a switcher tab or a rail item', () => {
     }),
   )
 
-  it.effect('a finger held past 500 ms names the switcher tab, the rail view or the rail folder whose menu opens', () =>
+  it.effect('a finger held past 500 ms names the rail view or the rail folder whose menu opens', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* held('switch-title', () => undefined), [{ _tag: 'Switch', panel: 'p2' }])
       assert.deepStrictEqual(yield* held('rail-title', () => undefined), [{ _tag: 'RailTab', panel: 'p3' }])
       assert.deepStrictEqual(yield* held('folder-title', () => undefined), [{ _tag: 'RailFolder', folder: 'f1' }])
     }),

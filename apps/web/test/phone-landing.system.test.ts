@@ -32,7 +32,7 @@ describe('the phone landing', () => {
           yield* Effect.promise(async () => {
             await wide.locator('#message-draft').fill(title)
             await wide.locator('#message-draft').press('Enter')
-            await wide.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await wide.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
             await wide.locator('#sidebar-new-thread').click()
             await wide.locator('[data-thread-empty="true"] #message-draft').waitFor()
           })
@@ -67,7 +67,7 @@ describe('the phone landing', () => {
           // Picking a row resumes that thread in the same tab.
           yield* Effect.promise(() => row.locator('[id^="select-"]').click())
           yield* Effect.promise(() => page.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 10_000 }))
-          yield* Effect.promise(() => page.getByText('Done.').first().waitFor())
+          yield* Effect.promise(() => page.getByText('Done.').filter({ visible: true }).first().waitFor())
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-landing-threads]').count()), 0, 'a shown thread draws no landing list')
           yield* paths.shoot(page, 'phone-landing-02-resumed.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

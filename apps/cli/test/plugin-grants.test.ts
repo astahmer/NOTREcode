@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A plugin that asks to read a secret and write its data directory: installing it needs a grant. */
@@ -52,6 +53,7 @@ describe('notre plugins grants', () => {
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.join(' ').replaceAll(root, '<tmp>')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,

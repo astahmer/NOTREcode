@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schedule } from 'effect'
-import { recordOutput, runCliIn, scratch, sharingScratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /** The agent answers whatever woke it: two scripted turns (a test fire and a timer wake). */
 const modelScript = JSON.stringify([{ text: ['On it: the deploy check is green.'] }, { text: ['Timer wake: nothing left to do.'] }])
@@ -96,6 +98,7 @@ describe('notre wake / notre triggers', () => {
 
         const ids = [...new Set(transcript.join('\n').match(/trg_\w{8}/g) ?? [])]
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'wake',
           command: '# one session: wake a thread on a timer, a PR, a script and a webhook; list, dry-run, fire, run the supervisor, read the history',
           text: transcript.join('\n'),

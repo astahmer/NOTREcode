@@ -174,9 +174,45 @@ const emailStored = {
   mode: 'digest',
   digestMinutes: 30,
 }
+/** One key the installation stores, as `secrets.list` names it: never its value. */
+const stored = (alias: string) => ({
+  alias,
+  variable: `NOTRECODE_SECRET_${alias}`,
+  state: 'set',
+  store: 'file',
+  scopes: ['global'],
+  uses: [],
+  createdAt: null,
+  updatedAt: null,
+  lastUsedAt: null,
+})
 const emailFixtures = [
-  { operation: 'config.get', reply: { ok: true as const, output: { settings: [{ key: 'inbox.email', value: emailStored }] } } },
-  { operation: 'secrets.list', reply: { ok: true as const, output: { secrets: [{ alias: 'SMTP_PASS' }, { alias: 'GITHUB_TOKEN' }] } } },
+  {
+    operation: 'config.get',
+    reply: {
+      ok: true as const,
+      output: {
+        settings: [
+          {
+            key: 'inbox.email',
+            plugin: 'inbox',
+            value: emailStored,
+            source: 'installation',
+            default: null,
+            hasDefault: true,
+            modified: true,
+            layers: [{ source: 'installation', active: true, value: emailStored, location: '/Users/me/.notrecode/config.json' }],
+            apply: 'live',
+            scopes: ['installation'],
+            secret: true,
+            description: 'The relay inbox mail goes through.',
+            note: null,
+          },
+        ],
+      },
+    },
+  },
+  { operation: 'secrets.list', reply: { ok: true as const, output: { secrets: [stored('SMTP_PASS'), stored('GITHUB_TOKEN')], problems: [] } } },
   {
     operation: 'members.me',
     reply: { ok: true as const, output: { participant: 'local', subject: 'local', installationOwner: true, enforced: true, memberships: [] } },

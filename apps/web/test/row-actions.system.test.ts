@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { openThreads, platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A row's action panel on the real app (Raycast's ⌘K on a selected item, docs/guide/plugin-author.md): with a
@@ -51,7 +53,7 @@ describe('a row action panel', () => {
       'lists Archive and Fork for a focused thread row, runs each on that thread through its form, and opens as a sheet on a phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }]))
           const page = yield* open(desktop)
           yield* ready(page)
           yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
@@ -148,8 +150,7 @@ describe('a row action panel', () => {
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
           const title = mobile.locator('#threads [data-thread]').first()
-          const box = yield* Effect.promise(() => title.boundingBox())
-          const at = { clientX: (box?.x ?? 0) + 40, clientY: (box?.y ?? 0) + 12, pointerType: 'touch', bubbles: true, isPrimary: true }
+          const at = { clientX: 40, clientY: 120, pointerType: 'touch', bubbles: true, isPrimary: true }
           yield* Effect.promise(() => title.dispatchEvent('pointerdown', at))
           yield* wait(mobile, '#thread-row-menu [data-row-menu-item="done"]')
           yield* Effect.promise(() => title.dispatchEvent('pointerup', at))
@@ -160,8 +161,7 @@ describe('a row action panel', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, Chromium, one scripted turn and two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

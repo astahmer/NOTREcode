@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { click, openMenu, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { click, openMenu, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * An attributed done on the board ([plans/17](../../../plans/17-verification-debt.md) AM3): a person publishes a task
@@ -73,7 +75,7 @@ describe('web: an attributed done on the board', () => {
       'the item sheet shows the actor, the person and the reason of a verified done, desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, {
+          const { paths, open, pageErrors } = yield* openLiveSession(script, {
             devArgs: ['--token', pageToken],
             env: {
               NOTRECODE_WEB_ENABLE: 'backlog,task-collab',
@@ -116,8 +118,7 @@ describe('web: an attributed done on the board', () => {
             assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
           }
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, runs one verification, then opens the board twice.
-      120_000,
+      liveTimeout,
     )
   })
 })

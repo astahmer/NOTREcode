@@ -1,5 +1,5 @@
 import { processState } from '@notrecode/kernel/process-state'
-import { Deferred, Effect, FileSystem, Option, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { pinnedByPollsOnly } from './keeper/background-tasks.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
@@ -147,6 +147,13 @@ const steerInput = (input: {
 }
 
 /**
+ * What a warm Claude Code reads to stop the command its running turn is in, and nothing else (`interrupt-with-queued-
+ * later.ndjson`, claude 2.1.332): it answers with the messages it still holds (`still_queued`) and starts the first one,
+ * so a message already written with `priority: next` is delivered without being written a second time.
+ */
+const interruptInput = (requestId: string) => `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } })}\n`
+
+/**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
  * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
@@ -164,6 +171,12 @@ export interface WarmTurn {
       readonly release: Effect.Effect<void>
     }>
   >
+  /**
+   * Whether the turn still waits on the message `uuid`: posted to its CLI, neither read (the CLI started it) nor answered
+   * yet. A press that asks for an interrupt reads this first: a message the CLI already reads is not one an interrupt can
+   * take, and cutting the command in flight would lose work nobody asked to lose.
+   */
+  readonly holds: (uuid: string) => Effect.Effect<boolean>
 }
 const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
 
@@ -174,6 +187,57 @@ const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turn
 const foldSignals = processState({ key: '@notrecode/agent-runtimes/claude-session#foldSignals', make: () => new Map<string, Set<Deferred.Deferred<void>>>() })
 /** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
 const liveTurns = processState({ key: '@notrecode/agent-runtimes/claude-session#liveTurns', make: () => new Map<string, Set<string>>() })
+
+/** The turns of each thread that look for its keeper or start one now, or wait to. */
+const startLocks = processState({
+  key: '@notrecode/agent-runtimes/claude-session#startLocks',
+  make: () => new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>(),
+})
+
+/**
+ * One turn of a thread at a time finds, ends and starts its session's keeper (in this process). By thread, not by keeper
+ * id: a turn also ends the thread's idle sessions under other ids. `release` may be called when it is not held; leaving
+ * the scope releases it too.
+ */
+const startLock = Effect.fnUntraced(function* (threadId: string) {
+  // Read, counted and stored in one step: a last user leaving in between would drop the entry, and two turns would each
+  // hold their own lock.
+  const lock = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const shared = startLocks.get(threadId) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 }
+      shared.users += 1
+      startLocks.set(threadId, shared)
+
+      return shared
+    }),
+    shared =>
+      Effect.sync(() => {
+        shared.users -= 1
+        if (shared.users === 0) startLocks.delete(threadId)
+      }),
+  )
+  let held = false
+  const release = Effect.suspend(() => {
+    if (!held) return Effect.void
+    held = false
+    return Effect.asVoid(lock.semaphore.release(1))
+  })
+  const take = Effect.uninterruptibleMask(restore =>
+    Effect.suspend(() =>
+      held
+        ? Effect.void
+        : Effect.andThen(
+            restore(lock.semaphore.take(1)),
+            Effect.sync(() => {
+              held = true
+            }),
+          ),
+    ),
+  )
+  yield* Effect.addFinalizer(() => release)
+
+  return { take, release }
+})
 
 /**
  * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
@@ -193,6 +257,7 @@ const idleCapFor = (totalBytes: number) => Math.min(16, Math.max(1, Math.floor(t
 
 export const ClaudeSessions = {
   steerInput,
+  interruptInput,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
@@ -244,6 +309,7 @@ export const ClaudeSessions = {
     const known = lastReads.get(input.keeperId)
     return known?.token === input.token ? known.seq : undefined
   },
+  startLock,
   keeperIdOf,
   keeperIdFor,
   idleCapFor,

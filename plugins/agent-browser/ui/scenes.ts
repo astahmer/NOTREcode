@@ -12,7 +12,20 @@ import { settingsFrame } from './frame-fixture.ts'
  * proves it instead.
  */
 
-const thread = { ok: true as const, output: { title: 'Fix the settings form validation' } }
+const thread = {
+  ok: true as const,
+  output: {
+    id: 't1',
+    title: 'Fix the settings form validation',
+    project: '/Users/me/dev/notrecode',
+    createdBy: { id: 'local', kind: 'human', installation: null },
+    createdAt: 1_796_490_000_000,
+    updatedAt: 1_796_490_000_000,
+    archivedAt: null,
+    forkedFrom: null,
+    importedFrom: null,
+  },
+}
 
 const page = {
   ok: true as const,

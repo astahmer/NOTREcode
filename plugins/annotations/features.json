@@ -189,7 +189,7 @@
         {
           "kind": "system",
           "file": "plugins/members/test/line-comments-people.system.test.ts",
-          "test": "Lee comments on a diff line and sends it to people at 1280; Sam reads it under the line at 390, and no message reaches the agent"
+          "test": "Lee comments on a diff line and sends it to people at 1280; Sam reads it under the code at 390, and no message reaches the agent"
         },
         {
           "kind": "cli",

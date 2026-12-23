@@ -51,6 +51,8 @@ export const boardPanel = {
    */
   params: ['item', 'capture'],
   paletteLabel: 'Open the board',
+  // The board’s capture toolbar is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/backlog/ui/board' },
 } satisfies UiContribution
 

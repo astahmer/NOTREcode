@@ -1,13 +1,18 @@
 import { Array, Effect, FileSystem, Path } from 'effect'
 import type { SourceFile } from './imports.ts'
 
-/** Installed code and build output are not the tree; dot directories hold run-time state (`.tmp`, `.notrecode`). */
-const skipped: ReadonlySet<string> = new Set(['node_modules', 'dist', 'coverage', 'test-results', 'playwright-report'])
+/** Installed code and build output are not the tree. */
+const skipped: ReadonlySet<string> = new Set(['node_modules', 'dist', 'dist.next', 'dist.prev', 'dist.live', 'coverage', 'test-results', 'playwright-report'])
 
 interface Walk {
   readonly root: string
+  /** Repository-relative; the empty string is the repository itself. */
   readonly directory: string
   readonly keep: (path: string) => boolean
+  /** Which dot directories to enter, by repository-relative path. None without it: most hold run-time state. */
+  readonly hidden?: (directory: string) => boolean
+  /** Told of a directory that is there but cannot be listed; without it, such a directory counts as empty. */
+  readonly unlisted?: (directory: string) => void
 }
 
 /** Every file under one repository-relative directory, named repository-relative, that `keep` accepts. A missing directory is empty. */
@@ -21,14 +26,21 @@ const filesUnder = Effect.fn('tree files')(function* (options: Walk) {
       level,
       directory =>
         Effect.map(
-          fs.readDirectoryEntries(path.join(options.root, directory)).pipe(Effect.orElseSucceed((): ReadonlyArray<FileSystem.DirectoryEntry> => [])),
-          entries => entries.map(entry => ({ name: `${directory}/${entry.name}`, entry })),
+          fs.readDirectoryEntries(path.join(options.root, directory)).pipe(
+            Effect.catch(error =>
+              Effect.sync((): ReadonlyArray<FileSystem.DirectoryEntry> => {
+                if (error.reason._tag !== 'NotFound') options.unlisted?.(directory)
+                return []
+              }),
+            ),
+          ),
+          entries => entries.map(entry => ({ name: directory === '' ? entry.name : `${directory}/${entry.name}`, entry })),
         ),
       { concurrency: 16 },
     )
     const next: globalThis.Array<string> = []
     for (const { name, entry } of listed.flat()) {
-      if (entry.type === 'Directory' && !skipped.has(entry.name) && !entry.name.startsWith('.')) next.push(name)
+      if (entry.type === 'Directory' && !skipped.has(entry.name) && (!entry.name.startsWith('.') || options.hidden?.(name) === true)) next.push(name)
       if (entry.type === 'File' && options.keep(name)) found.push(name)
     }
     level = next

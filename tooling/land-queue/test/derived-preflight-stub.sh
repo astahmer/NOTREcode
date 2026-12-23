@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# derived-preflight-stub.sh: a gate whose only reds are the checks a generator owns (regen, fmt, map) is repaired and
+# derived-preflight-stub.sh [<land-git.sh>]: a gate whose only reds are the checks a generator owns (regen, fmt, map) is repaired and
 # committed on the staged tree instead of refused (2026-12-07); a red no generator owns, or a TODO cell a person must
-# fill, still refuses. Runs the real gates() against a fake checkout, with node/pnpm answering the gate's own commands.
+# fill, still refuses. A repair that commits a .ts file is typechecked again before the gate passes (2026-12-23, 3195);
+# pass a path to check an older lander, where those cases fail. Runs the real gates() against a fake checkout, with node/pnpm answering the gate's own commands.
 set -u
-LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+TOOLS=$(cd "$(dirname "$0")/.." && pwd)
+LG=${1:-$TOOLS/land-git.sh}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -15,7 +17,7 @@ mkdir -p apps/cli/test apps/web/test && : >apps/cli/test/generated.test.ts && : 
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
-node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+node "$TOOLS/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
@@ -28,11 +30,14 @@ cat >"$T/bin/node" <<EOF
 case "\$*" in
   *lander-main.ts\ *|*rerun-alone.ts\ *) exec $(command -v node) "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
-  --run\ regen\ --\ --check) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
-  --run\ regen*\ --\ --check*) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
-  --run\ regen*) for f in "$W"/*.gen.ts; do [ -e "\$f" ] && printf '// fresh\n' >"\$f"; done; echo "regenerated 1 file" ;;
-  --run\ fmt*) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
-  --run\ typecheck*|--run\ lint*|--run\ features:check*) exit 0 ;;
+  --run\ regen\ --\ --check) ! grep -rqs stale "$W"/*.gen.* 2>/dev/null ;;
+  --run\ regen*\ --\ --check*) ! grep -rqs stale "$W"/*.gen.* 2>/dev/null ;;
+  --run\ regen*) for f in "$W"/*.gen.*; do [ -e "\$f" ] && printf '// fresh\n' >"\$f"; done; echo "regenerated 1 file" ;;
+  --run\ fmt*) ! grep -rqs stale "$W"/*.gen.* 2>/dev/null ;;
+  --run\ typecheck*) echo run >>"$T/typechecks"
+    [ -e "$T/types-break" ] && grep -qs fresh "$W"/*.gen.ts && { echo "apps/web/src/web/view-tables.ts(17,3): error TS2322: Type 'x' is not assignable"; exit 1; }
+    exit 0 ;;
+  --run\ lint*|--run\ features:check*) exit 0 ;;
   "verification/src/scratch/main.ts map --fix") echo "map --fix: 0 operations cell(s) from the registry"; exit 0 ;;
   "verification/src/scratch/main.ts map --check") [ ! -e "$T/map-todo" ] ;;
   *) exit 0 ;;
@@ -48,7 +53,7 @@ run_gate() { # run_gate → GATERV, GATETIME
     MEMBERS=(one); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
     unit_tests() { echo 1 >"$G/tests.ran"; echo "unit ran"; }
     [ -n "${FLAKE_STUB:-}" ] && triage() { echo 0 >"$G/$1.rc"; }
-    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"' _ "$LG" "$T/rc" "$T/gatetime" >"$T/out" 2>&1
+    gates; echo "RC=$? FAILGATE=${FAILGATE:-} FAILLINE=${FAILLINE:-}" >"$2"; echo "$GATETIME" >"$3"; regate_rerun_steps >"$4"' _ "$LG" "$T/rc" "$T/gatetime" "$T/rerun" >"$T/out" 2>&1
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATETIME=$(cat "$T/gatetime" 2>/dev/null)
   [ "${STUB_DEBUG:-0}" = 1 ] && cat "$T/rc"
 }
@@ -58,6 +63,19 @@ check "only derived checks red: the gate repairs and passes" '[ "$GATERV" = 0 ] 
 check "the repair is one commit on the staged tree" '[ "$(git log --format=%s -1)" = "chore(derived): regenerate what the line left stale" ]'
 check "the verdict says what was regenerated" 'echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated and committed in "'
 check "the repaired tree is clean" '[ -z "$(git status --porcelain)" ]'
+typechecks() { grep -c . "$T/typechecks" 2>/dev/null; }
+check "a repair that commits a .ts file is typechecked again, and the note says so" '[ "$(typechecks)" = 2 ] && echo "$GATETIME" | grep -q "; typecheck ran again in [0-9]*s, the regenerated stale.gen.ts is code"'
+# 3195: the regenerated file is what does not typecheck, and the first typecheck read the stale one.
+: >"$T/types-break"; rm -f "$T/typechecks"; printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale, and its fresh copy does not typecheck"
+run_gate
+check "a regenerated file that does not typecheck refuses the line" '[ "$GATERV" != 0 ] && grep -q "FAILGATE=typecheck " "$T/rc"'
+check "the refusal names the file and the error" 'grep -q "FAILLINE=.*apps/web/src/web/view-tables.ts(17,3): error TS2322" "$T/rc"'
+# LAND_REGATE=1: the refused tip still holds the stale file, so its record names a step the planner does not know, and the next gate is whole.
+check "a refusal after a repair never leaves the repaired step to reuse as green" '[ "$(cat "$T/rerun")" = typecheck,repaired ]'
+rm -f "$T/types-break" "$T/typechecks"; printf '{"stale":1}\n' >"$W/stale.gen.json" && git add -A && git commit -qm "only a json file is stale"
+run_gate
+check "a repair of only a json file typechecks once" '[ "$GATERV" = 0 ] && [ "$(typechecks)" = 1 ] && echo "$GATETIME" | grep -q "; derived 1 file(s) regenerated" && ! echo "$GATETIME" | grep -q "typecheck ran again"'
+git rm -q stale.gen.json && git commit -qm "drop the json file"
 # A map row a person must fill: --fix stages it, the check still refuses.
 : >"$T/map-todo"; printf '// stale\n' >"$W/stale.gen.ts" && git add -A && git commit -qm "stale again"
 run_gate
@@ -79,6 +97,7 @@ chmod +x "$T/bin/node"
 before=$(git rev-parse HEAD)
 run_gate
 check "a typecheck red is not repaired and refuses" '[ "$GATERV" != 0 ] && [ "$(sed -n "s/^RC=[0-9]* FAILGATE=\([^ ]*\).*/\1/p" "$T/rc")" = typecheck ]'
+check "a refusal without a repair records only its red step" '[ "$(cat "$T/rerun")" = typecheck ]'
 check "no commit lands on a red a generator does not own" '[ "$(git rev-parse HEAD)" = "$before" ]'
 
 # A regen red next to tests that only read a generated file: the repair regenerates, reruns those files, and passes

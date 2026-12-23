@@ -1,7 +1,7 @@
 ---
 readme: plugins/disk/README.md
 screenshots: plugins/disk/artifacts/generated/panel-disk-desktop.png, plugins/disk/artifacts/generated/panel-disk-phone.png
-recordings: apps/cli/artifacts/generated/disk.headroom.txt, apps/cli/artifacts/generated/disk.preview.txt, apps/cli/artifacts/generated/disk.reclaim.txt, apps/cli/artifacts/generated/disk.scan.txt
+recordings: plugins/disk/artifacts/generated/disk.headroom.txt, plugins/disk/artifacts/generated/disk.preview.txt, plugins/disk/artifacts/generated/disk.reclaim.txt, plugins/disk/artifacts/generated/disk.scan.txt
 ---
 
 What this installation's threads and shared caches cost on disk, what reclaiming them would really free, and a preview a

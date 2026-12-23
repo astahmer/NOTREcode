@@ -53,6 +53,8 @@ export type SettingsFile = typeof SettingsFile.Type
 export const sessionsSettingsPreview = defineOperation({
   id: 'sessions.settings.preview',
   kind: 'query',
+  // Compares with what mcp, policies, config and models hold, and leaves out the part of one that is not loaded.
+  callsOthersById: ['config.get', 'mcp.servers.config', 'models.list', 'policies.list'],
   description:
     "Reads another harness's settings (MCP servers, deny rules, approval mode, model) and shows what importing them would change. Changes nothing; every environment or header value is a `secret:ALIAS` reference listed in `secrets`.",
   input: Schema.Struct({ source: HarnessSource, project: Schema.optionalKey(Schema.String) }),
@@ -67,6 +69,8 @@ const SkippedItem = Schema.Struct({ id: Schema.String, reason: Schema.String })
 export const sessionsSettingsApply = defineOperation({
   id: 'sessions.settings.apply',
   kind: 'mutation',
+  // `true`: it runs other plugins' writes, and no contract names what those call in turn. A write must not stop half-way.
+  callsOthersById: true,
   description:
     "Imports another harness's settings through `mcp.servers.add`, `policies.save` and `config.set`, recomputing the preview first (client items are never trusted). Default applies only `new` items; `differs` and `loosens` items apply only when named in `items`. Each item reports its own outcome, so one failure never aborts the batch. Runs only when the user asked.",
   input: Schema.Struct({

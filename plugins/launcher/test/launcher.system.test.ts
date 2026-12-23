@@ -49,7 +49,7 @@ describe('new tab launcher', () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const row = yield* paletteRow(page, 'Open New tab', 'action:panel.open:launcher')
           yield* Effect.promise(() => page.locator(row).first().click())
-          yield* seeVisible(page, '[data-launcher] [data-launcher-view="activity"]', 60_000)
+          yield* seeVisible(page, '[data-launcher] [data-launcher-view="processes"]', 60_000)
           const rows = yield* Effect.promise(() =>
             page.locator('[data-launcher] [data-launcher-view]').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect())),
           )
@@ -57,7 +57,7 @@ describe('new tab launcher', () => {
           assert.isAtLeast(Math.min(...rows.map(box => box.height)), 44, 'every view is a 44 px target')
           assert.strictEqual(new Set(rows.map(box => Math.round(box.left))).size, 1, 'one column')
           yield* paths.shoot(page, 'tabs/phone-tabs-01b-launcher.png')
-          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="activity"]').click())
+          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="processes"]').click())
           yield* Effect.promise(() => page.locator('[data-launcher]').waitFor({ state: 'detached', timeout: 10_000 }))
 
           // A laptop: New thread and New project lead (VS Code's empty editor group, Arc's new tab), and New project opens
@@ -66,7 +66,7 @@ describe('new tab launcher', () => {
           yield* seeAttached(desktop, '#connection[data-status="connected"]')
           const desktopRow = yield* paletteRow(desktop, 'Open New tab', 'action:panel.open:launcher')
           yield* Effect.promise(() => desktop.locator(desktopRow).first().click())
-          yield* seeVisible(desktop, '[data-launcher] [data-launcher-view="activity"]', 60_000)
+          yield* seeVisible(desktop, '[data-launcher] [data-launcher-view="processes"]', 60_000)
           const firstTwo = yield* Effect.promise(() =>
             desktop.locator('[data-launcher] button').evaluateAll(buttons => buttons.slice(0, 2).map(button => button.textContent ?? '')),
           )

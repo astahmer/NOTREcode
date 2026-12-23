@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -28,6 +30,7 @@ describe('notre share-links: read-only public links', () => {
         const masked = (text: string) => replacements.reduce((current, [from, to]) => current.replaceAll(from, to), text.replaceAll(dirs.root, '<tmp>'))
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: masked(`notre ${args.map(arg => (arg.includes(' ') || arg.startsWith('[') ? `'${arg}'` : arg)).join(' ')}`),
             text: masked(
@@ -137,6 +140,7 @@ describe('notre share-links: read-only public links', () => {
         const shares = links.map((link, index): readonly [string, string] => [link.id, `<share${index + 1}>`])
         const text = transcript.join('\n\n').replace(/\b1[6-9]\d{11}\b/gu, '<ms>')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'share-links-protect',
           command: 'notre share-links create --passphrase --expires-in-hours, then list --json (one session)',
           text,

@@ -5,7 +5,8 @@ import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { runMainIn, type Scratch, scratch } from './harness.ts'
+import { runMainIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre ops run agent.run` booted the whole kernel and drove the turn in that one-shot process (~450 MB per call, one
@@ -203,7 +204,7 @@ describe('ops run sends a declared installation route to the live serve', () => 
       const refreshed = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ops', 'exposed', '--refresh'], env })
       assert.strictEqual(refreshed.exitCode, 0, refreshed.stderr)
       const written = Schema.decodeUnknownSync(TableStamp)(JSON.parse(yield* fs.readFileString(file)))
-      yield* fs.writeFileString(file, JSON.stringify({ ...written, key: 'old', operations: [] }))
+      yield* fs.writeFileString(file, JSON.stringify({ ...written, key: 'old', operations: [], contributors: {} }))
 
       const served = (yield* server.received).length
       const before = resolutions()

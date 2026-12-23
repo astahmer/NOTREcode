@@ -150,7 +150,7 @@ describe('the secret-vaults plugin', () => {
     Effect.gen(function* () {
       const { fake, secrets } = yield* session({ vaults: { bw: { names: { ANTHROPIC_API_KEY: 'anthropic' } } }, timeout: '300 millis' })
       yield* configureFake(fake, { name: 'anthropic', value: sentinel })
-      yield* slowProbe(fake)
+      yield* slowProbe(fake, 'bw')
       assert.strictEqual(Redacted.value(yield* secrets.resolve('secret:ANTHROPIC_API_KEY')), sentinel)
     }),
   )

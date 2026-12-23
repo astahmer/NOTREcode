@@ -1,8 +1,7 @@
-import { Cause, Deferred, type Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { Cause, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inject } from 'vitest'
 import { checkout } from './checkout.ts'
-import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 declare module 'vitest' {
   interface ProvidedContext {
@@ -32,51 +31,43 @@ export const spawnNode = Effect.fn('served child spawn')(function* (options: {
   )
 })
 
-class BundleStillBuilding extends Schema.TaggedError<BundleStillBuilding>()('BundleStillBuilding', { directory: Schema.String, hint: Schema.String }) {}
+class RunShareStillMaking extends Schema.TaggedError<RunShareStillMaking>()('RunShareStillMaking', { directory: Schema.String, hint: Schema.String }) {}
 
-/** The build itself; a failure, a defect or an interruption leaves `failed` so the files waiting on it stop at once. */
-const buildInto = (run: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const home = path.join(run, 'home')
-    yield* fs.makeDirectory(home)
-    const child = yield* spawnNode({
-      args: [path.join((yield* checkout).cli, 'build.ts'), '--no-binaries', '--out-dir', path.join(run, 'bundle')],
-      cwd: home,
-      env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
-    })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
-    yield* fs.writeFileString(path.join(run, 'ready'), '')
-  }).pipe(
-    Effect.scoped,
-    Effect.onError(cause =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        yield* fs.writeFileString(path.join(run, 'failed'), Cause.pretty(cause))
-      }).pipe(Effect.ignore),
-    ),
-  )
+/** Makes a share in its claimed directory and leaves the answer the waiting files read: `ready`, or `failed` with the error. */
+const makeShare = Effect.fn('run share make')(function* <E, R>(options: {
+  readonly directory: string
+  readonly make: (directory: string) => Effect.Effect<string, E, R>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const ready = path.join(options.directory, 'ready')
+  // A failure, a defect or an interruption leaves `failed`, so the files waiting on it stop at once.
+  const made = yield* options
+    .make(options.directory)
+    .pipe(Effect.onError(cause => fs.writeFileString(path.join(options.directory, 'failed'), Cause.pretty(cause)).pipe(Effect.ignore)))
+  // Renamed into place: a waiter never reads half an answer.
+  yield* fs.writeFileString(`${ready}.part`, made)
+  yield* fs.rename(`${ready}.part`, ready)
+
+  return made
+})
 
 /**
- * The bundle every served proof of this run serves, built once: `--no-web` would drop the UI, so a passing serve proves the
- * assets rode along. Each file used to build its own copy, and every build embeds the web UI behind the one
- * `apps/web/dist` lock (`apps/cli/web-assets.ts`): two files in parallel queued on it, and a loaded machine ran the second
- * past the lock's minute and failed it. The system project's `globalSetup` (`served-bundle-global.ts`) gives the run one
- * directory outside the checkout; the first file to claim its `build` (`mkdir`) builds there, the others wait for its
- * `ready`, or its `failed` with the build's error. A project without that setup builds into this test's own scratch.
- * Returns the directory that holds `notre.mjs`.
+ * One thing the whole test run makes once: the first file to claim `<run>/<name>` (`mkdir`) makes it there, the others
+ * wait for its `ready`, or its `failed` with the maker's error. The system project's `globalSetup`
+ * (`served-bundle-global.ts`) gives the run its directory, outside the checkout; a project without that setup makes the
+ * thing into this test's own scratch. `make` gets the claimed directory and answers a string (a path) every file reads.
  */
-export const servedBundle = Effect.gen(function* () {
+export const sharedByRun = Effect.fn('run share')(function* <E, R>(options: {
+  readonly name: string
+  readonly make: (directory: string) => Effect.Effect<string, E, R>
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const shared = Option.fromNullishOr(inject('servedBundleRun'))
-  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-bundle-' }), 'build')
-  const bundle = path.join(run, 'bundle')
+  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-bundle-' }), options.name)
+  const ready = path.join(run, 'ready')
+  const failed = path.join(run, 'failed')
   const claimed = yield* fs.makeDirectory(run).pipe(
     Effect.as(true),
     Effect.catchIf(
@@ -84,37 +75,93 @@ export const servedBundle = Effect.gen(function* () {
       () => Effect.succeed(false),
     ),
   )
-  if (claimed) {
-    yield* buildInto(run)
-    return bundle
-  }
+  if (claimed) return yield* makeShare({ directory: run, make: options.make })
   const settled = Effect.gen(function* () {
-    if (yield* fs.exists(path.join(run, 'failed')))
-      return yield* Effect.die(new Error(`the run's CLI bundle build failed in another test file: ${yield* fs.readFileString(path.join(run, 'failed'))}`))
-    if (!(yield* fs.exists(path.join(run, 'ready'))))
-      return yield* new BundleStillBuilding({
-        directory: run,
-        hint: 'Wait for the test file building the CLI bundle to finish, or remove the run folder it left.',
-      })
+    if (yield* fs.exists(failed))
+      return yield* Effect.die(new Error(`the run's shared ${options.name} failed in another test file: ${yield* fs.readFileString(failed)}`))
+    if (yield* fs.exists(ready)) return yield* fs.readFileString(ready)
+    return yield* new RunShareStillMaking({
+      directory: run,
+      hint: `Wait for the test file making the shared ${options.name} to finish, or remove the run folder it left.`,
+    })
   })
   // Five minutes bounds a build queued behind other web builds on a loaded machine, inside the proofs' seven-minute budget.
-  yield* settled.pipe(
-    Effect.retry({ while: error => error._tag === 'BundleStillBuilding', schedule: Schedule.spaced('200 millis'), times: 1500 }),
-    Effect.catchTag('BundleStillBuilding', error => Effect.die(new Error(`no test file finished building the run's CLI bundle in ${error.directory}`))),
+  return yield* settled.pipe(
+    Effect.retry({ while: error => error._tag === 'RunShareStillMaking', schedule: Schedule.spaced('200 millis'), times: 1500 }),
+    Effect.catchTag('RunShareStillMaking', error => Effect.die(new Error(`no test file finished making the run's ${options.name} in ${error.directory}`))),
   )
-
-  return bundle
 })
 
-/** Whether `pid` still runs: signal 0 checks without delivering anything. */
-const alive = (pid: number): boolean => {
-  try {
-    globalThis.process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+/** The bundle build itself, into the run's claimed directory. */
+const buildInto = (run: string, flags: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = path.join(run, 'home')
+    const bundle = path.join(run, 'bundle')
+    yield* fs.makeDirectory(home)
+    const child = yield* spawnNode({
+      args: [path.join((yield* checkout).cli, 'build.ts'), '--no-binaries', ...flags, '--out-dir', bundle],
+      cwd: home,
+      env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
+    })
+    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
+    const code = Number(yield* child.exitCode)
+    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
+
+    return bundle
+  }).pipe(Effect.scoped)
+
+/**
+ * The bundle every served proof of this run serves, built once (`sharedByRun`): `--no-web` would drop the UI, so a passing
+ * serve proves the assets rode along. Each file used to build its own copy, and every build embeds the web UI behind the
+ * one `apps/web/dist` lock (`apps/cli/web-assets.ts`): two files in parallel queued on it, and a loaded machine ran the
+ * second past the lock's minute and failed it. Answers the directory that holds `notre.mjs`.
+ */
+export const servedBundle = sharedByRun({ name: 'build', make: run => buildInto(run, []) })
+
+const cliShare = { name: 'build-no-web', make: (run: string) => buildInto(run, ['--no-web']) }
+
+/**
+ * The run's `--no-web` bundle, built once in seconds, for a proof that reads no web page. The directory is shared, so a
+ * caller that writes beside the bundle, or needs it at a given place, takes a copy (`bundleCopy`).
+ */
+export const cliBundle = sharedByRun(cliShare)
+
+/**
+ * Makes `cliBundle` in the run's directory before the first test, for the `globalSetup` of a run whose files start it: a
+ * test case then times its own claim, not the build every file shares. A build that fails leaves its error for those files.
+ */
+export const makeCliBundle = Effect.fn('cli bundle before the run')(function* (run: string) {
+  const fs = yield* FileSystem.FileSystem
+  const directory = (yield* Path.Path).join(run, cliShare.name)
+  yield* fs.makeDirectory(directory)
+
+  return yield* makeShare({ directory, make: cliShare.make })
+})
+
+/**
+ * The `notre.mjs` of the run's `cliBundle`, for a test that starts `notre` as a child and makes no claim about the start
+ * from source: every start of the source entry loads its modules one by one, about three times the CPU of the built one.
+ */
+export const builtCli = Effect.gen(function* () {
+  return (yield* Path.Path).join(yield* cliBundle, 'notre.mjs')
+})
+
+/** `bundle` copied into a directory of this test's own, removed with it: `<parent>/<random>/dist`, and a home beside it. */
+export const bundleCopy = Effect.fn('bundle copy')(function* (options: { readonly bundle: string; readonly parent: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(options.parent, { recursive: true })
+  const scratch = yield* fs.makeTempDirectoryScoped({ directory: options.parent, prefix: 'notrecode-bundle-copy-' })
+  const dist = path.join(scratch, 'dist')
+  const home = path.join(scratch, 'home')
+  yield* fs.copy(options.bundle, dist)
+  yield* fs.makeDirectory(home)
+
+  return { dist, home }
+})
 
 /** `<home>/servers/serve.lock`: the pid of the one `notre serve` a home runs. */
 export const Lock = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
@@ -142,82 +189,4 @@ export const runNotre = Effect.fn('notre run')(function* (options: {
   )
 
   return { code: Number(code), stdout, stderr }
-})
-
-/**
- * `notre serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
- * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
- * successor (which inherits it) down too. Here the pipe lives until the test closes the queue `cat` reads, the way a
- * launcher that owns a server and its successor would. Its stderr is kept for a failure message. For the proofs that
- * restart a server under a client (`notre serve --restart`).
- */
-export const startOwnedServe = Effect.fn('owned serve start')(function* (options: {
-  readonly bundle: string
-  readonly home: string
-  readonly cwd: string
-  readonly env: Readonly<Record<string, string>>
-  /** Flags after `serve --port <port>` (`--hot`). */
-  readonly args?: ReadonlyArray<string>
-  /** A server started again on the port its predecessor bound keeps the page's origin, and so its browser storage. Default `0`. */
-  readonly port?: number
-}) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
-  const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
-  const lockFile = path.join(options.home, 'servers', 'serve.lock')
-  /** The server this call booted: a stopping server removes its lock before it exits, so the lock alone can miss it. */
-  const booted = yield* Ref.make<Option.Option<number>>(Option.none())
-  // Closing the pipe ends whichever server holds the home by then (a restart's successor too); the scratch directory
-  // goes only once they exited, or their last writes (a compile cache flushed at exit) race the removal.
-  yield* Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      yield* Queue.end(owner)
-      const lock = yield* fs.readFileString(lockFile).pipe(
-        Effect.map(Schema.decodeUnknownOption(Lock)),
-        Effect.orElseSucceed(() => Option.none()),
-      )
-      const pids = [...new Set([...Option.toArray(lock).map(each => each.pid), ...Option.toArray(yield* Ref.get(booted))])]
-      const exited = (within: Duration.Input) =>
-        Effect.sync(() => pids.some(alive)).pipe(
-          Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: running => running }),
-          Effect.timeoutOption(within),
-          Effect.map(Option.isSome),
-        )
-      if (yield* exited('30 seconds')) return
-      // A successor `notre serve --restart` started from a one-shot CLI holds no owner pipe: it serves this test's scratch
-      // home, so it is this test's to stop.
-      yield* Effect.sync(() => pids.filter(alive).forEach(pid => globalThis.process.kill(pid, 'SIGTERM')))
-      yield* exited('15 seconds')
-    }),
-  )
-  const command = Result.getOrThrow(
-    CommandLine.join([globalThis.process.execPath, options.bundle, 'serve', '--port', String(options.port ?? 0), ...(options.args ?? [])], { format: 'posix' }),
-  )
-  const child = yield* ChildProcess.make(`cat | ${command}`, {
-    shell: '/bin/sh',
-    cwd: options.cwd,
-    env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_TEST_OWNER_PIPE: '1' },
-    extendEnv: true,
-    stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
-  })
-  const stderr = yield* Ref.make('')
-  yield* child.stderr.pipe(
-    Stream.decodeText,
-    Stream.runForEach(text => Ref.update(stderr, all => all + text)),
-    Effect.forkScoped,
-  )
-  const url = yield* Deferred.make<string>()
-  yield* child.stdout.pipe(
-    Stream.decodeText,
-    Stream.splitLines,
-    Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(url, line).pipe(Effect.asVoid) : Effect.void)),
-    Effect.forkScoped,
-  )
-  const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
-  if (Option.isNone(bound)) return yield* Effect.die(new Error(`notre serve printed no address:\n${yield* Ref.get(stderr)}`))
-  const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
-  yield* Ref.set(booted, Option.some(lock.pid))
-
-  return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
 })

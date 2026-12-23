@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { version as cliVersion } from '../src/version.ts'
@@ -47,17 +48,13 @@ describe('the Node bundle copied out of the checkout', () => {
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-processes-' })
-          const dist = path.join(scratch, 'dist')
           // The copy is the point: nothing under it is the checkout, so the bundle must resolve its supervisor entry
           // from itself, not from a `daemon.ts` beside the sources.
           const installed = path.join(scratch, 'installed')
           const home = path.join(scratch, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
 
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], {
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const dist = yield* cliBundle
 
           // The launcher trusts this stamp instead of walking the checkout: the build records the commit it came from.
           const head = yield* run('git', ['-C', project, 'rev-parse', 'HEAD'], { cwd: project })

@@ -77,6 +77,8 @@ export const previewPanel = {
   // Beside the thread, as the Codex app and Claude Code desktop draw their browser; a phone shows it in place.
   opensIn: 'beside',
   keywords: 'browser web page dev server localhost',
+  // The address bar is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/processes/ui/preview' },
 } satisfies UiContribution
 

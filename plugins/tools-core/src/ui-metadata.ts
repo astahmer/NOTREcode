@@ -38,6 +38,8 @@ export const filesPanel = {
   description: 'Browse, read and edit the files in the thread’s workspace, and open any file on the machine by path.',
   paletteLabel: 'Open the file tree',
   keywords: 'file tree explorer editor workspace browse code viewer open any file path home volume recent folder markdown',
+  // The file finder and tree are the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/tools-core/ui/files' },
 } satisfies UiContribution
 

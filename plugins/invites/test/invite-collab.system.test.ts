@@ -261,7 +261,7 @@ describe('web: two browsers, one invitation', () => {
           // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
           const bundle = path.join(yield* servedBundle, 'notre.mjs')
           // A failed step still stops the home's supervisor before its scratch directory is removed.
-          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+          yield* stopSupervisorOnClose({ home: serveHome })
           const port = yield* reservePort
           assert.isAbove(port, 0, 'the OS named a free port for the served page')
           const publicUrl = `http://${tailnetHost}:${String(port)}`
@@ -305,10 +305,14 @@ describe('web: two browsers, one invitation', () => {
             (instance: Browser) => Effect.promise(() => instance.close()),
           )
           const pageErrors: Array<string> = []
+          let stage = 'before the revoke,'
           const watching = (page: Page, label: string) => {
             page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
             page.on('console', message => {
-              if (message.type() === 'error') pageErrors.push(`${label}: ${message.text()}`)
+              if (message.type() !== 'error') return
+              // The path alone: a query or fragment may hold a one-use code.
+              const from = URL.canParse(message.location().url) ? new URL(message.location().url).pathname : 'the page'
+              pageErrors.push(`${stage} ${label}: ${message.text()} at ${from}`)
             })
           }
 
@@ -426,15 +430,30 @@ describe('web: two browsers, one invitation', () => {
           yield* waitForTimeline(owner, 'hello world')
           yield* waitForTimeline(owner, 'Bea')
 
-          // The guest's own ceiling: the credential its page holds reaches its thread, never the installation.
+          // The guest's own ceiling: the credential its page holds reaches its thread, never the installation. The session is
+          // bound to the origin the link opened, so its calls name that `Host`, as its page's do; Node's `fetch` cannot, and a
+          // refusal fetched in the page would count as a page error.
           const guestToken = yield* sessionTokenOf(guest)
+          const callAsGuest = (operation: string, body: typeof Schema.Json.Type) =>
+            Effect.promise(async () => {
+              const response = await guestContext.request.post(`${serve.url}/invoke/${operation}`, {
+                headers: { host: new URL(publicUrl).host, authorization: `Bearer ${guestToken}`, 'content-type': 'application/json' },
+                data: JSON.stringify(body),
+              })
+              return { status: response.status(), body: await response.text() }
+            })
+          const own = yield* callAsGuest('threads.get', { thread: thread.id })
+          assert.strictEqual(own.status, 200, `the guest reads its own thread (HTTP ${own.status}: ${own.body})`)
           for (const operation of ['threads.create', 'config.get', 'drafts.list']) {
-            const denied = yield* call({ url: serve.url, token: guestToken, operation, body: operation === 'threads.create' ? { title: 'x' } : {} })
+            const denied = yield* callAsGuest(operation, operation === 'threads.create' ? { title: 'x' } : {})
             assert.strictEqual(denied.status, 403, `the guest’s ${operation} is refused (HTTP ${denied.status}: ${denied.body})`)
             const refused = Schema.decodeUnknownSync(Refused)(denied.body)
             assert.include(refused.reason, 'not exposed', 'a guest sees the unexposed refusal, never a probe of what exists')
             assert.isTrue(refused.hint.length > 0, `the ${operation} refusal names a recovery path`)
           }
+          // Copied to another origin, the same token signs nobody in, not even for the thread it reads on its own.
+          const copied = yield* call({ url: serve.url, token: guestToken, operation: 'threads.get', body: { thread: thread.id } })
+          assert.strictEqual(copied.status, 401, `the guest token is no sign-in on another origin (HTTP ${copied.status}: ${copied.body})`)
           // The same calls as the owner, so the refusal above is the ceiling and not an unexposed operation.
           for (const operation of ['config.get', 'drafts.list']) {
             const allowed = yield* call({ url: serve.url, token: ownerToken, operation, body: {} })
@@ -448,12 +467,14 @@ describe('web: two browsers, one invitation', () => {
           yield* Effect.promise(() => beaRow.locator('[data-select-field^="share-role-"]').click())
           yield* Effect.promise(() => owner.locator('[data-select-option^="share-role-"][data-value="remove"]').click())
           yield* waitFor(owner, '#page-dialog')
+          stage = 'after the revoke,'
           yield* Effect.promise(() => owner.locator('#page-dialog-confirm').click())
           yield* waitFor(owner, '[data-share="notice"]')
           yield* shoot(owner, 'invite-desktop-04-revoked.png')
           yield* waitFor(guest, '#login')
           yield* shoot(guest, 'invite-phone-04-revoked.png')
-          const guestAfter = yield* call({ url: serve.url, token: guestToken, operation: 'threads.get', body: { thread: thread.id } })
+          // On the guest's own origin, where the same call answered 200 before: this 401 is the revoke, not the origin.
+          const guestAfter = yield* callAsGuest('threads.get', { thread: thread.id })
           assert.strictEqual(guestAfter.status, 401, `the revoked guest token reaches nothing (HTTP ${guestAfter.status}: ${guestAfter.body})`)
           assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))(guestAfter.body)._tag, 'Unauthenticated')
 
@@ -463,7 +484,16 @@ describe('web: two browsers, one invitation', () => {
           )
           assert.strictEqual(overflow.scroll, overflow.client, 'the guest page does not scroll sideways at 390 px')
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+          // Signed out, the guest's page tries the two ways back in that need no link, its cookie and a listed tailnet login
+          // (`served-boot.ts`). The server refuses both, or the revoke would not hold; nothing else failed on either page.
+          assert.deepStrictEqual(
+            pageErrors,
+            [
+              'after the revoke, guest: Failed to load resource: the server responded with a status of 401 (Unauthorized) at /web/resume',
+              'after the revoke, guest: Failed to load resource: the server responded with a status of 403 (Forbidden) at /web/tailnet',
+            ],
+            'no page error but the two sign-ins refused to the revoked guest',
+          )
         }).pipe(Effect.scoped),
       // Justified: the run's shared bundle (built here or awaited), a real `notre serve`, two Chromium contexts and the presence heartbeat before the
       // share binds; the work is cross-process and the machine may be loaded.

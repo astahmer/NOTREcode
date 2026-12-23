@@ -92,11 +92,9 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
     let behind: Promise<void> | undefined
     let waiting = 0
     const sendNow = (frame: Outgoing) => {
-      try {
-        socket.send(frame)
-      } catch {
-        // Closed while it waited: the socket's close event ends the connection.
-      }
+      // Closing, or closed while the frame waited: the socket's close event ends the connection. A browser throws for
+      // neither, it logs an error.
+      if (socket.readyState === 1) socket.send(frame)
     }
     const later = (frame: Outgoing | Promise<Outgoing>) => {
       waiting += 1

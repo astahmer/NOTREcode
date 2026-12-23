@@ -25,6 +25,12 @@ describe('the exposure audiences', () => {
     assert.includeMembers([...expand(['@default', '@admin'])], ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
   })
 
+  // Without an audience only the owner's own credential was served it: every other page dropped the lines under a thread's row.
+  it('serves the subagents watch the thread list follows to a full client, never to a guest', () => {
+    assert.include(expand(['@ui']), 'delegation.subagentsWatch')
+    assert.notInclude(expand(['@guest']), 'delegation.subagentsWatch')
+  })
+
   it('serves the Profile tab reads to a full client and keeps switching profiles on @admin', () => {
     for (const operation of ['profiles.list', 'profiles.get']) {
       assert.notInclude(expand(['@default']), operation, `${operation} is a page read, not a @default client read`)

@@ -10,7 +10,9 @@ import { runCli } from '../src/cli.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
 import { turns, type TurnEvent } from '@notrecode/agent-loop/cli/turn'
-import { type CliRunOptions, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { type CliRunOptions, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -324,6 +326,7 @@ describe('notre runs watch stops when the run stops', () => {
         // Evidence beside the feature: the block a person reads, with the two ids the header names as placeholders.
         const [header, ...block] = lines
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'runs-watch',
           command: 'notre runs watch <id>',
           text: [(header ?? '').replace(/^run [0-9a-f]{8} · (\S+) · thread [0-9a-f]{8}$/u, 'run <run> · $1 · thread <thread>'), ...block].join('\n'),

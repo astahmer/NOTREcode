@@ -161,8 +161,11 @@ describe('project rules', () => {
       // The target team sees the rule that shares with it; alice sees her organization's.
       assert.lengthOf((yield* kernel.invoke(orgsRulesList, {}).pipe(withInvocation(bob))).rules, 1)
       assert.lengthOf((yield* kernel.invoke(orgsRulesList, { project: 'api' }).pipe(withInvocation(alice))).rules, 1)
-      assert.include(reasonOf(yield* Effect.exit(kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api' }).pipe(withInvocation(bob)))), 'forbidden')
-      const removed = yield* kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api' }).pipe(withInvocation(carol))
+      assert.include(
+        reasonOf(yield* Effect.exit(kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api', confirm: true }).pipe(withInvocation(bob)))),
+        'forbidden',
+      )
+      const removed = yield* kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api', confirm: true }).pipe(withInvocation(carol))
       assert.isTrue(removed.removed)
       assert.lengthOf((yield* kernel.invoke(orgsRulesList, {}).pipe(withInvocation(root))).rules, 0)
       // A thread created after the removal is not shared.
@@ -202,7 +205,7 @@ describe('project rules', () => {
       yield* kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'commenter', confirm: true }).pipe(withInvocation(root))
       yield* TestClock.adjust(1_000)
       const shared = yield* kernel.invoke(threadsCreate, { title: 'Shared', project: 'api' }).pipe(withInvocation(alice))
-      yield* kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api', confirm: true }).pipe(withInvocation(root))
       // Nothing retroactive either way: the thread the rule shared stays shared until someone takes it back by hand.
       const kept = yield* kernel.invoke(threadsAccess, { thread: shared.id }).pipe(withInvocation(bob))
       assert.deepStrictEqual(kept.rights, ['read', 'comment'])

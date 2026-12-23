@@ -17,4 +17,4 @@ The host process, for what Effect has no service for. Command-line arguments and
 
 `titleProcess(title)` names the process for `ps`, `top` and a desktop monitor (`process.title`, plus `/proc/self/comm` on Linux), and `claimProcessName()` is what lets it: only a module the runtime started as the entry point claims, so a test runner that imports and starts a command in-process keeps its own name. `apps/cli/src/main.ts`, the supervisor's `daemon.ts` entry and the isolated plugin child are the claimants.
 
-`src/node.ts` is the only notrecode source file that reads `globalThis.process`; `packages/transport/test/no-node-imports.test.ts` enforces it.
+`src/node.ts` is the only notrecode source file that reads `globalThis.process`; the `process-global` rule of `node --run tree:check` enforces it.

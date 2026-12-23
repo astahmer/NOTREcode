@@ -265,7 +265,12 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         const parsed = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Schema.Struct({ capability: Schema.Struct({ capability: Schema.Struct({ id: Schema.String }) }) })),
         )(invitation)
-        yield* notreOk(cli, a, ['op', 'run', 'capabilities.revoke', JSON.stringify({ resource, capabilityId: parsed.capability.capability.id })], secretA)
+        yield* notreOk(
+          cli,
+          a,
+          ['op', 'run', 'capabilities.revoke', JSON.stringify({ resource, capabilityId: parsed.capability.capability.id, confirm: true })],
+          secretA,
+        )
         const denied = yield* notre(
           cli,
           b,

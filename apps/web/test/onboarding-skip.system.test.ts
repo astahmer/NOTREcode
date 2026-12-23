@@ -1,10 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Shoot, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeText, type Shoot, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
- * The first-run card's Skip and Offer again, clicked in a real browser on a fresh installation home, wide and at 390 px
+ * The first-run card's Skip and Offer again, on a fresh installation home, wide and at 390 px
  * (ON3, `plans/onboarding.md`): Skip turns the step skipped on the card, `onboarding.status` reports it from the home's
  * `onboarding.json`, a reload keeps it, and Offer again brings the pending step back — with the reload agreeing again.
  * The card holds no decision of its own, so every step of the round trip is read back from the file the operations wrote.
@@ -143,14 +145,14 @@ const roundTrip = (options: { readonly page: Page; readonly home: string; readon
 describe('the first-run card', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'skips a step and offers it again, clicked in a real browser, wide and at 390 px',
+      'skips a step and offers it again, wide and at 390 px',
       () =>
         Effect.gen(function* () {
           for (const viewport of [desktop, phone]) {
             // One session per viewport: each round trip starts on the fresh installation home its own dev app created.
             yield* Effect.scoped(
               Effect.gen(function* () {
-                const { home, open, pageErrors, paths } = yield* openSession('[]', { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
+                const { home, open, pageErrors, paths } = yield* openLiveSession('[]', { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
                 const page = yield* open(viewport)
                 yield* allSteps(page)
                 yield* roundTrip({ page, home, viewport, shoot: paths.shoot })
@@ -159,8 +161,7 @@ describe('the first-run card', () => {
             )
           }
         }),
-      // Justified: two dev processes and Chromium one after the other, four reloads of the real page on a shared machine.
-      180_000,
+      liveTimeout,
     )
   })
 })

@@ -255,6 +255,9 @@ catalogs:
     oxlint:
       specifier: 1.98.0
       version: 1.98.0
+    playwright-core:
+      specifier: 1.65.2
+      version: 1.65.2
     rolldown:
       specifier: 1.5.1
       version: 1.5.1
@@ -286,6 +289,7 @@ catalogs:
 patchedDependencies:
   '@effect/sql-sqlite-node@4.2.1': 600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7
   '@effect/ui': 85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619
+  yumcss@0.2.3: 9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052
 
 importers:
 
@@ -421,6 +425,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../plugins/activity
+      '@notrecode/agent-browser':
+        specifier: workspace:*
+        version: link:../../plugins/agent-browser
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
@@ -439,6 +446,9 @@ importers:
       '@notrecode/assist':
         specifier: workspace:*
         version: link:../../plugins/assist
+      '@notrecode/backup':
+        specifier: workspace:*
+        version: link:../../plugins/backup
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
@@ -619,6 +629,9 @@ importers:
       oxc-parser:
         specifier: 'catalog:'
         version: 0.148.0
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.65.2
     devDependencies:
       '@notrecode/cli-testing':
         specifier: workspace:*
@@ -626,6 +639,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/serve-testing':
+        specifier: workspace:*
+        version: link:../../packages/serve-testing
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -1233,7 +1249,7 @@ importers:
         version: 4.2.1
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/ui-devtools':
         specifier: 'catalog:'
@@ -1372,6 +1388,9 @@ importers:
       '@notrecode/cli':
         specifier: workspace:*
         version: link:../apps/cli
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../packages/cli-testing
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../packages/web-plugin
@@ -1432,9 +1451,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../kernel/test
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
@@ -1444,9 +1460,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1460,6 +1473,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../cli-plugin
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../kernel/test
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1530,7 +1546,7 @@ importers:
     dependencies:
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1909,6 +1925,21 @@ importers:
         specifier: 'catalog:'
         version: 1.5.1
 
+  packages/serve-testing:
+    dependencies:
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../cli-testing
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../host
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../../plugins/processes
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   packages/storage:
     dependencies:
       '@effect/sql-sqlite-bun':
@@ -2079,6 +2110,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
+      '@notrecode/serve-testing':
+        specifier: workspace:*
+        version: link:../serve-testing
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../ui-scenes
@@ -2091,6 +2125,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.19.2)
@@ -2129,6 +2166,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -2165,9 +2205,9 @@ importers:
       '@notrecode/activity':
         specifier: workspace:*
         version: link:..
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -2264,12 +2304,12 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
-      '@playwright/test':
-        specifier: 'catalog:'
-        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      playwright-core:
+        specifier: 'catalog:'
+        version: 1.65.2
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -2277,6 +2317,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -2286,6 +2329,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -2371,6 +2417,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -2495,6 +2544,9 @@ importers:
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../budgets
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -2562,6 +2614,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -3233,6 +3288,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -3324,6 +3382,9 @@ importers:
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../fleet
@@ -3384,6 +3445,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -3719,6 +3783,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:../../delegation
@@ -3872,9 +3939,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../packages/cli-plugin
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -4176,6 +4243,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -4219,6 +4289,12 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -4256,6 +4332,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:../delegation
@@ -4812,9 +4891,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/compute':
         specifier: workspace:*
         version: link:..
@@ -4882,6 +4961,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../compositions
@@ -4894,12 +4976,15 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../skills
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
-      '@notrecode/web-testing':
-        specifier: workspace:*
-        version: link:../../packages/web-testing
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -5260,7 +5345,7 @@ importers:
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/doctor:
     dependencies:
@@ -5468,9 +5553,9 @@ importers:
       '@notrecode/agent-plan':
         specifier: workspace:*
         version: link:../../agent-plan
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/dsh-compat':
         specifier: workspace:*
         version: link:..
@@ -5550,6 +5635,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -6395,6 +6483,12 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6639,6 +6733,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -6863,6 +6963,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -6938,6 +7041,9 @@ importers:
       '@notrecode/annotations':
         specifier: workspace:*
         version: link:../../annotations
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../comments
@@ -7741,6 +7847,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -7750,9 +7859,6 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
-      '@notrecode/web-testing':
-        specifier: workspace:*
-        version: link:../../../packages/web-testing
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8141,6 +8247,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -8205,6 +8314,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -8413,6 +8528,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -8621,6 +8739,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
@@ -8733,6 +8854,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../../packages/design
@@ -8774,7 +8898,7 @@ importers:
         version: 21.0.4
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.3(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/secret-sharing:
     dependencies:
@@ -8970,6 +9094,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -9461,9 +9588,9 @@ importers:
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../drafts
@@ -9719,9 +9846,9 @@ importers:
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:../../backlog
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -10270,6 +10397,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -10496,6 +10626,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
@@ -10829,9 +10962,9 @@ importers:
       '@notrecode/backup':
         specifier: workspace:*
         version: link:../../backup
-      '@notrecode/cli-plugin':
+      '@notrecode/cli-testing':
         specifier: workspace:*
-        version: link:../../../packages/cli-plugin
+        version: link:../../../packages/cli-testing
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -11079,9 +11212,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -11527,6 +11666,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -11605,6 +11747,10 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+    devDependencies:
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../packages/cli-testing
 
   verification/acceptance:
     dependencies:
@@ -22507,7 +22653,7 @@ snapshots:
       cookie: 1.1.1
       youch-core: 0.3.3
 
-  yumcss@0.2.3(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  yumcss@0.2.3(patch_hash=9a5d2431a622e788da41c5729107a029b415cdca161bf75fea4256c3eebdc052)(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       csstype: 3.2.3
     optionalDependencies:

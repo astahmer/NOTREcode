@@ -117,7 +117,7 @@ export class WorkspaceTransfer {
         workspaceId: input.workspaceId,
         reason: 'staging-incomplete',
         message: `the workspace is ${sizeLabel(total)} and the staging volume has ${sizeLabel(free)} free`,
-        hint: 'Free space on the worker, or move the workspace to another worker (fleet.drainPlan lists who is eligible).',
+        hint: 'Free space on the worker, or move the workspace to another worker (`notre fleet workers` shows their free disk).',
       })
     return undefined
   }

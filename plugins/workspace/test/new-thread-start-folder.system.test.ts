@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openFolds } from '@notrecode/web-testing/folds'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, notreCli, openLiveSession, openSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
 import { coldLoad, desktop, makeFolders, phone, Threads } from './new-thread-folders.ts'
 
 /** The new-thread page's folder pick: a plain chat's first file tool asks for one, and a phone picks it in a sheet. */
@@ -21,7 +21,7 @@ describe('web: where a new thread works', () => {
             { toolCalls: [{ id: 'c2', name: 'fs_read', params: { path: 'README.md' } }] },
             { text: ['Read the readme.'] },
           ]
-          const session = yield* openSession(JSON.stringify(turns), {
+          const session = yield* openLiveSession(JSON.stringify(turns), {
             devArgs: ['--project', server],
             lastFolder: '',
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
@@ -58,8 +58,7 @@ describe('web: where a new thread works', () => {
           yield* seeText(page, '#messages', 'Read the readme.')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns with tool calls and three CLI calls. Its first load waits out a cold dev server.
-      180_000,
+      liveTimeout,
     )
 
     it.effect(

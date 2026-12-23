@@ -22,7 +22,7 @@ it.live('revoking an open watch denies the next event', () =>
     yield* watch.take
     const audit = yield* a.kernel.invoke(sharesAudit, { resource })
     assert.strictEqual(audit.filter(entry => entry.operation === 'messages.watch' && entry.outcome === 'allowed').length, 1)
-    yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id })
+    yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id, confirm: true })
     yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text('after revoke')] })
     const result = yield* Effect.result(watch.take)
     assert.strictEqual(result._tag, 'Failure')

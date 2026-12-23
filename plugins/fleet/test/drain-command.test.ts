@@ -138,7 +138,7 @@ const recordingOf = (options: { readonly command: string; readonly recorded: Rec
 const transcript = (recordings: ReadonlyArray<Parameters<typeof recordingOf>[0]>) => recordings.map(recordingOf).join('\n\n')
 
 /**
- * Keeps the recording true the way `apps/cli/test/harness.ts` keeps its own: `NOTRECODE_SCREENSHOTS=1` rewrites it, a
+ * Keeps the recording true the way `@notrecode/cli-testing/recording` keeps the CLI's own: `NOTRECODE_SCREENSHOTS=1` rewrites it, a
  * normal run compares it, so a change to what the command prints goes red instead of leaving stale evidence behind.
  */
 const keepRecording = (text: string) =>

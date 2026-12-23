@@ -53,6 +53,7 @@ export type ThreadDiff = typeof ThreadDiff.Type
 export const reviewsThreadDiff = defineOperation({
   id: 'reviews.threadDiff',
   kind: 'query',
+  callsOthersById: ['workspaces.diff'],
   exposure: ['ui'],
   description:
     "A thread's whole changes against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",

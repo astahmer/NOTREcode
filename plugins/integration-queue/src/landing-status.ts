@@ -57,8 +57,25 @@ class LandingStatusView {
   }
 
   /** One entry line, as the shell's `printf "%5s  %-11s %-28s %s  %s"` prints it. */
-  static row(row: LedgerRow) {
-    return `${String(row.seq).padStart(5)}  ${row.at.padEnd(11)} ${row.branch.padEnd(28)} ${row.state}  ${row.detail.slice(0, 110)}`
+  static row(row: LedgerRow, lost = 0) {
+    const pushes = lost === 0 ? '' : `lost its push ${String(lost)}x; `
+
+    return `${String(row.seq).padStart(5)}  ${row.at.padEnd(11)} ${row.branch.padEnd(28)} ${row.state}  ${pushes}${row.detail.slice(0, 110)}`
+  }
+
+  /**
+   * How often each entry was green and then lost its push to another lane's: such a loss gates the line again and never
+   * refuses it, so this count is what shows a line that keeps losing. Both rows a loss leaves count: the re-gate in place
+   * and the requeue (`landing-lane.ts`).
+   */
+  static lostPushes(rows: ReadonlyArray<LedgerRow>): ReadonlyMap<number, number> {
+    const lost = new Map<number, number>()
+    for (const row of rows) {
+      const moved = row.state === 'running' ? row.detail.startsWith('re-gating on new main') : row.detail.includes('verified commit not pushed: main-moved')
+      if (moved) lost.set(row.seq, (lost.get(row.seq) ?? 0) + 1)
+    }
+
+    return lost
   }
 
   /** One sentence: whether anything drains the queue, and the one recovery command when nothing does. */
@@ -131,10 +148,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     return Option.some<ConsumerOwner>({ pid, host, started, beat })
   })
 
-  const latest = Effect.map(
-    Effect.map(read('ledger.tsv'), text => Option.getOrElse(text, () => '')),
-    text => LedgerFormat.latest(LedgerFormat.rows(text)),
-  )
+  const events = Effect.map(read('ledger.tsv'), text => LedgerFormat.rows(Option.getOrElse(text, () => '')))
 
   /**
    * The shell's `owner_alive`: its pid runs and its heartbeat is fresh. A batch's age never makes it dead: a batch that
@@ -171,7 +185,9 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
   })
 
   const snapshot = Effect.fn('landing status read')(function* () {
-    const rows = yield* latest
+    const ledger = yield* events
+    const rows = LedgerFormat.latest(ledger)
+    const lost = LandingStatusView.lostPushes(ledger)
     const current = yield* owner
     const pending = Array.filter(rows, row => row.state === 'queued').length
     const now = yield* nowSeconds
@@ -192,7 +208,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       input.landers.split(' ').filter(host => host !== ''),
     )
 
-    return { rows, consumer, pending, lander, skipped, lanes, fleet }
+    return { rows, lost, consumer, pending, lander, skipped, lanes, fleet }
   })
 
   /** `landq.sh status [--all]`, line for line. */
@@ -204,7 +220,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       `lander: ${s.lander} (candidates: ${input.landers}${s.skipped === '' ? '' : `; skipped: ${s.skipped}`})`,
       ...Option.toArray(s.fleet),
       ...s.lanes,
-      ...Array.map(LandingStatusView.shown(s.rows, all), LandingStatusView.row),
+      ...Array.map(LandingStatusView.shown(s.rows, all), row => LandingStatusView.row(row, s.lost.get(row.seq))),
     ].join('\n')
   })
 
@@ -233,7 +249,8 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
           branch: row.branch,
           state: row.state,
           detail: row.detail,
-          // JSON.stringify leaves out an undefined field: an entry with no gate record keeps its five fields.
+          // JSON.stringify leaves out an undefined field: an entry that lost no push and has no gate record keeps its five.
+          lostPushes: s.lost.get(row.seq),
           repro: kept?.repro,
           tail: kept?.tail,
         }

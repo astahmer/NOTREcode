@@ -213,6 +213,9 @@
     "plugins/workstream-github/src/pull-request-refs.ts → @notrecode/workspace/git",
     "plugins/workstream-github/src/pull-request-refs.ts → @notrecode/workspace/vcs-source-contracts",
     "plugins/workstream/src/plugin.ts → @notrecode/agent-loop/question-board",
-    "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring"
+    "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring",
+    "plugins/agent-loop/src/contributions/sources.ts → @notrecode/runs/authoring",
+    "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/agent-loop/queue",
+    "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/runs/authoring"
   ]
 }

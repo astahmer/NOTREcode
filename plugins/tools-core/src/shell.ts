@@ -229,7 +229,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const registry = yield* ShellJobs
   const { resolve, limits } = options
-  const shell = options.shell?.shell ?? true
+  /** `NOTRECODE_SHELL` names a POSIX shell to use instead of the platform default (cmd.exe on Windows): Git Bash there. */
+  const shell = options.shell?.shell ?? (globalThis.process?.env['NOTRECODE_SHELL'] || true)
   /**
    * Resolved per call: a shared server answers with the calling thread's terminal environment, this process's when it
    * has no session. An explicit `environment` option wins, so a test or an embedder can pin it.

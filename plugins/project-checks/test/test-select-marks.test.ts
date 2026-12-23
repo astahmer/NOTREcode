@@ -30,6 +30,8 @@ const sources = new Map([
   ],
   // A check that every plugin keeps a README.
   ['tooling/readmes/test/readmes.test.ts', `const plugins = new URL('../../../plugins/', import.meta.url)\nconst readme = 'README.md'\n`],
+  // Names the skills folder and a Markdown file in a comment only: its code reads neither.
+  ['tooling/comment/test/comment.test.ts', `// see .agents/skills and its 'SKILL.md'\nexport const one = 1\n`],
   // A check that reads every note at the root of the checkout.
   ['tooling/notes/test/root.test.ts', `const rootNotes = names.filter(name => name.endsWith('.md'))\nconst cwd = process.cwd()\n`],
 ])
@@ -43,12 +45,14 @@ const record = JSON.stringify({
         'tooling/skills/test/skills.test.ts',
         'tooling/notes/test/root.test.ts',
         'tooling/readmes/test/readmes.test.ts',
+        'tooling/comment/test/comment.test.ts',
       ],
       files: {
         'plugins/manager/test/boot.test.ts': { deps: [0, 1] },
         'tooling/skills/test/skills.test.ts': { deps: [2] },
         'tooling/notes/test/root.test.ts': { deps: [3] },
         'tooling/readmes/test/readmes.test.ts': { deps: [4] },
+        'tooling/comment/test/comment.test.ts': { deps: [5] },
       },
     },
   },
@@ -87,6 +91,12 @@ describe('reader marks for Markdown notes', () => {
       const files = yield* selected('.agents/skills/ask-rephrased/SKILL.md')
       expect(files).toContain('tooling/skills/test/skills.test.ts')
       expect(files).not.toContain('plugins/manager/test/boot.test.ts')
+    }),
+  )
+
+  it.effect('a file that names the skills folder in a comment only is not its reader', () =>
+    Effect.gen(function* () {
+      expect(yield* selected('.agents/skills/ask-rephrased/SKILL.md')).not.toContain('tooling/comment/test/comment.test.ts')
     }),
   )
 

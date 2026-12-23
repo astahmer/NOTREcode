@@ -4,9 +4,9 @@
     {
       "id": "chat-turn",
       "title": "One agent turn from the shell",
-      "summary": "`notre chat \"<prompt>\"` posts the message on a new thread, runs one turn and streams its text; a second message on the same thread continues it; a parked approval without --yes and without a terminal fails with a recovery hint.",
+      "summary": "`notre chat \"<prompt>\"` posts the message on a new thread, runs one turn and streams its text; a second message on the same thread continues it; a parked approval without --yes and without a terminal fails with a recovery hint. `--title` names the new thread; `--remote-url` / `--server` runs the turn on a server, and `--follow` from a second participant replays it once, then tails it; on a pipe, an approval given by `notre runs approve --yes` from another process finishes the turn.",
       "surfaces": ["cli"],
-      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch"],
+      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch", "agent.events", "runs.approve"],
       "proof": [
         {
           "kind": "unit",
@@ -17,6 +17,41 @@
           "kind": "unit",
           "file": "plugins/cli-chat/test/chat.test.ts",
           "test": "without --yes and without a terminal, a parked approval fails with a recovery hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat-refused.test.ts",
+          "test": "an unknown agent refuses the turn and leaves no thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat-detach.test.ts",
+          "test": "answers with the one-shot form, not with --attach"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat-title.test.ts",
+          "test": "notre chat new --title names the thread, not the first line of the message"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/chat-title.test.ts",
+          "test": "--title on an existing thread is refused, naming the command that renames one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/remote-chat.test.ts",
+          "test": "a new thread and a follow-up turn run there, stream their text back, and record the server’s project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/cli-chat/test/remote-chat.test.ts",
+          "test": "the second participant replays the running turn’s prefix once, streams its tail live, and resumes from its printed cursor with nothing repeated"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/cli-chat/test/chat-approve-elsewhere.system.test.ts",
+          "test": "waits for `notre runs approve` from another process, then finishes the turn with that answer"
         }
       ]
     }

@@ -5,6 +5,7 @@ import { Effect, Schema } from 'effect'
 import {
   centerGroup,
   fill,
+  openMenu,
   openSession,
   openSettings,
   pairedTools,
@@ -126,9 +127,15 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             yield* seeText(page, '#messages', 'Noted.')
             if (!isPhone(viewport)) yield* seeText(page, `${centerGroup} [data-wb-tab]`, `Alpha ${viewport.name}`)
 
-            // The plugin's statusbar item sits in the status bar along the window's bottom, with its own state.
+            // The plugin's statusbar item sits in the status bar along a wide window's bottom, with its own state. A phone
+            // draws no bar there: its status items are on the More sheet (phone-nav.system.test.ts), so open it first.
+            yield* openMenu(page, viewport)
             yield* Effect.promise(() => page.locator('[data-statusbar] [data-scratchpad-status]').click())
-            yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
+            yield* seeAttached(page, '[data-statusbar] [data-scratchpad-status="pinned"]')
+            if (isPhone(viewport)) {
+              yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').first().click())
+              yield* seeAttached(page, '[data-sidebar="closed"]')
+            }
 
             // Two instances of the plugin's panel kind. Opening one goes through the page's tools, which exist once
             // this tab is paired: pair it here, as a person does from the app menu.
@@ -148,7 +155,9 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* drag(
                 page,
                 { x: last.x + last.width / 2, y: last.y + last.height / 2 },
-                { x: group.x + group.width - 30, y: group.y + group.height / 2 },
+                // Inside the group's right zone, short of the 60 px strip a dragged tab opens at the window's edge: a drop
+                // there docks the tab (`dockDrop`, `plugins/docklayout`) instead of splitting the group.
+                { x: group.x + group.width * 0.88, y: group.y + group.height / 2 },
                 '[data-wb-overlay="right"]',
               )
               assert.strictEqual(yield* count(page, centerGroup), 2, 'the drop split the group')
@@ -173,10 +182,12 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* pressKey(page, 'Control+Alt+Enter')
               yield* Effect.promise(() => page.locator(`${centerGroup}[data-maximized]`).waitFor({ state: 'detached' }))
               yield* pressKey(page, 'Control+Alt+f')
-              yield* seeAttached(page, `${centerGroup}[data-wb-floating]`)
+              // A floating group is a window over the whole layout, sidebars included: the root holds it, not the center.
+              const floating = '[data-wb-root] [data-wb-group][data-wb-floating]'
+              yield* seeAttached(page, floating)
               yield* shoot('04-floating')
               yield* pressKey(page, 'Control+Alt+f')
-              yield* Effect.promise(() => page.locator(`${centerGroup}[data-wb-floating]`).waitFor({ state: 'detached' }))
+              yield* Effect.promise(() => page.locator(floating).waitFor({ state: 'detached' }))
 
               // The arrangement comes back after a reload, with a fresh body per pad: the layout is the server's,
               // the pads' text is the page's, and a reload starts it empty (the guide's note.js says so).

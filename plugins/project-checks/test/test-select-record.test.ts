@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { expect } from 'vitest'
 import { moduleFile, testFile, useTestSelectFixture } from './test-select-fixture.ts'
 
@@ -173,6 +173,33 @@ describe('record integrity', () => {
         yield* fixture.next
         yield* fixture.write('a.ts', moduleFile('a', 31))
         expect(yield* selection()).toStrictEqual({ _tag: 'Full', reason: 'no-record', paths: [] })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  it.live(
+    'reads the copy LAND_TEST_RECORD names, whatever a run beside it wrote into the cache directory',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* freshRecord
+        const written = yield* onlyRecord
+        const copy = path.join(fixture.root, 'node_modules/.land-record/vitest/copy')
+        yield* fs.makeDirectory(copy, { recursive: true })
+        yield* fs.writeFileString(path.join(copy, 'dependencies.json'), written.text)
+        // What the lander's first tests would leave: a record that knows one test file.
+        yield* fs.writeFileString(
+          path.join(written.directory, 'dependencies.json'),
+          encodeRecord({ version: 2, projects: { unit: { modules: ['data.test.ts'], files: { 'data.test.ts': { deps: [0] } } } } }),
+        )
+        yield* fixture.next
+        yield* fixture.write('a.ts', moduleFile('a', 37))
+        // That record names no reader of `a.ts`, so read as it stands it refuses to select at all.
+        expect(yield* selection()).toMatchObject({ _tag: 'Full' })
+        const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { LAND_TEST_RECORD: 'node_modules/.land-record' } }))
+        const answer = yield* explained().pipe(Effect.provide(environment))
+        expect(answer).toMatchObject({ _tag: 'Selected', files: ['a.test.ts'], unrecorded: [], why: { 'a.test.ts': ['imports a.ts'] } })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
   )

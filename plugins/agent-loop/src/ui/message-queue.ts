@@ -267,10 +267,17 @@ const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
   row: css.class({
     display: 'flex',
-    alignItems: 'center',
+    /**
+     * The line starts at the top, so a text that unfolds further lines grows the row under its own first line and never
+     * moves the grip or the icons beside it (owner 2026-12-22: a press on a row's words moved them). The block inset and
+     * the words' 28 px line box put that top where a centred line sat, so a folded row reads as it did.
+     */
+    alignItems: 'flex-start',
+    boxSizing: 'border-box',
     gap: 1,
     minHeight: '36px',
     paddingInline: 1,
+    paddingBlock: 0.5,
     borderRadius: 'md',
     // The drop line: a transparent edge on each side that turns accent where the dragged row would land.
     borderBlockWidth: '2px',
@@ -279,11 +286,12 @@ const styles = {
     borderColor: 'transparent',
     color: 'fg',
     fontSize: 'sm',
+    lineHeight: 2.154,
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[data-dragging="true"]': { opacity: 0.5 },
     '&[data-drop="before"]': { borderTopColor: 'accent' },
     '&[data-drop="after"]': { borderBottomColor: 'accent' },
-    phone: { minHeight: '44px', gap: 0.5, paddingInline: 0.5 },
+    phone: { minHeight: '44px', gap: 0.5, paddingInline: 0.5, paddingBlock: 0, lineHeight: 3.385 },
   }),
   grip: css.class({
     display: 'inline-flex',

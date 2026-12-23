@@ -1,4 +1,5 @@
-import { type CallExpression, type Class, type Expression, type ObjectExpression, parseSync, Visitor } from 'oxc-parser'
+import { type CallExpression, type Class, type Expression, type ObjectExpression, Visitor } from 'oxc-parser'
+import { parseOnce } from '../tree-rules/parse.ts'
 
 /**
  * Mechanical checks for the PRINCIPLES.md / AGENTS.md rules that a syntax tree can decide. Each finding names the rule,
@@ -170,7 +171,7 @@ const analyzeFile = (file: SourceFile): FileReport => {
   const at = (offset: number) => lineAt(starts, offset)
   const add = (finding: Omit<Finding, 'path'>) => findings.push({ ...finding, path: file.path })
   const test = isTestPath(file.path)
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
+  const parsed = parseOnce(file.path, file.text)
   const constants = new Map<string, string>()
   const operationConsts = new Map<number, string>()
 

@@ -30,6 +30,7 @@ import { RememberContextColumn, ContextColumnStore } from './context-column-stat
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
+import { DrawnLayout } from './drawn-layout.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import {
   type QuickAction,
@@ -585,6 +586,7 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
   composerPopover: '',
   palette: Palette.seeded(model.palette, {}),
   paletteFocus: from,
+  pageRunBehind: model.pageRun !== null,
 })
 
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
@@ -831,9 +833,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return applied(done, ShellMessage.FinishedPageRun({ error }))
   }
 
-  /** The command waiting on the actions' chunk runs once it is here. */
-  const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep =>
-    model.pageRun === null ? step(model) : ranCommand(model, model.pageRun, loaded)
+  /**
+   * The command waiting on the actions' chunk runs once it is here. A palette the person opened after asking for it is the
+   * newer wish: the command runs behind it, and neither closes it nor takes its caret.
+   */
+  const ranPage = (model: ShellModel, loaded: LoadedShellActions): ShellStep => {
+    if (model.pageRun === null) return step(model)
+    const ran = ranCommand(model, model.pageRun, loaded)
+    if (!model.pageRunBehind || !model.palette.open) return ran
+    const kept = ran.model.palette.open ? ran.model : { ...ran.model, palette: model.palette, paletteFocus: model.paletteFocus }
+    return step(
+      kept,
+      ran.commands.filter(command => command.name !== MoveFocus.name),
+    )
+  }
 
   /**
    * A row's preview, declared by its action (`ShellAction.preview`): the highlight moved onto a row that shows what it
@@ -864,7 +877,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   /** A command now when the actions' chunk is here, or once it arrives (`page-run` loads it). */
   const runCommand = (model: ShellModel, command: PaletteCommand): ShellStep => {
     const loaded = options.shellActions.loaded()
-    return loaded === undefined ? step({ ...model, pageRun: command }) : ranCommand(model, command, loaded)
+    return loaded === undefined ? step({ ...model, pageRun: command, pageRunBehind: false }) : ranCommand(model, command, loaded)
   }
 
   /**
@@ -956,6 +969,74 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   /** The pairing ended without the person: an automatic one is checked again, so it pairs anew. */
   const unpaired = (model: ShellModel) =>
     ({ webmcpRequested: false, webmcpPairing: null, webmcpAuto: model.webmcpAuto === 'pairing' ? 'unchecked' : model.webmcpAuto }) satisfies Partial<ShellModel>
+
+  /**
+   * The layout message’s own path, from the panels part to the shell’s own follow-ups: what a `Restored` draws, a
+   * strip’s press, a drop, a removal. The same for every model, whoever answered.
+   */
+  const afterRestore = (model: ShellModel, message: Extract<ShellMessage, { readonly _tag: 'GotPanelsMessage' }>): ShellStep => {
+    const drop = layout.helpers.droppedSource(model.panels, message.message)
+    if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
+    // A strip's `+` runs the `tab.new` command once the command catalog is here; before then the layout opens the new tab
+    // itself through `newTab`, so the first click does not wait on the palette's lazy chunk.
+    if (message.message._tag === 'RequestedNewTab' && options.shellActions.loaded() !== undefined)
+      return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
+    if (message.message._tag === 'RequestedRailOrganize') {
+      const closed = layout.layoutUpdate(model.panels, message.message)
+      return runCommand({ ...model, panels: closed.model, sidebarOpen: false }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
+    }
+    const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
+    if (asked !== undefined) return asked
+    const edited = message.message
+    const removed = edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden ? edited.edit.panel : undefined
+    const updated = layout.layoutUpdate(model.panels, message.message)
+    // The last view removed from a side's strip folds that side away with it (VS Code hides an emptied activity bar).
+    const last = removed === undefined ? null : emptiedSide(updated.model.layout, removed)
+    const fold =
+      last !== null && !folded(updated.model.layout, last)
+        ? layout.layoutUpdate(updated.model, LayoutMessage.ToggledDock({ side: last }))
+        : { model: updated.model, commands: [] }
+    const next = { model: fold.model, commands: [...updated.commands, ...fold.commands] }
+    // A view removed from the strip leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).
+    const railUndo = removed === undefined ? model.railUndo : { panel: removed, title: railTitle(model, removed), last }
+    // The tab menu's submenu goes with the menu it was open in.
+    const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
+    // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.
+    const shown = (panels: typeof model.panels) =>
+      Object.values(panels.layout.groups)
+        .map(group => group.active)
+        .join(' ')
+    // The More sheet's own rows close it themselves (`PickedSheetRow`): a panel the page opens at boot (a rail offer,
+    // the landing) is no reason to put away a sheet the person just opened.
+    const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
+    // A Settings row dragged out of the dialog: the modal backdrop takes the presses a drop target needs, so the
+    // dialog closes once the press becomes a drag and the layout's own drop zones show through.
+    const draggedFromSettings =
+      next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
+    const base = draggedFromSettings ? closeSettings(model) : model
+    const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
+    // A thread tab opened while its thread is pinned (the list's facts) takes the pin too: one pin concept.
+    const known = new Set(Object.keys(base.panels.layout.panels))
+    const pinnedNew: Record<string, boolean> = {}
+    for (const panel of Object.values(next.model.layout.panels))
+      if (!known.has(panel.id) && panel.kind === shellKinds.thread) {
+        const pinned = base.threadPins[ShellLayout.threadOf(panel)]
+        if (pinned !== undefined) pinnedNew[panel.id] = pinned
+      }
+    let pinnedPanels = next.model
+    for (const [panel, pinned] of Object.entries(pinnedNew)) pinnedPanels = layout.layoutUpdate(pinnedPanels, LayoutMessage.PinnedTab({ panel, pinned })).model
+    return step(
+      {
+        ...base,
+        panels: pinnedPanels,
+        tabSubmenu: submenu,
+        sidebarOpen: opened ? false : base.sidebarOpen,
+        railUndo,
+        railOfferSave: offerSaved ? null : model.railOfferSave,
+      },
+      [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
+    )
+  }
 
   const update = (model: ShellModel, message: ShellMessage): ShellStep => {
     return Match.valueTags(message, {
@@ -1356,7 +1437,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return loaded === undefined ? step(listed) : ranPage(listed, loaded)
       },
       FinishedPageRun: (message): ShellStep =>
-        step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) }),
+        step({
+          ...model,
+          pageRun: null,
+          pageRunBehind: false,
+          palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }),
+        }),
       PaletteRan: (message): ShellStep => paletteRan(model, message.action),
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
       WroteDraft: (message): ShellStep => {
@@ -1448,72 +1534,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return { ...next, model: { ...next.model, sidebarOpen: false } }
       },
       GotPanelsMessage: (message): ShellStep => {
-        const drop = layout.helpers.droppedSource(model.panels, message.message)
-        if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
-        // A strip's `+` runs the `tab.new` command once the command catalog is here; before then the layout opens the new tab
-        // itself through `newTab`, so the first click does not wait on the palette's lazy chunk.
-        if (message.message._tag === 'RequestedNewTab' && options.shellActions.loaded() !== undefined)
-          return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
-        if (message.message._tag === 'RequestedRailOrganize') {
-          const closed = layout.layoutUpdate(model.panels, message.message)
-          return runCommand(
-            { ...model, panels: closed.model, sidebarOpen: false },
-            { id: pageCommandId('rail.organize'), input: { side: message.message.side } },
-          )
-        }
-        const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
-        if (asked !== undefined) return asked
-        const edited = message.message
-        const removed = edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden ? edited.edit.panel : undefined
-        const updated = layout.layoutUpdate(model.panels, message.message)
-        // The last view removed from a side's strip folds that side away with it (VS Code hides an emptied activity bar).
-        const last = removed === undefined ? null : emptiedSide(updated.model.layout, removed)
-        const fold =
-          last !== null && !folded(updated.model.layout, last)
-            ? layout.layoutUpdate(updated.model, LayoutMessage.ToggledDock({ side: last }))
-            : { model: updated.model, commands: [] }
-        const next = { model: fold.model, commands: [...updated.commands, ...fold.commands] }
-        // A view removed from the strip leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).
-        const railUndo = removed === undefined ? model.railUndo : { panel: removed, title: railTitle(model, removed), last }
-        // The tab menu's submenu goes with the menu it was open in.
-        const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
-        // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.
-        const shown = (panels: typeof model.panels) =>
-          Object.values(panels.layout.groups)
-            .map(group => group.active)
-            .join(' ')
-        // The More sheet's own rows close it themselves (`PickedSheetRow`): a panel the page opens at boot (a rail offer,
-        // the landing) is no reason to put away a sheet the person just opened.
-        const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
-        // A Settings row dragged out of the dialog: the modal backdrop takes the presses a drop target needs, so the
-        // dialog closes once the press becomes a drag and the layout's own drop zones show through.
-        const draggedFromSettings =
-          next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
-        const base = draggedFromSettings ? closeSettings(model) : model
-        const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
-        // A thread tab opened while its thread is pinned (the list's facts) takes the pin too: one pin concept.
-        const known = new Set(Object.keys(base.panels.layout.panels))
-        const pinnedNew: Record<string, boolean> = {}
-        for (const panel of Object.values(next.model.layout.panels))
-          if (!known.has(panel.id) && panel.kind === shellKinds.thread) {
-            const pinned = base.threadPins[ShellLayout.threadOf(panel)]
-            if (pinned !== undefined) pinnedNew[panel.id] = pinned
-          }
-        let pinnedPanels = next.model
-        for (const [panel, pinned] of Object.entries(pinnedNew))
-          pinnedPanels = layout.layoutUpdate(pinnedPanels, LayoutMessage.PinnedTab({ panel, pinned })).model
-        return step(
-          {
-            ...base,
-            panels: pinnedPanels,
-            tabSubmenu: submenu,
-            sidebarOpen: opened ? false : base.sidebarOpen,
-            railUndo,
-            railOfferSave: offerSaved ? null : model.railOfferSave,
-          },
-          [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
-        )
+        // The answer is a different arrangement from the one this page painted: another device wrote the layout since this
+        // browser kept its copy, so that arrangement is what the page draws, and the one save this page issued before the
+        // answer is dropped with the copy (`DrawnLayout.keep`), so screen and store say the same thing. Only what makes
+        // `Restored` keep what this page drew is dropped (`revision`, and `saved` with it so the next change is saved): the
+        // live part stays, so the phone or wide layout, zen, a measured size and an open menu survive the answer.
+        const starting =
+          message.message._tag === 'Restored' && DrawnLayout.writtenSince(message.message.document)
+            ? { ...model, panels: { ...model.panels, revision: 0, saved: 0 } }
+            : model
+        return afterRestore(starting, message)
       },
+
       RanTabMenu: (message): ShellStep => {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
         const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
@@ -1670,7 +1702,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    */
   const init = (search: string): ShellStep => {
     const state = PageUrl.decode(search)
-    const panels = layout.layoutInit()
+    const listed = layout.layoutInit()
+    // The arrangement this device drew last (`drawn-layout.ts`) paints before the store answers, so a busy server no
+    // longer leaves a white page: the stored layout replaces it, and a change made meanwhile is saved only once that
+    // layout is known (the store holds the save). Nothing known yet draws nothing, and `base.css` holds the skeleton.
+    const drawn = DrawnLayout.atBoot.document
+    const panels =
+      drawn === null ? listed : { ...layout.layoutUpdate(listed.model, LayoutMessage.Restored({ document: drawn, notice: '' })), commands: listed.commands }
     const theme = ThemePart.init()
     const model: ShellModel = {
       status: 'connecting',
@@ -1704,6 +1742,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       paletteRequest: null,
       palettePreview: '',
       pageRun: null,
+      pageRunBehind: false,
       installationRoute: null,
       composerPopover: '',
       seatPopover: '',

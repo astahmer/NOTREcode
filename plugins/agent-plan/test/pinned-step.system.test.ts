@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The plan's pinned step in the real thread header (`thread.header.actions`, an Effect UI island from
@@ -10,17 +10,15 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
  * rounding bug · 0s"; opening it lists every step with its done, active or pending seat and how long it took. The plan
  * is written through the app's own door (`todos.write`), so the fixture is a real plan the plugin stored.
  *
- * At 390 px the chip and every step seat are 44 px targets, which is what the port owes the phone: the v1 module it
- * replaces (`plugins/agent-plan/ui/pinned-step.js`) was never drawn in a browser.
+ * The phone's chip and its 44 px seats are in `apps/web/test/card-boxes.system.test.ts`: whether the column gives way to
+ * the chip there is measured from the pane's width.
  *
- * Screenshots under `plugins/agent-plan/artifacts/pinned-step/` (desktop and phone, light and dark) with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/agent-plan/artifacts/pinned-step/` (desktop, light and dark) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop-light', width: 1280, height: 900, colorScheme: 'light' },
   { name: 'desktop-dark', width: 1280, height: 900, colorScheme: 'dark' },
-  { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true },
-  { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
 const chip = '[data-agent-plan="pinned"] button'
@@ -70,24 +68,16 @@ const openThread = (page: Page, threadId: string) =>
     yield* seeAttached(page, '#connection[data-status="connected"]')
   })
 
-/** One phone control or seat: the 44 px target a touch screen needs (`button-classes.ts`, `press.phone`). */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const boxes = yield* Effect.promise(() => page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)))
-    assert.isNotEmpty(boxes, `${selector} is drawn before it is measured`)
-    for (const height of boxes) assert.isAtLeast(height, 44, `${selector} keeps a 44 px seat on a phone (height ${height})`)
-  })
-
 describe('the plan’s pinned step', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'names the active step in the header, lists every step with its time, and opens from a 44 px seat on a phone',
+      'names the active step in the header and lists every step with its time',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
 
-          // One plan, written once: the four pages below read the same thread.
+          // One plan, written once: the pages below read the same thread.
           const thread = yield* Effect.gen(function* () {
             const first = yield* open(viewports[0]!)
             const created = yield* planned(yield* door(first))
@@ -102,11 +92,9 @@ describe('the plan’s pinned step', () => {
 
             // One home per fact (owner round 44): on a wide pane the context column's Plan card holds the step, and the
             // line above the composer gives way to it; folding the column brings the line back.
-            if (viewport.touch !== true) {
-              yield* seeVisible(page, '[data-part="context-column"] [data-context-card="agent-plan.plan"]', 30_000)
-              assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'the Plan card is the step’s one home beside the conversation')
-              yield* Effect.promise(() => page.locator('[data-part="context-fold"]').click())
-            }
+            yield* seeVisible(page, '[data-part="context-column"] [data-context-card="agent-plan.plan"]', 30_000)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(chip).count()), 0, 'the Plan card is the step’s one home beside the conversation')
+            yield* Effect.promise(() => page.locator('[data-part="context-fold"]').click())
 
             // A chip that was never drawn names itself instead of waiting out the test's budget.
             yield* seeVisible(page, chip, 30_000)
@@ -124,9 +112,6 @@ describe('the plan’s pinned step', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).getAttribute('aria-expanded')), 'false')
             yield* paths.shoot(page, `pinned-step/${viewport.name}-01-chip.png`)
 
-            // A phone taps instead of clicking, so the chip is a 44 px target there.
-            if (viewport.touch === true) yield* seeTouchTarget(page, chip)
-
             yield* Effect.promise(() => page.locator(chip).click())
             yield* seeVisible(page, `${steps}[data-status="in_progress"]`, 10_000)
             assert.deepStrictEqual(
@@ -135,15 +120,10 @@ describe('the plan’s pinned step', () => {
               'the list is the whole plan, in order',
             )
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).getAttribute('aria-expanded')), 'true')
-            // A phone taps instead of clicking, so every step seat is a 44 px row there too.
-            if (viewport.touch === true) yield* seeTouchTarget(page, steps)
             // Every step that started carries how long it took; a pending one has none and says nothing rather than "0s".
             const times = yield* Effect.promise(() => page.locator(`${steps} [data-elapsed]`).allTextContents())
             assert.isAtLeast(times.length, 2, `a step that started or finished carries its time (${times.join(', ')})`)
             for (const shown of times) assert.match(shown, /^\d+(?:\.\d)?(?:ms|[smh])/u, `a duration, not a raw count (${shown})`)
-            // The open list stays inside the page: a phone scrolls nothing sideways (DESIGN.md, Phone 4).
-            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
-            assert.isAtMost(overflow, 1, `the open plan adds no horizontal overflow (${overflow} px)`)
             yield* paths.shoot(page, `pinned-step/${viewport.name}-02-steps.png`)
 
             yield* Effect.promise(() => page.close())
@@ -151,9 +131,7 @@ describe('the plan’s pinned step', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server boot and Chromium, then four viewports that each open the same planned thread, measure
-      // and capture it. The first page also creates the thread and writes the plan through the app's own door.
-      180_000,
+      liveTimeout,
     )
   })
 })

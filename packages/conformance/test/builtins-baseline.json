@@ -1,14 +1,1 @@
-{
-  "runs": ["writes-say-when"],
-  "relay": ["destructive-confirm"],
-  "agent-loop": ["writes-say-when"],
-  "swarm": ["destructive-confirm"],
-  "artifacts": ["writes-say-when"],
-  "workstream": ["writes-say-when"],
-  "fleet": ["destructive-confirm"],
-  "federation": ["destructive-confirm"],
-  "members": ["destructive-confirm"],
-  "drop": ["destructive-confirm"],
-  "keep-awake": ["writes-say-when"],
-  "agent-runtimes-keeper": ["writes-say-when"]
-}
+{}

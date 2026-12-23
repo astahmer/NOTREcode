@@ -139,10 +139,10 @@ describe('web: a project rule shares new threads with a team', () => {
           yield* waitStep({ page: alice, step: 'the composer reads Private', locator: kept, state: 'visible', timeout: 30_000 })
           assert.strictEqual((yield* Effect.promise(() => kept.innerText())).trim(), 'Private')
           assert.strictEqual(yield* Effect.promise(() => alice.locator('[data-members-action="keep-private"]').count()), 0)
-          // The header heard it on the same page and reads again.
-          const privateHeader = alice.locator('[data-audience="private"][role="note"]')
-          yield* waitStep({ page: alice, step: 'the header reads Private', locator: privateHeader, state: 'visible', timeout: 30_000 })
-          assert.strictEqual((yield* Effect.promise(() => privateHeader.innerText())).trim(), 'Private')
+          // The header heard it on the same page: the rule's chip goes and Share wears its padlock, the one place that says it.
+          const privateShare = alice.locator('[data-share="open"][data-share-reach="private"]')
+          yield* waitStep({ page: alice, step: 'Share reads private', locator: privateShare, state: 'visible', timeout: 30_000 })
+          yield* waitStep({ page: alice, step: 'the header chip gone', locator: alice.locator('[data-audience][role="note"]'), state: 'detached' })
           yield* shoot(alice, 'project-rules-desktop-04-kept-private.png')
 
           // 5. The thread leaves Bob's list: the server no longer lists it for him, and a fresh page draws his own only.

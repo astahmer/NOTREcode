@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Layer, Ref, Schema } from 'effect'
+import { Deferred, Effect, Layer, Ref, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
 import { type AnswerStore, type ConditionalReads, makeConditionalReads, type StoredAnswer } from '../src/conditional-reads.ts'
@@ -109,6 +109,45 @@ describe('conditional reads', () => {
         assert.isBelow(second.bytes, 1024, 'the second read carries no body')
         assert.deepStrictEqual(second.value, first.value)
         assert.strictEqual(yield* Ref.get(t.runs), 2, 'the server computed both reads')
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a frame for a socket that is closing is dropped, at once or after its lookup in the store', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const sentIn = new Array<number>()
+        const recordingSockets = Layer.effect(Socket.WebSocketConstructor)(
+          Effect.map(Effect.service(Socket.WebSocketConstructor), make => (url: string) => {
+            const socket = make(url)
+            const send = socket.send.bind(socket)
+            socket.send = data => {
+              sentIn.push(socket.readyState)
+              send(data)
+            }
+            return socket
+          }),
+        ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor))
+        const lookedUp = yield* Deferred.make<void>()
+        const store: AnswerStore = { ...memoryStore().store, get: () => Effect.as(Deferred.await(lookedUp), undefined) }
+        const make = yield* Effect.service(Socket.WebSocketConstructor).pipe(
+          Effect.provide(makeConditionalReads({ revalidate: [], store }).layer.pipe(Layer.provide(recordingSockets))),
+        )
+        const socket = make(t.server.wsUrl)
+        const heard = (type: 'open' | 'close') => Effect.callback<void>(resume => socket.addEventListener(type, () => resume(Effect.void), { once: true }))
+        yield* heard('open')
+        const ping = encodeClientFrame({ _tag: 'Cancel', id: 'none' })
+        socket.send(ping)
+        assert.deepStrictEqual(sentIn, [1], 'an open socket gets the frame')
+
+        socket.close(1000)
+        assert.strictEqual(socket.readyState, 2)
+        socket.send(ping)
+        // `Hello` waits for the store: the socket is closed by the time its frame is ready.
+        socket.send(encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: legacyRange }))
+        yield* heard('close')
+        yield* Deferred.succeed(lookedUp, undefined)
+        yield* Effect.promise(() => new Promise(resolve => setImmediate(resolve)))
+        assert.deepStrictEqual(sentIn, [1], 'a closing or closed one gets nothing')
       }).pipe(Effect.scoped),
     )
 

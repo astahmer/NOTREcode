@@ -95,6 +95,7 @@ export const sharesRevoke = defineOperation({
     capabilityId: Schema.NonEmptyString.annotate({
       description: 'The full capability id, or any unique prefix of at least 8 characters that `notre shares list` prints.',
     }),
+    confirm: Schema.Literal(true),
   }),
   output: IssuedShare,
   error: SharingError,

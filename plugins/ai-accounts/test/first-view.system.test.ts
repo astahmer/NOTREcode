@@ -3,7 +3,7 @@ import { AccountView } from '@notrecode/ai-accounts/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout, clearApprovalsChoice, openSession, platform, seeAttached, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { builtCli, clearApprovalsChoice, openSession, platform, seeAttached, seeGone, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The first screen (`plans/onboarding.md`, chunk F): a fresh installation home holding one CLI login, so the first-run
@@ -78,7 +78,7 @@ const pristineInstallation = (name: string) =>
  */
 const storedAccounts = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    const cli = (yield* checkout).cliMain
+    const cli = yield* builtCli
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {

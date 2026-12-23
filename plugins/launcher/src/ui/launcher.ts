@@ -42,6 +42,8 @@ export const LauncherMessage = UiSchema.TaggedEnum({
   Refined: { off: Schema.Array(Schema.String), counts: Schema.Array(Count) },
   Typed: { query: Schema.String },
   Picked: { kind: Schema.String, background: Schema.optionalKey(Schema.Boolean), beside: Schema.optionalKey(Schema.Boolean) },
+  /** A view pressed with a mouse or pen: the layout drags it once it moves past the threshold, a click stays a click. */
+  PressedView: { kind: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   /** Enter in the search opens the first view it matches. */
   Submitted: {},
   /** New project: a new thread's page in this tab's place, on its Clone a repository… form. */
@@ -381,11 +383,14 @@ const section = Def.fragment(
                   .attr('data-launcher-view', view.kind)
                   .attr('data-list-row', '')
                   .attr('data-tip', view.description ?? undefined)
-                  // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
-                  // still opens the view in this tab's place.
-                  .attr('data-grip', view.kind)
                   .class(styles.entry, grabHandle),
-                { as: 'button', activate: intent => picked(view.kind, intent) },
+                {
+                  as: 'button',
+                  activate: intent => picked(view.kind, intent),
+                  // Past the drag threshold the layout drags the view over its drop targets (PP1); a click still opens it
+                  // in this tab's place.
+                  press: pointer => LauncherMessage.PressedView({ kind: view.kind, title: view.title, x: pointer.x, y: pointer.y }),
+                },
               ).children(
                 h.span
                   .class(styles.glyph, viewToneClassOf({ id: view.kind, plugin: view.plugin }))
@@ -434,6 +439,7 @@ export const LauncherNoDeps = Def.make({
       }),
     Typed: ($, { query }) => $.evolve({ query }),
     Picked: ($, { kind, background, beside }) => $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind }, { background, beside })),
+    PressedView: ($, { kind, title, x, y }) => $.emit(IslandEvents.PressedSource({ kind, params: {}, title, x, y })),
     StartedProject: ($, { background, beside }) =>
       $.evolve({}).emit(
         beside === true

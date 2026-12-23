@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { openPanel, openSession, platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout, openLiveSession, openPanel, platform, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner ask 2026-12-07 (r66): "do we have a history of changes? easy revert would be nice." On the real app, Settings ›
@@ -46,12 +46,14 @@ describe('the History panel lists settings changes and reverts one (r66)', () =>
       'every change has its key, before and after and who; Revert is a new change and the history keeps both',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/${dir}`, { recursive: true })
+          // From a page of its own: each change reloads the plugins, and a page behind on that ends the pairing `openPanel` calls through.
+          const tuned = yield* open({ name: 'desktop', width: 1280, height: 900 })
+          yield* Effect.forEach(changes, input => call(tuned, 'config.set', input), { discard: true })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            if (viewport.name === 'desktop') yield* Effect.forEach(changes, input => call(page, 'config.set', input), { discard: true })
             yield* openPanel({ page, kind: 'history' })
             yield* seeFirst(page, '[data-change-key="backlog.leaseMinutes"]')
             yield* seeFirst(page, '[data-change-key="activity.limit"] [data-value="before"]')
@@ -77,8 +79,7 @@ describe('the History panel lists settings changes and reverts one (r66)', () =>
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

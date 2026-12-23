@@ -36,6 +36,7 @@ const projectIds = [
   'rat-king',
   'joelclaw',
   'musubi',
+  'tern',
 ] as const
 export type ProjectId = (typeof projectIds)[number] | 'notrecode'
 
@@ -126,6 +127,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       paradev: yes('any CLI agent, in a terminal or as a chat'),
       conductor: yes('Claude Code, Codex, Cursor, OpenCode'),
       zed: yes('external agents over ACP'),
+      tern: yes(
+        "ACP chats: typing `claude`, `codex`, `copilot` or `agy` opens that agent in Tern's native chat, plus custom ACP commands (FEATURES.md › Agents, tip 95d6938)",
+      ),
     },
   },
   {
@@ -171,6 +175,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       orca: yes('coordinator starts worker agents in worktrees'),
       'temporal-agent-kit': yes('agents compose; subagents from code mode'),
       cursor: yes('docs/subagents'),
+      tern: partial("Claude Code, Codex and Antigravity subagents get a live card; delegation is the agent's own, Tern only shows it (FEATURES.md › Agents)"),
     },
   },
   {
@@ -294,6 +299,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       opencode: yes('LSP client in core'),
       pi: no('not in core'),
       'claude-code': yes('LSP (listed under `--bare` skips)'),
+      tern: partial('LSP 3.17 client in the code editor (lib/lsp) for the person editing; nothing says diagnostics reach an agent turn'),
     },
   },
   {
@@ -332,6 +338,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       codex: partial('unified exec sessions'),
       paradev: yes('packages/pty-daemon: terminals survive app quit'),
       cmux: yes('session restore'),
+      tern: yes(
+        'a per-user session daemon owns every pane, restores screen and scrollback after a crash or reboot and upgrades in place (app/tern/src/daemon)',
+      ),
     },
   },
   {
@@ -376,6 +385,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       orca: yes('browser + design mode'),
       paradev: yes('in-app browser, design mode'),
       cursor: yes('cloud agents use a computer and browser'),
+      tern: yes(
+        'browser block on the system web engine with tabs, profiles and inspector; agents and `tern browser` drive it in their own profile (lib/webview)',
+      ),
     },
   },
   // context/compaction
@@ -445,6 +457,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': yes('auto-memory'),
       paperclip: partial('memory/knowledge in progress (ROADMAP)'),
       joelclaw: yes('run archive under curated notes (Brain)'),
+      tern: partial('Carly, the built-in assistant, keeps Markdown memory; the agents it hosts keep their own (app/tern-carly)'),
     },
   },
   {
@@ -530,6 +543,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       goose: yes('sessions'),
       paseo: yes('closed agents reopen with timeline'),
       happier: yes('sessions across devices'),
+      tern: yes('agent panes rerun with `--resume` after a daemon restart; OSC 7577 resume records (FEATURES.md › Sessions)'),
     },
   },
   {
@@ -712,6 +726,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       emdash: partial('remote machines over SSH/SFTP'),
       multica: partial('daemon on your machines, mobile app'),
       cursor: yes('iOS app, cursor.com/agents'),
+      tern: yes('`tern remote setup user@host` over your ssh, QUIC with relay fallback, phones and browser attach to the same session'),
     },
   },
   // durability
@@ -759,6 +774,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       symphony: partial('polls the tracker on a fixed cadence'),
       paradev: yes('automations on schedule or event'),
       cursor: yes('cloud agent automations'),
+      tern: partial('Carly runs scheduled tasks; no trigger or automation surface for agents (app/tern-carly)'),
     },
   },
   {
@@ -805,6 +821,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       paradev: yes('plugins/ (Linear, Sentry, Slack, …)'),
       cursor: yes('docs/plugins'),
       symphony: partial('optional spec extensions; no plugin system'),
+      tern: yes('sandboxed Luau plugins with a host half and a window half: blocks, lenses, commands, keys, themes, Carly tools (app/tern-plugins)'),
     },
   },
   {
@@ -841,6 +858,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       codex: yes('hooks'),
       paseo: yes('plugin lifecycle hooks'),
       cursor: yes('.cursor/hooks.json'),
+      tern: partial("plugins add host hooks and editor hovers; no hook around an agent's tool calls (docs/src/guides)"),
     },
   },
   {
@@ -862,6 +880,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       pi: yes('`install`, `remove`, `update`, `list`'),
       'claude-code': yes('`plugin` marketplace'),
       codex: yes('`plugin`'),
+      tern: yes('`tern plugin install github.com/OWNER/REPO/PATH` (FEATURES.md › Plugins)'),
     },
   },
   // MCP
@@ -886,6 +905,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       pi: yes('`mcp`, packages/mcp'),
       'claude-code': yes('`mcp`, `--mcp-config`'),
       codex: yes('`mcp`'),
+      tern: yes('Settings › Agents › MCP servers gives the ACP agents tools (lib/acp)'),
     },
   },
   {
@@ -928,6 +948,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       gascity: partial('ACP session runtime'),
       zed: yes('ACP client for external agents'),
       cursor: yes('Cursor CLI ACP'),
+      tern: yes("ACP client: any ACP command opens in Tern's native chat (lib/acp, app/tern-acpchat)"),
     },
   },
   // accounts/subscriptions
@@ -1044,6 +1065,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       paperclip: yes('artifacts and work products'),
       cursor: yes('screenshots, videos, logs as proof'),
       paradev: partial('Pages'),
+      tern: yes('Mermaid, TeX, TikZ, diffs, PDFs, 3D models, notebooks and an infinite canvas drawn natively beside the shell (FEATURES.md › Blocks)'),
     },
   },
   {
@@ -1089,6 +1111,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'vibe-kanban': yes('packages/local-web'),
       paseo: yes('web client'),
       happier: yes('browser app'),
+      tern: yes('`tern web serve`: a WebAssembly client drawing panes on WebGPU (app/tern-web)'),
     },
   },
   {
@@ -1114,6 +1137,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       cmux: partial('native macOS'),
       emdash: partial('desktop only'),
       cursor: yes('desktop, iOS'),
+      tern: yes('native macOS, Windows, Linux; iPhone, iPad and Android apps with push and Live Activities (FEATURES.md › Remote)'),
     },
   },
   {
@@ -1159,6 +1183,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       pi: no('not in --help'),
       'claude-code': no('not in --help'),
       codex: no('not in --help'),
+      tern: partial('`tern split/run/send/capture/wait/events --json` drive the daemon; not one registry behind every action'),
     },
   },
   {
@@ -1176,6 +1201,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       'claude-code': yes('`doctor`'),
       codex: yes('`doctor`, `completion`'),
       gascity: yes('`gc doctor`'),
+      tern: yes('`tern remote doctor` tests each hop and prints the fix; completions for zsh, bash, fish, PowerShell, xonsh'),
     },
   },
   // deploy
@@ -1232,6 +1258,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       paradev: yes('PR checks and merge'),
       conductor: yes('review, PR, merge, archive'),
       cursor: yes('Bugbot, PR routing'),
+      tern: yes('Review changes walks the working tree, branch, its PR (with `gh`) or a commit; `gh pr` lenses (docs/src/guide/git.md)'),
     },
   },
   {
@@ -1250,6 +1277,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       conductor: yes('diff viewer, review path'),
       emdash: partial('review diffs'),
       cursor: yes('Agent Review'),
+      tern: yes('review line comments follow their lines, survive restarts, Send comments to agent (docs/src/guide/git.md)'),
     },
   },
   {
@@ -1269,6 +1297,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       multica: yes('Docker Compose or Helm'),
       happier: yes('self-hosted relay server'),
       paperclip: yes('Docker, cloud deploy docs'),
+      tern: partial('`tern remote serve` runs the daemon on a server; no hosted team deployment'),
     },
   },
   {
@@ -1533,6 +1562,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       orca: yes('mobile pings when an agent needs you'),
       paseo: yes('native notification delivery'),
       multica: yes('inbox: pinged only when needed'),
+      tern: yes('approval and question cards, Peek next waiting, OSC 7501 pane status, menu-bar list, mobile push (FEATURES.md › Agents)'),
     },
   },
   // plugins/extensibility, added with the orchestrator cohort
@@ -1565,6 +1595,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       orca: partial('mobile pairing through a relay'),
       'vibe-kanban': partial('relay-tunnel / relay-webrtc crates'),
       paradev: partial('apps/relay; end-to-end encryption not verified'),
+      tern: partial(
+        "QUIC through Stencil's relay until a direct path answers, Ed448 + ML-DSA-44 host keys; end-to-end encryption through the relay is not stated (docs/src/guide/remote.md)",
+      ),
     },
   },
   // 2026-11-25: the wave-4 refresher added the rows below (profiles, tool surfaces, page tools, cross-harness plugins,
@@ -1699,6 +1732,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     curated: {
       notrecode: yes('plugins/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
       dshfiles: yes('named layouts (Pane options › Layouts)'),
+      tern: yes('five layouts (Rail, Float, Tiles, Studio, Dock); keyboard presets for Ghostty, kitty, cmux, tmux (app/tern/src/settings/layout.rs)'),
     },
   },
   // 2026-11-26: the Amp, Delta and jj-musubi rows from plans/15 (team space, commit links, portals, spaces, VCS sync).

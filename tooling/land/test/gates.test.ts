@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { parseRequest } from '../../test-remote/route.ts'
 import { Gates, testReportSchema } from '../gates.ts'
+import { planSelection } from '../selection.ts'
 
 /**
  * Gate parsing reads vitest's own JSON report. The two fixtures are real captured reports: `report-passing.json` from
@@ -136,6 +138,45 @@ describe('gates', () => {
       assert.strictEqual(full.kind, 'full')
       assert.match(full.why, /every unit file.*full run \(toolchain\): vitest\.config\.ts/u)
     }),
+  )
+
+  it.effect('sends the workers the system files the stack changes, in a request they accept, and counts the rest', () =>
+    Effect.sync(() => {
+      const known = ['a/test/x.system.test.ts', 'a/test/y.system.test.ts', 'a/test/z.system.test.ts', 'a/test/x.test.ts']
+      const plan = Gates.heavyPlan({ heavy: 'remote', files: ['a/test/y.system.test.ts', 'a/test/x.test.ts', 'a/test/y.system.test.ts'], known })
+      const command = plan.gates[0]?.command ?? []
+      assert.deepStrictEqual(command.slice(0, 4), ['node', '--run', 'test:remote', '--'])
+      const request = parseRequest(command.slice(4))
+      assert.strictEqual(request._tag, 'Request')
+      assert.deepStrictEqual(request._tag === 'Request' ? [request.project, request.files] : [], ['system', ['a/test/y.system.test.ts']])
+      assert.include(plan.note, '1 run; files that only depend on the change run after the push (2 system file(s) are left to the system run on main)')
+      // Nothing selected is no gate and one line that says so, never a request the workers refuse.
+      const none = Gates.heavyPlan({ heavy: 'remote', files: ['a/test/x.test.ts'], known })
+      assert.deepStrictEqual(none.gates, [])
+      assert.include(none.note, 'no remote-system gate')
+      assert.include(none.note, '0; files that only depend on the change run after the push (3 system file(s) are left')
+      assert.deepStrictEqual(Gates.heavyPlan({ heavy: 'ci', files: known, known }), { gates: [], note: '' })
+    }),
+  )
+
+  it.effect('reads the stack in its checkout: a deleted system file is not sent, a typed one is', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const plan = yield* Gates.heavyPlanFor({
+        cwd: path.resolve(import.meta.dirname, '../../..'),
+        files: ['./tooling/land/test/land.system.test.ts'],
+        changedFiles: ['tooling/land/test/gone.system.test.ts', 'tooling/land/test/land-select.system.test.ts', 'tooling/land/gates.ts'],
+        acceptFlaky: false,
+        selection: planSelection({ localHeavy: false, workersConfigured: true }),
+        budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) },
+        regen: false,
+      })
+      assert.deepStrictEqual(plan.gates[0]?.command.slice(4), [
+        'system',
+        'tooling/land/test/land-select.system.test.ts',
+        'tooling/land/test/land.system.test.ts',
+      ])
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.effect('calls a file that passes alone FLAKY_UNDER_LOAD and keeps one that still fails red', () =>

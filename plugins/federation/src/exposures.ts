@@ -198,8 +198,6 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'hosting.import' },
 
-  { _tag: 'Internal', operation: 'messages.watch', reason: 'subscription: the thread view and `notre threads tail` follow it; tools are unary calls' },
-
   { _tag: 'Internal', operation: 'identities.ensure', reason: 'key management step capabilities.grant and capabilities.accept run' },
 
   { _tag: 'Internal', operation: 'resources.announce', reason: 'federation peer protocol: the owner pushes host records' },

@@ -24,8 +24,8 @@ import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
-import { askForThread, type DeviceCredentials, RelaySocket } from '../src/client.ts'
-import { devicesAsks, devicesList, devicesRevoke, relayServe, relayStatus } from '../src/contracts.ts'
+import { askForThread, type DeviceCredentials, pairDevice, PairingLinks, RelaySocket } from '../src/client.ts'
+import { devicesAsks, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '../src/contracts.ts'
 import { ThreadLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -170,7 +170,7 @@ const clientOf = (credentials: DeviceCredentials) =>
 
 const refusalOf = (fiber: Fiber.Fiber<unknown, { readonly message: string }>) => Effect.map(Effect.flip(Fiber.join(fiber)), error => error.message)
 
-describe('asking for a thread through the relay (M58)', () => {
+describe.concurrent('asking for a thread through the relay (M58)', () => {
   it.live(
     'nothing is raised for a thread nobody opened to requests, and closing them refuses the next phone',
     () =>
@@ -390,7 +390,7 @@ describe('asking for a thread through the relay (M58)', () => {
  * a request the server stopped under ends instead of lingering; and the one-request-per-phone limit is about phones the
  * installation knows (its relay devices), since a key is something any page can mint.
  */
-describe('asking for a thread through the relay, the rest (M63)', () => {
+describe.concurrent('asking for a thread through the relay, the rest (M63)', () => {
   it.live(
     'a request is raised to every person who may manage the thread, and an answer closes it for all of them with who answered',
     () =>
@@ -493,6 +493,27 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
   )
 
   it.live(
+    'a paired device that opens a thread link is told it is already let in, and nobody is asked',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation({ askTtl: '1 second' })
+          const pairing = yield* kernel.invoke(devicesPair, { expose: ['@default'] }).pipe(asRoot)
+          const device = yield* (yield* KeyIdentities).generate
+          yield* pairDevice({ link: Option.getOrThrow(PairingLinks.parse(pairing.link)), name: 'Lou', device })
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+
+          // The person's own phone, no invitation's guest: a request would let it in a second time, as a guest.
+          const asked = yield* ask({ link, role: 'viewer', name: 'Lou', device })
+          assert.strictEqual(yield* refusalOf(asked.fiber), askRefusals.already)
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(asRoot)).pending, 0)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
     'a phone already let in counts as that relay device: asking again raises nothing and leaves its access as it was',
     () =>
       provided(
@@ -584,7 +605,7 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
  * thread's link took), not time, which a stranger with fresh keys only has to wait out; and with no organization a
  * person shared `manage` is not a manager, so the request reaches the installation's owners only (D152).
  */
-describe('asking for a thread through the relay, the budget and who hears (M68)', () => {
+describe.concurrent('asking for a thread through the relay, the budget and who hears (M68)', () => {
   it.live(
     'a link that took ten requests nobody let in takes no more once their window passed: it closes until a manager opens it again',
     () =>
@@ -739,7 +760,7 @@ describe('asking for a thread through the relay, the budget and who hears (M68)'
  * link. It is the same relay device asking, so the request goes to that thread's managers like any phone's, and Approve
  * adds the thread to that device rather than replacing it; each thread stays its own invitation, removed on its own.
  */
-describe('one phone reaching several threads (M71)', () => {
+describe.concurrent('one phone reaching several threads (M71)', () => {
   /** Opens `thread` to requests and lets the phone with `device` in for `role`, the way a manager does from the inbox. */
   const letIn = (
     kernel: Installation['kernel'],

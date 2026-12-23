@@ -15,20 +15,10 @@ const always = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
 const spawned = ['tooling/land-queue/', 'tooling/land-line/']
 
 export const consumerRuns = Effect.fn('consumer runs')(function* (root: string) {
-  const graph = yield* FanInGraph.tree(root)
-  const start = graph.index.get(entry)
-  if (start === undefined) return []
-  const seen = new Set([start])
-  const stack = [start]
-  while (Array.isReadonlyArrayNonEmpty(stack)) {
-    for (const next of graph.imports[stack.pop() ?? start] ?? []) {
-      if (seen.has(next)) continue
-      seen.add(next)
-      stack.push(next)
-    }
-  }
+  const runs = yield* FanInGraph.closure({ root, entry })
+  if (Array.isReadonlyArrayEmpty(runs)) return []
 
-  return [...always, ...spawned, ...[...seen].flatMap(at => graph.modules[at] ?? [])].toSorted()
+  return [...always, ...spawned, ...runs].toSorted()
 })
 
 if (import.meta.main) {

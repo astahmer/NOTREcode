@@ -451,12 +451,6 @@
       "reason": "The secret store registry and its file, keychain and wincred backends share one secret-service lifecycle; the settings view edits that same registry. A new backend is a contribution behind the existing store interface, not a second concern in this package."
     },
     {
-      "plugin": "plugins/web-app",
-      "verdict": "keep",
-      "concerns": ["served server records and links", "web build assets and route"],
-      "reason": "The served server records, pairing and links are one store with its routes; the web build assets and route read the same server installation. The plugin left the timed-out shell as one feature area, and its parts still share one route and one set of contracts."
-    },
-    {
       "plugin": "plugins/presence",
       "verdict": "keep",
       "concerns": ["presence store and reads", "watching UI and follow mode"],
@@ -491,6 +485,60 @@
       "verdict": "keep",
       "concerns": ["instruction file discovery"],
       "reason": "One walk that finds which AGENTS.md, CLAUDE.md and rule files apply, with the frontmatter, import and glob rules that decide it, and the two operations that answer from it. Past the line threshold by a few lines of the one discovery pass; no second lifecycle stands in it."
+    },
+    {
+      "plugin": "plugins/usage",
+      "verdict": "keep",
+      "concerns": ["usage store", "dashboard and panel", "history import"],
+      "reason": "Every number starts as one usage entry. More than half of the source is the panel and the thread meter that draw them; the store, the archive of old segments and the dashboard totals read the same table. The part that could swap already can: `UsageStore` is a service with a memory and a SQLite layer. The history import has one source (DSH), so an import interface waits for a second one."
+    },
+    {
+      "plugin": "plugins/code-viewer",
+      "verdict": "keep",
+      "concerns": ["file viewer", "agent steering"],
+      "reason": "One viewer: the file tree, the code and the peek cards share one selection and one history. It reads files through the workspace plugin and symbols through code-intel, and hands a line comment to the annotations plugin, all by operation, so none of them lives here. Agent steering is the small registry of panels open now. The size is one 2,500-line component: a file to cut into parts, not a plugin to split."
+    },
+    {
+      "plugin": "plugins/tracing",
+      "verdict": "keep",
+      "concerns": ["span exporters", "operation analytics", "run inspector"],
+      "reason": "The exporter seam exists: `SpanExporter` has the SQLite store and the OTLP collector behind it, each optional. The analytics are hourly totals the store itself keeps, and the run inspector reads the store next to other plugins' operations. Without the store neither has anything to answer, and they switch off with it."
+    },
+    {
+      "plugin": "plugins/paired-servers",
+      "verdict": "keep",
+      "concerns": ["pairing", "merged threads"],
+      "reason": "Pairing writes the record of a server, and everything else uses that record's one lazy connection: the merged thread lists, and the routes that send a `server:` thread id to the machine that owns it. A second plugin would have to share the socket and the record to do either half."
+    },
+    {
+      "plugin": "plugins/backup",
+      "verdict": "keep",
+      "concerns": ["archive and restore", "cleanup gate backup"],
+      "reason": "One archive format, written and read by the same code: backup, the restore plan and the restore. The gate backup is the same backup run detached before a cleanup, with a record of who owns the attempt and when to retry; it has its own state file but no second kind of backup to run."
+    },
+    {
+      "plugin": "plugins/guards",
+      "verdict": "keep",
+      "concerns": ["guard evaluation", "guard authoring"],
+      "reason": "A guard is one stored spec: evaluation runs it, review and approval change its state, and compile writes one from a sentence and proves it on its fixtures. Ten small operations on that one record put it past the threshold. The model that compiles is already another plugin's operation."
+    },
+    {
+      "plugin": "plugins/comments",
+      "verdict": "keep",
+      "concerns": ["comment threads"],
+      "reason": "One record, the comment with its anchor and replies, and the view that draws and edits it, which is almost half of the source. Mentions are handed to the inbox, so delivery is not here."
+    },
+    {
+      "plugin": "plugins/multiplayer",
+      "verdict": "keep",
+      "concerns": ["sharing summary"],
+      "reason": "It stores nothing: one page that shows who has access, read from the plugins that own links, invites, members, rules and tunnels, and revoked through their own operations. The size is that settings page and the decoding of five answers, any of which may be missing."
+    },
+    {
+      "plugin": "plugins/share-links",
+      "verdict": "keep",
+      "concerns": ["share links"],
+      "reason": "One link from creation to expiry: the store, the redacted page it serves and the HTTP mount that serves it. The page is a pure function of the thread and the mount is a few lines, so neither has a second implementation waiting."
     }
   ]
 }

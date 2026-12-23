@@ -2,7 +2,7 @@
 readme: plugins/vision/README.md
 ---
 
-Lets a model that cannot read images work with screenshots anyway: it asks a cheap model that can for a description of an image, or an answer to a question about it. Models that see natively are never offered the tool. On by default; it spends nothing until a blind agent or a person asks it to look.
+Lets a model that cannot read images work with screenshots anyway: it asks a cheap model that can for a description of an image, or an answer to a question about it. Models that see natively are never offered the tool. Off in the shipped profile (`notre plugins enable vision` turns it on); it spends nothing until a blind agent or a person asks it to look.
 
 ## Use cases
 

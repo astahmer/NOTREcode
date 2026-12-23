@@ -8,7 +8,9 @@ import type { RuntimeServices } from '@notrecode/runtime'
 import { Effect, Stream } from 'effect'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { codexProtocol, McpGateway, McpGatewayServers } from '../src/index.ts'
-import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
+import { type Scratch, accountIn, live, messagesOf, firstBootInSetup, scratch, session, spawns, textOf, threadWith } from './harness.ts'
+
+firstBootInSetup()
 
 /**
  * C8: what a `codex` turn is started with. `codex exec` refuses a workspace that is no git repository unless the run says

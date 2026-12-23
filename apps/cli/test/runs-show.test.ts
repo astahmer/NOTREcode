@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -61,6 +63,7 @@ describe('notre runs show', () => {
         // The pin's identity is a content hash of this build's plugin generation, so the recording masks the word `fingerprint`.
         const transcript = [shown.stdout.trimEnd(), shown.stderr.trimEnd()].join('\n')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'runs-show',
           command: 'notre runs show <run>',
           text: transcript,

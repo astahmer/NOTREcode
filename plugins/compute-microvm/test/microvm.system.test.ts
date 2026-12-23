@@ -12,7 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Shell } from '@notrecode/compute/shell'
 import { computeFork, computeGet, computeList, computeProvision, computeRelease } from '@notrecode/compute/contracts'
 import { computeRender } from '@notrecode/compute'
-import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from '@notrecode/compute/testing'
+import { boot, coordinator, platformLayer, type Scratch, scratch } from '@notrecode/compute/testing'
 
 /** The parts of the Firecracker config file the test reads. */
 const VmConfig = Schema.Struct({
@@ -300,7 +300,7 @@ const hostOptions = (dir: Scratch, host: Effect.Success<ReturnType<typeof fakeHo
       name: 'box',
       target: 'me@box',
       homeRoot: dir.homes,
-      costMicrosPerHour: ratePerHour,
+      costMicrosPerHour: 1_000_000,
       kernelImage: host.kernel,
       rootfsImage: host.rootfs,
       image: 'fake-image',

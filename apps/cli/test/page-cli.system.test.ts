@@ -4,7 +4,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
@@ -69,10 +70,11 @@ describe('notre page', () => {
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const remote = dev.wsUrl.replace(/^ws/u, 'http')
           const args = ['--remote-url', remote, '--pairing', pairing]
+          const cli = yield* builtCli
           const notre = (argv: ReadonlyArray<string>) =>
             run({
               command: node,
-              args: ['apps/cli/src/main.ts', ...argv],
+              args: [cli, ...argv],
               cwd,
               env: { NOTRECODE_HOME: home, NOTRECODE_OPEN: '0', NOTRECODE_SECRET_WEB_DEV_TOKEN: token },
             })

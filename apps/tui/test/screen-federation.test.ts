@@ -185,7 +185,7 @@ describe('the federation screen', () => {
         yield* term.type('r')
         yield* callsUntil(calls, beforeRevoke + 1, 'capabilities.revoke')
         assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeRevoke), [
-          { operation: 'capabilities.revoke', input: { resource: sharedAgent, capabilityId: '6f1c2a44-0000-4000-8000-000000000001' } },
+          { operation: 'capabilities.revoke', input: { resource: sharedAgent, capabilityId: '6f1c2a44-0000-4000-8000-000000000001', confirm: true } },
         ])
         const done = yield* frameMatching(frames, seen => shows(seen, 'revoked:'), 'the revocation result')
         assert.include(done.text, 'capabilities.revoke', 'the result names the operation it ran')

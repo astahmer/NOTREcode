@@ -4,7 +4,7 @@ import { PairingLinks, type PairingLink } from '@notrecode/relay/client'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { scratch, type Scratch } from './harness.ts'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /**

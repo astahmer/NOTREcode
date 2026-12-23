@@ -5,7 +5,8 @@ import { Effect } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { setupLink } from '../src/setup-link.ts'
 import { served } from '../src/served.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre setup --web` is a link to the web UI's own setup page (`<server>/?setup`), never a second setup app: the running

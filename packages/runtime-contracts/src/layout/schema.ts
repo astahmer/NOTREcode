@@ -249,6 +249,12 @@ const LayoutFields = Schema.Struct({
    * known project, in the rail's own order (`projects.move`).
    */
   projects: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * The order of the project's apps (the views that follow the project, bubblify's second column), as panel kinds
+   * (owner, 2026-12-22): a saved layout keeps it. Omitted means the registry's order; a kind not named comes after
+   * the named ones, a named kind no longer registered is skipped.
+   */
+  apps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** The next id the operations mint (`g<seq>`, `p<seq>`), so they stay pure and deterministic. */
   seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })

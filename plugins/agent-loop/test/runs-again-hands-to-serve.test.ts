@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
-import { runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * M52 review: `notre chat` and `notre -p` hand their turn to this home's `notre serve`, but `notre runs retry` and `notre

@@ -113,7 +113,7 @@ const devicesScreen: ScreenSpec = {
       key: 'o',
       label: 'Name as my device',
       operation: devicesTrust.id,
-      input: row => ({ id: idOf(row), owner: true }),
+      input: row => ({ id: idOf(row), owner: true, confirm: true }),
       confirm: true,
       after: 'result',
       format: ownedText,

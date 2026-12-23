@@ -90,6 +90,12 @@ export interface ConfigStoreShape {
   readonly listProfiles: (where: { readonly project: string | null }) => Effect.Effect<ReadonlyArray<string>, ConfigStoreFailure>
   /** Deletes one document; a missing one is not an error. */
   readonly remove: (target: ConfigTarget) => Effect.Effect<void, ConfigStoreFailure>
+  /**
+   * Runs `effect` while no other `exclusive` of this store runs. A write replaces a whole document, so whoever reads
+   * one, edits it and writes it back does all three in here, or a change saved in between is lost. Not reentrant: apply
+   * the configuration, or call another operation, after it. Only this process is covered.
+   */
+  readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 }
 
 export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>()('notrecode/runtime/ConfigStore') {}

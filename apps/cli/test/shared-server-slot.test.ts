@@ -16,7 +16,7 @@ import {
   slotReadiness,
   writeAtomic,
 } from '../src/shared-server/slot.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const platform = NodeServices.layer
 

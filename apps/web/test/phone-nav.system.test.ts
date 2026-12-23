@@ -33,7 +33,7 @@ describe('the phone bottom bar', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill(title)
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
             await page.setViewportSize(phone)
             await page.locator('[data-wb-root][data-phone]').waitFor()
             await page.locator('#phone-nav').waitFor({ state: 'visible', timeout: 10_000 })

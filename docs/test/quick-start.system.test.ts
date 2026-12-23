@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { runCliIn, scratch, type Scratch } from '../../apps/cli/test/harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The Start pages whose runnable blocks run here, in this order. A block is runnable when the line above its fence is
@@ -15,8 +16,12 @@ const pages = ['docs/start/quick-start.md', 'docs/start/concepts.md'] as const
 
 const transcript = 'docs/start/quick-start.transcript.txt'
 
-/** An output longer than this is cut with `…`: the point is that the command ran, not to copy a 400-row table. */
+/**
+ * An output longer than `maxLines` keeps its first `keptLines` and `…`: the point is that the command ran. More rows of
+ * `notre ops list` would make this file stale with every operation a plugin adds or describes better.
+ */
 const maxLines = 40
+const keptLines = 3
 
 interface Block {
   readonly page: string
@@ -116,7 +121,7 @@ export const normalize = (text: string, dirs: Scratch): string =>
 
 const cut = (output: string): ReadonlyArray<string> => {
   const lines = output.replace(/\n$/u, '').split('\n')
-  return lines.length <= maxLines ? lines : [...lines.slice(0, maxLines), '…']
+  return lines.length <= maxLines ? lines : [...lines.slice(0, keptLines), '…']
 }
 
 const header = [
@@ -124,7 +129,7 @@ const header = [
   '# One scratch installation (NOTRECODE_HOME + project), HOME pinned to it, nothing configured and no account on the',
   '# machine: no token, no network, no model. Regenerate with NOTRECODE_SCREENSHOTS=1.',
   '# A block the page documents as ending non-zero prints its code, `error:` and `hint:`; every other block exits 0.',
-  `# Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; \`…\` cuts an output past ${String(maxLines)} lines.`,
+  `# Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; \`…\` cuts an output past ${String(maxLines)} lines to its first ${String(keptLines)}.`,
 ]
 
 describe('the Start pages run', () => {

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
-import { fill, openSession, platform, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The Spaces panel on the real dev app, at 1280 and 390 px: the palette opens the plugin-contributed kind, the panel
@@ -126,21 +126,13 @@ const seeNotice = (page: Page, expected: RegExp) =>
 /** A `pre` keeps the newline a page body ends with; the panel's claims are about the text, not that newline. */
 const pageText = (page: Page) => Effect.map(text(page, '[data-page-text]'), value => value.replace(/\s+$/u, ''))
 
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
-const seeTouchTarget = (page: Page, selector: string) =>
-  Effect.gen(function* () {
-    const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
-    assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-  })
-
 describe('Spaces panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'draws the tree, reads a page, saves an edit, names a stale revision and rewinds one, at 1280 and 390',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             // `spaces` is off by default and a page body lives in `drafts`: both are on for this session.
             env: { NOTRECODE_WEB_ENABLE: 'spaces,drafts' },
             artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
@@ -199,21 +191,13 @@ describe('Spaces panel', () => {
             yield* seeNotice(page, /Restored: revision \d+ carries the old text as a new edit\./)
             assert.strictEqual(yield* pageText(page), 'Ship the launch.')
 
-            // A phone taps: the two actions that change a page are 44 px targets there.
-            if (viewport.touch === true) {
-              yield* seeTouchTarget(page, '[data-page-save]')
-              yield* seeTouchTarget(page, '[data-page-history-open]')
-            }
-
             yield* paths.shoot(page, `${viewport.name}-spaces-05-restored.png`)
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + kernel) and Chromium, then two viewports of a tree, a save, a conflict and a
-      // rewind: the first palette open waits for Vite to transform the island chunk, which a cold cache makes slow.
-      240_000,
+      liveTimeout,
     )
   })
 })

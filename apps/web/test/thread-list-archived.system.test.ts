@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport, openRowMenu } from '@notrecode/web-testing'
+import { listOption, openRowMenu, openThreads, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The thread list's Archived view on the real app: the filter the sidebar has always offered used to draw nothing,
@@ -54,7 +56,7 @@ describe('the thread list archived view', () => {
       'archives a row, draws it in the Archived view with Restore, restores it from the keyboard and hands focus back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
           const page = yield* open(desktop)
           yield* ready(page)
           yield* thread(page, 'Kept thread', 'First answer.')
@@ -93,12 +95,13 @@ describe('the thread list archived view', () => {
             assert.include(offered, own, 'Restore, Purge…, Rename, Show in thread panel, Copy thread link and More')
           for (const refused of ['archive', 'pin', 'unpin', 'done', 'undone', 'snooze'])
             assert.notInclude(offered, refused, 'an archived row has no marks and no Archive')
-          // The menu floats against the row's `⋯`: placed once its anchor is measured, a frame after it opened.
-          yield* Effect.promise(() =>
-            page.waitForFunction(() => document.getElementById('thread-row-menu')?.parentElement?.style.getPropertyValue('--anchor-width') === '28px', null, {
-              timeout: 5_000,
-            }),
-          )
+          // The menu floats against the row's `⋯`: placed once its anchor is measured, a frame after it opened. The picture waits for that.
+          if (inBrowser)
+            yield* Effect.promise(() =>
+              page.waitForFunction(() => document.getElementById('thread-row-menu')?.parentElement?.style.getPropertyValue('--anchor-width') === '28px', null, {
+                timeout: 5_000,
+              }),
+            )
           yield* paths.shoot(page, 'thread-list-archived-desktop-02-menu.png')
 
           // The filter is in the URL, so a reload comes back to the Archived view rather than to All: the control reads
@@ -173,8 +176,7 @@ describe('the thread list archived view', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, Chromium, two scripted turns and two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

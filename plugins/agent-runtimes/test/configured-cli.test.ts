@@ -7,7 +7,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { agentExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
-import { scratch, session } from './harness.ts'
+import { firstBootInSetup, scratch, session } from './harness.ts'
+
+firstBootInSetup()
 
 /**
  * A stand-in for `@notrecode/ai-accounts` behind the seam: the CLI it was told to run for copilot

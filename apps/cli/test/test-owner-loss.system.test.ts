@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { Host, testOwnerVariable } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -93,15 +94,17 @@ const ownerKilledThenServerExits = (options: {
 
 describe('a server a test spawned dies with the test run that owns it', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
-    // Booting `notre serve` from source on a cold, loaded machine takes up to ~40 s; the exit itself follows within 1 s.
+    // The bundle's build and a cold `notre serve` on a loaded machine take most of this; the exit itself follows within 1 s.
     it.effect(
       'notre serve',
       () =>
-        ownerKilledThenServerExits({
-          args: (root, _home) => [`${root}/apps/cli/src/main.ts`, 'serve', '--no-hot', '--port', '0'],
-          ready: line => line.startsWith('http://'),
-          pluginsOff: true,
-        }),
+        Effect.flatMap(builtCli, cli =>
+          ownerKilledThenServerExits({
+            args: () => [cli, 'serve', '--no-hot', '--port', '0'],
+            ready: line => line.startsWith('http://'),
+            pluginsOff: true,
+          }),
+        ),
       120_000,
     )
     // The web dev entry boots a runtime and Vite: the same cold-machine budget.

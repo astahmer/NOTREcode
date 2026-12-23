@@ -151,3 +151,71 @@
   border-radius: var(--notre-radius-md);
   background-color: color-mix(in srgb, var(--notre-color-bg) 88%, transparent);
 }
+
+/*
+ * What a page draws while it knows nothing yet — a first visit, or a server busy enough that `docklayout.get` takes
+ * seconds to answer (owner 2026-12-22: "on a busy machine we get this for some very long seconds", a white page with the
+ * word Layout in its status bar). The shape of what is coming stands where the arrangement will be: the rail, the list
+ * and the thread as three quiet blocks, and after two seconds one line saying what the wait is. CSS alone, so this first
+ * frame costs the bundle nothing, and it leaves the moment the layout draws its root — either the arrangement this device
+ * drew last (`shell/drawn-layout.ts`) or the stored one.
+ *
+ * The blocks sit on the real edges: a 60 px rail (the layout package's own `railWidth`) and the sidebar column at the width
+ * the copy was drawn at (`--notre-drawn-dock-width`, `DrawnLayout.paintDockWidth`), else the 320 px a new device starts
+ * with — a page whose sidebar was 480 px wide holds still instead of jumping when the arrangement lands.
+ */
+:root {
+  --notre-drawn-rail-width: 60px;
+  --notre-drawn-dock-width: 320px;
+}
+#app:empty,
+#thread-view > section:empty {
+  flex: 1 1 0px;
+  min-height: 55vh;
+  /* The same 8 px edge on both sides as the arrangement has: an auto-width block in a plain container would add its
+     margins to the full width and run the last block off the right edge, with no corner. */
+  width: auto;
+  max-width: calc(100% - 16px);
+  margin: 8px;
+  border-radius: var(--notre-radius-lg);
+  background-image: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--notre-color-bg-muted) 60%, transparent) 0 var(--notre-drawn-rail-width),
+    transparent var(--notre-drawn-rail-width) calc(var(--notre-drawn-rail-width) + 8px),
+    color-mix(in srgb, var(--notre-color-bg-muted) 60%, transparent) calc(var(--notre-drawn-rail-width) + 8px)
+      calc(var(--notre-drawn-rail-width) + 8px + var(--notre-drawn-dock-width)),
+    transparent calc(var(--notre-drawn-rail-width) + 8px + var(--notre-drawn-dock-width))
+      calc(var(--notre-drawn-rail-width) + 16px + var(--notre-drawn-dock-width)),
+    color-mix(in srgb, var(--notre-color-bg-muted) 45%, transparent) calc(var(--notre-drawn-rail-width) + 16px + var(--notre-drawn-dock-width)) 100%
+  );
+  background-repeat: no-repeat;
+}
+/* A phone draws one column, never the desktop's three: the rail folds into the bottom bar there. */
+@media (max-width: 767px) {
+  #app:empty,
+  #thread-view > section:empty {
+    background-image: linear-gradient(to right, color-mix(in srgb, var(--notre-color-bg-muted) 60%, transparent) 0 100%);
+  }
+}
+/* The wait, in one line, once a slow answer is the explanation and a fast one would have drawn: never an alarm, and no
+   cause it cannot know (the network, a restart, a busy machine all look the same from here). */
+#app:empty::after,
+#thread-view:not(:has([data-wb-root]))::after {
+  content: 'Waiting for the server…';
+  position: fixed;
+  inset-inline: 0;
+  bottom: 32px;
+  z-index: 1;
+  color: var(--notre-color-fg-subtle);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  animation: fade 1ms ease-out 2s both;
+}
+/* A phone's own bottom bar is 56 px tall: the line sits above it, never over its labels. */
+@media (max-width: 767px) {
+  #app:empty::after,
+  #thread-view:not(:has([data-wb-root]))::after {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+}

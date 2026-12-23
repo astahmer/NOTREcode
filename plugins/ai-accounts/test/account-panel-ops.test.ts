@@ -219,7 +219,10 @@ describe('AI accounts panel operations', () => {
       const noWindow = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-mine', model: 'gpt-6-luna', contextWindow: 64_000 }))
       assert.include(noWindow._tag === 'InvalidAccount' ? noWindow.hint : '', 'lists no window')
       const opencode = yield* kernel.invoke(accountsModelSettings, { account: 'opencode-go' })
-      assert.deepStrictEqual(opencode.effortChoices, [], 'OpenCode takes no reasoning effort')
+      assert.deepStrictEqual(opencode.effortChoices, ['off', 'low', 'medium', 'high', 'xhigh', 'max'], 'the levels its models take between them')
+      yield* kernel.invoke(accountsAdd, { id: 'copilot-mine', kind: 'copilot' })
+      const copilot = yield* kernel.invoke(accountsModelSettings, { account: 'copilot-mine' })
+      assert.deepStrictEqual(copilot.effortChoices, [], 'Copilot’s runtime passes no reasoning effort')
     }),
   )
 

@@ -106,10 +106,7 @@ describe('web: revisions and images an answer names', () => {
 
           // Phone first (the layout the desktop's chip changes is shared): no hover; a tap on the image opens the gallery.
           const small = yield* open(phone)
-          // A phone's first load offers the rail's panels: the VCS graph switch lands without taking the screen
-          // (53b4eb75a), and the New thread switch is the one shown.
-          yield* seeAttached(small, '[data-wb-switch]:has-text("VCS")')
-          yield* Effect.promise(() => small.locator('[data-wb-switch]', { hasText: 'New thread' }).click())
+          // A phone's first load shows New thread: the rail's panels wait in the More sheet.
           yield* send(small)
           yield* seeVisible(small, chip, 30_000)
           yield* paths.shoot(small, 'chat-refs/phone-01-answer.png')

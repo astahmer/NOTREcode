@@ -36,5 +36,20 @@ describe('the served bundle runs', () => {
         ])
       }).pipe(Effect.scoped),
     )
+
+    it.effect('leaves nothing of the last bundle in a run that starts again, so the next file builds from the current sources', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const run = yield* fs.makeTempDirectoryScoped({ prefix: 'served-bundle-rerun-' })
+        yield* fs.makeDirectory(path.join(run, 'build', 'bundle'), { recursive: true })
+        yield* fs.writeFileString(path.join(run, 'build', 'ready'), '')
+        yield* fs.makeDirectory(path.join(run, 'build-no-web'))
+
+        yield* ServedBundleRuns.empty(run)
+
+        assert.deepStrictEqual(yield* fs.readDirectory(run), [])
+      }).pipe(Effect.scoped),
+    )
   })
 })

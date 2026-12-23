@@ -1,6 +1,7 @@
 import { assert } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { type CliResult, type Scratch } from './harness.ts'
+import type { CliResult } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
 import { notre, remoteParity } from './parity.ts'
 
 const gatedTurn = JSON.stringify([

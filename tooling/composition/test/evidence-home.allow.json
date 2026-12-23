@@ -5,18 +5,15 @@
     "plugins/ai-accounts": 2,
     "plugins/annotations": 9,
     "plugins/backlog": 2,
-    "plugins/checkpoints": 1,
     "plugins/comments": 4,
-    "plugins/config": 7,
-    "plugins/delegation": 2,
-    "plugins/disk": 2,
+    "plugins/config": 6,
     "plugins/inbox": 1,
-    "plugins/invites": 6,
+    "plugins/invites": 4,
     "plugins/participants": 9,
-    "plugins/plugin-manager": 16,
+    "plugins/plugin-manager": 14,
     "plugins/runs": 1,
-    "plugins/threads": 4,
-    "plugins/web-auth": 17,
+    "plugins/threads": 3,
+    "plugins/web-auth": 14,
     "plugins/workstream": 1
   }
 }

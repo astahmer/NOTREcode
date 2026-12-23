@@ -59,6 +59,20 @@ export const SteerStatus = Schema.Struct({ state: Schema.Literals(['queued', 'de
 export type SteerStatus = typeof SteerStatus.Type
 
 /**
+ * What a queued steering message waits for (owner 2026-12-22: a steer sat "queued for the next step" for an hour beside a
+ * long command, and nothing said which): the call the running turn is in, or the one it is parked on. `since` is when that
+ * call started, `0` when the page never saw it start (a row read from a turn already running), so a clock is only read
+ * from a start the page knows.
+ */
+export const SteerWait = Schema.Struct({
+  tool: Schema.String,
+  input: Schema.Json,
+  since: Schema.Number,
+  state: Schema.Literals(['running', 'approval', 'question']),
+})
+export type SteerWait = typeof SteerWait.Type
+
+/**
  * The resolved author a renderer draws (`participant-chip.ts`): name, kind badge, initials and the fallback color, plus
  * the avatar once cached. The subset of `participants.resolve`'s `Profile` a renderer needs, decoded at the call site,
  * so the web app renders names whether or not the plugin is installed.
@@ -99,6 +113,8 @@ export const TimelineItem = Schema.Union([
     authorName: Schema.UndefinedOr(AuthorName),
     text: Schema.String,
     steer: Schema.UndefinedOr(SteerStatus),
+    /** The call the turn it joined is in, while it waits: what its bubble names beside the words (10 s in). */
+    wait: Schema.optionalKey(Schema.NullOr(SteerWait)),
     files: Schema.Array(FileRef),
     /** The passages of the thread it quotes, with the person's comments (annotations): drawn as quote blocks. */
     quotes: Schema.Array(Quote),
@@ -206,7 +222,14 @@ export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('Since', { key: Schema.String, at: Schema.Number, seq: Schema.Number }),
   /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
   /** `runId`: the running turn, whose slot (`timeline.turn.live`) plugins draw under the line; empty when unknown. */
-  Schema.TaggedStruct('Working', { key: Schema.String, since: Schema.Number, thought: Schema.String, runId: Schema.String }),
+  /** `tool`: the call it is in, once that call has run a while: the line names the work, not just its clock. */
+  Schema.TaggedStruct('Working', {
+    key: Schema.String,
+    since: Schema.Number,
+    thought: Schema.String,
+    runId: Schema.String,
+    tool: Schema.optionalKey(Schema.NullOr(SteerWait)),
+  }),
 ])
 export type Item = typeof TimelineItem.Type
 
@@ -388,6 +411,28 @@ const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<
   if (principal === undefined || principal.id === message.author.id || principal.id === me) return undefined
   return nameOf(principal.id, names)
 }
+
+/** The tool that asks a person a question: a call of it waits on an answer, not on its own work. */
+const questionTool = 'questions.ask'
+
+/**
+ * The call the running turn is in, for the rows that say what they wait for: the newest call still running, or the one
+ * parked on a person (an approval, a question). A call nobody left running names nothing, so an idle or finished turn
+ * adds no words anywhere.
+ */
+const callInFlight = (items: ReadonlyArray<Item>): SteerWait | undefined => {
+  const call = items.findLast((item): item is typeof ToolItem.Type => item._tag === 'Tool' && (item.status === 'running' || item.status === 'approval'))
+  if (call === undefined) return undefined
+  const state = call.status === 'approval' ? 'approval' : TimelineRead.kernelTool(call.tool) === questionTool ? 'question' : 'running'
+  return { tool: call.tool, input: call.input, since: call.at, state }
+}
+
+/**
+ * Each queued steering message carries the call its turn is in: its own row says what it waits for, instead of a bare
+ * "next step" beside a command that may run for an hour (owner 2026-12-22). A steer that already went keeps its words.
+ */
+const withWaits = (items: ReadonlyArray<Item>, inFlight: SteerWait | undefined): ReadonlyArray<Item> =>
+  inFlight === undefined ? items : items.map(item => (item._tag === 'User' && item.steer?.state === 'queued' ? { ...item, wait: inFlight } : item))
 
 /**
  * The thread as rows to draw: user bubbles, assistant prose, one row per tool call with its result folded in, and the
@@ -656,18 +701,22 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       pending: true,
     })
   }
+  // What the running turn is in the middle of, read before the Working line joins the rows (it is no call of its own): a
+  // queued steer names it, and the Working line names it too once it has run a while.
+  const inFlight = callInFlight(shown)
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
   // A bare "Working" line with no clock and no thinking is the empty placeholder (owner 2026-12-15): it goes, the
   // composer's spinner and Stop already say the turn runs.
   if (input.busy && !pending && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
     const since = TimelineRead.workingSince({ messages: input.messages, runId: running })
     const thought = lastLine(input.live.reasoning ?? '')
-    if (since > 0 || thought !== '') shown.push({ _tag: 'Working', key: 'working', since, thought, runId: running })
+    if (since > 0 || thought !== '')
+      shown.push({ _tag: 'Working', key: 'working', since, thought, runId: running, ...(inFlight === undefined ? {} : { tool: inFlight }) })
   } else if (!input.busy && sending === undefined && input.subagentSince !== undefined)
     shown.push({ _tag: 'Working', key: 'working', since: input.subagentSince, thought: '', runId: '' })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({
-    items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),
+    items: foldWork({ items: withWaits(shown, inFlight), runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),
     expanded,
     pinned,
   })

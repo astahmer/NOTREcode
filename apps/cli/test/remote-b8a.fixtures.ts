@@ -1,6 +1,7 @@
 import { assert } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { type CliResult, type Scratch } from './harness.ts'
+import type { CliResult } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
 import { notre } from './parity.ts'
 
 /** A gated turn: write a file and stop, so the review plugin holds it for a decision (`review comment` needs one). */

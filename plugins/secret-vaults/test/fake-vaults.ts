@@ -15,7 +15,7 @@ BIN=${binary}
 log() { printf '%s %s\\n' "$BIN" "$*" >> "$DIR/argv.log"; }
 locked() { [ -f "$DIR/locked" ]; }
 hang() { [ -f "$DIR/hang" ] && exec /bin/sleep 30; return 0; }
-slow() { [ -f "$DIR/slow" ] && /bin/sleep 1; return 0; }
+slow() { [ -f "$DIR/slow-$BIN" ] && /bin/sleep 1; return 0; }
 want() { IFS= read -r expected < "$DIR/name" || return 1; [ "$1" = "$expected" ]; }
 val() { IFS= read -r line < "$DIR/value" || return 1; printf '%s\\n' "$line"; }
 log "$@"
@@ -131,12 +131,12 @@ export const hangFake = (fake: FakeVaults) =>
     yield* fs.writeFileString(path.join(fake.home, 'hang'), '')
   })
 
-/** Make every fake's readiness command answer a second late: a vault that is installed and alive on a loaded machine. */
-export const slowProbe = (fake: FakeVaults) =>
+/** Make one fake's readiness command answer a second late: a vault that is installed and alive on a loaded machine. */
+export const slowProbe = (fake: FakeVaults, name: keyof typeof scripts) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.writeFileString(path.join(fake.home, 'slow'), '')
+    yield* fs.writeFileString(path.join(fake.home, `slow-${name}`), '')
   })
 
 /** What the fakes were asked, one line per invocation: the assertion that no value reached an argv. */

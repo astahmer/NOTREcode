@@ -123,7 +123,9 @@ describe('membership writes are a person’s decision', () => {
         'ghost',
       )
       yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'reader', operations: ['messages.list'] }).pipe(withInvocation(local))
-      const removed = yield* refused(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'reader' }).pipe(withInvocation(agentFor(local.participant))))
+      const removed = yield* refused(
+        kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'reader', confirm: true }).pipe(withInvocation(agentFor(local.participant))),
+      )
       assert.include(removed.hint, 'notre orgs roles remove')
       assert.include(
         (yield* kernel.invoke(orgsRolesList, { org: 'acme' }).pipe(withInvocation(local))).map(role => role.name),
@@ -189,7 +191,9 @@ describe('membership writes are a person’s decision', () => {
       assert.include(added.hint, 'notre orgs projects add acme secret')
       assert.notInclude((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
       yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'secret' }).pipe(withInvocation(local))
-      const removed = yield* refused(kernel.invoke(orgsProjectsRemove, { org: 'acme', project: 'secret' }).pipe(withInvocation(agentFor(local.participant))))
+      const removed = yield* refused(
+        kernel.invoke(orgsProjectsRemove, { org: 'acme', project: 'secret', confirm: true }).pipe(withInvocation(agentFor(local.participant))),
+      )
       assert.include(removed.hint, 'notre orgs projects remove acme secret')
       assert.include((yield* kernel.invoke(orgsGet, { org: 'acme' }).pipe(withInvocation(local))).projects, 'secret')
     }).pipe(Effect.provide(database)),

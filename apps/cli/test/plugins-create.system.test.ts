@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 describe('notre plugins create', () => {
@@ -32,6 +33,7 @@ describe('notre plugins create', () => {
         assert.isTrue(answered.success, answered.output)
         assert.include(answered.stdout, 'Hello, Ada!')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'plugins-create',
           command: 'notre plugins create notes-demo --description "Demo notes." --activate --grant trusted',
           text: `${created.output}\n$ notre ops run notes-demo.hello '{"name":"Ada"}'\n${answered.output}`.replaceAll(/generation \d+/gu, 'generation <n>'),

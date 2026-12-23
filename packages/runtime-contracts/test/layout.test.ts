@@ -173,7 +173,7 @@ describe('layout operations', () => {
     expect(valid(Layouts.splitActive(left, { edge: 'bottom' })).root).toMatchObject({ _tag: 'Branch', orientation: 'row' })
   })
 
-  it('lists groups and panels in reading order for the phone switcher', () => {
+  it('lists groups and panels in reading order for the keyboard and a phone’s open panels', () => {
     const split = valid(Layouts.movePanel(threeTabs(), { panel: 'p0', to: { _tag: 'Edge', group: 'g1', edge: 'left' } }))
     expect(Layouts.groupOrder(split)).toEqual(['g4', 'g1'])
     expect(Layouts.panelOrder(split).map(panel => panel.id)).toEqual(['p0', 'p2', 'p3'])

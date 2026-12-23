@@ -612,12 +612,36 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
   const choose = (installation: JsonObject, path: ReadonlyArray<string>, name: string | null) =>
     name === null ? ConfigDocument.unsetAt(installation, path) : ConfigDocument.setAt(installation, path, name)
 
-  const writeInstallation = (document: JsonObject) =>
+  /** Edits the installation document as it is now, then applies it; `live` is `null` when the edit changed nothing. */
+  const editInstallation = (edit: (installation: JsonObject) => JsonObject) =>
     Effect.gen(function* () {
-      yield* validateDocument({ registry, scope: 'installation', document })
-      yield* store.write({ scope: 'installation' }, document)
-      return yield* options.config.applyLive
+      const { before, after } = yield* store.exclusive(
+        Effect.gen(function* () {
+          const before = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
+          const after = edit(before)
+          if (ConfigDocument.sameJson(before, after)) return { before, after: before }
+          yield* validateDocument({ registry, scope: 'installation', document: after })
+          yield* store.write({ scope: 'installation' }, after)
+
+          return { before, after }
+        }),
+      )
+
+      return { before, live: before === after ? null : yield* options.config.applyLive }
     })
+
+  /** Where the installation chooses the profile `name`: its default, and each project's entry. */
+  const choicesOf = (installation: JsonObject, name: string): ReadonlyArray<ReadonlyArray<string>> => {
+    const projects = ConfigDocument.getAt(installation, ['profile', 'projects'])
+    return [
+      ...(ConfigDocument.getAt(installation, ['profile', 'default']) === name ? [['profile', 'default']] : []),
+      ...(typeof projects === 'object' && projects !== null && !Array.isArray(projects)
+        ? Object.entries(projects)
+            .filter(([, value]) => value === name)
+            .map(([path]) => ['profile', 'projects', path])
+        : []),
+    ]
+  }
 
   const use = Effect.fn('profiles use')(function* (input: {
     readonly name?: string | undefined
@@ -647,10 +671,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const solo = name === 'minimal' && input.thisProject !== true && options.backToSolo !== undefined
     if (solo) yield* options.backToSolo
     const path = input.thisProject === true ? ['profile', 'projects', projectPath ?? ''] : ['profile', 'default']
-    const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
-    const previous = ConfigDocument.getAt(installation, path)
-    const next = choose(installation, path, name)
-    const live = ConfigDocument.sameJson(installation, next) ? null : yield* writeInstallation(next)
+    const { before, live } = yield* editInstallation(installation => choose(installation, path, name))
+    const previous = ConfigDocument.getAt(before, path)
     yield* options.config.publish({ key: input.thisProject === true ? 'profile.projects' : 'profile.default', scope: 'installation', value: name })
     const after = yield* active(projectPath)
 
@@ -811,20 +833,10 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       })
     const target = targetOf(input.name, place, project)
     yield* store.remove(target)
-    const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
-    const projects = ConfigDocument.getAt(installation, ['profile', 'projects'])
-    const stale: Array<ReadonlyArray<string>> = [
-      ...(ConfigDocument.getAt(installation, ['profile', 'default']) === input.name ? [['profile', 'default']] : []),
-      ...(typeof projects === 'object' && projects !== null && !Array.isArray(projects)
-        ? Object.entries(projects)
-            .filter(([, value]) => value === input.name)
-            .map(([path]) => ['profile', 'projects', path])
-        : []),
-    ]
     // A same-named copy elsewhere still answers the choice: keep it then.
     const stillThere = Option.isSome(yield* Effect.option(resolveNamed(input.name, project)))
-    const cleared = stillThere ? [] : stale
-    if (cleared.length > 0) yield* writeInstallation(cleared.reduce(ConfigDocument.unsetAt, installation))
+    const edited = stillThere ? null : yield* editInstallation(installation => choicesOf(installation, input.name).reduce(ConfigDocument.unsetAt, installation))
+    const cleared = edited === null ? [] : choicesOf(edited.before, input.name)
 
     return {
       name: input.name,
@@ -877,46 +889,42 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         message: `a profile named ${input.rename} already exists at ${store.location(to)}`,
         hint: 'Pick another name, or remove that profile first.',
       })
-    const stored = Option.getOrElse(yield* store.read(from), (): JsonObject => ({}))
-    // The stored file decodes first: an edit never builds on a document this build cannot read.
-    yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)))
-    if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
-    const switchAt = (id: string) => ['config', 'plugins', 'builtin', id, 'enabled']
-    // Each asked-for change is one write into the stored document; an unset drops the parents it leaves empty.
-    let edited = ConfigDocument.setAt(stored, ['name'], name)
-    if (input.description !== undefined)
-      edited = input.description === '' ? ConfigDocument.unsetAt(edited, ['description']) : ConfigDocument.setAt(edited, ['description'], input.description)
-    if (input.use !== undefined) {
-      edited = ConfigDocument.unsetAt(ConfigDocument.unsetAt(edited, ['extends']), ['use'])
-      if (input.use.length > 0) edited = ConfigDocument.setAt(edited, ['use'], [...input.use])
-    }
-    for (const id of yield* knownIds(input.enable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), true)
-    for (const id of yield* knownIds(input.disable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), false)
-    for (const id of input.inherit ?? []) edited = ConfigDocument.unsetAt(edited, switchAt(id))
-    if (input.approvals === null) edited = ConfigDocument.unsetAt(edited, ['config', 'approvals'])
-    if (input.approvals !== undefined && input.approvals !== null) edited = ConfigDocument.setAt(edited, ['config', 'approvals', 'mode'], input.approvals)
-    const document = yield* decodeProfile(edited, decodeOptions).pipe(
-      Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)),
+    const { document, resolved } = yield* store.exclusive(
+      Effect.gen(function* () {
+        const stored = Option.getOrElse(yield* store.read(from), (): JsonObject => ({}))
+        // The stored file decodes first: an edit never builds on a document this build cannot read.
+        yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)))
+        if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
+        const switchAt = (id: string) => ['config', 'plugins', 'builtin', id, 'enabled']
+        // Each asked-for change is one write into the stored document; an unset drops the parents it leaves empty.
+        let edited = ConfigDocument.setAt(stored, ['name'], name)
+        if (input.description !== undefined)
+          edited = input.description === '' ? ConfigDocument.unsetAt(edited, ['description']) : ConfigDocument.setAt(edited, ['description'], input.description)
+        if (input.use !== undefined) {
+          edited = ConfigDocument.unsetAt(ConfigDocument.unsetAt(edited, ['extends']), ['use'])
+          if (input.use.length > 0) edited = ConfigDocument.setAt(edited, ['use'], [...input.use])
+        }
+        for (const id of yield* knownIds(input.enable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), true)
+        for (const id of yield* knownIds(input.disable ?? [])) edited = ConfigDocument.setAt(edited, switchAt(id), false)
+        for (const id of input.inherit ?? []) edited = ConfigDocument.unsetAt(edited, switchAt(id))
+        if (input.approvals === null) edited = ConfigDocument.unsetAt(edited, ['config', 'approvals'])
+        if (input.approvals !== undefined && input.approvals !== null) edited = ConfigDocument.setAt(edited, ['config', 'approvals', 'mode'], input.approvals)
+        const document = yield* decodeProfile(edited, decodeOptions).pipe(
+          Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)),
+        )
+        yield* validateConfig(document.config ?? {})
+        // The edited document resolves before anything is written: a typo in the composition writes nothing.
+        const resolved = yield* resolveNamed(name, project, { where: place, name, document, file: store.location(to) })
+        const shared = place === 'project' ? UserProfiles.sharedProblem({ document, project }) : undefined
+        if (shared !== undefined) return yield* new ProfileRefused({ name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
+        yield* store.write(to, yield* toJson(document))
+
+        return { document, resolved }
+      }),
     )
-    yield* validateConfig(document.config ?? {})
-    // The edited document resolves before anything is written: a typo in the composition writes nothing.
-    const resolved = yield* resolveNamed(name, project, { where: place, name, document, file: store.location(to) })
-    const shared = place === 'project' ? UserProfiles.sharedProblem({ document, project }) : undefined
-    if (shared !== undefined) return yield* new ProfileRefused({ name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
-    yield* store.write(to, yield* toJson(document))
     if (name !== input.name) {
       yield* store.remove(from)
-      const installation = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
-      const projects = ConfigDocument.getAt(installation, ['profile', 'projects'])
-      const choices: ReadonlyArray<ReadonlyArray<string>> = [
-        ...(ConfigDocument.getAt(installation, ['profile', 'default']) === input.name ? [['profile', 'default']] : []),
-        ...(typeof projects === 'object' && projects !== null && !Array.isArray(projects)
-          ? Object.entries(projects)
-              .filter(([, value]) => value === input.name)
-              .map(([path]) => ['profile', 'projects', path])
-          : []),
-      ]
-      if (choices.length > 0) yield* writeInstallation(choices.reduce((document, path) => choose(document, path, name), installation))
+      yield* editInstallation(installation => choicesOf(installation, input.name).reduce((document, path) => choose(document, path, name), installation))
     }
     const result: ProfileWritten = {
       name,

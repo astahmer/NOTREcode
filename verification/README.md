@@ -31,11 +31,12 @@ node --run test:remote -- system plugins/tools-core/test/shell.system.test.ts
 node --run test:remote -- acceptance 13
 ```
 
-Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
-wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
-failing shard's exit code. When no worker answers the run refuses and names the workers it tried; `system`,
-`acceptance` and `preflight` never run on this machine, and a `unit` batch or `typecheck` runs here only with an
-explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`).
+A whole project is refused: name files. The files wait in a queue on the hosts and survive a cut command: run the same
+command again to join them. The command ends with one verdict line for each run, the names of the red tests and the end of
+their output, and returns the first red's exit code. With `NOTRECODE_SCREENSHOTS=1` or `NOTRE_COMMAND_BUDGET=write` the
+files a run records come back into this workspace. When no worker answers the run refuses and names the workers it tried; nothing
+runs on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`). A `system` or
+`acceptance` run drives browsers and served processes, so allow it here only for a file you name; `preflight` never runs here.
 
 ### Unit batches off a loaded machine
 
@@ -46,10 +47,14 @@ node --run test:remote -- typecheck
 ```
 
 `--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since
-`fork_point(@ | main@origin)` must run; a full-run answer sends the whole unit project, an empty one sends only the
-typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
-shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
-default 2), whichever machine sent them; the next run waits for a free slot. A host paused on this installation's
+`fork_point(@ | main@origin)` must run; an empty answer sends only the
+typecheck. It reads main's test map from a host and runs the tree rules, the tree guards the change touches, the
+touched tests and about a minute of the closest ones; the last lines name what was left to the landing gate, and why. When no
+map can answer (a toolchain file, no host with a map), it runs the touched tests, every tree guard and the tests nearest the
+change, and counts the rest. `--typecheck` runs the whole-repository typecheck beside the tests. Unit files and the typecheck wait in a queue
+on the hosts and survive a cut command: run the same command again to join them
+([how](../tooling/test-remote/README.md#a-run-that-outlives-its-caller)).
+A host paused on this installation's
 fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause ends: `"host": "<fleet host id>"`
 names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers
 or none takes the job, a `unit` or `typecheck` run refuses by default and names the workers it tried and how to retry;
@@ -57,15 +62,12 @@ or none takes the job, a `unit` or `typecheck` run refuses by default and names 
 this machine instead. It is also the only way to typecheck here: on a machine with the worker list configured, every
 typecheck entry — the whole repository, a scoped `-- <pkg>` or `--include` run, `--no-cache` and `typecheck:tsc` — refuses
 before the checker starts and prints `node --run test:remote -- typecheck` ([tooling/typecheck](../tooling/typecheck/README.md)),
-and `node --run check` sends its typecheck step there rather than skipping it. The worker keeps each run under
-`$HOME/.notrecode-test-remote/runs` (not under `~/.cache` or `~/.local`: oxlint obeys every `.gitignore` above the checkout, and a home `.gitignore` often lists those), removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
-the SSH stdin it holds open), and the next run removes any a
-crash left behind for more than 12 hours.
+and `node --run check` sends its typecheck step there rather than skipping it.
 
-Several machines run the same project as shards, one per worker, in parallel:
+Several machines share the files of one run, split by recorded duration:
 
 ```sh
-NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system
+NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' node --run test:remote -- system <test files>
 ```
 
 The workers come from configuration only; the repository names no machine. `NOTRECODE_TEST_REMOTE_WORKERS` carries
@@ -79,11 +81,7 @@ run need not retype it. A workspace without that file falls back to the user-lev
 
 The environment variables win over the workspace file, which wins over the user-level file.
 
-With neither configured, `system` and `acceptance` refuse and print both forms. Each
-worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not a
-failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
-never joins is reported with its reason and the plan is made again over the workers that did, so no file is skipped; a
-worker lost mid-run has its shard re-run on another one, and the report shows both names (`moved from worker-a`).
+With neither configured, `system` and `acceptance` refuse and print both forms.
 
 One-time setup (safe to rerun) uses the user's existing SSH config and the tools in the worker's Nix profile:
 
@@ -91,7 +89,7 @@ One-time setup (safe to rerun) uses the user's existing SSH config and the tools
 ssh -o BatchMode=yes you@worker-a '
   set -eu
   export PATH="$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH"
-  command -v node pnpm bash tar flock sha256sum
+  command -v node pnpm bash git perl flock
   node --version
   pnpm --version
   install -d -m 700 "${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote"
@@ -99,13 +97,44 @@ ssh -o BatchMode=yes you@worker-a '
 ```
 
 Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), `flock`,
-and OpenSSH with remote forwarding allowed. A Linux host has `flock` from util-linux; macOS ships none, so a macOS
-worker gets it from the `nixfiles` `testRemoteWorker` module (its own `tar`, `sort`, `mktemp` and `sha256sum` are
-enough). For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
-SSH alias or `user@host` and `NOTRECODE_TEST_REMOTE_WORKER` the name it enrolls under; both are required, because the
+and an SSH login. A Linux host has `flock` from util-linux; macOS ships none, so a macOS
+worker gets it from the `nixfiles` `testRemoteWorker` module (`brew install flock` also works). For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
+SSH alias or `user@host` and `NOTRECODE_TEST_REMOTE_WORKER` the name runs show; both are required, because the
 repository holds no machine of its own. Every worker needs the same Nix profile tools and its own SSH config entry,
 plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,
 not in a sandbox.
+
+### A test home starts from a migrated copy
+
+From the second boot of a plugin set on, a unit test's new home starts from a copy of a database those migrations made
+(`tooling/vitest/database-template.ts`). A test about migrations, backups, setup or the first start never does; it is
+recognised by its path (`migratesItself` in that file), so name such a file after its subject.
+`NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
+main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
+
+### A web test opens a browser only for what a browser decides
+
+A web case about text, state, commands, addresses or keys opens `openLiveSession` (`apps/web/test/fixtures/live-app.ts`, or
+`@notrecode/web-plugin/testing` in a plugin): the real server and the real page, both in the test's process. Use a real browser (`openSession`) for
+sizes and positions, scrolling, real focus, media queries, colours, dragging, several tabs, the service worker, and for **anything
+that shows at one width only**. The in-process page does not read the stylesheet, so a control that a style rule hides
+still counts as visible there and takes a click. Other calls it cannot answer fail with `NeedsBrowser`.
+`NOTRECODE_LIVE_IN_BROWSER=1` runs the same cases in a real browser.
+
+### A system test starts the built CLI
+
+A system test that starts `notre` as a child, and makes no claim about the start from source, takes its entry from
+`builtCli` (`packages/cli-testing/src/served.ts`): the `notre.mjs` one build per run makes, in the run's setup, when a file
+of the run names it. Starting `apps/cli/src/main.ts` loads about 1,300 modules one by one.
+
+| CPU of one start                    | From source    | Built        |
+| ----------------------------------- | -------------- | ------------ |
+| Server, M1 (measured)               | 2.2 s          | 0.8 s        |
+| Whole test server, Linux (measured) | 12.4 to 12.6 s | 7.4 to 8.2 s |
+
+The build costs 19 to 38 s of CPU on Linux (measured, 4 builds, load 8 to 13), so there it pays from about 4 to 8 server
+starts in a run (calculated). One file alone costs more CPU than from source, but less wall time. A run that already
+holds a file on `cliBundle`, such as `bundle-pty`, pays no second build.
 
 ### Where unit-test time goes
 
@@ -120,60 +149,32 @@ a fixture cost. The owner's rule is no mocks; the fixes, in order, are:
 4. A template home per worker (migrated SQLite and config built once, copied per test, keyed by a migration hash).
 5. Narrow boots (one plugin and its real dependencies) with one full-app smoke test per plugin for wiring.
 
+Run the cases of a file together (`describe.concurrent`) only when they wait on processes or timers. Cases that compute
+share one thread, finish no sooner, and are each charged for all of them, so they time out on a busy host.
+
 A change here must not lower reliability: shadow the old and new gate on the same revisions and require zero
 regressions only the old gate caught.
 
-### Worker recipes
+### The nightly system run on main
 
-Two more workers are proven, each with
-`NOTRECODE_TEST_REMOTE_WORKER=<id> NOTRECODE_TEST_REMOTE_SSH=<target> node --run test:remote -- system apps/cli/test/shared-server-daemon.system.test.ts`
-from a frozen workspace on `main` (6 tests, 4604 synced paths). Cold is a cache miss, warm a hit:
+The landing gate runs the system files a change can reach, and a change to a widely loaded source (the CLI, for example) can
+select none. This run is what catches those: every system file on main, in the hosts' queue, with the reds merged into the
+landers' known reds and new ones mailed to the leads ([what it writes](../tooling/land-queue/README.md)).
 
-| Worker                            | Target     | Cold              | Warm              |
-| --------------------------------- | ---------- | ----------------- | ----------------- |
-| a macOS arm64 worker              | `<target>` | 52 s, 73 s wall   | 32 s, 39 s wall   |
-| a Linux arm64 single-board worker | `<target>` | 603 s, 619 s wall | 209 s, 223 s wall |
-
-The macOS arm64 worker has node 24.20, pnpm 12.23, GNU `tar`, `flock` and `sha256sum`, and Playwright Chromium in
-`~/Library/Caches/ms-playwright`, so web system tests run there too. It still lacks two commands: `worker.sh` calls
-`sort -z` and `mktemp --`, which BSD userland does not have. Both come from nixpkgs coreutils, and `~/.local/bin` is
-already on the bootstrap `PATH`, so nothing outside the home directory changes:
+**It is off.** To switch it on, repeat the `setup-lander.ts --queue` command that wrote this queue's `landq.conf` (it writes the whole
+file) with one more option:
 
 ```sh
-nix build --out-link ~/.local/share/x-workers-tools/coreutils --print-out-paths nixpkgs#coreutils
-ln -sfn ~/.local/share/x-workers-tools/coreutils/bin/sort ~/.local/bin/sort
-ln -sfn ~/.local/share/x-workers-tools/coreutils/bin/mktemp ~/.local/bin/mktemp
+node tooling/land-queue/setup-lander.ts --queue --config <landq.conf> … --main-system-workers "$HOME/.notrecode/test-workers.json"
 ```
 
-Keep the laptop awake while it works (`caffeinate -dimsu`): it naps, the reverse tunnel dies with it, and a run started
-while it is away fails as `SSH ended before the worker joined (exit 255)`.
+The landing queue then starts it when no complete run exists yet, the last one is older than 6 hours, or main moved 20 commits
+past it. For one run now, whether it is on or off: `bash tooling/land-queue/landq.sh system-run`. The log line in `land-queue.log`
+counts the files passed, red, not finished and in need of splitting. Without the option, or with it removed again, nothing
+starts by itself.
 
-The Linux arm64 single-board worker has node 24.11, pnpm 12.23, GNU tar/flock/sort/mktemp/sha256sum, `git` and `jj`. It
-has no `sqlite3` binary, which no test spawns: the stores use `node:sqlite`. Its SD card is the limit: pnpm copies across
-filesystems, so a cache miss builds a 1.7 GB tar of this workspace's `node_modules` against ~2 GB free. Point the
-worker's private store at the machine's pnpm store first, and a miss reuses the content already on disk instead of
-downloading it again:
-
-```sh
-ssh -o BatchMode=yes <target> \
-  'ln -sfn ~/.local/share/pnpm/store "$HOME/.cache/notrecode/test-remote/store"'
-```
-
-That turns the miss into `reused 514, downloaded 0` in 1 min 55 s, and the archive still costs its 1.7 GB: keep 2 GB
-free on `/`. `/tmp` there is a 3.9 GB tmpfs and holds the run's own copy of `node_modules`, so a 7 GB machine runs one
-system file at a time. No Playwright Chromium is installed, so it takes server-side projects only.
-
-Each run starts a private loopback coordinator and one SSH reverse tunnel per worker, enrolls them, and drains them at
-the end.
-`fleet.exec` sends the current jj workspace files, including local edits and new non-ignored files, not a GitHub clone.
-The fleet's exclusions still apply (including symlinks, `node_modules`, VCS internals, local databases and credentials).
-SSH bootstraps the worker, not the test process; the live `notre serve` and its home are not used or changed.
-
-On a cache miss, the worker runs a frozen install with a persistent pnpm store. It keeps one archive of the linked
-`node_modules` layout, keyed by the lockfile, workspace manifests and toolchain. A hit extracts a private copy before
-running the tests; test writes never change the cache. Run directories and the tunnel are temporary. The only retained
-state is the cache under `${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote` on the worker. If its archive becomes
-unreadable, remove the `modules-*.tar` archive in that directory while no run is active and retry.
+Calculated, not measured: 757 recorded files, 27,009 s in total, make about 68 runs, or about 40 minutes with 12 free workers on two idle
+hosts, and several hours beside landing gates.
 
 ## Quarantined tests
 
@@ -421,7 +422,8 @@ Every user-visible surface owes evidence (golden rule 9). `features:check` count
 
 `node --run proofs:generate` (`src/proofs/`) fills what it can derive, on one scratch instance with the scripted model:
 
-1. **cli**: `apps/cli/artifacts/generated/<operation>.txt` for each operation an owing feature names: `notre <cmd> --help`,
+1. **cli**: `plugins/<plugin>/artifacts/generated/<operation>.txt` for each operation an owing feature names, under the first plugin
+   whose feature names it: `notre <cmd> --help`,
    then one invocation when the operation is a read-only query with no required input, or when
    `src/proofs/inputs.json` declares safe argv for it. Mutations never run undeclared.
 2. **web** (`NOTRECODE_SCREENSHOTS=1`): `apps/web/artifacts/generated/<panel|settings>-<id>-{desktop,phone}.png` for each

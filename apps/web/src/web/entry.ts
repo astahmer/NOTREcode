@@ -1,28 +1,19 @@
 import 'yumcss:css'
 import './base.css'
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
-import { BrowserHost } from '@effect/ui/html'
-import type { LayoutStore } from '@notrecode/docklayout'
 import type { PageRoute, ServedShellOptions } from '@notrecode/web-plugin/page-route'
-import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
-import { type Context, Effect, Fiber, Layer, Option, type Scope, Stream } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { ReloadMoment } from './reload-moment.ts'
-import { islandDevtools } from './effect-ui/island.ts'
-import { KernelClient, kernelClientLayer } from './kernel-client.ts'
+import { type KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { artifactBaseOf, connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
 import { relayKernel } from './relay-kernel.ts'
 import { servedKernel } from './served-kernel.ts'
 import { pageRoutes } from './page-routes.gen.ts'
-import { layoutStoreLayer } from './shell/layout-store.ts'
-import { pageRegistry } from './shell/page-registry.ts'
-import { makeShellRoot } from './shell/root.ts'
-import { TabMenu } from './shell/tab-menu.ts'
-import { ThemePart } from './shell/theme-part.ts'
+import { PageMount } from './shell/page-mount.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
-import { loadShellActions } from './views/palette.ts'
-import { learnInstallation, remoteView, viewer } from '@notrecode/web-plugin/viewer'
+import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
@@ -41,6 +32,9 @@ const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
 // One delegated keyboard listener gives every `[data-list]` / `[data-list-row]` list its roving focus.
 ListKeys.watch(document)
+// The person's input is counted from the first frame, so a reload nobody asked for (`reload-moment.ts`, a served page's
+// sign-in or strict boot) holds off their real last keystroke rather than a pause it has to guess.
+ReloadMoment.followInput()
 
 /**
  * The ways in: the server's own build enters through the plugins' sign-in route (`PageRoute` `SignIn`: a login link, a
@@ -105,15 +99,6 @@ const mountServedShell = (options: ServedShellOptions) =>
 
 const signInRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'SignIn' ? [route] : []))
 const detachedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Detached' ? [route] : []))
-const connectedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Connected' ? [route] : []))
-
-/** The first connected route that takes the page, on its connection and the host's services; none leaves it to the shell. */
-const openConnected = Effect.fn('page route open')(function* (resources: Layer.Layer<KernelClient | PageThemeHost>) {
-  const address = { search: globalThis.location.search, hash: globalThis.location.hash }
-  for (const route of connectedRoutes) if (yield* route.open({ container, address, resources })) return true
-
-  return false
-})
 
 /** The served page enters through the sign-in route; a build without one says which plugin it lacks. */
 const servedConnection = () => {
@@ -123,76 +108,15 @@ const servedConnection = () => {
   return Effect.runPromise(signIn.enter({ container, mountShell: mountServedShell }))
 }
 
-/** The page on its connection: a connected route's page when one takes it (`?setup`), else the shell. */
-const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
-  const resources = Layer.provideMerge(ThemePart.hostLayer, kernel)
-  // The page's views of the plugins a thread panel may not name (`shell/page-views.ts`) are a chunk of their own, fetched
-  // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
-  Effect.runFork(
-    Effect.promise(() => import('./shell/page-views.ts')).pipe(
-      Effect.tap(module => Effect.sync(() => module.providePageViews())),
-      Effect.flatMap(module =>
-        Effect.gen(function* () {
-          // The Settings part loads beside the connection, so it adds no round trip before connecting; only the mount waits.
-          const settingsPart = yield* Effect.forkChild(module.SettingsPartLoad.effect(), { startImmediately: true })
-          const taken = yield* openConnected(resources)
-          if (taken) return
-          yield* Fiber.join(settingsPart)
-          yield* Effect.sync(() => mountShellRoot(resources, connected))
-        }),
-      ),
-    ),
-  )
-}
+const pageAddress = () => ({ search: globalThis.location.search, hash: globalThis.location.hash })
 
-/**
- * The shell root (`shell/root.ts`) on the page's registry, for the page's lifetime: its Commands get the connection and
- * the layout store, and the WebMCP glue (`@notrecode/webmcp/web/page-agent` over `page-agent-host.ts`) is a chunk of its
- * own, fetched only once that plugin is on.
- * `connected` runs beside the shell once its connection is welcomed (the served page checks its kept session there).
- */
-const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, connected: Effect.Effect<void, never, KernelClient>) => {
-  // A thread's ⋯ opens its menu at the first press: start the menu's lazy chunk without waiting for that press.
-  TabMenu.preload()
-  const { ShellRoot } = makeShellRoot({
-    registry: pageRegistry,
-    loadShellActions,
-    pageAgent: options =>
-      Stream.unwrap(
-        Effect.promise(() => Promise.all([import('./page-agent-host.ts'), import('@notrecode/webmcp/web/page-agent')])).pipe(
-          Effect.map(([host, glue]) => glue.pageAgent(host.pageAgentHost({ ...options, registry: pageRegistry }))),
-        ),
-      ),
-  })
-  // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
-  const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))
-  // The page's own identity, from the one connection the shell shares, before the shell draws with it. Its installation's
-  // did follows beside the shell (one read, no wait to draw): the thread list reads our person on a peer's row by it.
-  const adoptViewer = Effect.flatMap(KernelClient, client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id))))
-  // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
-  const mounted = (context: Context.Context<KernelClient | PageThemeHost | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
-    BrowserHost.mountEffect(ShellRoot, {}, container).pipe(Effect.provide(context))
-  Effect.runFork(
-    Effect.scoped(
-      islandDevtools().pipe(
-        Effect.flatMap(services),
-        Effect.flatMap(context =>
-          adoptViewer.pipe(
-            Effect.andThen(Effect.forkScoped(learnInstallation)),
-            Effect.andThen(Effect.forkScoped(connected)),
-            Effect.provide(context),
-            Effect.andThen(mounted(context)),
-            Effect.andThen(Effect.never),
-          ),
-        ),
-      ),
-    ),
-  )
-}
+/** The page on its connection, for the page's lifetime: a connected route's page when one takes it (`?setup`), else the shell. */
+const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) =>
+  void Effect.runFork(PageMount.open({ container, address: pageAddress(), kernel, connected }).pipe(Effect.andThen(Effect.never), Effect.scoped))
 
 const start = async () => {
   if (served) return servedConnection()
-  const address = { search: globalThis.location.search, hash: globalThis.location.hash }
+  const address = pageAddress()
   for (const route of detachedRoutes) if (await Effect.runPromise(route.open({ container, address }))) return
   const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)

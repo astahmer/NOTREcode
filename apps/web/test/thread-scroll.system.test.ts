@@ -40,7 +40,7 @@ describe('web: thread panel scroll', () => {
       'keeps the paragraph being read in place across a tab switch, keeps the bottom pinned, and puts the reader back after the panel showed another thread',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: [transcript] }, { text: ['Short answer.'] }]))
+          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: [transcript] }, { text: ['Short answer.'] }]), { page: 'vite' })
           const page = yield* open(viewport)
           yield* Effect.promise(async () => {
             // A slow machine's frames: a scroll lands while the pane still reports the one before it.

@@ -272,10 +272,11 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(LoadOutside, ConfigMessage.LoadedOutside(outsideRows(greeter)))
         .send(ConfigMessage.SetAt({ key: 'greeter.loud', path: [], value: true }))
         .expectExact(ConfigureOutside.make({ id: 'greeter', key: 'greeter.loud', config: { greeting: 'hi', loud: true } }))
-        .resolve(ConfigureOutside, ConfigMessage.Failed({ message: 'scene' }))
+        // The one way this save fails: refused for its setting, which leaves the edit out of the next save.
+        .resolve(ConfigureOutside, ConfigMessage.Refused({ key: 'greeter.loud', message: 'scene' }))
         .send(ConfigMessage.Reset({ key: 'greeter.greeting' }))
         .expectExact(ConfigureOutside.make({ id: 'greeter', key: 'greeter.greeting', config: null }))
-        .resolve(ConfigureOutside, ConfigMessage.Failed({ message: 'scene' }))
+        .resolve(ConfigureOutside, ConfigMessage.Refused({ key: 'greeter.greeting', message: 'scene' }))
       const view = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'greeter' })
       view
         .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))

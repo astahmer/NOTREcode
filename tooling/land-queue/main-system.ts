@@ -2,22 +2,25 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Nightly } from '../test-remote/nightly.ts'
 import { QueueConfRules } from './conf.ts'
+import { LeadNotice } from './lead-notice.ts'
 
 /**
- * `node tooling/land-queue/main-system.ts`: the nightly SYSTEM project on main. Once a night (cron on the queue host) it
- * checks out main's tip in its own worktree of the queue's bare repo, runs `node --run test:remote -- system` there
- * (sharded over the fleet test workers; this host only packs and ships the snapshot), and on a complete run:
- *   - writes the red test ids to `<fleet>/main-system/reds.txt` (main-check carries them into every known-reds rebuild),
+ * `node tooling/land-queue/main-system.ts`: the nightly SYSTEM project on main. It checks out main's tip in its own
+ * worktree of the queue's bare repo and runs `node --run test:remote -- system --nightly-main --report` there: short runs
+ * in the hosts' queue, which take turns with everybody else's. From the report it
+ *   - writes the red test ids to `<fleet>/main-system/reds.txt` (main-check carries them into every known-reds rebuild).
+ *     A file that gave no answer keeps the reds it had, so a cut run never makes main look greener or redder than it is,
  *   - merges them into every lander's known reds as `red <id>` (plus `checked <file>` when that list is already on this
  *     main), so a gate counts them as already-red-on-main instead of new,
- *   - logs one summary line to `<fleet>/land-queue.log` and, on a NEW red, messages main_check_leads and appends to
+ *   - logs one summary line to `<fleet>/land-queue.log`, naming the files that never finished and those that met the
+ *     host's time limit alone and need splitting, and, on a NEW red, messages main_check_leads and appends to
  *     main_check_notify, as main-check does for the unit project.
  *
- * The run that leaves shards without a summary writes a PARTIAL result (`partial.txt`: the finished shards' reds and
- * missing shard indexes) at the same sha while main moved at most `MAIN_SYSTEM_RESUME_LINES` (20) commits; further
- * movement drops the partial result and runs a fresh plan at main's tip. reds.txt is written only once every shard has
- * a summary. One run at a time; a main already checked is skipped unless `MAIN_SYSTEM_FORCE=1`.
+ * `report.json` keeps the runs still to do. The next start goes on with them, on the same sha, while main moved at most
+ * `MAIN_SYSTEM_RESUME_LINES` (20) commits; after that it starts over at main's tip. `last-sha` is written only once every
+ * file has an answer. One run at a time; a main already checked is skipped unless `MAIN_SYSTEM_FORCE=1`.
  *
  * Locations come from landq.conf (`LANDQ_CONFIG`; `setup-lander.ts --queue`): fleet, repo, every `host` line with a
  * config= (a when=unreachable host is no lander), main_check_leads, main_check_notify, and the optional
@@ -82,8 +85,6 @@ const clockMinutes = (millis: number) => {
   return `${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
-// oxlint-disable-next-line eslint/no-control-regex -- ANSI colour escape that vitest and gate logs print around lines
-const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*m/gu, '')
 const trimAll = (text: string) => text.trim()
 
 const program = Effect.gen(function* () {
@@ -172,33 +173,16 @@ const program = Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis
     yield* Console.log(`=== ${stamp(start)} main-system ${mainSha}`)
 
-    const state = path.join(outDir, 'partial.txt')
-    const partialShaFile = path.join(outDir, 'partial-sha')
-    let resume = false
+    const reportFile = path.join(outDir, 'report.json')
+    const readReport = readText(reportFile).pipe(Effect.flatMap(Schema.decodeEffect(Nightly.Json)), Effect.option)
+    const earlier = yield* readReport
     let sha = mainSha
-    const partialShaRaw = yield* readText(partialShaFile)
-    if (partialShaRaw.trim() !== '' && (yield* fs.exists(state).pipe(Effect.orElseSucceed(() => false)))) {
-      const partialSha = partialShaRaw.trim()
-      if (partialSha === mainSha) resume = true
-      else {
-        const counted = yield* exec('git', [`--git-dir=${repo}`, 'rev-list', '--count', `${partialSha}..${mainSha}`], {
-          cwd: fleetPath,
-        })
-        const moved = counted.code === 0 ? Number(counted.stdout.trim()) : 999999
-        const limitText = Option.getOrElse(yield* Config.String('MAIN_SYSTEM_RESUME_LINES').pipe(Config.option), () => '20')
-        const limit = Number(limitText)
-        if (Number.isFinite(moved) && Number.isFinite(limit) && moved <= limit) resume = true
-      }
-      if (resume) sha = partialSha
-      else {
-        yield* fs.remove(state, { force: true }).pipe(Effect.ignore)
-        yield* fs.remove(partialShaFile, { force: true }).pipe(Effect.ignore)
-      }
+    if (Option.isSome(earlier) && earlier.value.sha !== mainSha && Nightly.unfinished(earlier.value).length > 0) {
+      const counted = yield* exec('git', [`--git-dir=${repo}`, 'rev-list', '--count', `${earlier.value.sha}..${mainSha}`], { cwd: fleetPath })
+      const limit = Number(Option.getOrElse(yield* Config.String('MAIN_SYSTEM_RESUME_LINES').pipe(Config.option), () => '20'))
+      if (counted.code === 0 && Number(counted.stdout.trim()) <= limit) sha = earlier.value.sha
     }
-    if (!resume) {
-      yield* fs.remove(state, { force: true }).pipe(Effect.ignore)
-      yield* fs.remove(partialShaFile, { force: true }).pipe(Effect.ignore)
-    }
+    const again = force === '1' && Option.isSome(earlier) && earlier.value.sha === sha && Nightly.unfinished(earlier.value).length === 0
 
     const worktree = path.join(outDir, 'wt')
     const worktreeOk = yield* fs.stat(worktree).pipe(
@@ -235,98 +219,29 @@ const program = Effect.gen(function* () {
       )
     }
     if (!ready) {
-      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout, install or workers copy failed in ${worktree}), known reds kept`)
+      yield* log(`main-system ${sha.slice(0, 12)}: INCOMPLETE (checkout, install or workers copy failed in ${worktree}), known reds kept`)
       return 1
     }
-    const runLog = path.join(outDir, `system-${mainSha}.log`)
-    const durationsFile = path.join(outDir, 'durations.tsv')
-    const durationsText = yield* readText(durationsFile)
-    const args = ['-n', '10', 'node', '--run', 'test:remote', '--', 'system', '--nightly-main', '--shards', 'auto', '--state', state]
-    if (durationsText !== '') args.push('--durations', durationsFile)
+    const runLog = path.join(outDir, `system-${sha}.log`)
+    const args = ['-n', '10', 'node', '--run', 'test:remote', '--', 'system', '--nightly-main', '--report', reportFile, ...(again ? ['--fresh'] : [])]
     const run = yield* exec('nice', args, { cwd: worktree })
-    const rc = run.code
-
-    const raw = stripAnsi(`${run.stdout}${run.stderr}`)
-    const plain = raw
-      .split('\n')
-      .map(line => line.replace(/^  \[std(?:out|err)\] /u, '').replace(/^\[[^\]]*\] /u, ''))
-      .join('\n')
-    yield* fs.writeFileString(path.join(outDir, 'raw.log'), raw)
-    yield* fs.writeFileString(path.join(outDir, 'plain.log'), plain)
-
-    const shardSeconds = raw
-      .split('\n')
-      .flatMap(line => {
-        const match = /^\[remote\] shard [0-9]+\/[0-9]+ on ([^:]+): (?:exit [0-9]+|timed out) in ([0-9.]+)s$/u.exec(line)
-        return match?.[1] === undefined || match[2] === undefined ? [] : [`${match[1]} ${match[2]}s`]
-      })
-      .join(';')
-
-    if (plain !== '') {
-      const durations = new Map<string, string>()
-      if (durationsText !== '') {
-        for (const line of durationsText.split('\n')) {
-          const [file, millis] = line.split('\t')
-          if (file !== undefined && file !== '' && millis !== undefined && !line.split('\t').slice(2).length) {
-            durations.set(file, millis)
-          }
-        }
-      }
-      for (const line of plain.split('\n')) {
-        const match = /^ *[✓×❯] +[a-z]+ +([^ ]+\.test\.[cm]?[jt]sx?) .* ([0-9]+)ms$/u.exec(line)
-        if (match?.[1] !== undefined && match[2] !== undefined) durations.set(match[1], match[2])
-      }
-      const next = [...durations.entries()]
-        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-        .map(([file, millis]) => `${file}\t${millis}\n`)
-        .join('')
-      const temp = path.join(outDir, 'durations.next')
-      yield* fs.writeFileString(temp, next)
-      yield* fs.rename(temp, durationsFile).pipe(Effect.ignore)
-    }
-
-    const stateText = yield* readText(state)
-    if (stateText === '') {
-      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (rc=${String(rc)}, no partial result at ${runLog}), known reds kept`)
+    yield* fs.writeFileString(runLog, `=== ${stamp(start)}\n${run.stdout}${run.stderr}`, { flag: 'a' })
+    const written = yield* readReport
+    if (Option.isNone(written) || written.value.sha !== sha) {
+      yield* log(`main-system ${sha.slice(0, 12)}: INCOMPLETE (rc=${String(run.code)}, no report; ${runLog}), known reds kept`)
       return 1
     }
-    const stateLines = stateText.split('\n')
-    const totalLine = stateLines.find(line => line.startsWith('total '))
-    const stateTotal = totalLine === undefined ? '' : totalLine.slice('total '.length)
-    const missingLine = stateLines.find(line => line.startsWith('missing'))
-    const missing = missingLine === undefined ? '' : missingLine.slice('missing'.length).trim()
-    const missingCount = missing === '' ? 0 : missing.split(/\s+/u).length
-    const reds = [...new Set(stateLines.filter(line => line.startsWith('red ')).map(line => line.slice('red '.length)))].sort()
-    if (missingCount !== 0) {
-      yield* fs.writeFileString(partialShaFile, `${sha}\n`)
-      yield* log(
-        `main-system ${sha.slice(0, 12)}: PARTIAL (rc=${String(rc)}, ${String(missingCount)} of ${stateTotal === '' ? '?' : stateTotal} shards not run: ${missing}; ${String(reds.length)} red from finished shards; ${state}), known reds kept`,
-      )
-      return 1
-    }
+    const report = written.value
+    const unfinished = Nightly.unfinished(report)
+    const tooLong = Nightly.filesIn(report, 'cut')
 
-    const redsFile = path.join(outDir, `reds-${sha}.txt`)
-    const redsText = reds.length === 0 ? '' : `${reds.join('\n')}\n`
-    yield* fs.writeFileString(redsFile, redsText)
-    if (reds.length === 0 && rc !== 0) {
-      yield* log(`main-system ${sha.slice(0, 12)}: the run failed (rc=${String(rc)}) but no test id was read; known reds kept (${runLog})`)
-      yield* fs.remove(state, { force: true }).pipe(Effect.ignore)
-      yield* fs.remove(partialShaFile, { force: true }).pipe(Effect.ignore)
-      return 1
-    }
-
-    const prev = trimAll(yield* readText(path.join(outDir, 'last-sha')))
-    const newLines =
-      prev === ''
-        ? reds
-        : yield* Effect.gen(function* () {
-            const prevReds = yield* readOptional(path.join(outDir, `reds-${prev}.txt`))
-            if (Option.isNone(prevReds)) return []
-            const before = prevReds.value.split('\n')
-
-            return reds.filter(line => !before.includes(line))
-          })
-    yield* fs.writeFileString(path.join(outDir, 'reds.txt'), redsText)
+    const before = (yield* readText(path.join(outDir, 'reds.txt'))).split('\n').filter(line => line !== '')
+    const reds = Nightly.reds({ report, earlier: before })
+    const newLines = reds.filter(line => !before.includes(line))
+    yield* fs.writeFileString(path.join(outDir, 'reds.txt'), reds.map(line => `${line}\n`).join(''))
+    // A lander's list says a file was checked on its main only when it gave an answer there.
+    const answered = new Set(Nightly.filesIn(report, 'failed'))
+    const rows = reds.map(id => `${answered.has(id.split(' > ')[0] ?? id) ? 'checked' : 'kept'} ${id}\n`).join('')
 
     for (const spec of parsed.hosts) {
       if (spec.includes('when=unreachable')) continue
@@ -334,23 +249,22 @@ const program = Effect.gen(function* () {
       if (host.config === '') continue
       const script = [
         `. ${QueueConfRules.quote(host.config)} && K=\${LANDER_KNOWN_REDS:-} && [ -n "$K" ] && mkdir -p "$(dirname "$K")"`,
-        `  && { cat "$K" 2>/dev/null; while IFS= read -r id; do echo "red $id"; [ "$(head -1 "$K" 2>/dev/null | cut -d' ' -f2)" = ${sha} ] && echo "checked \${id%% > *}"; done; }`,
+        `  && { cat "$K" 2>/dev/null; while read -r how id; do echo "red $id"; [ "$how" = checked ] && [ "$(head -1 "$K" 2>/dev/null | cut -d' ' -f2)" = ${sha} ] && echo "checked \${id%% > *}"; done; }`,
         `  | awk '!seen[$0]++' >"$K.system" && mv "$K.system" "$K"`,
       ].join(' ')
-      const merged = yield* exec('ssh', ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', host.ssh, script], { cwd: fleetPath, stdin: redsText })
+      const merged = yield* exec('ssh', ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', host.ssh, script], { cwd: fleetPath, stdin: rows })
       if (merged.code !== 0) {
         yield* log(`main-system ${sha.slice(0, 12)}: known reds NOT merged on ${host.name} (ssh or LANDER_KNOWN_REDS in ${host.config})`)
       }
     }
 
     if (newLines.length > 0) {
-      const message = `main-system: NEW system red on main ${sha.slice(0, 12)} (system project, fleet: ${stateTotal === '' ? '?' : stateTotal} shards):
+      const message = `main-system: NEW system red on main ${sha.slice(0, 12)} (system project):
 ${newLines.slice(0, 15).join('\n')}
 Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${runLog}`
-      for (const lead of leads.split(/\s+/u).filter(word => word !== '')) {
-        const sent = yield* exec('dshx', ['comm', 'send', '--quiet', '--principal', 'main-system', lead, message], {
-          cwd: fleetPath,
-        })
+      for (const lead of LeadNotice.leads(leads)) {
+        const [command, commandArgs] = LeadNotice.command({ lead, principal: 'main-system', message })
+        const sent = yield* exec(command, commandArgs, { cwd: fleetPath })
         if (sent.code !== 0) yield* Console.log(`LEAD_NOTICE_FAILED ${lead}`)
       }
       if (notify !== '') {
@@ -360,13 +274,13 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${runLog}`
       }
     }
 
-    yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
-    yield* fs.remove(state, { force: true }).pipe(Effect.ignore)
-    yield* fs.remove(partialShaFile, { force: true }).pipe(Effect.ignore)
     const done = yield* Clock.currentTimeMillis
+    const partial = unfinished.length > 0
     yield* log(
-      `main-system ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(newLines.length)} new, ${String(Math.floor((done - start) / 1000))}s, shards ${shardSeconds === '' ? '?' : shardSeconds}`,
+      `main-system ${sha.slice(0, 12)}: ${partial ? `PARTIAL (rc=${String(run.code)}), ` : ''}${String(reds.length)} red, ${String(newLines.length)} new, ${String(Math.floor((done - start) / 1000))}s; ${Nightly.summary(report)}${tooLong.length === 0 ? '' : `; needs splitting (it met the 10-minute limit alone, so it has no verdict): ${tooLong.join(' ')}`}${partial ? `; not finished, earlier reds kept: ${unfinished.join(' ')}` : ''}`,
     )
+    if (partial) return 1
+    yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
 
     const names = yield* fs.readDirectory(outDir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     const logs = names.filter(name => /^system-.*\.log$/u.test(name))
@@ -376,11 +290,8 @@ Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${runLog}`
         Effect.orElseSucceed(() => ({ name, at: 0 })),
       ),
     )
-    for (const { name } of dated.sort((left, right) => right.at - left.at).slice(7)) {
-      const base = name.replace(/^.*system-/u, '').replace(/\.log$/u, '')
+    for (const { name } of dated.sort((left, right) => right.at - left.at).slice(7))
       yield* fs.remove(path.join(outDir, name), { force: true }).pipe(Effect.ignore)
-      yield* fs.remove(path.join(outDir, `reds-${base}.txt`), { force: true }).pipe(Effect.ignore)
-    }
 
     return 0
   })

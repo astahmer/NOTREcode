@@ -712,6 +712,11 @@ export const UiContribution = Schema.Union([
      * kind keep their own widths. A page whose view brings its own column keeps that column's width instead.
      */
     pageColumn: Schema.optionalKey(Schema.Union([Schema.Literals(['page', 'lane']), Schema.Literal(false)])),
+    /**
+     * `own`: the view draws its own top (a board's toolbar, a list beside its detail, a shell) instead of the shared
+     * panel header every other view opens under. Default: the shared header.
+     */
+    header: Schema.optionalKey(Schema.Literal('own')),
     source: UiSource,
   }).check(
     Schema.makeFilter(kind =>

@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { Visitor } from 'oxc-parser'
+import { parseOnce } from '../tree-rules/parse.ts'
 
 /**
  * Golden rule 11: a hint names the command that fixes the situation, never a file to hand-edit. This scanner reads the
@@ -12,7 +13,7 @@ import { parseSync, Visitor } from 'oxc-parser'
  * It is pure and takes the sources it reads, so the test that runs it boots no runtime.
  */
 
-export interface SourceText {
+interface SourceText {
   /** Repository-relative path, as the allowlist and the failure message spell it. */
   readonly path: string
   readonly text: string
@@ -67,7 +68,7 @@ const handEditHints = (file: SourceText): ReadonlyArray<HintViolation> => {
     const rule = ruleOf(value)
     if (rule !== undefined) violations.push({ path: file.path, line: lineAt(starts, offset), rule, text: value.trim() })
   }
-  const parsed = parseSync(file.path, file.text, { lang: file.path.endsWith('x') ? 'tsx' : 'ts' })
+  const parsed = parseOnce(file.path, file.text)
   new Visitor({
     Literal(node) {
       if (typeof node.value === 'string') record(node.start, node.value)
@@ -86,6 +87,7 @@ const AllowedHint = Schema.Struct({
   match: Schema.String,
   reason: Schema.String,
 })
+type AllowedHint = typeof AllowedHint.Type
 export const AllowedHints = Schema.Array(AllowedHint)
 
 interface HintReport {
@@ -99,17 +101,16 @@ const allows = (violation: HintViolation, allow: ReadonlyArray<AllowedHint>): bo
   allow.some(entry => entry.path === violation.path && violation.text.includes(entry.match))
 
 /** The violations left once the allowlist is applied, plus the entries that no longer match anything. */
-const reviewHints = (files: ReadonlyArray<SourceText>, allow: ReadonlyArray<AllowedHint>): HintReport => {
-  const violations = files.flatMap(handEditHints)
-  return {
-    violations: violations.filter(violation => !allows(violation, allow)),
-    stale: allow.filter(entry => !violations.some(violation => violation.path === entry.path && violation.text.includes(entry.match))),
-  }
-}
+const judgeHints = (violations: ReadonlyArray<HintViolation>, allow: ReadonlyArray<AllowedHint>): HintReport => ({
+  violations: violations.filter(violation => !allows(violation, allow)),
+  stale: allow.filter(entry => !violations.some(violation => violation.path === entry.path && violation.text.includes(entry.match))),
+})
+
+const reviewHints = (files: ReadonlyArray<SourceText>, allow: ReadonlyArray<AllowedHint>): HintReport => judgeHints(files.flatMap(handEditHints), allow)
 
 /** The scan's surface, grouped so a check, an entry point and its test share one import. */
 export class HandEdits {
-  static readonly mayAsk = mayAskForHandEdit
   static readonly of = handEditHints
   static readonly review = reviewHints
+  static readonly judge = judgeHints
 }

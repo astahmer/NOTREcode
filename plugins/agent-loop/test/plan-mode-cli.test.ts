@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, type Scope } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { type RecordedOutput, recordOutput as recordIn } from '@notrecode/cli-plugin/testing/recording'
-import { type Scratch, scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { type RecordedOutput, recordOutput as recordIn } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)

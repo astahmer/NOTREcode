@@ -35,6 +35,7 @@ catalog:
   yumcss: 0.2.3
   oxc-parser: 0.148.0
   '@playwright/test': 1.65.2
+  playwright-core: 1.65.2
   happy-dom: 21.0.4
   'rolldown': 1.5.1
   'ws': 8.23.0
@@ -67,3 +68,4 @@ minimumReleaseAgeExclude:
 patchedDependencies:
   '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
   '@effect/ui': patches/@effect__ui@0.0.0.patch
+  yumcss@0.2.3: patches/yumcss@0.2.3.patch

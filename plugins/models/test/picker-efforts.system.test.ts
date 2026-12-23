@@ -5,17 +5,18 @@ import { desktop, notreCli, openSession, phone, platform, seeAttached, seeGone, 
 
 /**
  * The model picker offers the reasoning efforts the selected model takes, as its own CLI reports them, never a fixed
- * list: a model with seven levels shows seven, one with two shows two, one with none shows no effort row. The levels
+ * list: a model with nine levels shows nine, one with two shows two, one with none shows no effort row. The levels
  * come from the model cache a Codex run leaves in its profile, so no CLI runs here. Screenshots under
  * `plugins/models/artifacts/picker-efforts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 
 const cached = (slug: string, efforts: ReadonlyArray<string>) => ({
   slug,
   visibility: 'list',
-  supported_reasoning_levels: efforts.map(effort => ({ effort })),
+  // Codex spells no thinking `none`.
+  supported_reasoning_levels: efforts.map(effort => ({ effort: effort === 'off' ? 'none' : effort })),
 })
 
 const row = (model: string) => `#picker-list [data-value="choice:codex:${model}"]`

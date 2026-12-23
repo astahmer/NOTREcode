@@ -9,6 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

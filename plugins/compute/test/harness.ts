@@ -33,8 +33,8 @@ export const scratch = Effect.gen(function* () {
 })
 export type Scratch = Effect.Success<typeof scratch>
 
-/** One machine-hour at this rate is one dollar: easy to read in assertions. */
-export const ratePerHour = 1_000_000
+/** Ten cents per machine-hour: a session that prints its cost stays at $0.00 for 180 s, however slow the host is. */
+export const ratePerHour = 100_000
 
 /**
  * One simulated process lifetime: the kernel, the runs journal and compute on `db`, fleet on a coordinator the caller

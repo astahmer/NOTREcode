@@ -4,7 +4,7 @@ Greets people.
 kind      installed
 status    enabled
 source    <root>/greeter
-integrity sha256-04e04b7c3081844492e25a9ab9420d7ff4c914038776ccc9148667e13cc480dd
+integrity sha256-<hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh>
 exposes   greet.say
 installation config: enabled true, config {"greeting":"hey"}
 project config: enabled default

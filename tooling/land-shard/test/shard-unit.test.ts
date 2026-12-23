@@ -114,7 +114,7 @@ if [ "\${1:-} \${2:-} \${3:-}" = "exec vitest list" ]; then
 fi
 if [ "\${1:-}" = "install" ]; then exit 0; fi
 printf '%s\n' "$*" >"${root}/vitest.args"
-printf '%s %s\n' "\${NOTRECODE_TRACE_READS:-}" "\${NOTRECODE_TRACE_COVERAGE:-}" >"${root}/vitest.env"
+printf '%s %s %s %s\n' "\${NOTRECODE_TRACE_READS:-}" "\${NOTRECODE_TRACE_COVERAGE:-}" "\${NOTRECODE_TEST_DATABASE_COPY:-}" "\${VITEST_FS_MODULE_CACHE:-}" >"${root}/vitest.env"
 mkdir -p "${cache}" node_modules/.vitest/reads node_modules/.vitest/coverage
 printf '{"file":"a.test.ts","passed":true,"modules":{"m1.ts":${shared},"a.ts":{"blob":"a","opaque":"no source map"}}}' >node_modules/.vitest/coverage/a.test.ts.json
 printf '{"file":"b.test.ts","passed":false,"modules":{"m1.ts":${shared}}}' >node_modules/.vitest/coverage/b.test.ts.json
@@ -214,7 +214,7 @@ describe('shard-unit', () => {
           })
           // Coverage needs one module graph per test file, so the recording isolates them.
           assert.match(yield* fs.readFileString(path.join(root, 'vitest.args')), / --isolate /u)
-          assert.strictEqual((yield* fs.readFileString(path.join(root, 'vitest.env'))).trim(), '1 1')
+          assert.strictEqual((yield* fs.readFileString(path.join(root, 'vitest.env'))).trim(), '1 1 0 false')
           // The module record both files observed alike is stored once, and the selector reads the merged file back.
           const merged = yield* read('coverage.json')
           assert.strictEqual(merged.split('"blob":"m1"').length - 1, 1)

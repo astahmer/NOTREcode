@@ -5,7 +5,7 @@ import { Duration, Effect, Schema } from 'effect'
  * The supervisor's one door to a pseudo-terminal. `effect/process` spawns pipes, never a terminal, so a shell that needs
  * line editing, colours and a size gets one from the runtime it runs in. On Node that is the prebuilt `@lydell/node-pty`
  * (darwin and linux binaries, no install script), imported only here and only when a terminal starts: a supervisor that
- * never opens one never loads the addon. Listed in `packages/transport/test/no-node-imports.test.ts`. On Bun (the release
+ * never opens one never loads the addon. Listed in `tooling/tree-rules/node-adapters.ts`. On Bun (the release
  * binary and its supervisor) it is Bun's own PTY, `Bun.spawn({ terminal })`: node-pty loads there but loses the session's
  * output (oven-sh/bun#25822, `test/pty-runtime.system.test.ts`), and a binary has no platform package beside it anyway.
  */

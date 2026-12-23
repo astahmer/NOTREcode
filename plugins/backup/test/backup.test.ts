@@ -263,8 +263,8 @@ describe('installation backup and restore', () => {
         assert.deepStrictEqual(yield* session({ home: dirs.home, use: titles }), ['before the backup'])
         assert.isTrue(yield* fs.exists(`${plan.database.target}.pre-restore`), 'the replaced database is kept')
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Several runtime boots and a held database lock; over 15 s on a loaded fleet shard.
-    30_000,
+    // Several runtime boots. A start that waits for the other process's lock (15 s, the driver's retry) runs over this.
+    10_000,
   )
 
   it.live(

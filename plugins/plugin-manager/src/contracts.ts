@@ -275,7 +275,7 @@ export const pluginsFollowRevert = defineOperation({
   id: 'plugins.followRevert',
   kind: 'mutation',
   description:
-    'Put the lock entry (source, resolved commit, integrity) of a reverted plugin version back in plugins.lock.json, so the pin matches the files that serve. The plugin host calls it after plugins.revert; it never runs on its own request.',
+    'Put the lock entry (source, resolved commit, integrity) of a reverted plugin version back in plugins.lock.json, so the pin matches the files that serve. Runs only when the plugin host has reverted a version (plugins.revert).',
   input: Schema.Struct({ _tag: Schema.String, plugins: Schema.optionalKey(Schema.Array(Schema.String)) }),
   output: Schema.Void,
   error: PluginManagerError,

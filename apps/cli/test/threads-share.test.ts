@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { type CliResult, runCliIn, type Scratch, sharingScratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { type Scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Sharing a thread on an installation with no organization reached nobody, and said so twice: "shared" first, then

@@ -73,7 +73,7 @@ const sendLong = (page: Page, title: string) =>
     const composer = page.locator('[data-thread-panel] notre-composer-editor:visible').first()
     await composer.fill(title)
     await composer.press('Enter')
-    await page.getByText('Paragraph 60. A long reply under a theme.', { exact: true }).first().waitFor()
+    await page.getByText('Paragraph 60. A long reply under a theme.', { exact: true }).filter({ visible: true }).first().waitFor()
   })
 
 describe('web: a decorated theme keeps the conversation pane', () => {

@@ -14,6 +14,7 @@ const Selected = Schema.TaggedStruct('Selected', {
   deferred: Schema.optionalKey(
     Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number, slow: Schema.Array(Schema.String), budgetSeconds: Schema.Number }),
   ),
+  unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
   bounded: Schema.optionalKey(Schema.Struct({ reason: Schema.String, paths: Schema.Array(Schema.String) })),
 })
 const Full = Schema.TaggedStruct('Full', { reason: Schema.String, paths: Schema.optionalKey(Schema.Array(Schema.String)) })
@@ -54,6 +55,7 @@ export const LanderSelection = {
     readonly deferred?:
       | { readonly files: ReadonlyArray<string>; readonly seconds: number; readonly slow: ReadonlyArray<string>; readonly budgetSeconds: number }
       | undefined
+    readonly unrelated?: { readonly files: ReadonlyArray<string>; readonly seconds: number } | undefined
     readonly fallbacks?: ReadonlyArray<string> | undefined
   }) => {
     const why =
@@ -63,9 +65,12 @@ export const LanderSelection = {
     const deferred = input.deferred
       ? `; deferred ${input.deferred.files.length} (${input.deferred.seconds}s recorded) to main-check over the ${input.deferred.budgetSeconds}s budget${slow}`
       : ''
+    const unrelated = input.unrelated
+      ? `; not related ${input.unrelated.files.length} (${input.unrelated.seconds}s recorded): they read nothing that moved`
+      : ''
     const fallbacks = (input.fallbacks ?? []).slice(0, 5).join(',')
 
-    return `selected ${input.count} (${why})${deferred}${fallbacks === '' ? '' : `; fallback: ${fallbacks}`}`
+    return `selected ${input.count} (${why})${deferred}${unrelated}${fallbacks === '' ? '' : `; fallback: ${fallbacks}`}`
   },
   /** Seconds a selection costs one host, from recorded durations (3 s for a file with none), over the host's speed. */
   work: (input: { readonly durations: ReadonlyMap<string, number>; readonly files: ReadonlyArray<string>; readonly speed: number }) =>

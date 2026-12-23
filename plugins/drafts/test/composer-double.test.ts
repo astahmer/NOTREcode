@@ -193,8 +193,9 @@ const settled = (kernel: KernelShape, thread: string, text: string, doms: Readon
 // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves an absence: no signal says a duplicate will not arrive
 const roundTrips = Effect.sleep('300 millis')
 
-// Each case opens its own database, so no draft, log or bus of one case reaches the next.
-describe('the shared composer writes each text once', () => {
+// Each case opens its own database and its own fields, so no draft, log or bus of one case reaches another. The cases
+// mostly wait for `roundTrips`, so they wait together.
+describe.concurrent('the shared composer writes each text once', () => {
   it.live(
     'a compositionend the binder never saw start commits the word, not the whole field again',
     () =>

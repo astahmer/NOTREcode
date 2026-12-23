@@ -639,9 +639,15 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
                 ),
               ),
             )
-        const entry = yield* path
-          .fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main')))
-          .pipe(Effect.mapError(() => imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set compute-microvm.workerBundle.')))
+        const entry = yield* Effect.try(() => new URL(import.meta.resolve('@notrecode/fleet/worker-main'))).pipe(
+          Effect.flatMap(path.fromFileUrl),
+          Effect.mapError(() =>
+            imageFailure(
+              'this build does not hold the fleet worker’s source, so it cannot bundle one',
+              'Set compute-microvm.workerBundle to a prebuilt worker bundle, or build the image from a source checkout.',
+            ),
+          ),
+        )
         return yield* Effect.tryPromise({
           try: async () => {
             const rolldown = await import('rolldown')

@@ -120,9 +120,18 @@ export class SessionImportUnsupported extends Schema.TaggedError<SessionImportUn
   hint: Schema.String,
 }) {}
 
+/**
+ * The archive reads threads and account profiles from their plugins by id, and answers without them when a plugin is not
+ * loaded. Every operation below names what it calls (`callsOthersById`), so a boot narrowed to it holds those plugins: one
+ * narrowed to this plugin alone said "no sessions matched" for a thread that exists.
+ */
+const archiveReads: ReadonlyArray<string> = ['accounts.list', 'messages.list', 'threads.list']
+const archiveImports: ReadonlyArray<string> = ['accounts.list', 'messages.list', 'threads.get', 'threads.import']
+
 export const sessionsSources = defineOperation({
   id: 'sessions.sources',
   kind: 'query',
+  callsOthersById: archiveReads,
   exposure: ['default'],
   description:
     'The session archive sources (Claude Code, Codex, opencode, pi, DSH and notrecode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
@@ -141,6 +150,7 @@ export const sessionsSources = defineOperation({
 export const sessionsEnable = defineOperation({
   id: 'sessions.enable',
   kind: 'mutation',
+  callsOthersById: archiveReads,
   exposure: ['admin'],
   description:
     "Enables (or with `enabled: false` disables and forgets) one archive source. Another tool's session directory is never read until its source is enabled. Runs only when the user asked.",
@@ -152,6 +162,7 @@ export const sessionsEnable = defineOperation({
 export const sessionsIndex = defineOperation({
   id: 'sessions.index',
   kind: 'mutation',
+  callsOthersById: archiveReads,
   description:
     'Brings the session search index up to date with the enabled sources: only files whose modification time or size changed are read again; `rebuild: true` drops the index and reads everything (the raw files are the source of truth). Interactive searches run ahead of it. Reads local files only. Runs only when the user asked.',
   input: Schema.Struct({ source: Schema.optionalKey(SessionSource), rebuild: Schema.optionalKey(Schema.Boolean) }),
@@ -173,6 +184,7 @@ export type SearchHit = typeof SearchHit.Type
 export const sessionsSearch = defineOperation({
   id: 'sessions.search',
   kind: 'query',
+  callsOthersById: archiveReads,
   exposure: ['admin'],
   description:
     'Full-text search over archived sessions of Claude Code, Codex, opencode, pi, DSH and notrecode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running. A miss on an archive behind on NOTREcode threads reads what changed in those threads (never another tool’s files) and answers the same query again, so a thread made a minute ago is found; `sessions.index` is still the command for a full pass over every enabled source. Read-only.',
@@ -188,6 +200,7 @@ export const sessionsSearch = defineOperation({
 export const sessionsShow = defineOperation({
   id: 'sessions.show',
   kind: 'query',
+  callsOthersById: archiveReads,
   exposure: ['admin'],
   description: 'One archived session read from its raw file (or thread): its summary and a page of redacted messages.',
   input: Schema.Struct({
@@ -202,6 +215,7 @@ export const sessionsShow = defineOperation({
 export const sessionsImport = defineOperation({
   id: 'sessions.import',
   kind: 'mutation',
+  callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
     'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
@@ -216,6 +230,7 @@ export const sessionsImport = defineOperation({
 export const sessionsImportRecent = defineOperation({
   id: 'sessions.importRecent',
   kind: 'mutation',
+  callsOthersById: archiveImports,
   exposure: ['admin'],
   description:
     'Imports the newest sessions of other tools that were never imported as threads, newest file first, reading only the files it needs (an indexed unchanged file is known from its row) instead of indexing the whole archive. Runs only when the user asked.',

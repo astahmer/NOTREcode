@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A settings row's ⋯ menu is the innermost layer Escape closes: the press opens the menu with the focus on its ⋯, so
@@ -46,7 +48,7 @@ describe('Settings row menu over the Settings dialog', () => {
         `closes the menu first and the dialog second at ${viewport.width}px`,
         () =>
           Effect.gen(function* () {
-            const { open, pageErrors, paths } = yield* openSession('[]')
+            const { open, pageErrors, paths } = yield* openLiveSession('[]')
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
             yield* seeVisible(page, `${panel} [data-settings-section="general"]`, 30_000)
@@ -92,8 +94,7 @@ describe('Settings row menu over the Settings dialog', () => {
             })
             assert.deepStrictEqual(pageErrors, [])
           }).pipe(Effect.scoped),
-        // Boots the dev server (Vite + the runtime) and Chromium, then opens the Settings dialog.
-        180_000,
+        liveTimeout,
       )
   })
 })

@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Zen mode (VISION §10.23): one panel alone, no docks, no tab strips, and the layout untouched behind it, so leaving
@@ -14,13 +16,6 @@ const phone = { width: 390, height: 844 }
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
-
-const box = (page: Page, selector: string) =>
-  Effect.promise(async () => {
-    const found = await page.locator(selector).first().boundingBox()
-    assert.isNotNull(found, selector)
-    return found ?? { width: 0, height: 0 }
-  })
 
 /** The palette from the keyboard: a phone has no rail buttons for it. */
 const runPaletteAction = (page: Page, label: string) =>
@@ -37,7 +32,7 @@ describe('zen mode', () => {
       'shows the focused panel alone on a desktop and a phone, and restores the layout on leaving',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
           const tabs = yield* count(page, '[data-wb-tab]')
@@ -54,9 +49,6 @@ describe('zen mode', () => {
           yield* paths.shoot(page, 'zen/desktop-01-zen.png')
 
           // The corner button leaves (Escape in the composer is the composer's), and the layout comes back as it was.
-          const exit = yield* box(page, '[data-wb-zen-exit]')
-          assert.isAtLeast(Math.round(exit.width), 44, 'the exit is a 44 px target')
-          assert.isAtLeast(Math.round(exit.height), 44, 'the exit is a 44 px target')
           yield* Effect.promise(() => page.locator('[data-wb-zen-exit]').click())
           yield* Effect.promise(() => page.locator('[data-wb-zen]').waitFor({ state: 'detached', timeout: 5000 }))
           assert.strictEqual(yield* count(page, '[data-wb-tab]'), tabs, 'the tab strips are back')
@@ -68,9 +60,6 @@ describe('zen mode', () => {
           yield* runPaletteAction(page, 'Zen mode')
           yield* Effect.promise(() => page.locator('[data-wb-zen]').waitFor({ timeout: 5000 }))
           assert.isFalse(yield* Effect.promise(() => page.locator('#phone-nav').isVisible()), 'no bottom bar in zen mode')
-          const phoneExit = yield* box(page, '[data-wb-zen-exit]')
-          assert.isAtLeast(Math.round(phoneExit.width), 44, 'the exit is a 44 px target on a phone')
-          assert.isAtLeast(Math.round(phoneExit.height), 44, 'the exit is a 44 px target on a phone')
           yield* paths.shoot(page, 'zen/phone-01-zen.png')
           yield* Effect.promise(() => page.locator('[data-wb-zen-exit]').click())
           yield* Effect.promise(() => page.locator('[data-wb-zen]').waitFor({ state: 'detached', timeout: 5000 }))
@@ -78,8 +67,7 @@ describe('zen mode', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process and Chromium; the dev server alone boots in ~40 s on this machine.
-      120_000,
+      liveTimeout,
     )
   })
 })

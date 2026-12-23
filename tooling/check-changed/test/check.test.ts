@@ -202,6 +202,24 @@ it.live(
 )
 
 it.live(
+  'names the package.json it cannot read and what to do about it',
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { root, run } = yield* scratch({ steps: allSteps(name => green(`ran ${name}`)) })
+      yield* fs.writeFileString(path.join(root, 'package.json'), '{ "scripts": ')
+      const result = yield* run()
+      const printed = `${result.stdout}${result.stderr}`
+      expect(printed).toContain('declares no `scripts` this program can read')
+      expect(printed).toContain('Run it from the repository it checks')
+      expect(printed).not.toContain('ran typecheck')
+      expect(result.code).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
   '--json prints the three outcomes, the steps after a red marked skipped',
   () =>
     Effect.gen(function* () {

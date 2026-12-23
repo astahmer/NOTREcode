@@ -36,6 +36,17 @@ describe('a draft edited and then reloaded', () => {
     assert.strictEqual(Drafts.read('t-pasted')?.draft, pasted.model.draft)
   })
 
+  it('keeps the words alone when a file is larger than a browser stores', () => {
+    globalThis.localStorage.clear()
+    const page = openThread(ThreadViewPart.init().model, 't-large', 'Large', undefined)
+    const large = { ...picture('report.pdf'), mediaType: 'application/pdf', dataUrl: `data:application/pdf;base64,${'A'.repeat(11 * 1024 * 1024)}` }
+    const attached = ThreadViewPart.update(page, ThreadViewMessage.AddedFiles({ items: [large], tooLarge: [], unreadable: [] })).model
+    ThreadViewPart.update(attached, ThreadViewMessage.ComposerTyped({ value: 'read this report' }))
+    assert.strictEqual(attached.pending.length, 1)
+    assert.strictEqual(Drafts.read('t-large')?.draft, 'read this report')
+    assert.deepStrictEqual(Drafts.read('t-large')?.pending, [])
+  })
+
   it('names again a kept picture whose @Image the kept words lost', () => {
     globalThis.localStorage.clear()
     globalThis.localStorage.setItem(

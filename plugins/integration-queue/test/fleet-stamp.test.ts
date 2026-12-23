@@ -93,6 +93,30 @@ describe('the live enqueue runs the preflight stamp step', () => {
     ),
   )
 
+  it.live('checks every named branch before it queues one: a red among them queues none', () =>
+    run(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const t = yield* queueLine
+        yield* gitIn(t.repo)(['update-ref', 'refs/remotes/origin/l-red', t.line])
+        const check = path.join(t.root, 'check.sh')
+        yield* fs.writeFileString(check, 'if [ "$1" = l-red ]; then echo "red: typecheck"; echo "red: rules: one"; exit 1; fi\n')
+        const cli = path.resolve(import.meta.dirname, '../src/landing-ledger-main.ts')
+        const ran = yield* captureProcess({
+          command: 'node',
+          args: [cli, '--conf', t.conf, 'enqueue', 'l-line', 'l-red', '--by', 'test'],
+          env: { LANDQ_PREFLIGHT_COMMAND: `sh ${check}` },
+          timeout: '2 minutes',
+          maxBytes: 256 * 1024,
+        })
+        assert.notStrictEqual(ran.exitCode, 0)
+        assert.include(`${ran.stdout}${ran.stderr}`, 'l-red was not queued, 2 red: typecheck; rules: one')
+        assert.notInclude(ran.stdout, 'QUEUED')
+      }),
+    ),
+  )
+
   it.effect('both entry points call the one stamp intake', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

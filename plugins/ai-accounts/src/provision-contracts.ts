@@ -191,6 +191,7 @@ export const accountsProvisionApprove = defineOperation({
     digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).annotate({
       description: 'The plan’s SHA-256 digest, as accounts.provision.plan answered it.',
     }),
+    confirm: Schema.Literal(true),
   }),
   output: ProvisionReceipt,
   error: ProvisionFailure,

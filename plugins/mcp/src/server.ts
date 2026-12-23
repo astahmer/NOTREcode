@@ -489,7 +489,16 @@ export const registrations = (options: McpServeOptions) =>
         )
       }).pipe(Effect.withSpan('mcp catalog sync'))
 
-      yield* sync
+      // The endpoint is one route of a server that also serves the web app: without the plugin that defines `tools.list`
+      // it lists nothing until a generation brings it. A client that spawned `notre mcp serve` gets the error and its hint.
+      yield* options.authenticate === undefined
+        ? sync
+        : sync.pipe(
+            Effect.catchIf(
+              error => error._tag === 'ResolutionError' && error.operationId === toolsList.id,
+              () => Effect.logDebug('the MCP endpoint lists no tools until the mcp plugin is enabled'),
+            ),
+          )
       yield* options.kernel.generations.pipe(
         Stream.drop(1),
         Stream.runForEach(() =>

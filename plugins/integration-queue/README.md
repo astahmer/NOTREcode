@@ -269,7 +269,8 @@ binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read 
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
 
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
-waits it reads its checkout against main@origin every `LANDQ_SELF_UPDATE_EVERY` seconds (60). When main is ahead it
+waits it compares main@origin with the commit its checkout had when it started, every `LANDQ_SELF_UPDATE_EVERY` seconds
+(60), so a checkout moved by hand still leads to a fresh consumer. When main changed a file the consumer runs it
 starts no new batch; once both lanes are idle it fast-forwards the checkout (a jj workspace keeps its working-copy
 change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consumer re-exec: …` on the next queued line,
 and a fresh consumer on the new code takes the lease. The old consumer then watches for `LANDQ_HANDOVER_WATCH` seconds
@@ -320,7 +321,9 @@ Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (th
 `enqueue` also runs the preflight stamp step before it starts the consumer, the same `preflightIntake` the
 `landing.enqueue` operation runs (`src/landing-preflight.ts`): with `queue=` in landq.conf it resolves the branch's tip
 in the queue repo and treats a line whose merged tree has no fresh stamp as `would refuse: …` in `queue-ops.log`
-(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). Helpers stamp with
+(`LANDQ_PREFLIGHT_STAMP=shadow`, the default), refuses it (`enforce`) or skips the check (`0`). A check command's
+`notice: …` lines (files the line deletes or puts back to an older version) are printed and kept in the same log; they
+never refuse a line. Helpers stamp with
 `node --run test:remote -- preflight`.
 
 ### The flake decision (F1)
@@ -368,6 +371,7 @@ A line whose files no lander can answer, or a red file the test map does not kno
 
 ```text
 failing-ids <log>      the failing test ids, one per line, sorted
+ended-files <log>      every test file a run finished, a wholly skipped one too (what a cut run did not name did not run)
 ran-files <log>...     the test files the logs ran, one per line, sorted; a missing log adds nothing
 complete <log>         exit 0 when vitest printed its summary, else 1
 kr-drop-passed <known reds> <log>...
@@ -447,6 +451,12 @@ budget-note <gates dir> <unknown cost> <budget>
                        the `; untested N …` clause of a bounded gate, or an empty line
 floor-split <gates dir> <guards> <changed> <test file>...
                        write `floor.files` (the guards and the line's tests among them) and `extra.files`
+red-first <gates dir> <gate logs> <results.json> <count>
+                       move the files most likely red (near a changed path, or red in earlier gates) to the front of
+                       `floor.files` and print them in order; every file still runs
+triage-early <gates dir>
+                       exit 0 when the floor's own triage may refuse the line while the rest still runs: a red new to main that
+                       failed again alone on two hosts and reads no generated file; else 1 (`LAND_EARLY_TRIAGE=0` skips it)
 ```
 
 ## The post-merge backstop (X1)

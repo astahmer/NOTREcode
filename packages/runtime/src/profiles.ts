@@ -32,6 +32,7 @@ import { FederationPeerClient } from '@notrecode/federation/services'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
+import { freshDatabase } from '@notrecode/storage/fresh-database'
 import { sqliteDriver } from '@notrecode/storage-sqlite'
 import { sqlIdempotencyStore } from '@notrecode/storage-sqlite/idempotency-store'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
@@ -559,15 +560,26 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           ),
       })
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = BootTrace.layer(
-        'DB open/migrate',
-        yield* openStorage({
+      const openDatabase = (filename: string) =>
+        openStorage({
           drivers: storageDrivers,
-          filename: config.sqlite,
+          filename,
           settings: config.storage,
           // Before the kernel boots, so a storage token resolves from the environment or the home's secrets directory.
           resolveSecret: ref => Effect.flatMap(Effect.service(Secrets), each => each.resolve(ref)).pipe(Effect.provide(envSecrets)),
-        }),
+        })
+      const database = yield* openDatabase(config.sqlite)
+      const storage = BootTrace.layer(
+        'DB open/migrate',
+        // Undefined outside a test run, whose homes start from a migrated copy.
+        freshDatabase.open === undefined || (config.storage?.driver ?? 'sqlite') !== 'sqlite'
+          ? database
+          : freshDatabase.open({
+              filename: config.sqlite,
+              plugins: base.map(plugin => plugin.id),
+              distributed: [ownPlugin.id, ...distribution.flatMap(entry => builtins.members[entry.id] ?? [])],
+              open: filename => Layer.unwrap(openDatabase(filename)),
+            }),
       )
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.

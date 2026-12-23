@@ -615,7 +615,7 @@ const planFor = Effect.fn('plan for')(function* (
  * The batch the lead asked for, plus the always-run tests, plus what the affected gate selects for what the stack
  * touched: `checks.select`'s recorded files where the checkout has a selector, `vitest related` where it does not. A
  * failing file is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and, unless accepted, the land refuses; it fails
- * alone, the land is red. No arm here narrows the `system` or the acceptance suites: those are the heavy gate's.
+ * alone, the land is red. No arm here picks `system` or acceptance files: those are the heavy gate's.
  */
 const runTests = Effect.fn('tests run')(function* (input: TestsInput) {
   const timeout = input.timeout ?? '3600 seconds'
@@ -727,22 +727,63 @@ interface GatesOutcome {
   readonly flaky: ReadonlyArray<string>
 }
 
+const isSystemFile = (file: string) => file.endsWith('.system.test.ts')
+
+interface HeavyPlan {
+  readonly gates: ReadonlyArray<Gate>
+  /** What the lead is told: which system files run, and how many this land leaves to main. Empty when system runs here. */
+  readonly note: string
+}
+
 /**
- * The heavy suite's gate: on the configured remote workers the whole system project runs as one shard per worker, so no
- * file filter is needed and `--passWithNoTests` keeps a thin shard green. On this machine it runs as a project, which is
- * what `--local-heavy` selected.
+ * The system files a land sends to the remote workers: the ones the stack added or edited, plus the ones the lead typed.
+ * No record says which system file a source change reaches (`checks.select` answers for `unit` files alone), so the rest
+ * are left to the system run on main and counted out loud. `known` is every file of the checkout, `undefined` when it
+ * cannot be listed.
  */
-const heavyGate = (selection: LandSelection): ReadonlyArray<Gate> =>
-  selection.heavy === 'remote'
-    ? [
-        {
-          name: 'remote-system',
-          command: ['node', '--run', 'test:remote', '--', 'system'],
-          timeout: '3600 seconds',
-          hint: 'Configure the workers (verification/README.md), or pass --local-heavy to run system here, or --no-push to land nothing.',
-        },
-      ]
-    : []
+const heavyPlan = (input: {
+  readonly heavy: LandSelection['heavy']
+  readonly files: ReadonlyArray<string>
+  readonly known: ReadonlyArray<string> | undefined
+}): HeavyPlan => {
+  if (input.heavy !== 'remote') return { gates: [], note: '' }
+  const files = [...new Set(input.files.filter(isSystemFile))].toSorted()
+  const chosen = new Set(files)
+  const rest = input.known?.filter(file => isSystemFile(file) && !chosen.has(file)).length
+  const left = `${rest === undefined ? 'every other system file is' : `${rest} system file(s) are`} left to the system run on main`
+  if (files.length === 0)
+    return {
+      gates: [],
+      note: `land: no remote-system gate. System files this stack changed: 0; files that only depend on the change run after the push (${left}).`,
+    }
+
+  return {
+    gates: [
+      {
+        name: 'remote-system',
+        command: ['node', '--run', 'test:remote', '--', 'system', ...files],
+        timeout: '3600 seconds',
+        hint: 'Configure the workers (verification/README.md), or pass --local-heavy to run system here, or --no-push to land nothing.',
+      },
+    ],
+    note: `land: system files this stack changed or the lead named: ${files.length} run; files that only depend on the change run after the push (${left}).`,
+  }
+}
+
+/** `heavyPlan` for this checkout: a system file the stack deleted is no file to run. */
+const heavyPlanFor = Effect.fn('heavy plan for')(function* (input: GatesInput) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (input.selection.heavy !== 'remote') return heavyPlan({ heavy: input.selection.heavy, files: [], known: undefined })
+  const changed = yield* Effect.filter(input.changedFiles.filter(isSystemFile), file => fs.exists(path.join(input.cwd, file)))
+  const tree = yield* treeAt(input.cwd)
+
+  return heavyPlan({
+    heavy: input.selection.heavy,
+    files: [...input.files.map(file => path.normalize(file)), ...changed],
+    known: Option.getOrUndefined(Option.map(tree, files => [...files.keys()])),
+  })
+})
 
 /** Every gate, then the tests: static gates run three at a time, their output printed in a fixed order. */
 const runAll = Effect.fn('all run')(function* (input: GatesInput) {
@@ -760,7 +801,9 @@ const runAll = Effect.fn('all run')(function* (input: GatesInput) {
     })
   }
   const tests = yield* runTests(input)
-  const heavy = yield* Effect.forEach(heavyGate(input.selection), gate => runGate({ gate, cwd: input.cwd, env: input.env }), {
+  const plan = yield* heavyPlanFor(input)
+  if (plan.note !== '') yield* Console.error(plan.note)
+  const heavy = yield* Effect.forEach(plan.gates, gate => runGate({ gate, cwd: input.cwd, env: input.env }), {
     concurrency: 1,
   })
   const heavyFailed = heavy.filter(outcome => !outcome.ok)
@@ -826,6 +869,8 @@ export const Gates = {
   classifyReruns,
   runTests,
   affectedPlan,
+  heavyPlan,
+  heavyPlanFor,
   runAll,
   runAgain,
   runGate,

@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * MCP #7: `--expose` names an operation id or a `prefix.*`, and a pattern that matches nothing used to be silent — the
@@ -42,6 +43,7 @@ describe('notre mcp serve --expose', () => {
         const path = yield* Path.Path
         const repository = yield* path.fromFileUrl(root)
         const node = globalThis.process.execPath
+        const cli = yield* builtCli
         const requests = [
           {
             jsonrpc: '2.0',
@@ -57,7 +59,7 @@ describe('notre mcp serve --expose', () => {
           ChildProcess.make(
             node,
             [
-              'apps/cli/src/main.ts',
+              cli,
               'mcp',
               'serve',
               '--expose',

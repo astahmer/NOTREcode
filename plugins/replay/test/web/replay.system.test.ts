@@ -63,7 +63,7 @@ describe('web: replay page', () => {
       () =>
         Effect.gen(function* () {
           const file = yield* fixturePath
-          const { paths, openAt, pageErrors } = yield* openSession('[]')
+          const { paths, openAt, pageErrors } = yield* openSession('[]', { page: 'vite' })
           for (const viewport of viewports) {
             const page = yield* openAt(viewport, `/?replay=${encodeURIComponent(servedPath)}`, coldLoad)
             // The banner is the promise: the timeline underneath is the real one, so a replay has to say so.

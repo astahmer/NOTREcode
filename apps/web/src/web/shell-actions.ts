@@ -612,7 +612,9 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
   if (typeof shown === 'string' && shown !== '') return undefined
   const panels = Object.values(model.panels.layout.panels)
   const wanted = panels.filter(panel => panel.kind === kind.id && (params['threadId'] === undefined || panel.params['threadId'] === params['threadId']))
-  return wanted.find(panel => panel.id === model.currentPanel) ?? wanted[0]
+  const unnamed = wanted.filter(panel => !panel.params[key])
+  const candidates = unnamed.length > 0 ? unnamed : wanted
+  return candidates.find(panel => panel.id === model.currentPanel) ?? candidates[0]
 }
 
 /**
@@ -669,6 +671,8 @@ const openPanel = (
       call.m.GotPanelsMessage({
         message: LayoutMessage.OpenedPanel({
           kind: kind.id,
+          // An explorer without a path has no instance key for the layout to match.
+          ...(kind.instanceKey !== undefined && !reused.params[kind.instanceKey] ? { panel: reused.id } : {}),
           params: { ...reused.params, ...params },
           ...(extra.background === true ? { background: true } : {}),
         }),
@@ -1608,7 +1612,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
     title: 'Attach files with their content',
     description:
-      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, 20 MB each). Nothing is sent.",
+      "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, `artifacts.maxBytes` each, 200 MB by default). Nothing is sent.",
     input: Schema.Struct({ files: Schema.Array(AttachedFile).check(Schema.isMinLength(1), Schema.isMaxLength(16)) }),
     run: call => {
       const thread = currentThread(call.model)
@@ -2424,6 +2428,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Sets which projects the project bubbles show, as absolute paths in their order (views-and-projects VP18); the layout keeps them, so a saved layout (`docklayout.presets.save`) brings them back when applied. Left out, every known project shows again, in the rail's own order. The projects and their threads are never changed. Run only when the user asked.",
     input: Schema.Struct({ projects: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjects({ projects: call.input.projects ?? null }) })],
+  }),
+  action({
+    name: 'layout.apps',
+    affects: ['layout.panels'],
+    paletteless: 'the project apps run it: a drag or Alt with an arrow on an app',
+    webmcpLocal: true,
+    title: 'Order the project apps',
+    description:
+      "Sets the order of the project apps (the views that follow the project beside the bubbles) as panel kinds; the layout keeps it, so a saved layout brings it back. Left out, the registry's order returns. Run only when the user asked.",
+    input: Schema.Struct({ apps: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetApps({ apps: call.input.apps ?? null }) })],
   }),
   action({
     name: 'presence.follow',

@@ -20,4 +20,4 @@ Filed: P-10 (row 1), P-11 (rows 2–3), P-12 (row 4) in `plans/14-gap-audit.md`.
 
 What the skill missed and now has: the `node-import` rule flagged the justified adapters until it learned to read a
 `oxlint-disable-next-line … -- reason` comment; `process-global` flagged child-process handles named `process` until
-it was narrowed to Node-global members (same list as `packages/transport/test/no-node-imports.test.ts`).
+it was narrowed to Node-global members (same list as `tooling/tree-rules/node-adapters.ts`).

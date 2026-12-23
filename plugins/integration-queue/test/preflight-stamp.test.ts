@@ -113,4 +113,35 @@ describe('the enqueue preflight stamp', () => {
       }),
     ),
   )
+
+  it.live('with a check command, refuses a red line with every red named and queues what could not be checked', () =>
+    run(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repo = yield* repository
+        const command = (body: string) =>
+          Effect.gen(function* () {
+            const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-preflight-command-' }), 'check.sh')
+            yield* fs.writeFileString(file, body)
+
+            return { LANDQ_PREFLIGHT_COMMAND: `sh ${file}` }
+          })
+        const error = yield* Effect.flip(repo.intake(yield* command('echo "red: typecheck"; echo "red: rules: a rule test > $1"; exit 1')))
+        assert.include(error.message, 'l-line was not queued, 2 red: typecheck; rules: a rule test > l-line')
+        assert.include(error.hint, 'preflight:quick')
+        // Green passes without a stamp, even where a missing stamp refuses.
+        yield* repo.intake({ ...enforce, ...(yield* command('exit 0')) })
+        assert.strictEqual(yield* repo.shadowLog, '')
+        // A green check's notices reach whoever enqueues, and the log.
+        const notices = yield* repo.intake(yield* command('echo "notice: the line deletes 1 file: a.txt"; echo "green l-line"; exit 0'))
+        assert.deepStrictEqual(notices, ['the line deletes 1 file: a.txt'])
+        assert.include(yield* repo.shadowLog, 'l-line notice: the line deletes 1 file: a.txt')
+        // Exit 1 with nothing named, and a host that is down, say nothing about the line.
+        yield* repo.intake(yield* command('exit 1'))
+        yield* repo.intake(yield* command('exit 255'))
+        assert.strictEqual((yield* repo.shadowLog).split('not checked: ').length - 1, 2)
+      }),
+    ),
+  )
 })

@@ -300,6 +300,8 @@ const pendingComment = {
           createdAt: at,
         },
       ],
+      canSend: true,
+      canDiscuss: false,
     },
   },
 }

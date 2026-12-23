@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
-import { fixtureClis, recordOutput, scratch } from './harness.ts'
+import { fixtureClis } from '@notrecode/cli-testing/fixture-clis'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty, type PtySession } from './pty.ts'
 import { platform } from './shared-server.ts'
 
@@ -166,9 +168,22 @@ describe('notre setup on a terminal', () => {
           [dirs.project, '<project>'],
           [dirs.root, '<scratch>'],
         ] as const
-        yield* recordOutput({ name: 'setup-pty-detect', command: 'notre accounts detect', text: plain(yield* detected.text()), replace })
-        yield* recordOutput({ name: 'setup-pty-walk', command: 'notre setup --skip ai-accounts/import-dsh', text: plain(walked), replace })
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'setup-pty-detect',
+          command: 'notre accounts detect',
+          text: plain(yield* detected.text()),
+          replace,
+        })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'setup-pty-walk',
+          command: 'notre setup --skip ai-accounts/import-dsh',
+          text: plain(walked),
+          replace,
+        })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'setup-pty-resume',
           command: 'notre setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit',
           text: plain(resumed),

@@ -222,10 +222,13 @@ describe('drop authorization', () => {
       yield* TestClock.setTime(0)
       const thread = yield* sharedThread(kernel, 'bob', ['read'])
       const first = yield* send(kernel, root, { target: { kind: 'participant', thread, participant: 'bob' }, payload: { kind: 'text', text: 'decline me' } })
-      const declined = yield* kernel.invoke(dropDecline, { id: first.drop.id }).pipe(withInvocation(bob))
+      const declined = yield* kernel.invoke(dropDecline, { id: first.drop.id, confirm: true }).pipe(withInvocation(bob))
       assert.strictEqual(declined.drop.status, 'declined')
       assert.strictEqual((yield* typedFailure(open(kernel, bob, first.drop.id))).reason, 'not-found')
-      assert.strictEqual((yield* typedFailure(kernel.invoke(dropDecline, { id: first.drop.id }).pipe(withInvocation(carol)))).reason, 'forbidden')
+      assert.strictEqual(
+        (yield* typedFailure(kernel.invoke(dropDecline, { id: first.drop.id, confirm: true }).pipe(withInvocation(carol)))).reason,
+        'forbidden',
+      )
 
       const second = yield* send(kernel, root, { target: { kind: 'participant', thread, participant: 'bob' }, payload: { kind: 'text', text: 'revoke me' } })
       assert.strictEqual((yield* typedFailure(kernel.invoke(dropRevoke, { id: second.drop.id, confirm: true }).pipe(withInvocation(bob)))).reason, 'forbidden')

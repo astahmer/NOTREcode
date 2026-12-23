@@ -6,7 +6,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
-import { scratch, withScript } from './harness.ts'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /**
  * G3 on the CLI (`plans/05-execution-durability.md`): a turn driven by `notre serve` keeps running while its clients come and

@@ -136,7 +136,7 @@ const pureCalls = [
 /*
  * Raised 30 300 → 30 500 on 2026-12-04 (PP1, drag from anywhere), measured with
  * `node plugins/docklayout/test/print-bundle-size.ts`: eager 30 355 B. The new eager bytes are the two press sources
- * (a header grip and a tile marked `data-grip`), which must answer the first pointerdown; the drop-target reading and
+ * (a header grip and a launcher tile), which must answer the first pointerdown; the drop-target reading and
  * the key map stay lazy (`dom.ts`, `keys.ts`, `preset-calls.ts`).
  */
 /*

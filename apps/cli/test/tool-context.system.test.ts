@@ -4,7 +4,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * The tool context each channel costs with the real harness catalog (plugins/mcp/README.md (tool surface)): `notre mcp serve` with the
@@ -35,8 +36,9 @@ const mcpSession = (options: { readonly node: string; readonly root: string; rea
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const requests = yield* Queue.unbounded<string>()
+    const cli = yield* builtCli
     const child = yield* spawner.spawn(
-      ChildProcess.make(options.node, ['apps/cli/src/main.ts', 'mcp', 'serve'], {
+      ChildProcess.make(options.node, [cli, 'mcp', 'serve'], {
         cwd: options.root,
         env: options.env,
         extendEnv: true,
@@ -171,6 +173,7 @@ describe('tool context per channel', () => {
           )
 
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'tool-context-mcp',
             command: 'notre mcp serve (profile full) as an MCP client without tool search, then as claude-code',
             text: transcript.join('\n\n'),
@@ -219,10 +222,11 @@ describe('tool context per channel', () => {
           if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const paired = ['--remote-url', wsUrl.replace(/^ws/u, 'http'), '--pairing', pairing]
+          const cli = yield* builtCli
           const notre = (args: ReadonlyArray<string>) =>
             run({
               command: node,
-              args: ['apps/cli/src/main.ts', ...args],
+              args: [cli, ...args],
               cwd: root,
               env: {
                 NOTRECODE_HOME: `${scratch}/dev-home`,
@@ -254,6 +258,7 @@ describe('tool context per channel', () => {
           assert.isTrue(ran.success, `tools.call ran the hidden tool through the page's own connection:\n${ran.output}`)
           transcript.push(`$ notre page call tools.call --input '{"operation":"runs.list","input":{}}' → ok`)
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'tool-context-webmcp',
             command: 'the dev app (default profile) in Chromium with WebMCP: what the page registers',
             text: transcript.join('\n\n'),

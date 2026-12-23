@@ -14,6 +14,9 @@ describe('what the landing consumer runs', () => {
           'plugins/integration-queue/src/landing-ledger-main.ts',
           'plugins/integration-queue/src/landing-checkout.ts',
           'plugins/integration-queue/src/landing-consumer.ts',
+          // Reached through package names and several imports deep: the closure crosses packages and does not stop at the first.
+          'packages/kernel/src/bounded-output.ts',
+          'packages/kernel/src/hints.ts',
           'tooling/land-queue/',
           'pnpm-lock.yaml',
         ]) {

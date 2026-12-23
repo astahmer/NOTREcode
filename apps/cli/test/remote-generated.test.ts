@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const Started = Schema.fromJsonString(Schema.Struct({ runId: Schema.String }))
@@ -54,6 +56,7 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
         assert.notStrictEqual(runId, '')
         assert.include(there.stderr, `the server keeps run ${runId} going: follow it with \`notre runs watch ${runId}\``)
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'remote-backlog-start',
           command: 'notre backlog start <item> --model scripted/default --remote-url <url>',
           text: there.output,

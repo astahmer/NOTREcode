@@ -2,32 +2,60 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { QueueConfRules } from './conf.ts'
+import { QueueConfRules, type QueueHost } from './conf.ts'
+import { LeadNotice } from './lead-notice.ts'
+import { type DeferredList, SystemDeferred } from './system-deferred.ts'
 
 /**
  * `node tooling/land-queue/main-check.ts`: the full unit project on main, off the landing path. `landq.sh` starts it
  * in the background after every push. It runs the whole `unit` project on main's tip, sharded over the fleet hosts from
  * the lander's own main-check worktree with `shard-unit.ts --record`, installs the result as the lander's test map
  * (`dependencies.json`, `reads.json`, `results.json`, `coverage.json`, `sha`) and main's known reds, and on a NEW red messages the leads
- * with the red tests and the landings since the last green run. One run at a time; a push while it runs leaves a
- * `.pending` mark and the loop takes the newest main next.
+ * with the red tests and the landings since the last green run.
+ *
+ * It competes with nothing:
+ *   gates       its shards start no new test file while a landing gate holds their host (shard-unit.ts --record)
+ *   itself      one run at a time: `main-check/.lock` here and `<main_check_out>.lock` on the lander, both with the
+ *               holder's pid, so a run whose connection broke still counts until it ends; a dead holder is cleared. A push
+ *               meanwhile leaves a `.pending` mark and the loop takes the newest main next, unless a landing changed this
+ *               tool meanwhile: then it ends, and the consumer's next start runs the new one
+ *   old commits once its tree is installed it asks origin again: a sha main has left is dropped for the newest one
+ *   load        the files of every red run once more, alone, on the quieter host (rerun-alone.ts --main), before a red is
+ *               written or told. Red twice, or no rerun: a red of main. Red first and green alone: no red and no alarm,
+ *               but a `FLAKY` line here with both times and how often this list has named it (`main-check/flaky.txt`), so
+ *               a real race stays in sight. The rerun's output is kept as `rerun-<sha>.log`
  *
  * Every location comes from landq.conf (`LANDQ_CONFIG`, which `landq.sh` passes; `setup-lander.ts --queue`):
  *   fleet, repo                the queue host's folder (state goes to `<fleet>/main-check`) and the bare repo it pushes from
  *   the first `host` line      the lander (ssh=<alias> or its name) and its lander.conf (config=)
  *   main_check_wt              the lander-side worktree main-check owns (never the lander's _lander or _lander-main)
  *   main_check_out             the lander-side folder shard-unit writes the run to
- *   main_check_reserve         optional shard-hosts regex used only as a reserve: it takes shards only when no other host
- *                              answers (the lander keeps its cores for landings)
- *   main_check_leads           optional DSH sessions told about a new red; main_check_notify: optional log that gets one line per new red
+ *   main_check_reserve         optional shard-hosts regex used only as a reserve: it takes shards only when the other hosts
+ *                              cannot finish in time, and starts no file while a gate runs there
+ *   main_check_total_minutes   optional limit of one check, the time it waits for gates included (90). A run that reaches it
+ *                              is no record: the log and `not-run-<sha>.txt` name the files that did not run, and the reds
+ *                              of the ones that did are rerun and told
+ *   main_check_leads           optional, told about a new red: `thread:<id>` or `agent:<id>` (NOTREcode), else a DSH session
+ *   main_check_notify          optional log that gets one line per new red
+ *   main_check_hold_until      optional ISO time (`2026-12-24T07:00`, this machine's clock without a zone): no unit run
+ *                              starts before it. `--static-only` and `--deferred-system` go on. The log names the commits
+ *                              left unchecked, and the first start after that time checks the newest main
  * The lander's clone, test map, known reds and PATH come from its lander.conf.
  *
  * `--static-only` (`landq.sh base-status`, started by the consumer when main's tip has no base-status record): the
- * static steps alone on main's tip, niced, in `<main_check_wt>-static` beside any gate, and that sha's record. It is the
+ * static steps alone on main's tip, niced, in `<main_check_wt>-static`, and that sha's record. A landing gate on the
+ * lander goes first: none of it starts beside one, and one that starts ends it within seconds (give-way.sh). It is the
  * record's only writer: main-check runs the units, the test map and the known reds, never the static steps, so a fresh
  * tip gets its record without waiting for the unit run. Two starts take turns on `main-check/.static-lock` (a holder
  * whose pid is gone is cleared). A run that is interrupted, times out or fails on the host writes no record. Main moving
  * on meanwhile: the finished sha keeps its record and the next pass takes the newest tip, never the shas in between.
+ *
+ * `--deferred-system` (`landq.sh deferred-system`, started by the consumer after a push and while a list waits): the
+ * system files landing gates left out. Each gate leaves a list per commit on its lander (`system-deferred/<sha>`); this
+ * collects them into `<fleet>/main-check/system-deferred/`, and once the commit is on main runs their files on main's
+ * tip, one at a time, on a lander with no gate (`deferred-system.sh` in `<LANDER_WT>-system`). A gate that starts there
+ * stops the run within seconds and the rest waits for the next free lander. A file leaves its list only when it ran to
+ * its end; a red is told to `main_check_leads` with the landings that left the file out.
  */
 
 interface ExecResult {
@@ -123,6 +151,7 @@ const program = Effect.gen(function* () {
   const mwt = parsed.get('main_check_wt') ?? ''
   const mout = parsed.get('main_check_out') ?? ''
   const reserve = parsed.get('main_check_reserve') ?? ''
+  const totalSeconds = Math.round((Number(parsed.get('main_check_total_minutes') ?? '') || 90) * 60)
   const leads = parsed.get('main_check_leads') ?? ''
   const notify = parsed.get('main_check_notify') ?? ''
   const firstHost = parsed.hosts[0]
@@ -149,23 +178,20 @@ const program = Effect.gen(function* () {
     )
   }
 
-  const staticOnly = (yield* (yield* Stdio.Stdio).args).includes('--static-only')
+  const args = yield* (yield* Stdio.Stdio).args
+  const staticOnly = args.includes('--static-only')
+  const deferredSystem = args.includes('--deferred-system')
+  /** These two modes run beside main-check's unit run, each under a lock of its own. */
+  const beside = staticOnly || deferredSystem
   const pauseMinutes = yield* Config.Number('MAIN_CHECK_INCOMPLETE_PAUSE_MINUTES').pipe(Config.withDefault(30))
   const ignorePause = (yield* Config.String('MAIN_CHECK_IGNORE_PAUSE').pipe(Config.withDefault(''))) === '1'
   const outDir = path.join(fleetPath, 'main-check')
   yield* fs.makeDirectory(outDir, { recursive: true })
   const pending = path.join(outDir, '.pending')
   const incompleteMarker = path.join(outDir, 'incomplete')
+  const heldMarker = path.join(outDir, 'held')
   const lock = path.join(outDir, '.lock')
-  if (!staticOnly) yield* fs.writeFileString(pending, '')
-  const locked =
-    staticOnly ||
-    (yield* fs.makeDirectory(lock).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    ))
-  if (!locked) return
-  const release = staticOnly ? Effect.void : fs.remove(lock, { recursive: true, force: true }).pipe(Effect.ignore)
+  if (!beside) yield* fs.writeFileString(pending, '')
 
   const readOptional = (file: string) =>
     fs.readFileString(file).pipe(
@@ -201,6 +227,21 @@ const program = Effect.gen(function* () {
       if ((yield* holderOf(dir)) === String(process.pid)) yield* fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)
     })
 
+  if (!beside && !(yield* take(lock))) return
+  const release = beside ? Effect.void : drop(lock)
+
+  const tellLeads = (message: string) =>
+    Effect.forEach(
+      LeadNotice.leads(leads),
+      lead => {
+        const [command, commandArgs] = LeadNotice.command({ lead, principal: 'main-check', message })
+        return exec(command, commandArgs, { cwd: fleetPath }).pipe(
+          Effect.flatMap(sent => (sent.code === 0 ? Effect.void : Console.log(`LEAD_NOTICE_FAILED ${lead}`))),
+        )
+      },
+      { discard: true },
+    )
+
   const onLander = (script: string, stdin?: string) =>
     exec('ssh', ['-o', 'ServerAliveInterval=30', lander, `. ${QueueConfRules.quote(landerConf)} && export PATH=$LANDER_PATH:$PATH && ${script}`], {
       cwd: fleetPath,
@@ -209,14 +250,14 @@ const program = Effect.gen(function* () {
 
   const body = Effect.gen(function* () {
     const systemRedsBaseline = path.join(fleetPath, 'main-system', 'reds.txt')
-    if (!staticOnly && !(yield* fs.exists(systemRedsBaseline).pipe(Effect.orElseSucceed(() => false)))) {
+    if (!beside && !(yield* fs.exists(systemRedsBaseline).pipe(Effect.orElseSucceed(() => false)))) {
       yield* Console.log(
         `WARNING main-check: no main-system/reds.txt: every gate counts main's system reds as new until one system run writes the baseline. Run: bash ${import.meta.dirname}/landq.sh system-run (and set main_system_workers= in ${conf} so the consumer keeps it fresh)`,
       )
     }
 
     /** Fetch, check out `sha` in worktree `w` and install; a failure writes `<o>/remote.rc` and ends the script. */
-    const prepareScript = (input: { readonly sha: string; readonly w: string; readonly o: string }) => [
+    const prepareScript = (input: { readonly sha: string; readonly w: string; readonly o: string; readonly install?: string }) => [
       `set -u; W=${QueueConfRules.quote(input.w)}; O=${QueueConfRules.quote(input.o)}; F=${QueueConfRules.quote(input.sha)}; CL=$LANDER_CLONE`,
       `mkdir -p "$O" 2>/dev/null || { echo "main-check: cannot create $O on the lander" >&2; exit 0; }`,
       `wt_ok() { git -C "$W" rev-parse --is-inside-work-tree >/dev/null 2>&1; }`,
@@ -237,12 +278,33 @@ const program = Effect.gen(function* () {
       // added just now has no node_modules to run it with, and no leftover to drop either.
       `node plugins/integration-queue/src/lander-main.ts clean-checkout >"$O.clean.log" 2>&1 || git clean -fdq -e node_modules`,
       `mkdir -p "$O"`,
-      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json" "$O/coverage.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
-      `pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
+      `rm -rf "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/host-durations.json" "$O/reads.json" "$O/coverage.json" "$O/static" "$O/static-diagnostics" "$O/static.log"`,
+      `pnpm install --frozen-lockfile --prefer-offline ${input.install ?? ''} >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
     ]
-    const staticStepsLine = `node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
+    const landLock = `"\${SHARD_LAND_LOCK:-/tmp/land-git.lock}"`
+    /** Prints GATE while a landing gate holds this lander. */
+    const gateProbe = `kill -0 "$(cat ${landLock}/pid 2>/dev/null)" 2>/dev/null && printf 'GATE\\n'`
+    /**
+     * One main-check on the lander: its connection can break while its shards go on, and the next start would check out
+     * another commit under them. Prints BUSY and ends while another one lives. No function: zsh ends a function's trap with it.
+     */
+    const lockLines = [
+      `ML=${QueueConfRules.quote(`${mout}.lock`)}; mkdir -p "\${ML%/*}"`,
+      `if ! mkdir "$ML" 2>/dev/null; then`,
+      `  MP=$(cat "$ML/pid" 2>/dev/null); [ -n "$MP" ] || { sleep 1; MP=$(cat "$ML/pid" 2>/dev/null); }`,
+      `  if [ -n "$MP" ] && kill -0 "$MP" 2>/dev/null; then echo "BUSY $MP"; exit 0; fi`,
+      `  rm -rf "$ML"; mkdir "$ML" 2>/dev/null || { echo 'BUSY another start'; exit 0; }`,
+      `fi`,
+      `echo $$ >"$ML/pid"; trap 'rm -rf "$ML"' EXIT`,
+    ]
+    /** Prints MOVED and ends when main left the commit while its tree was installed. */
+    const newestLines = [
+      `N=$(git -C "$CL" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)`,
+      `[ -z "$N" ] || [ "$N" = "$F" ] || { echo "MOVED $N"; exit 0; }`,
+    ]
+    const staticStepsLine = `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} bash tooling/land-queue/give-way.sh --out "$O" --owner "$PPID" --lock ${landLock} -- node tooling/land-queue/static-steps.ts --root "$W" --out "$O/static" --diagnostics "$O/static-diagnostics" >"$O/static.log" 2>&1`
 
-    // last-sha is written only once a record is installed: its age bounds how long shard-unit waits for idle hosts.
+    // last-sha is written only once a record is installed; shard-unit's note says its age.
     const recordAge = Effect.gen(function* () {
       const info = yield* fs.stat(path.join(outDir, 'last-sha')).pipe(Effect.option)
       const written = Option.flatMap(info, stat => stat.mtime)
@@ -252,10 +314,12 @@ const program = Effect.gen(function* () {
       return ` --record-age ${String(Math.max(0, Math.floor((now - written.value.getTime()) / 1000)))}`
     })
 
-    const remoteScript = (sha: string, ageFlag: string) =>
+    const remoteScript = (input: { readonly sha: string; readonly ageFlag: string; readonly mayMove: boolean; readonly seconds: number }) =>
       [
-        ...prepareScript({ sha, w: mwt, o: mout }),
-        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 SHARD_COVERAGE=0 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record${ageFlag} >"$O.out" 2>&1`,
+        ...lockLines,
+        ...prepareScript({ sha: input.sha, w: mwt, o: mout }),
+        ...(input.mayMove ? newestLines : []),
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 SHARD_COVERAGE=0 SHARD_TOTAL_TIMEOUT=${String(input.seconds)} node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record${input.ageFlag} >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,
@@ -263,16 +327,18 @@ const program = Effect.gen(function* () {
         `esac`,
       ].join('\n')
 
-    const runUnit = (sha: string) =>
+    const runUnit = (sha: string, mayMove: boolean, seconds: number) =>
       Effect.gen(function* () {
-        const ran = yield* onLander(remoteScript(sha, yield* recordAge))
+        const ran = yield* onLander(remoteScript({ sha, ageFlag: yield* recordAge, mayMove, seconds }))
         if (ran.stdout !== '') yield* Console.log(trimTrailingNewlines(ran.stdout))
         if (ran.stderr !== '') yield* Console.error(trimTrailingNewlines(ran.stderr))
+
+        return { busy: /^BUSY (.+)$/mu.exec(ran.stdout)?.[1], moved: /^MOVED ([0-9a-f]{40})$/mu.exec(ran.stdout)?.[1] }
       })
 
-    const collect = (sha: string) =>
+    /** `complete` once this run's output is here and shard-unit gave a verdict; `cut` when its total limit ended it. */
+    const fetchRun = (sha: string) =>
       Effect.gen(function* () {
-        yield* runUnit(sha)
         const remoteRc = path.join(outDir, 'remote.rc')
         yield* fs.remove(remoteRc, { force: true }).pipe(Effect.ignore)
         const scpRc = yield* exec('scp', ['-q', `${lander}:${path.join(mout, 'remote.rc')}`, remoteRc], { cwd: fleetPath })
@@ -283,7 +349,7 @@ const program = Effect.gen(function* () {
         if (copied.code !== 0) {
           yield* fs.writeFileString(path.join(outDir, 'total'), '')
           yield* fs.remove(path.join(outDir, 'shards.note'), { force: true }).pipe(Effect.ignore)
-          return false
+          return 'incomplete' as const
         }
         yield* fs.rename(path.join(outDir, 'tests.log'), path.join(outDir, `unit-${sha}.log`)).pipe(Effect.ignore)
         const unitLog = yield* readText(path.join(outDir, `unit-${sha}.log`))
@@ -293,12 +359,26 @@ const program = Effect.gen(function* () {
           .map(line => line.replace(/^ +Tests +/u, ''))
         const total = summaries.length === 0 ? '' : `${summaries.join(';')};`
         yield* fs.writeFileString(path.join(outDir, 'total'), total)
-        if (total === '') return false
         const rcText = yield* readText(remoteRc)
+        if (/^rc=77$/mu.test(rcText)) {
+          const named = yield* exec('scp', ['-q', `${lander}:${path.join(mout, 'not-run.txt')}`, path.join(outDir, `not-run-${sha}.txt`)], { cwd: fleetPath })
+
+          return named.code === 0 ? ('cut' as const) : ('incomplete' as const)
+        }
+        if (total === '') return 'incomplete' as const
 
         // Only shard-unit's own verdict (0 green, 1 red) is a record: a step that refused before the shard left the previous
         // run's tests.log in place, and rc 75 / 124 / 128 never finished.
-        return /^rc=[01]$/mu.test(rcText)
+        return /^rc=[01]$/mu.test(rcText) ? ('complete' as const) : ('incomplete' as const)
+      })
+
+    const collect = (sha: string, mayMove: boolean, seconds: number) =>
+      Effect.gen(function* () {
+        const { busy, moved } = yield* runUnit(sha, mayMove, seconds)
+        if (busy !== undefined) return { kind: 'busy' as const, holder: busy }
+        if (moved !== undefined) return { kind: 'moved' as const, to: moved }
+
+        return { kind: yield* fetchRun(sha) }
       })
 
     /**
@@ -307,17 +387,87 @@ const program = Effect.gen(function* () {
      * prints the reports of what it runs, and `tooling/land-shard`'s fake fleet prints `FAIL  |unit| b.test.ts > it works`,
      * which `LanderTestLog.failingIds` cannot tell from a red of its own once a quoted ` Test Files ` line has closed the
      * summary: main-check named `b.test.ts > it works` as a red of main, a file no run has (2026-12-22, 63cc1af3).
+     * `times` are the milliseconds its report gives a file or a test (`test-times`). A run that was cut printed no
+     * summary: `finished-red-ids` reads the files it finished.
      */
-    const parseReds = Effect.gen(function* () {
-      const answer = yield* onLander(
-        `cd ${QueueConfRules.quote(mwt)} 2>/dev/null || exit 0; node plugins/integration-queue/src/lander-main.ts failing-ids ${QueueConfRules.quote(path.join(mout, 'tests.log'))}`,
+    const readLog = (log: string, reds: 'failing-ids' | 'finished-red-ids' = 'failing-ids') => {
+      const reader = (command: string) => `node plugins/integration-queue/src/lander-main.ts ${command} ${QueueConfRules.quote(log)}`
+
+      return `${reader(reds)} | sed 's/^/RED /'; ${reader('test-times')} | sed 's/^/TIME /'`
+    }
+    const logAnswer = (stdout: string) => {
+      const after = (mark: string) =>
+        stdout
+          .split('\n')
+          .filter(line => line.startsWith(mark))
+          .map(line => line.slice(mark.length).trim())
+          .filter(line => line !== '')
+      const times = new Map(
+        after('TIME ').map((line): [string, number] => {
+          const [ms = '', id = ''] = line.split('\t')
+          return [id, Number(ms)]
+        }),
       )
 
-      return answer.stdout
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line !== '')
-    })
+      return { reds: after('RED '), times }
+    }
+    const parseReds = (reds: 'failing-ids' | 'finished-red-ids') =>
+      onLander(`cd ${QueueConfRules.quote(mwt)} 2>/dev/null || exit 0; ${readLog(path.join(mout, 'tests.log'), reds)}`).pipe(
+        Effect.map(answer => logAnswer(answer.stdout)),
+      )
+
+    /**
+     * The one rerun of the files with a red, alone (2026-12-23: every full run reported two to six reds that were only a
+     * loaded host, one of them in the test's own words and not Vitest's). `flaky` are the reds that passed alone, `reds`
+     * the ones that stay. A failed hook or suite skips its tests, so a red above an id counts for it; a rerun nobody could
+     * read clears nothing. It has what is left of the check's own limit, ten minutes at least: a check that was cut has
+     * reds to judge too.
+     */
+    const rerunReds = (sha: string, first: ReturnType<typeof logAnswer>, deadline: number) =>
+      Effect.gen(function* () {
+        const short = sha.slice(0, 12)
+        const fileOf = (id: string) => id.split(' > ')[0] ?? id
+        const files = [...new Set(first.reds.map(fileOf))]
+        yield* Console.log(`main-check ${short}: ${String(first.reds.length)} red(s); one rerun, alone: ${files.join(' ')}`)
+        const log = path.join(mout, 'rerun.log')
+        const seconds = Math.max(600, Math.round((deadline - (yield* Clock.currentTimeMillis)) / 1000))
+        const ran = yield* onLander(
+          [
+            ...lockLines,
+            `cd ${QueueConfRules.quote(mwt)} || exit 0; [ "$(git rev-parse HEAD)" = ${QueueConfRules.quote(sha)} ] || { echo 'the worktree left the commit'; exit 0; }`,
+            `L=${QueueConfRules.quote(log)}; rm -f "$L"`,
+            `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_LAND_LOCK=${landLock} RERUN_TOTAL_TIMEOUT=${String(seconds)} node tooling/land-shard/rerun-alone.ts --main ${QueueConfRules.quote(mwt)} "$L" ${files.map(QueueConfRules.quote).join(' ')} 2>&1; rc=$?`,
+            readLog(log),
+            `echo "RERUN $rc"`,
+          ].join('\n'),
+        )
+        yield* exec('scp', ['-q', `${lander}:${log}`, path.join(outDir, `rerun-${sha}.log`)], { cwd: fleetPath })
+        const lines = ran.stdout.split('\n')
+        const code = lines.find(line => line.startsWith('RERUN '))?.slice('RERUN '.length)
+        const again = logAnswer(ran.stdout)
+        const where = lines.find(line => line.startsWith('RERAN ')) ?? (trimAll(`${ran.stdout}\n${ran.stderr}`).split('\n').at(-1) || 'the connection ended')
+        if (code !== '0' && (code !== '1' || again.reds.length === 0)) {
+          yield* Console.log(`main-check ${short}: NOT RERUN, every red stays (${where})`)
+          return { reds: first.reds, flaky: [] }
+        }
+        const red = (id: string) => again.reds.some(other => id === other || id.startsWith(`${other} > `) || other.startsWith(`${id} > `))
+        const flaky = first.reds.filter(id => !red(id))
+        const flakyFile = path.join(outDir, 'flaky.txt')
+        const seen = (yield* readText(flakyFile)).split('\n')
+        const at = stamp(yield* Clock.currentTimeMillis)
+        const took = (ms: number | undefined) => (ms === undefined ? '?' : `${(ms / 1000).toFixed(1)}s`)
+        const listed = flaky.map(id => {
+          const alone = again.times.get(id)
+          const times = `red first (${took(first.times.get(id))}), green alone (${alone === undefined ? `whole file ${took(again.times.get(fileOf(id)))}` : took(alone)})`
+          const count = seen.filter(line => line.endsWith(`: ${id}`)).length + 1
+
+          return { file: `${at} ${short} ${times}: ${id}\n`, log: `FLAKY main-check ${short}: ${times}, ${where}, ${String(count)}x in flaky.txt: ${id}` }
+        })
+        yield* fs.writeFileString(flakyFile, listed.map(line => line.file).join(''), { flag: 'a' })
+        yield* Effect.forEach(listed, line => Console.log(line.log), { discard: true })
+
+        return { reds: [...new Set([...first.reds.filter(red), ...again.reds])], flaky }
+      })
 
     /** The static run's log and diagnostics; a diagnostics file the run did not write (interrupted) stays absent. */
     const fetchStatic = (input: { readonly sha: string; readonly from: string }) =>
@@ -432,6 +582,8 @@ const program = Effect.gen(function* () {
         const base = name.replace(/^.*unit-/u, '').replace(/\.log$/u, '')
         yield* fs.remove(path.join(outDir, name), { force: true }).pipe(Effect.ignore)
         yield* fs.remove(path.join(outDir, `reds-${base}.txt`), { force: true }).pipe(Effect.ignore)
+        yield* fs.remove(path.join(outDir, `rerun-${base}.log`), { force: true }).pipe(Effect.ignore)
+        yield* fs.remove(path.join(outDir, `not-run-${base}.txt`), { force: true }).pipe(Effect.ignore)
       }
       // The static run's files: a record, a log and a diagnostics file per sha, the newest ten shas kept.
       for (const [pattern, keep] of [
@@ -450,14 +602,24 @@ const program = Effect.gen(function* () {
       Effect.map(listed => listed.stdout.split('\n')[0]?.split('\t')[0]?.trim() ?? ''),
     )
 
+    /**
+     * The static steps give way to the gates like the deferred system files: none starts while a gate holds the lander's
+     * lock, and one that takes it ends them within seconds. `.static-waiting` asks the consumer for the next look soon.
+     */
+    const staticWaiting = path.join(outDir, '.static-waiting')
     const staticRun = Effect.gen(function* () {
       const staticLock = path.join(outDir, '.static-lock')
       if (!(yield* take(staticLock))) {
         yield* Console.log(`base-status: another static-only run holds ${staticLock}`)
         return 0
       }
+      const waits = (sha: string, why: string) =>
+        fs
+          .writeFileString(staticWaiting, '')
+          .pipe(Effect.andThen(Console.log(`base-status ${sha.slice(0, 12)}: ${why} on ${lander}; main's newest tip runs once no gate does`)), Effect.as(0))
       return yield* Effect.gen(function* () {
         for (const pass of [1, 2, 3]) {
+          yield* fs.remove(staticWaiting, { force: true })
           const sha = yield* mainTip
           if (sha === '') {
             yield* Console.log(`base-status: ls-remote origin main failed in ${repo}; no record, the next tick retries`)
@@ -467,11 +629,22 @@ const program = Effect.gen(function* () {
             yield* Console.log(`base-status ${sha.slice(0, 12)}: the record is already written`)
             return 0
           }
+          if ((yield* onLander(gateProbe)).stdout.includes('GATE')) return yield* waits(sha, 'a landing gate runs')
           yield* Console.log(`=== ${stamp(yield* Clock.currentTimeMillis)} base-status ${sha} (static steps only, pass ${String(pass)})`)
           const from = `${mout}-static`
-          const ran = yield* onLander([...prepareScript({ sha, w: `${mwt}-static`, o: from }), staticStepsLine, `echo rc=$? >"$O/remote.rc"`].join('\n'))
+          const ran = yield* onLander(
+            [
+              ...prepareScript({ sha, w: `${mwt}-static`, o: from }),
+              staticStepsLine,
+              `echo rc=$? >"$O/remote.rc"`,
+              // Exit 75 is also the steps' own "interrupted": only this line says a gate ended them.
+              `grep -q '^give-way: ended for gate' "$O/static.log" && rm -f "$O/static-diagnostics" && echo GATE`,
+              ':',
+            ].join('\n'),
+          )
           if (ran.stdout !== '') yield* Console.log(trimTrailingNewlines(ran.stdout))
           if (ran.stderr !== '') yield* Console.error(trimTrailingNewlines(ran.stderr))
+          if (/^GATE$/mu.test(ran.stdout)) return yield* waits(sha, 'ended for a landing gate that started')
           yield* fetchStatic({ sha, from })
           yield* publishDiagnostics(sha)
           yield* cleanup
@@ -484,7 +657,319 @@ const program = Effect.gen(function* () {
     })
     if (staticOnly) return yield* staticRun
 
+    const deferredDir = path.join(outDir, 'system-deferred')
+    const unlandedDir = path.join(deferredDir, 'unlanded')
+    const askedAgain = path.join(deferredDir, '.pending')
+    const pausedFile = path.join(deferredDir, '.paused')
+    const redsNow = path.join(deferredDir, 'reds.txt')
+    const readLists = (directory: string) =>
+      fs.readDirectory(directory).pipe(
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        Effect.flatMap(names =>
+          Effect.forEach(names.filter(SystemDeferred.isSha), sha =>
+            readText(path.join(directory, sha)).pipe(Effect.map(content => SystemDeferred.parse(sha, content))),
+          ),
+        ),
+      )
+    const say = (message: string) => Console.log(`deferred-system: ${message}`)
+    const onHost = (host: QueueHost, script: string) =>
+      exec(
+        'ssh',
+        [
+          '-n',
+          '-o',
+          'ConnectTimeout=8',
+          '-o',
+          'BatchMode=yes',
+          '-o',
+          'ServerAliveInterval=30',
+          host.ssh,
+          `. ${QueueConfRules.quote(host.config)} && export PATH=$LANDER_PATH:$PATH && ${script}`,
+        ],
+        { cwd: fleetPath },
+      )
+
+    /** One lander's new lists, stored here before its own copies go; whether a gate runs there; its worktree. */
+    const visit = Effect.fnUntraced(function* (host: QueueHost) {
+      const answer = yield* onHost(
+        host,
+        [
+          `S=\${LANDER_KNOWN_REDS%/*}/system-deferred; printf 'WT\\t%s\\n' "$LANDER_WT"`,
+          gateProbe,
+          `ls "$S" 2>/dev/null | grep -E '^[0-9a-f]{40}$' | while read -r n; do printf 'LIST\\t%s\\n' "$n"; cat "$S/$n"; done`,
+          `printf 'READ\\n'`,
+        ].join('\n'),
+      )
+      const lines = answer.stdout.split('\n')
+      if (!lines.includes('READ')) {
+        yield* say(`WARNING ${host.name} did not answer (ssh ${host.ssh}); its lists stay there until the next run`)
+        return undefined
+      }
+      const lists: Array<DeferredList> = answer.stdout
+        .split(/^LIST\t/mu)
+        .slice(1)
+        .map(block => {
+          const end = block.indexOf('\n')
+          return SystemDeferred.parse(block.slice(0, end), block.slice(end + 1))
+        })
+      yield* Effect.forEach(lists, list => fs.writeFileString(path.join(unlandedDir, list.sha), SystemDeferred.format(list)), { discard: true })
+      if (lists.length > 0) yield* onHost(host, `cd "\${LANDER_KNOWN_REDS%/*}/system-deferred" && rm -f ${lists.map(list => list.sha).join(' ')}`)
+      const worktree = lines.find(line => line.startsWith('WT\t'))?.slice('WT\t'.length) ?? ''
+
+      return { host, worktree, gating: lines.includes('GATE') }
+    })
+
+    /** A list counts once its commit is on main: a gate whose push was lost leaves one that never does (dropped after a day). */
+    const promote = Effect.fnUntraced(function* (tip: string) {
+      const now = yield* Clock.currentTimeMillis
+      for (const list of yield* readLists(unlandedDir)) {
+        const file = path.join(unlandedDir, list.sha)
+        const landed = yield* exec('git', [`--git-dir=${repo}`, 'merge-base', '--is-ancestor', list.sha, tip], { cwd: fleetPath })
+        if (landed.code === 0) {
+          yield* fs.rename(file, path.join(deferredDir, list.sha))
+          continue
+        }
+        const written = Option.flatMap(yield* fs.stat(file).pipe(Effect.option), info => info.mtime)
+        if (Option.isSome(written) && now - written.value.getTime() < 86_400_000) continue
+        yield* fs.remove(file, { force: true })
+        yield* say(`${list.sha.slice(0, 12)} never reached main in a day: its list of ${String(list.files.length)} file(s) is dropped`)
+      }
+    })
+
+    const store = (list: DeferredList) => {
+      const file = path.join(deferredDir, list.sha)
+      return list.files.length === 0 ? fs.remove(file, { force: true }) : fs.writeFileString(file, SystemDeferred.format(list))
+    }
+
+    /** One turn on one free lander; true when it finished a file, so another turn is worth it. */
+    const deferredPass = Effect.gen(function* () {
+      const landers = parsed.hosts
+        .map(QueueConfRules.host)
+        .filter(host => host.config !== '' && !SystemDeferred.resting({ name: host.name, never: parsed.get('never') ?? '', spare: parsed.get('spare') ?? '' }))
+      const visits = (yield* Effect.forEach(landers, visit, { concurrency: 4 })).filter(seen => seen !== undefined)
+      const tip = yield* mainTip
+      const fetched = yield* exec('git', [`--git-dir=${repo}`, 'fetch', '-q', 'origin', 'refs/heads/main'], { cwd: fleetPath })
+      if (tip === '' || fetched.code !== 0) {
+        yield* say(`origin's main cannot be read in ${repo}; the lists wait for the next run`)
+        return false
+      }
+      yield* promote(tip)
+      const known = yield* readLists(deferredDir)
+      const wanted = SystemDeferred.queue(known)
+      if (wanted.length === 0) return false
+      const listed = yield* exec('git', [`--git-dir=${repo}`, 'ls-tree', '-r', '--name-only', tip, '--', ...wanted], { cwd: fleetPath })
+      const present = new Set(listed.stdout.split('\n'))
+      const gone = listed.code === 0 ? wanted.filter(file => !present.has(file)) : []
+      if (gone.length > 0) yield* say(`no longer on main, dropped: ${gone.join(', ')}`)
+      const lists = known.map(list => SystemDeferred.after(list, { done: gone, interrupted: undefined, notRun: [] }))
+      yield* Effect.forEach(lists, store, { discard: true })
+      const files = wanted.filter(file => !gone.includes(file))
+      if (files.length === 0) return false
+      const free = visits.find(seen => !seen.gating && seen.worktree !== '')
+      if (free === undefined) {
+        yield* say(`${String(files.length)} file(s) wait for a lander with no gate: ${files.join(', ')}`)
+        return false
+      }
+
+      yield* say(`${stamp(yield* Clock.currentTimeMillis)} main ${tip.slice(0, 12)} on ${free.host.name}: ${files.join(', ')}`)
+      const [w, o] = [`${free.worktree}-system`, `${free.worktree}-system-out`]
+      const ran = yield* onHost(
+        free.host,
+        [
+          `rm -f ${QueueConfRules.quote(`${o}/remote.rc`)}; trap ${QueueConfRules.quote(`cat ${QueueConfRules.quote(`${o}/remote.rc`)} 2>/dev/null`)} EXIT`,
+          // Linux file systems without clones would copy 2 GB of packages into this worktree.
+          ...prepareScript({ sha: tip, w, o, install: '$([ "$(uname)" = Linux ] && echo --package-import-method=hardlink)' }),
+          `LANDER_CONFIG=${QueueConfRules.quote(free.host.config)} nice -n 15 bash tooling/land-queue/deferred-system.sh --out "$O" --owner "$PPID" --lock ${landLock} ${files.map(QueueConfRules.quote).join(' ')}`,
+          `:`,
+        ].join('\n'),
+      )
+      yield* Console.log(trimTrailingNewlines(ran.stdout))
+      const report = SystemDeferred.report(ran.stdout)
+      if (!report.ended) {
+        const why = /^rc=.*reason=(.*)$/mu.exec(ran.stdout)?.[1] ?? (trimAll(ran.stderr).split('\n').at(-1) || 'the connection ended')
+        yield* say(`WARNING the run on ${free.host.name} did not finish (${why}); what it had not run waits, next try in 15 min`)
+        yield* fs.writeFileString(pausedFile, `${String((yield* Clock.currentTimeMillis) + 900_000)}\n`)
+      }
+      const rest = lists.map(list => SystemDeferred.after(list, report))
+      yield* Effect.forEach(rest, store, { discard: true })
+
+      if (report.notRun.length > 0) yield* say(`not run, no red: ${report.notRun.map(entry => `${entry.file} (${entry.why})`).join(', ')}`)
+      const before = (yield* readText(redsNow)).split('\n').filter(line => line !== '')
+      const after = SystemDeferred.reds({ before, report })
+      yield* fs.writeFileString(redsNow, after.map(id => `${id}\n`).join(''))
+      const alreadyKnown = new Set([...before, ...(yield* readText(systemRedsBaseline)).split('\n')])
+      const fresh = report.reds.filter(red => !alreadyKnown.has(red.id))
+      if (fresh.length > 0) {
+        const landings = known
+          .filter(list => list.files.some(entry => fresh.some(red => red.file === entry.file)))
+          .map(
+            list =>
+              `${list.sha.slice(0, 12)} ${list.branches.join(' ')}: ${list.files.flatMap(entry => (fresh.some(red => red.file === entry.file) ? [entry.file] : [])).join(', ')}`,
+          )
+        const message = `main-check: NEW system red on main ${tip.slice(0, 12)} (run after the push on ${free.host.name}, failed twice):
+${fresh
+  .slice(0, 15)
+  .map(red => red.id)
+  .join('\n')}
+The landings whose gate left the file out:
+${landings.join('\n')}
+Fix or quarantine today (AGENTS.md toolchain 9). Logs: ${free.host.name}:${o}/logs`
+        yield* Console.log(message)
+        if (LeadNotice.leads(leads).length === 0)
+          yield* say(`WARNING nobody is told: main_check_leads is empty in ${conf} (${setup} --main-check-leads thread:<id>)`)
+        yield* tellLeads(message)
+        if (notify !== '') {
+          const at = clockMinutes(yield* Clock.currentTimeMillis)
+          yield* fs
+            .writeFileString(notify, fresh.map(red => `${at} MAIN-RED (system) ${red.id} after ${tip.slice(0, 12)}\n`).join(''), { flag: 'a' })
+            .pipe(Effect.ignore)
+        }
+      }
+      const waiting = SystemDeferred.queue(rest)
+      yield* say(
+        `${String(report.done.length)} ran, ${String(report.reds.length)} red (${String(fresh.length)} new), ${String(report.flaky.length)} flaky, ${String(report.notRun.length)} not run, ${String(waiting.length)} waiting${waiting.length === 0 ? '' : `: ${waiting.join(', ')}`}`,
+      )
+
+      return report.ended && report.done.length + report.notRun.length > 0
+    })
+
+    const deferredRun = Effect.gen(function* () {
+      yield* fs.makeDirectory(unlandedDir, { recursive: true })
+      yield* fs.writeFileString(askedAgain, '')
+      const deferredLock = path.join(deferredDir, '.lock')
+      if (!(yield* take(deferredLock))) {
+        yield* say(`another run holds ${deferredLock}; it takes the new lists too`)
+        return 0
+      }
+      return yield* Effect.gen(function* () {
+        const until = Number(trimAll(yield* readText(pausedFile)))
+        if (!ignorePause && (yield* Clock.currentTimeMillis) < until) {
+          yield* say(`paused after a run that failed on its host; next try from ${stamp(until)} (MAIN_CHECK_IGNORE_PAUSE=1 runs now)`)
+          return 0
+        }
+        yield* fs.remove(pausedFile, { force: true })
+        // Each turn starts from the landers' state now: a gate may have started, or a push brought a newer list.
+        let again = true
+        while (again || (yield* fs.exists(askedAgain))) {
+          yield* fs.remove(askedAgain, { force: true })
+          again = yield* deferredPass
+        }
+
+        return 0
+      }).pipe(Effect.ensuring(drop(deferredLock)))
+    })
+    if (deferredSystem) return yield* deferredRun
+
+    /** The commits main got since the last checked one, newest first; `tip` alone when the repo cannot tell. */
+    const unchecked = (lastSha: string, tip: string) =>
+      Effect.gen(function* () {
+        if (lastSha === '') return [tip]
+        yield* exec('git', [`--git-dir=${repo}`, 'fetch', '-q', 'origin', tip], { cwd: fleetPath })
+        const listed = yield* exec('git', [`--git-dir=${repo}`, 'rev-list', '--first-parent', `${lastSha}..${tip}`], { cwd: fleetPath })
+        const shas = listed.stdout.split('\n').filter(line => line !== '')
+
+        return listed.code === 0 && shas.length > 0 ? shas : [tip]
+      })
+
+    /** True while `main_check_hold_until` lies ahead. Read anew each time: the hold can be set while a run goes on. */
+    const held = (lastSha: string, tip: string) =>
+      Effect.gen(function* () {
+        const value = trimAll(QueueConfRules.parse(yield* readText(conf)).get('main_check_hold_until') ?? '')
+        const before = trimAll(yield* readText(heldMarker))
+        const until = Date.parse(value)
+        if (value !== '' && Number.isNaN(until)) {
+          yield* Console.log(`WARNING main-check: main_check_hold_until='${value}' in ${conf} is no time, so nothing is held; write it as 2026-12-24T07:00`)
+        }
+        if (!ignorePause && (yield* Clock.currentTimeMillis) < until) {
+          // The consumer starts this every few minutes: one line per commit and time, not one per start.
+          if (before !== `${value} ${tip}`) {
+            const shas = yield* unchecked(lastSha, tip)
+            yield* Console.log(
+              `main-check ${tip.slice(0, 12)}: held until ${stamp(until)} (main_check_hold_until in ${conf}; MAIN_CHECK_IGNORE_PAUSE=1 runs now); ${String(shas.length)} commit(s) unchecked: ${shas.map(sha => sha.slice(0, 12)).join(' ')}`,
+            )
+            yield* fs.writeFileString(heldMarker, `${value} ${tip}\n`)
+          }
+          return true
+        }
+        if (before !== '') {
+          yield* Console.log(`main-check ${tip.slice(0, 12)}: the hold is over, main's newest commit is next`)
+          yield* fs.remove(heldMarker, { force: true })
+        }
+
+        return false
+      })
+
+    /** The reds of a cut run that were told: it leaves no record that would say so to the next run. */
+    const toldReds = path.join(outDir, 'reds-told.txt')
+    /** Tells the leads and the notify log the reds the last record did not have; answers them. */
+    const tellNew = Effect.fnUntraced(function* (input: { readonly sha: string; readonly reds: ReadonlyArray<string>; readonly run: string }) {
+      const prev = trimAll(yield* readText(path.join(outDir, 'last-sha')))
+      const green = trimAll(yield* readText(path.join(outDir, 'last-green')))
+      const prevReds = prev === '' ? Option.none<string>() : yield* readOptional(path.join(outDir, `reds-${prev}.txt`))
+      const told = (yield* readText(toldReds)).split('\n')
+      const before = Option.map(prevReds, value => [...value.split('\n'), ...told])
+      const isNew = (id: string) => Option.isSome(before) && !before.value.includes(id)
+      const fresh = input.reds.filter(isNew)
+      if (fresh.length === 0) return fresh
+      const base = green !== '' ? green : prev
+      const landed = yield* exec('git', [`--git-dir=${repo}`, 'log', '--format=%h %s', `${base}..${input.sha}`], { cwd: fleetPath })
+      const landedLines = landed.stdout
+        .split('\n')
+        .filter(line => line !== '')
+        .slice(0, 30)
+        .join('\n')
+      yield* tellLeads(`main-check: NEW red on main ${input.sha.slice(0, 12)} (${input.run}):
+${fresh.slice(0, 15).join('\n')}
+Landings since the last green run (${base.slice(0, 12)}):
+${landedLines}
+Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `unit-${input.sha}.log`)}`)
+      const at = clockMinutes(yield* Clock.currentTimeMillis)
+      const lines = fresh.map(id => `${at} MAIN-RED ${id} after ${input.sha.slice(0, 12)}\n`).join('')
+      yield* fs.writeFileString(path.join(outDir, 'main-red.lines'), lines)
+      if (notify !== '') yield* fs.writeFileString(notify, lines, { flag: 'a' }).pipe(Effect.ignore)
+
+      return fresh
+    })
+
+    /**
+     * A run its total limit ended. What ran is reported and its reds are rerun and told, but nothing is recorded: the map,
+     * the known reds, last-sha and last-green stay, so no gate takes a file that did not run for a green one.
+     */
+    const cutRun = Effect.fnUntraced(function* (sha: string, deadline: number) {
+      const short = sha.slice(0, 12)
+      const notRunFile = path.join(outDir, `not-run-${sha}.txt`)
+      const notRun = (yield* readText(notRunFile)).split('\n').filter(line => line !== '')
+      const note = trimAll(yield* readText(path.join(outDir, 'shards.note')))
+      const firstRun = yield* parseReds('finished-red-ids')
+      const { reds, flaky } = firstRun.reds.length === 0 ? { reds: [], flaky: [] } : yield* rerunReds(sha, firstRun, deadline)
+      const fresh = yield* tellNew({ sha, reds, run: `ended at its total limit, ${String(notRun.length)} files did not run` })
+      yield* fs.writeFileString(toldReds, fresh.map(id => `${id}\n`).join(''), { flag: 'a' })
+      const ended = yield* Clock.currentTimeMillis
+      yield* fs.writeFileString(incompleteMarker, `${sha} ${String(Math.floor(ended / 1000))}\n`)
+      yield* Console.log(
+        `WARNING main-check ${short}: CUT at the total limit of ${String(Math.round(totalSeconds / 60))} min, not a record: ${String(reds.length)} red, ${String(fresh.length)} new, ${String(flaky.length)} of ${String(firstRun.reds.length)} red first and green alone among the files that ran; ${note}`,
+      )
+      yield* Console.log(
+        `main-check ${short}: NOT RUN, ${String(notRun.length)} file(s), so not green (all in ${notRunFile}): ${notRun.slice(0, 20).join(' ')}${notRun.length > 20 ? ' …' : ''}`,
+      )
+      yield* cleanup
+    })
+
+    /**
+     * This tool as it is on disk. The queue's checkout moves after a landing while a run goes on: the process that checked
+     * 3b447b57 (2026-12-23) had started before the rerun and the even split landed, and looped on without them.
+     */
+    const ownCode = Effect.map(
+      Effect.forEach(['main-check.ts', 'conf.ts', 'lead-notice.ts', 'system-deferred.ts'], name => readText(path.join(import.meta.dirname, name))),
+      texts => texts.join('\n'),
+    )
+    const startedAs = yield* ownCode
+
     while (yield* fs.exists(pending)) {
+      if ((yield* ownCode) !== startedAs) {
+        yield* Console.log("main-check: a landing changed main-check itself; this one ends and the consumer's next start checks main with the new code")
+        break
+      }
       yield* fs.remove(pending, { force: true })
       let sha = yield* mainTip
       if (sha === '') {
@@ -493,6 +978,7 @@ const program = Effect.gen(function* () {
       }
       const lastSha = trimAll(yield* readText(path.join(outDir, 'last-sha')))
       if (lastSha === sha) continue
+      if (yield* held(lastSha, sha)) continue
       // An incomplete run is the host's fault, not the commit's: retrying every tick would take the reserve from the landings
       // again and again, so no run starts for the pause, whatever main's sha.
       const [incompleteSha = '', incompleteAt = ''] = trimAll(yield* readText(incompleteMarker)).split(' ')
@@ -506,13 +992,29 @@ const program = Effect.gen(function* () {
 
       let attempt = 1
       let start = 0
-      let complete = false
+      let kind: 'complete' | 'cut' | 'none' = 'none'
+      const deadline = (yield* Clock.currentTimeMillis) + totalSeconds * 1000
+      let moves = 0
       while (true) {
         start = yield* Clock.currentTimeMillis
         yield* Console.log(`=== ${stamp(start)} main-check ${sha} (attempt ${attempt})`)
-        if (yield* collect(sha)) {
-          complete = true
+        // Main can land faster than a tree installs: after three moves the run stays with the commit it has.
+        const run = yield* collect(sha, moves < 3, Math.max(1, Math.round((deadline - start) / 1000)))
+        if (run.kind === 'complete' || run.kind === 'cut') {
+          kind = run.kind
           break
+        }
+        if (run.kind === 'busy') {
+          yield* Console.log(
+            `main-check ${sha.slice(0, 12)}: NOT STARTED, another main-check still runs on ${lander} (pid ${run.holder}, ${mout}.lock); the next tick tries again`,
+          )
+          break
+        }
+        if (run.kind === 'moved') {
+          yield* Console.log(`main-check ${sha.slice(0, 12)}: skipped, main moved on to ${run.to.slice(0, 12)} before a test started`)
+          sha = run.to
+          moves += 1
+          continue
         }
         const rcText = yield* readText(path.join(outDir, 'remote.rc'))
         const reasonLine = rcText.split('\n').find(line => line.includes('reason='))
@@ -527,7 +1029,7 @@ const program = Effect.gen(function* () {
           )
           break
         }
-        if (attempt < 2) {
+        if (attempt < 2 && (yield* Clock.currentTimeMillis) < deadline) {
           yield* Console.log(
             `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); retrying once on ${lander}`,
           )
@@ -540,13 +1042,17 @@ const program = Effect.gen(function* () {
           continue
         }
         yield* Console.log(
-          `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE after 2 attempts (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); known reds and test map kept, so every gate reads a stale record until the next push or a manual rerun; no run starts for ${String(pauseMinutes)} min`,
+          `WARNING main-check ${sha.slice(0, 12)}: INCOMPLETE after ${String(attempt)} attempt${attempt === 1 ? '' : 's'} (${rc ?? 'rc=?'} ${why}${note === '' ? '' : `; ${note}`}); known reds and test map kept, so every gate reads a stale record until the next push or a manual rerun; no run starts for ${String(pauseMinutes)} min`,
         )
         const ended = yield* Clock.currentTimeMillis
         yield* fs.writeFileString(incompleteMarker, `${sha} ${String(Math.floor(ended / 1000))}\n`)
         break
       }
-      if (!complete) continue
+      if (kind === 'cut') {
+        yield* cutRun(sha, deadline)
+        continue
+      }
+      if (kind === 'none') continue
 
       const total = trimTrailingNewlines(yield* readText(path.join(outDir, 'total')))
       if (total === '') continue
@@ -556,6 +1062,7 @@ const program = Effect.gen(function* () {
         `  && { [ ! -s "$T/dependencies.json" ] || ! grep -q -- --newer "$W/tooling/test-select/merge-record.ts" 2>/dev/null`,
         `    || (cd "$W" && node tooling/test-select/merge-record.ts --into "$O" --from "$T" --newer) || true; }`,
         `  && for f in dependencies.json results.json; do cp "$O/$f" "$T/$f.new" && mv "$T/$f.new" "$T/$f"; done`,
+        `  && { [ ! -s "$O/host-durations.json" ] || { cp "$O/host-durations.json" "$T/host-durations.json.new" && mv "$T/host-durations.json.new" "$T/host-durations.json"; }; }`,
         `  && { if [ -s "$O/reads.json" ]; then cp "$O/reads.json" "$T/reads.json.new" && mv "$T/reads.json.new" "$T/reads.json"; else rm -f "$T/reads.json"; fi; }`,
         `  && { if [ -s "$O/coverage.json" ]; then cp "$O/coverage.json" "$T/coverage.json.new" && mv "$T/coverage.json.new" "$T/coverage.json"; else rm -f "$T/coverage.json"; fi; }`,
         `  && echo ${sha} >"$T/sha"`,
@@ -565,20 +1072,22 @@ const program = Effect.gen(function* () {
         yield* Console.log(`main-check ${sha.slice(0, 12)}: test map NOT installed on ${lander}`)
         continue
       }
+      for (const line of installed.stdout.split('\n').filter(text => text.startsWith('durations ')))
+        yield* Console.log(`main-check ${sha.slice(0, 12)}: ${line}`)
 
-      const reds = yield* parseReds
-      const redsFile = path.join(outDir, `reds-${sha}.txt`)
-      yield* fs.writeFileString(redsFile, reds.length === 0 ? '' : `${reds.join('\n')}\n`)
-      if (reds.length === 0 && total.includes('failed')) {
+      const firstRun = yield* parseReds('failing-ids')
+      if (firstRun.reds.length === 0 && total.includes('failed')) {
+        yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), '')
         yield* Console.log(`main-check ${sha.slice(0, 12)}: summary says failed but no test id was read (${total}); known reds kept`)
         continue
       }
 
+      const { reds, flaky } = firstRun.reds.length === 0 ? { reds: [], flaky: [] } : yield* rerunReds(sha, firstRun, deadline)
       const now = yield* Clock.currentTimeMillis
+      yield* fs.writeFileString(path.join(outDir, `reds-${sha}.txt`), reds.map(id => `${id}\n`).join(''))
       const systemReds = (yield* readText(systemRedsBaseline)).split('\n').filter(line => line !== '')
       const knownNext = `main ${sha} ${stamp(now)}\nchecked *\n${[...new Set([...reds, ...systemReds])].map(line => `red ${line}\n`).join('')}`
-      const knownNextFile = path.join(outDir, 'known-reds.next')
-      yield* fs.writeFileString(knownNextFile, knownNext)
+      yield* fs.writeFileString(path.join(outDir, 'known-reds.next'), knownNext)
       const knownInstalled = yield* onLander('[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"', knownNext)
       if (knownInstalled.code === 0) {
         yield* fs.writeFileString(path.join(outDir, 'known-reds.txt'), knownNext)
@@ -586,45 +1095,15 @@ const program = Effect.gen(function* () {
         yield* Console.log(`main-check: no LANDER_KNOWN_REDS in ${lander}:${landerConf} (tooling/land-queue/setup-lander.ts); known reds not installed`)
       }
 
-      const prev = trimAll(yield* readText(path.join(outDir, 'last-sha')))
-      const green = trimAll(yield* readText(path.join(outDir, 'last-green')))
-      let newLines: Array<string> = []
-      if (prev !== '') {
-        const prevReds = yield* readOptional(path.join(outDir, `reds-${prev}.txt`))
-        if (Option.isSome(prevReds)) {
-          const before = prevReds.value.split('\n')
-          newLines = reds.filter(line => !before.includes(line))
-        }
-      }
-      if (newLines.length > 0) {
-        const base = green !== '' ? green : prev
-        const landed = yield* exec('git', [`--git-dir=${repo}`, 'log', '--format=%h %s', `${base}..${sha}`], { cwd: fleetPath })
-        const landedLines = landed.stdout
-          .split('\n')
-          .filter(line => line !== '')
-          .slice(0, 30)
-          .join('\n')
-        const message = `main-check: NEW red on main ${sha.slice(0, 12)} (full unit project, sharded: ${total}):
-${newLines.slice(0, 15).join('\n')}
-Landings since the last green run (${base.slice(0, 12)}):
-${landedLines}
-Fix or quarantine today (AGENTS.md toolchain 9). Full log: ${path.join(outDir, `unit-${sha}.log`)}`
-        for (const lead of leads.split(/\s+/u).filter(word => word !== '')) {
-          const sent = yield* exec('dshx', ['comm', 'send', '--quiet', '--principal', 'main-check', lead, message], { cwd: fleetPath })
-          if (sent.code !== 0) yield* Console.log(`LEAD_NOTICE_FAILED ${lead}`)
-        }
-        const lines = newLines.map(line => `${clockMinutes(now)} MAIN-RED ${line} after ${sha.slice(0, 12)}`)
-        const linesText = `${lines.join('\n')}\n`
-        yield* fs.writeFileString(path.join(outDir, 'main-red.lines'), linesText)
-        if (notify !== '') yield* fs.writeFileString(notify, linesText, { flag: 'a' }).pipe(Effect.ignore)
-      }
+      const fresh = yield* tellNew({ sha, reds, run: `full unit project, sharded: ${total}` })
+      yield* fs.remove(toldReds, { force: true })
       if (reds.length === 0) yield* fs.writeFileString(path.join(outDir, 'last-green'), `${sha}\n`)
       yield* fs.writeFileString(path.join(outDir, 'last-sha'), `${sha}\n`)
       yield* fs.remove(incompleteMarker, { force: true })
       const done = yield* Clock.currentTimeMillis
       const note = trimAll(yield* readText(path.join(outDir, 'shards.note')))
       yield* Console.log(
-        `main-check ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(newLines.length)} new, ${String(Math.floor((done - start) / 1000))}s, ${total} ${note}`,
+        `main-check ${sha.slice(0, 12)}: ${String(reds.length)} red, ${String(fresh.length)} new,${firstRun.reds.length === 0 ? '' : ` ${String(flaky.length)} of ${String(firstRun.reds.length)} red first and green alone,`} ${String(Math.floor((done - start) / 1000))}s, ${total} ${note}`,
       )
       yield* cleanup
     }

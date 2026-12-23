@@ -285,6 +285,7 @@ const ChecksError = Schema.Union([
  * `capture-readers`: the capture-freshness check, for a changed picture or capture stamp.
  * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
  * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
+ * `tsconfig-scope`: for a tsconfig edit that moved only `include`, `exclude` or `files`, the files that are or load a path under a moved entry.
  * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
  * `package-fallback`: for a data path no trace names, the files that name it in code and the traced readers and listers of its folder (never its package); `fallbacks` lists those paths.
  * `inert`: the changed paths that select nothing, and why: `comment-only`, a source edit that only moved comments or
@@ -296,6 +297,8 @@ const ChecksError = Schema.Union([
  * `unrecorded`, `tree-guard`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
  * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
  * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
+ * `unrelated`: the files only an import selected that no moved name reaches (`related.ts`), and their recorded seconds.
+ * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
  * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.
  * `bounded`: the answer the record could not carry (what `Full` names), cut to the budget instead of the whole project:
  * the touched files and the tree guards first, the rest deferred with their reasons.
@@ -317,6 +320,7 @@ export const Selection = Schema.Union([
           'web-build-readers',
           'lockfile-consumers',
           'package-consumers',
+          'tsconfig-scope',
           'traced-readers',
           'package-fallback',
         ]),
@@ -334,6 +338,7 @@ export const Selection = Schema.Union([
         budgetSeconds: Schema.Number,
       }),
     ),
+    unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
     estimate: Schema.optionalKey(
       Schema.Struct({
         wallSeconds: Schema.Number,

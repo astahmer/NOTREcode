@@ -49,7 +49,7 @@ run_triage() { # run_triage <gate> <line's own test files>; TRIAGE_RC, TRIAGE_NO
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G TRIAGE_GATE=$1 TRIAGE_TESTS=$2 LAND_FLAKE_DECISION=$T/decide.js bash -c '
     . "$1"
     MEMBERS=(one); TESTS=$TRIAGE_TESTS; RERUN_ALONE='"$T"'/rr.sh; TESTNOTE=""
-    known_reds() { :; }
+    known_reds_start() { :; }; known_reds_read() { :; }
     printf "⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/flaky.test.ts > flakes under load 42ms\n" >"$G/$TRIAGE_GATE.log"
     triage "$TRIAGE_GATE"
     printf "%s\n" "$TESTNOTE" >"'"$T"'/note"

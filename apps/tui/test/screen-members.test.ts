@@ -41,7 +41,7 @@ const config = { plugins: { builtin: { inbox: { enabled: false }, members: { ena
 /** Opens `/members` and waits for its rows: the slash row needs the exposed operations, which arrive after the first frame. */
 const open = (
   term: { readonly type: (text: string) => Effect.Effect<void>; readonly press: (...ids: ReadonlyArray<string>) => Effect.Effect<void> },
-  frames: { readonly latest: Effect.Effect<Seen | null>; readonly live: Effect.Effect<void> },
+  frames: { readonly latest: Effect.Effect<Seen | null> },
   ready: (seen: Seen) => boolean,
 ) =>
   Effect.gen(function* () {

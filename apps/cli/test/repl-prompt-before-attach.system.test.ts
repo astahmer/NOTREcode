@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty } from './pty.ts'
 import { daemonKnobs, eventually, killDaemons, platform, readServer } from './shared-server.ts'
 

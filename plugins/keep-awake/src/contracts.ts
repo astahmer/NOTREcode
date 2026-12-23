@@ -61,7 +61,7 @@ export const keepAwakeRelease = defineOperation({
   kind: 'mutation',
   idempotent: true,
   description:
-    'Lets this machine sleep now while the work in flight keeps going: the OS inhibitor is released and the work holding it stops holding it. Work that starts after this holds it again. Answers the status that follows; calling it with nothing held changes nothing.',
+    'Lets this machine sleep now while the work in flight keeps going: the OS inhibitor is released and the work holding it stops holding it. Work that starts after this holds it again. Answers the status that follows; calling it with nothing held changes nothing. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: KeepAwakeStatus,
 })

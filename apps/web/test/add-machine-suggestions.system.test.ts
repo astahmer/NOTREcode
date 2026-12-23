@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { openSession, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Add a machine… with the tailscale built-in on: the dialog lists the tailnet's computers (web-app's `servers.suggest`,
@@ -52,7 +54,7 @@ describe('web: Add a machine… suggestions', () => {
       () =>
         Effect.gen(function* () {
           const bin = yield* fakeTailscaleOnPath
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             browserArgs: webmcpBrowser,
             env: { NOTRECODE_WEB_ENABLE: 'tailscale', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` },
           })
@@ -83,16 +85,9 @@ describe('web: Add a machine… suggestions', () => {
             const failed = yield* Effect.promise(() => page.locator('[data-machine-error]').allTextContents())
             assert.deepStrictEqual(failed, [], kernel)
             yield* paths.shoot(page, `add-machine-checks-${viewport.name}.png`)
-            // Owner round 37 #7: a popover hanging from the Runs on chip, not a centred modal; a phone gets the bottom sheet.
-            const popup = yield* Effect.promise(() => page.locator('[data-machine-step]').boundingBox())
-            const chip = yield* Effect.promise(() => page.locator('[data-start-host]').boundingBox())
-            assert.isNotNull(popup)
-            assert.isNotNull(chip)
-            if (viewport.name === 'desktop')
-              assert.isAtMost((popup?.y ?? 0) + (popup?.height ?? 0), (chip?.y ?? 0) + 1, 'the popover sits on the chip, not in the middle of the page')
-            else assert.approximately((popup?.y ?? 0) + (popup?.height ?? 0), viewport.height, 1, 'a phone draws it as a bottom sheet')
-            // A press outside closes it and keeps what was typed: the next open restores the address.
-            yield* Effect.promise(() => page.mouse.click(viewport.width - 8, 120))
+            // Closing it keeps what was typed: the next open restores the address. Where it sits, and a press outside it, are
+            // in card-boxes.system.test.ts.
+            yield* Effect.promise(() => page.locator('[data-machine-address]').press('Escape'))
             yield* Effect.promise(() => page.locator('[data-add-machine-dialog]').waitFor({ state: 'detached', timeout: 10_000 }))
             assert.isFalse((yield* call('page.composer.machine.add')).isError)
             yield* seeAttached(page, '[data-machine-address]')
@@ -121,7 +116,7 @@ describe('web: Add a machine… suggestions', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      120_000,
+      liveTimeout,
     )
   })
 })

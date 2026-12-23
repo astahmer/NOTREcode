@@ -43,7 +43,7 @@ const traces = {
   version: 1,
   files: {
     'data.test.ts': { read: ['data.txt'], listed: [], probed: [] },
-    'a.test.ts': { read: [], listed: ['lib'], probed: [] },
+    'a.test.ts': { read: ['linked/notes.txt'], listed: ['lib', 'linked'], probed: [] },
     'b.test.ts': { read: [], listed: [], probed: ['conf/b.json'] },
     'e.test.ts': { read: [], listed: ['.'], probed: [] },
   },
@@ -75,6 +75,9 @@ describe('read traces', () => {
           'lib.test.ts',
           `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const module = await import('./lib/one.ts')\n  expect(module.one()).toBe(1)\n})\n`,
         )
+        // A tracked symlink: `a.test.ts` read and listed the folder through it, so its trace never names `behind/`.
+        yield* fixture.write('behind/notes.txt', 'one\n')
+        yield* fs.symlink('behind', path.join(fixture.root, 'linked'))
         yield* fixture.write('pnpm-lock.yaml', workspaceLockfile)
         yield* fixture.write('pnpm-workspace.yaml', workspaceYaml('1.0.0'))
         yield* freshRecord
@@ -91,6 +94,30 @@ describe('read traces', () => {
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
+  )
+
+  it.live(
+    'answers an edit behind a tracked symlink, and of the symlink, with the files that read through it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const link = path.join(fixture.root, 'linked')
+        const why = Effect.suspend(() => explained()).pipe(Effect.map(answer => (answer._tag === 'Selected' ? answer.why : answer)))
+        yield* fixture.next
+        yield* fixture.write('behind/notes.txt', 'two\n')
+        expect(yield* why, 'a file read through the link').toStrictEqual({ 'a.test.ts': ['traced behind/notes.txt'] })
+        yield* fixture.next
+        yield* fixture.write('behind/added.txt', 'one\n')
+        expect(yield* why, 'a folder listed through the link').toMatchObject({ 'a.test.ts': ['traced behind/added.txt'] })
+        yield* fixture.next
+        yield* fs.remove(link)
+        yield* fs.symlink('lib', link)
+        expect(yield* why, 'the link itself').toMatchObject({ 'a.test.ts': ['traced linked'] })
+        yield* fs.remove(link)
+        yield* fs.symlink('behind', link)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 
   it.live(

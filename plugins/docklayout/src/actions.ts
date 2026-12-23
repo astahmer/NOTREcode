@@ -122,7 +122,7 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
     name: 'layout.menu',
     title: 'Open or close a layout menu',
     description:
-      "Opens one of the layout's menus, as its button does: `tabs:phone` (a phone's More panels list), `tabs:<group>` (a group's All tabs list), `menu:<group>` (a group's actions). Naming the open one, or `null`, closes it. `page.state` reports the open one as `layout.menu`.",
+      "Opens one of the layout's menus, as its button does: `tabs:<group>` (a group's All tabs list), `menu:<group>` (a group's actions). Naming the open one, or `null`, closes it. `page.state` reports the open one as `layout.menu`.",
     input: Schema.Struct({ menu: Schema.NullOr(Schema.String) }),
     messages: input => [Message.ToggledMenu({ menu: input.menu })],
   }),

@@ -157,7 +157,7 @@ const nameSegments = (file: string) => {
   }
 }
 
-const isDenied = (file: string) => file.split('/').some(segment => deniedDirectory(segment)) || deniedFile(file.slice(file.lastIndexOf('/') + 1))
+export const isDenied = (file: string) => file.split('/').some(segment => deniedDirectory(segment)) || deniedFile(file.slice(file.lastIndexOf('/') + 1))
 
 /**
  * Packs the workspace's tracked files into one `ustar` archive through Effect streams: a header per file, then its

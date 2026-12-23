@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Path, Queue, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 const entry = new URL('../src/main.ts', import.meta.url)
 
@@ -272,6 +272,7 @@ describe('notre agents send --via peer between two served installations', () => 
         assert.match(answer.stdout, / from did:key:/u, 'it comes from the peer agent’s own key, not a synthesized copy')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'agent-mail-peer-session',
           command:
             'notre agents share (B) / notre peers discover (A) / notre agents send --via peer (A) / notre agents send --reply-to (B) / notre agents mail (A)',

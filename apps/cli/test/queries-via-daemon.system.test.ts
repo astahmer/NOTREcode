@@ -3,7 +3,7 @@ import { LastQueryRoute } from '@notrecode/runtime-contracts/cli-settings'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnDaemon } from './shared-server.ts'
 
 /**
@@ -39,6 +39,9 @@ const notre = (options: { readonly home: string; readonly project: string; reado
     }),
   )
 
+/** `since` is the `threads.watch` cursor of the process that answered: every process starts its own history, so it alone may differ. */
+const anyCursor = (stdout: string) => stdout.replace(/("since":\s*)"[^"]*"/, '$1"<cursor>"')
+
 describe('a one-shot query through the shared daemon', () => {
   it.live(
     'prints the in-process --json bytes, is served by the daemon, and falls back in-process once the daemon is gone',
@@ -68,10 +71,11 @@ describe('a one-shot query through the shared daemon', () => {
         const local = yield* run(['threads', 'list', '--json'], 'off')
         assert.strictEqual(local.exitCode, 0, local.stderr)
         assert.include(local.stdout, 'served by the daemon')
+        assert.include(anyCursor(local.stdout), '"<cursor>"', 'the read hands out a watch cursor')
         assert.strictEqual(yield* lastRoute, 'shared-server-off', 'the in-process read says why it did not ask the daemon')
         const served = yield* run(['threads', 'list', '--json'], 'auto')
         assert.strictEqual(served.exitCode, 0, served.stderr)
-        assert.strictEqual(served.stdout, local.stdout, 'the daemon read prints the in-process bytes')
+        assert.strictEqual(anyCursor(served.stdout), anyCursor(local.stdout), 'the daemon read prints the in-process bytes')
         assert.deepStrictEqual(yield* hosted, [dirs.project], 'the daemon booted the project to serve the read')
         assert.strictEqual(yield* lastRoute, 'daemon', 'with nothing configured the read went through the daemon, and says so')
 
@@ -83,7 +87,7 @@ describe('a one-shot query through the shared daemon', () => {
         )
         const fallback = yield* run(['threads', 'list', '--json'], 'auto')
         assert.strictEqual(fallback.exitCode, 0, fallback.stderr)
-        assert.strictEqual(fallback.stdout, local.stdout, 'with the daemon gone the read runs in-process, same bytes')
+        assert.strictEqual(anyCursor(fallback.stdout), anyCursor(local.stdout), 'with the daemon gone the read runs in-process, same bytes')
         assert.include(['no-daemon', 'fallback'], yield* lastRoute, 'a killed daemon leaves either no slot or one that does not answer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // A daemon boot, its project boot, and four `notre` processes from sources.

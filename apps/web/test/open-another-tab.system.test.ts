@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Open another in a tab (owner round 32): a panel's ⋯ menu, its tab menu and the palette open a second instance of the
@@ -62,7 +64,7 @@ describe('web: open another in a tab', () => {
       "the sidebar's ⋯ and the palette open a second AI accounts in the main area; searching in one leaves the other",
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([]))
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-mine', kind: 'codex', displayName: 'Codex Mine' })])
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })])
           for (const viewport of viewports) {
@@ -128,8 +130,7 @@ describe('web: open another in a tab', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

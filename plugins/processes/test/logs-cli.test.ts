@@ -14,7 +14,7 @@ import {
   Server,
   type ServerShape,
 } from '@notrecode/cli-plugin'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { logsCommand } from '../src/cli/logs.ts'

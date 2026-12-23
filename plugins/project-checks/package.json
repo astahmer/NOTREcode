@@ -9,8 +9,11 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./function-carry": "./src/function-carry.ts",
+    "./tracked-links": "./src/tracked-links.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./test-budget": "./src/test-budget.ts",
     "./test-select": "./src/test-select.ts",
+    "./tree-guards": "./src/tree-guards.ts",
     "./ui/results-card": "./src/ui/results-card.ts"
   },
   "dependencies": {
@@ -29,6 +32,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",

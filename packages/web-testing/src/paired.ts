@@ -33,10 +33,13 @@ const refusalMessage = (body: Schema.Json): string => {
   return Option.isSome(flat) ? flat.value.message : JSON.stringify(body)
 }
 
+/** Node's own, for the test's requests: a page drawn in this process has its window's `fetch`, which logs a refusal as the page's error. */
+const send = globalThis.fetch
+
 /** A caller of one origin: one `POST /invoke/<operation>` per call, the input as its JSON body. */
 export const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
   Effect.promise(async () => {
-    const response = await fetch(`${options.origin}/invoke/${operation}`, {
+    const response = await send(`${options.origin}/invoke/${operation}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
       body: JSON.stringify(input),

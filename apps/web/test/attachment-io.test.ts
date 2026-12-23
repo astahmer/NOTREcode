@@ -3,6 +3,9 @@ import { OperationDenied } from '@notrecode/kernel/errors'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect } from 'effect'
 import { pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
+import { pageMaxBytes } from '@notrecode/threads/web/attachment-limit'
+import { maxBytes } from '@notrecode/threads/web/attachments'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 
 /**
  * A dropped folder reaches the page as a `File` like any other (`DataTransfer.files`), with no bytes behind it: the
@@ -14,16 +17,53 @@ class DroppedFolder extends File {
   }
 }
 
+/** A page on an installation whose `artifacts.maxBytes` is `limit`, or on one that does not answer for it. */
+const pageWith = (limit?: number) =>
+  Effect.map(
+    SceneKernel.make({
+      scene: 'attachment-limit',
+      fixtures:
+        limit === undefined ? [] : [{ operation: 'config.get', reply: { ok: true, output: { settings: [{ key: 'artifacts.maxBytes', value: limit }] } } }],
+    }),
+    scene => scene.client,
+  )
+
 describe('reading dropped files', () => {
   it.effect('a folder dropped beside a file is named as unreadable, and the file is still attached', () =>
     Effect.gen(function* () {
-      const read = yield* readFiles([new DroppedFolder([], 'src', { type: '' }), new File(['# Notes\n'], 'notes.md', { type: 'text/markdown' })])
+      const read = yield* readFiles(yield* pageWith(), [
+        new DroppedFolder([], 'src', { type: '' }),
+        new File(['# Notes\n'], 'notes.md', { type: 'text/markdown' }),
+      ])
       assert.deepStrictEqual(
         read.items.map(item => item.name),
         ['notes.md'],
       )
       assert.deepStrictEqual(read.unreadable, ['src'])
       assert.deepStrictEqual(read.tooLarge, [])
+    }),
+  )
+
+  it.effect('a file at the limit is attached; one byte over is named as too large', () =>
+    Effect.gen(function* () {
+      const read = yield* readFiles(yield* pageWith(), [new File([new Uint8Array(maxBytes)], 'fits.pdf'), new File([new Uint8Array(maxBytes + 1)], 'over.pdf')])
+      assert.deepStrictEqual(
+        read.items.map(item => item.name),
+        ['fits.pdf'],
+      )
+      assert.deepStrictEqual(read.tooLarge, ['over.pdf'])
+    }),
+  )
+
+  it.effect('the limit is the one the installation sets, lower or higher than the default', () =>
+    Effect.gen(function* () {
+      const low = yield* readFiles(yield* pageWith(4), [new File(['1234'], 'fits.txt'), new File(['12345'], 'over.txt')])
+      assert.deepStrictEqual(low.tooLarge, ['over.txt'])
+      assert.strictEqual(low.limit, 4)
+      const high = yield* readFiles(yield* pageWith(300 * 1024 * 1024), [new File(['1'], 'note.txt')])
+      assert.strictEqual(high.limit, 300 * 1024 * 1024)
+      const beyond = yield* readFiles(yield* pageWith(1024 * 1024 * 1024), [new File(['1'], 'note.txt')])
+      assert.strictEqual(beyond.limit, pageMaxBytes, 'a page cannot hold more than one string can')
     }),
   )
 })

@@ -1,10 +1,11 @@
 import { Host } from '@notrecode/host'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type { TestModule, TestSpecification } from 'vitest/node'
+import type { Links } from '@notrecode/project-checks/tracked-links'
+import { Clock, Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import type { Reporter, TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'
 import { traceOf, recordOf, type CheckoutClosure, type FileTrace } from '../../plugins/project-checks/src/test-select.ts'
 import { Gates } from '../land/gates.ts'
-import { closureParts, listingOf } from './closure.ts'
+import { closureParts, linksOf, listingOf } from './closure.ts'
 import { digest, readTree, selectInputs, type Tree } from './inputs.ts'
 import { typecheckToolchain, unitKey, unitsOf, type TypecheckUnit } from './packages.ts'
 import { isManifest, type Task, vitestEnv, vitestGlobalRoots } from './tasks.ts'
@@ -219,7 +220,7 @@ const fallbackKey = Effect.fn('cache vitest fallback key')(function* (input: {
 
 /**
  * A recorded test file's key: the project's own inputs, the file's content, and its closure. `None` for a file no record
- * knows, which the caller then keys by the whole-tree fallback.
+ * knows, which the caller then keys by the whole-tree fallback, and for one that left the checkout through a link.
  */
 export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input: {
   readonly file: string
@@ -228,12 +229,23 @@ export const closureKeyOf = Effect.fn('cache vitest file key')(function* (input:
   readonly trace: FileTrace | undefined
   /** The project part: the toolchain, the environment allowlist and the project's config and global-setup inputs. */
   readonly project: string
+  readonly links: Links
   readonly listing: (folder: string) => Effect.Effect<string>
 }) {
   const parts = yield* closureParts(input)
 
   if (parts === undefined) return Option.none<string>()
   return Option.some(yield* digest(['vitest result v3', input.project, `${input.file} ${input.tree.get(input.file) ?? 'missing'}`, ...parts]))
+})
+
+/**
+ * One line on stderr per red file, as it ends: `{"failing":"<file>"}`. The report on stdout names them only after the whole
+ * batch ended and its passes were stored, which a gate waited 131 s for (2026-12-23) with the red file among the first.
+ */
+const failingLines = (input: { readonly relative: (file: string) => string; readonly print: (line: string) => Promise<void> }): Reporter => ({
+  onTestModuleEnd: async module => {
+    if (module.state() === 'failed') await input.print(JSON.stringify({ failing: input.relative(module.moduleId) }))
+  },
 })
 
 /**
@@ -257,6 +269,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   const traces = yield* traceOf(cwd)
   const toolchain = yield* toolchainOf(cwd)
   const listing = listingOf(tree)
+  const links = yield* linksOf({ cwd, tree })
   /** What every test file shares: the toolchain, the environment allowlist and the project's own config inputs. */
   const projectOf = (tree: Tree, record: CheckoutClosure | undefined) =>
     digest([
@@ -268,9 +281,11 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   const project = yield* projectOf(tree, Option.getOrUndefined(record))
   const global = yield* fallbackKey({ tree, cwd, environment: input.context.environment })
   const relative = (file: string) => (file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file)
+  const runPrint = Effect.runPromiseWith(yield* Effect.context())
+  const failing = failingLines({ relative, print: line => runPrint(Console.error(line)) })
   const vitest = yield* vitestCall(
     'starting vitest',
-    () => createVitest('test', { root: cwd, run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot'] }),
+    () => createVitest('test', { root: cwd, run: true, watch: false, project: [...input.projects], passWithNoTests: true, reporters: ['dot', failing] }),
     'Check vitest.config.ts: every --project name must be a project it declares, and the file must load on its own.',
   )
   return yield* Effect.gen(function* () {
@@ -299,7 +314,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           const file = relative(specification.moduleId)
           const modules = Option.getOrUndefined(record)?.files.get(file)
           if (modules !== undefined) {
-            const key = yield* closureKeyOf({ file, tree, modules, trace: Option.getOrUndefined(traces)?.get(file), project, listing })
+            const key = yield* closureKeyOf({ file, tree, modules, trace: Option.getOrUndefined(traces)?.get(file), project, links, listing })
             if (Option.isSome(key)) {
               const found = yield* Stores.lookup({ stores: input.context.stores, key: key.value, trust: input.context.trust, trusted: input.context.trusted })
               if (Option.isSome(found)) return hits++
@@ -347,6 +362,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
     const failed: Array<string> = []
     let stored = 0
     const after = yield* readTree(cwd)
+    const afterLinks = yield* linksOf({ cwd, tree: after })
     const afterProject = yield* projectOf(after, Option.getOrUndefined(record))
     const projectMoved = afterProject !== project
     const globalMoved = (yield* fallbackKey({ tree: after, cwd, environment: input.context.environment })) !== global
@@ -374,6 +390,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           modules: plannedKey.deps,
           trace: Option.getOrUndefined(traces)?.get(file),
           project: afterProject,
+          links: afterLinks,
           listing: listingOf(after),
         })
         if (Option.getOrUndefined(key) !== plannedKey.key) {

@@ -270,21 +270,22 @@ describe('task collaboration', () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           const kernel = yield* Kernel
-          const federationTables = () =>
-            sql<{ readonly name: string }>`
-              SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('identities', 'issued_capabilities', 'federation_remote_threads')
-            `
-          assert.deepStrictEqual(yield* federationTables(), [], 'setup runs no federation migration')
+          // The key, not its table: a home that starts from the shared migrated copy may already have the empty table.
+          const installationKeys = Effect.gen(function* () {
+            const tables = yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'identities'`
+
+            return tables.length === 0 ? [] : yield* sql<{ readonly did: string }>`SELECT did FROM identities`
+          })
+          assert.deepStrictEqual(yield* installationKeys, [], 'setup creates no key')
 
           const item = yield* kernel.invoke(backlogCreate, { title: 'Ship the parser' })
           yield* kernel.invoke(tasksPublish, { item: `b:${item.id}`, verification: { _tag: 'Command', command: 'true' } })
           yield* kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent('alpha')))
-          assert.deepStrictEqual(yield* federationTables(), [], 'publishing and claiming sign nothing')
+          assert.deepStrictEqual(yield* installationKeys, [], 'publishing and claiming sign nothing')
 
           const contributed = yield* kernel.invoke(tasksContribute, { task: item.id, summary: 'parser written' }).pipe(as(agent('alpha')))
           assert.isTrue(contributed.receipt.verified, 'the first receipt is signed with the key created for it')
-          assert.isNotEmpty(yield* federationTables(), 'signing migrates federation first')
-          assert.deepStrictEqual(yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM identities`, [{ count: 1 }], 'one installation key')
+          assert.lengthOf(yield* installationKeys, 1, 'one installation key')
         }),
       ),
     // Boots the local runtime (SQLite, every built-in) and signs one receipt.

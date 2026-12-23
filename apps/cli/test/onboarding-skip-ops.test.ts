@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The round trip `onboarding-skip.system.test.ts` proves by clicking, without the card: `onboarding.skip` writes the

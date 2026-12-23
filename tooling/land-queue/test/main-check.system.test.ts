@@ -10,10 +10,23 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
-describe('main-check', () => {
-  it.effect(
-    'takes every location from landq.conf, repairs its worktree and installs the map, known reds and diagnostics',
-    () =>
+/** The script's parts, each with its own scratch origin and lander. */
+const parts = [
+  ['config', 'takes every location from landq.conf and names the step that ended an incomplete run'],
+  ['lander', 'installs the map and known reds, repairs its worktree and pauses after an incomplete run'],
+  ['base-status', 'writes the static diagnostics on their own and gives way to a gate'],
+  ['turns', 'checks one commit at a time, the newest one, and holds until the time it is given'],
+  ['reruns', 'reruns every red file once, alone, before it calls it a red'],
+  ['limit', 'ends at its total limit and never calls what did not run green'],
+  ['new-code', 'leaves the next commit to a new process once its own code changed'],
+] as const
+
+// Side by side: each part mostly waits for the processes it starts. One part takes up to 20 s on an idle machine and
+// several times that beside a landing gate, hence the limit.
+describe.concurrent('main-check', () => {
+  it.effect.each(parts)(
+    '%s: %s',
+    ([part]) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -27,7 +40,7 @@ describe('main-check', () => {
         const stub = path.join(root, 'tooling/land-queue/test/main-check-stub.sh')
         const result = yield* Effect.scoped(
           Effect.gen(function* () {
-            const handle = yield* spawner.spawn(ChildProcess.make('bash', [stub, wrapper], { cwd: root, extendEnv: true, stdin: 'ignore' }))
+            const handle = yield* spawner.spawn(ChildProcess.make('bash', [stub, wrapper, part], { cwd: root, extendEnv: true, stdin: 'ignore' }))
             const [stdout, stderr, exitCode] = yield* Effect.all(
               [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
               { concurrency: 'unbounded' },

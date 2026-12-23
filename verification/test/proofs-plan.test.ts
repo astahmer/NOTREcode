@@ -99,7 +99,7 @@ describe('proofs plan', () => {
     const catalogs = [{ plugin: 'backlog', features: [feature({}), feature({ id: 'list', operations: ['backlog.list'], surfaces: ['cli'] })] }]
     const made = plan(catalogs)
     const present = new Set([
-      'apps/cli/artifacts/generated/backlog.list.txt',
+      'plugins/backlog/artifacts/generated/backlog.list.txt',
       'apps/web/artifacts/generated/panel-backlog-board-desktop.png',
       'apps/web/artifacts/generated/panel-backlog-board-phone.png',
     ])
@@ -107,13 +107,13 @@ describe('proofs plan', () => {
     const index = ProofPlans.index({ catalogs, plan: made, targets, exists: file => present.has(file) })
     expect(index.features).toEqual({
       'backlog/board': {
-        cli: { files: ['apps/cli/artifacts/generated/backlog.list.txt'], from: ['op:backlog.list'] },
+        cli: { files: ['plugins/backlog/artifacts/generated/backlog.list.txt'], from: ['op:backlog.list'] },
         web: {
           files: ['apps/web/artifacts/generated/panel-backlog-board-desktop.webp', 'apps/web/artifacts/generated/panel-backlog-board-phone.png'],
           from: ['panel:backlog-board'],
         },
       },
-      'backlog/list': { cli: { files: ['apps/cli/artifacts/generated/backlog.list.txt'], from: ['op:backlog.list'] } },
+      'backlog/list': { cli: { files: ['plugins/backlog/artifacts/generated/backlog.list.txt'], from: ['op:backlog.list'] } },
     })
     expect(index.targets.map(target => `${target.kind}:${target.id}`)).toEqual(['panel:backlog-board', 'panel:other', 'settings:backlog.settings'])
   })

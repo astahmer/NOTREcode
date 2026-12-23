@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, runMainIn, type Scratch, scratch, sharingScratch } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { type Scratch, scratch, sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Turning federation on, and sharing a thread once it is: the refusals must name this installation's own home (not a

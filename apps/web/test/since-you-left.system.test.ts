@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, Schedule, Schema } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * DSH's "Since you left": the page reports where the reader read a thread (`threads.see`); a turn that runs while no
@@ -21,7 +23,7 @@ describe('web: since you left', () => {
       'marks what a turn wrote while the thread was closed, and nothing once it was read',
       () =>
         Effect.gen(function* () {
-          const { open, openAt, pageErrors, paths } = yield* openSession(script)
+          const { open, openAt, pageErrors, paths } = yield* openLiveSession(script)
           const first = yield* open(desktop)
           yield* fill(first, '#message-draft', 'First question')
           yield* press(first, '#message-draft', 'Enter')
@@ -65,8 +67,7 @@ describe('web: since you left', () => {
           assert.strictEqual(yield* Effect.promise(() => again.locator('[data-part="since"]').count()), 0)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, three page opens and two scripted turns.
-      90_000,
+      liveTimeout,
     )
   })
 })

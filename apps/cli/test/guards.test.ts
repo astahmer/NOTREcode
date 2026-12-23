@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { Effect, Path, Schema } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
 
 /**
  * `notre guards` (plan 32 P7): the generated commands a person reads a stored guard with: list, get, eval and review.

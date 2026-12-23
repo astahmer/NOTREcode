@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, notreCli, openLiveSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A thread whose remembered route was lost (owner 2026-12-16, Q-B) is refused and named in the inbox. Its row opens that
@@ -16,7 +16,7 @@ describe('web: a thread that lost its model', () => {
       'its inbox row opens the thread on its model picker',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
+          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }]))
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Draft the release notes')
           yield* press(page, '#message-draft', 'Enter')
@@ -47,8 +47,7 @@ describe('web: a thread that lost its model', () => {
           yield* paths.shoot(page, 'chrome/route-lost-picker-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns and three CLI calls.
-      150_000,
+      liveTimeout,
     )
   })
 })

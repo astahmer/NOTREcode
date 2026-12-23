@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
+import { builtCli, fill, platform, pressKey, seeAttached, type Viewport, waitStep } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A plugin enabled while a page is open registers its UI without a server restart (daily-driver report 2026-12-08, H2:
@@ -22,12 +24,12 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
 
 /** One CLI call on this session's home, its stdout; a nonzero exit fails the test with what it printed. */
 const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -82,7 +84,7 @@ describe('web: a plugin enabled while the page is open', () => {
       () =>
         Effect.gen(function* () {
           // Nothing has to be watched for one dev process and one browser.
-          const { open, pageErrors, home } = yield* openSession('[]')
+          const { open, pageErrors, home } = yield* openLiveSession('[]')
           // The page's plugins answered before the absence below means anything.
           const ready = (page: Page) => Effect.promise(() => page.locator('[data-plugins="loaded"]').waitFor({ timeout: 60_000 }))
           for (const viewport of viewports) {
@@ -108,8 +110,7 @@ describe('web: a plugin enabled while the page is open', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
-      // Two viewports, each a dev process round-trip and an island's first load.
-      240_000,
+      liveTimeout,
     )
   })
 })

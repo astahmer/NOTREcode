@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/invites": "workspace:*",

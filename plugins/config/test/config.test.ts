@@ -36,6 +36,8 @@ interface Fixture {
   readonly trusted?: boolean
   readonly env?: Readonly<Record<string, string>>
   readonly secrets?: ReadonlyArray<string>
+  /** Written to the installation file whenever a secret is looked up: another writer while an import is prepared. */
+  readonly savedMeanwhile?: object
   readonly grants?: ReadonlyArray<{ readonly id: string; readonly granted: ReadonlyArray<string> }>
   readonly installed?: Schema.Json
   /** A registry with a fixture built-in, when the test needs a setting the real one does not carry. */
@@ -61,7 +63,11 @@ const setup = (fixture: Fixture = {}) =>
       project,
       projectActive: () => Effect.succeed(fixture.trusted ?? true),
       env: name => fixture.env?.[name],
-      secretExists: alias => Effect.succeed((fixture.secrets ?? []).includes(alias)),
+      secretExists: alias =>
+        (fixture.savedMeanwhile === undefined
+          ? Effect.void
+          : Effect.orDie(fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.savedMeanwhile)))
+        ).pipe(Effect.as((fixture.secrets ?? []).includes(alias))),
       installedPlugins: Effect.succeed(fixture.installed ?? null),
       installedGrants: Effect.succeed(fixture.grants ?? null),
       history: yield* ConfigHistory.file(path.join(home, 'data', 'config-history.json')),
@@ -210,6 +216,29 @@ describe('provenance', () => {
 })
 
 describe('set and unset', () => {
+  live('settings saved at the same moment are all kept, in the file and in the history', () =>
+    Effect.gen(function* () {
+      const { service, installationFile, readJson } = yield* setup({ installation: { server: { port: 8080 } } })
+      yield* Effect.all(
+        [
+          service.set({ key: 'trust.default', value: 'trusted' }),
+          service.set({ key: 'plugins.load', value: 'once' }),
+          service.set({ key: 'tracing.enabled', value: true }),
+          service.unset({ key: 'server.port' }),
+        ],
+        { concurrency: 'unbounded' },
+      )
+      assert.deepStrictEqual(yield* readJson(installationFile), {
+        trust: { default: 'trusted' },
+        plugins: { load: 'once', builtin: { tracing: { enabled: true } } },
+      })
+      assert.sameMembers(
+        (yield* service.history({})).map(row => row.key),
+        ['trust.default', 'plugins.load', 'tracing.enabled', 'server.port'],
+      )
+    }),
+  )
+
   live('validates before writing, refuses a scope the setting does not take, and unsets back to the default', () =>
     Effect.gen(function* () {
       const fixture = yield* setup()
@@ -341,6 +370,21 @@ describe('diff and search', () => {
 })
 
 describe('export and import', () => {
+  live('an import refuses to write over a setting saved while it was being prepared', () =>
+    Effect.gen(function* () {
+      const source = yield* setup({ installation: { plugins: { load: 'once' } } })
+      const document = { ...(yield* source.service.export({ keys: ['plugins.load'] })).document, secrets: ['DEMO'] }
+      const saved = { server: { port: 9090 } }
+      const target = yield* setup({ installation: { server: { port: 8080 } }, savedMeanwhile: saved })
+      const refused = yield* Effect.flip(target.service.import({ document, apply: true, confirm: true }))
+      assert.strictEqual(refused._tag, 'ConfigImportInvalid')
+      assert.include(refused.message, 'changed while the import was being prepared')
+      assert.deepStrictEqual(yield* target.readJson(target.installationFile), saved)
+      assert.isTrue((yield* target.service.import({ document, apply: true, confirm: true })).applied)
+      assert.deepStrictEqual(yield* target.readJson(target.installationFile), { ...saved, plugins: { load: 'once' } })
+    }),
+  )
+
   live('installed plugin settings are portable and equal defaults do not appear in the diff', () =>
     Effect.gen(function* () {
       const source = yield* setup({

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -12,8 +13,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * Nix stays owed (no derivation to install) and so does a Bun global install (no `bun` on the landing hosts).
  */
-
-const root = new URL('../../../', import.meta.url)
 
 /** Runs one command and collects its exit code and both streams. */
 const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> }) =>
@@ -42,7 +41,6 @@ describe('notre upgrade --check on a packed install', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-prefixes-' })
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'work')
@@ -53,10 +51,7 @@ describe('notre upgrade --check on a packed install', () => {
           // package.json that names its bin. `--no-web` keeps the build (and this file) off the web assets' path: a check
           // reads the install kind, never the UI.
           const bundle = path.join(scratch, 'package')
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', bundle], {
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          yield* fs.copy(yield* cliBundle, bundle)
           yield* fs.remove(path.join(bundle, '.source-commit'))
           yield* fs.writeFileString(
             path.join(bundle, 'package.json'),

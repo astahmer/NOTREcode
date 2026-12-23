@@ -7,7 +7,7 @@ import { cliErrors } from '../src/errors.ts'
 import type { GeneratedCommand } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { replShellCommands } from '../src/repl-shell.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * A plugin adds a REPL slash command the way it adds one to the web composer: a `ComposerCommand` (ownership-round-2 S3).

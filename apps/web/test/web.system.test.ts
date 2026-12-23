@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { click, count, fill, openSession, platform, press, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-testing'
+import { click, count, fill, openMenu, openPhonePanel, platform, press, pressKey, seeAttached, seeText, text, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { openFolds } from '@notrecode/web-testing/folds'
 
 const answer = ['Here is a helper:\n\n', '```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n', 'It adds two numbers.']
@@ -28,28 +29,21 @@ const viewports: ReadonlyArray<Viewport> = [
 const phone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-/** On a phone one area shows at a time: the thread list is the switcher's Threads panel. */
-const openSidebar = (page: Page, viewport: Viewport) =>
-  phone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click()) : Effect.void
-/** On a phone the app's controls (Settings, theme) are a menu drawer; a wide screen has them at the rail's foot. */
-const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? Effect.promise(() => page.locator('#open-sidebar').click()) : Effect.void)
-
 describe('NOTREcode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'picks a model, steers a running turn, searches threads, and runs the command palette',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-${name}.png`)
 
-            // No thread selected: the composer, with the first-run checklist above it until setup is done. The checklist
-            // arrives with its own read after the page connects, so the shot waits for it instead of racing it.
+            // No thread selected: the composer. A connected model finishes the required setup, so the page draws no
+            // checklist here; `plugins.system.test.ts` starts without a model and reads it.
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
-            yield* seeAttached(page, 'section#onboarding')
             yield* shoot('01-empty')
 
             // The first message creates the thread (`threads.create`), then sends and runs it; Enter sends.
@@ -73,7 +67,7 @@ describe('NOTREcode web app', () => {
             yield* seeAttached(page, '#model-picker [data-value="model:scripted/alt"]')
             yield* shoot('07-picker')
             yield* Effect.promise(() => page.locator('#model-picker [data-value="model:scripted/alt"]').click())
-            yield* seeText(page, '#model-chip', 'scripted/alt')
+            yield* seeAttached(page, '#model-chip[data-tip="scripted/alt"]')
             yield* fill(page, '#message-draft', 'Use the other model')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'This answer came from the picked model.')
@@ -95,13 +89,13 @@ describe('NOTREcode web app', () => {
             // Steering posts into the parked turn instead of calling agent.run again.
             yield* fill(page, '#message-draft', 'One more thing')
             yield* seeAttached(page, '#steer')
-            // Beside the seat, the other actions steer at the next step or interrupt instead of waiting.
+            // Beside the seat, the other actions steer now or interrupt instead of waiting.
             yield* seeAttached(page, '#steer-now')
             yield* press(page, '#message-draft', 'Alt+Enter')
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')
             // The steered bubble shows its delivery state.
-            yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="next-step"]', 'Queued for the next step')
+            yield* seeText(page, '[data-part="steer-status"][data-state="queued"][data-mode="now"]', 'Interrupting')
             yield* shoot('10-steer-queued')
 
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.
@@ -120,7 +114,7 @@ describe('NOTREcode web app', () => {
             yield* shoot('04-tool-expanded')
 
             // The sidebar search replaces the list with `threads.search` hits and Escape restores it.
-            yield* openSidebar(page, viewport)
+            yield* openPhonePanel(page, viewport, 'Threads')
             yield* fill(page, '#thread-search', 'Say hi')
             yield* seeText(page, '#threads[aria-label="Search results"]', 'Say hi')
             yield* shoot('09-search')
@@ -137,33 +131,30 @@ describe('NOTREcode web app', () => {
             yield* press(page, '#palette-input', 'Enter')
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
 
-            // Plugins and usage live behind Settings; usage names the thread and the picked model, not ids.
+            // Plugins live behind Settings, which also links to Usage.
             yield* openMenu(page, viewport)
             if (phone(viewport)) yield* shoot('05-drawer')
             yield* click(page, 'button', 'Settings')
             yield* click(page, 'tab', 'Plugins')
-            yield* seeText(page, '#plugins', 'Generation')
+            yield* seeText(page, '#plugin-segments', 'Installed')
             // A phone pushes the picked section's panel over the list: Back returns to the list before the next section.
             if (phone(viewport)) yield* Effect.promise(() => page.locator('#settings-section-back').click())
             yield* click(page, 'tab', 'Usage')
-            // The overview draws the real rows the turns recorded, by model, and the request log lists each call.
+            // Settings › Usage opens the Usage panel under the dialog, which Escape puts away. The panel's overview draws
+            // the rows the turns recorded, by model, and its request log lists each call.
+            yield* seeAttached(page, '#usage')
+            yield* pressKey(page, 'Escape')
             yield* seeAttached(page, '#usage-chart')
-            yield* seeText(page, '#usage-table', 'scripted/')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-requests').click())
-            yield* seeText(page, '#usage-requests-table', 'scripted/')
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-tab-overview').click())
-            yield* seeAttached(page, '#usage-chart')
-            yield* shoot('06-settings')
-            yield* press(page, '#usage', 'Escape')
+            yield* seeAttached(page, '#usage-table [data-key="alt"]')
+            yield* shoot('06-usage')
+            yield* Effect.promise(() => page.locator('#usage').getByRole('tab', { name: 'Requests', exact: true }).click())
+            yield* seeText(page, '#usage-requests-table', 'alt')
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One Node dev process (runtime + SQLite + Vite), one Chromium and eight scripted turns over two pages. Every wait
-      // above is a DOM signal, so this deadline only bounds a hung run. Measured 21 s alone on the Linux lander (2026-11-30):
-      // 3 s session boot, 9 s for the first page while Vite transforms it cold, 9 s of steps; a loaded gate host needs room.
-      90_000,
+      liveTimeout,
     )
   })
 })

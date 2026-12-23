@@ -47,6 +47,7 @@
     "tooling/test-leaks",
     "tooling/test-remote",
     "tooling/test-select",
+    "tooling/tree-rules",
     "vitest.config.ts"
   ]
 }

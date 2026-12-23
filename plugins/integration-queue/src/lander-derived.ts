@@ -24,6 +24,7 @@ const onlyGeneratedReaders = (newTests: ReadonlyArray<string>) => newTests.lengt
 
 export const LanderDerived = {
   steps,
+  readsGenerated,
   owned: (input: { readonly rcs: Readonly<Partial<Record<(typeof steps)[number], string | undefined>>>; readonly newTests: ReadonlyArray<string> }) => {
     const red = steps.filter(step => input.rcs[step] !== '0')
     const generated = red.some(step => generatedSteps.has(step))

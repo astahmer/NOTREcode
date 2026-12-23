@@ -397,7 +397,7 @@ const declineDrop = (options: { readonly id: string }) =>
   withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const result = yield* caller.invoke(dropDecline, { id: options.id })
+      const result = yield* caller.invoke(dropDecline, { id: options.id, confirm: true as const })
       yield* render(result, out.line(`${result.drop.id}\t${result.drop.status}`))
     }),
   )

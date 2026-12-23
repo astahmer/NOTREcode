@@ -20,6 +20,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",

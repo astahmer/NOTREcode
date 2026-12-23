@@ -1,6 +1,7 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type CliResult, type CliRunOptions, runCliIn, type Scratch, startCli } from './harness.ts'
-import { scrub, writeRecording } from './scrub.ts'
+import { type CliResult, type CliRunOptions, runCliIn, startCli } from '@notrecode/cli-testing'
+import type { Scratch } from '@notrecode/cli-testing/scratch'
+import { scrub, writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Recording helpers shared by the parity tests: `NOTRECODE_RENDER_BASELINE=1` captures the expected transcript under
@@ -70,6 +71,8 @@ const normalize = (text: string, dirs: Scratch) =>
           // Content hashes name what a build composed (a plugin version's `+<hash>`, a run's pinned plan identity), not what
           // a command prints: a baseline that recorded them moved whenever any built-in's code changed.
           .replace(/(\d+\.\d+\.\d+)\+([0-9a-f]{8,})/gu, (_whole, version: string, hash: string) => `${version}+${maskedHash(hash)}`)
+          // `plugins info` prints the hash of the installed files: a test's own plugin source, which a renamed import moves.
+          .replace(/^(integrity +sha256-)([0-9a-f]{64})\b/gmu, (_whole, label: string, hash: string) => `${label}${maskedHash(hash)}`)
           .replace(/"identity":\s*"([0-9a-f]{8,})"/gu, (_whole, hash: string) => `"identity": "${maskedHash(hash)}"`)
           .replace(/\b1\d{12}\b/gu, '<ms>')
           // A pack records when it was installed (`installedAt`, epoch ms) and `packs list` prints that day: a baseline

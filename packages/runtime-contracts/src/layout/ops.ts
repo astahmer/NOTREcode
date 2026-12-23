@@ -131,7 +131,7 @@ const editRail = (layout: Layout, side: DockSide, edit: (dock: Dock) => Dock): L
 
 /**
  * The left dock, the split tree in reading order, the bottom dock, the right dock, then floating groups: the order
- * keyboard focus and the phone switcher follow.
+ * keyboard focus and a phone's list of open panels follow.
  */
 const groupOrder = (layout: Layout): ReadonlyArray<GroupId> => [
   ...dockGroups(layout, 'left'),

@@ -17,6 +17,7 @@ const ready = (page: Page) => wait(page.locator('#thread-view [data-wb-root]:not
 /** A pointer drag with intermediate moves, so the layout sees a press, a drag past its threshold and a release. */
 const drag = (page: Page, from: Locator, to: { readonly x: number; readonly y: number }) =>
   Effect.promise(async () => {
+    await from.scrollIntoViewIfNeeded()
     const box = await from.boundingBox()
     if (box === null) throw new Error('the dragged tile is not drawn')
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -36,7 +37,7 @@ const centerOf = (page: Page, selector: string) =>
 const openLauncher = (page: Page) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-new-tab]').first().click())
-    yield* wait(page.locator('[data-wb-center] [data-launcher-view="activity"]:visible'))
+    yield* wait(page.locator('[data-wb-center] [data-launcher-view="processes"]:visible'))
   })
 
 /** Whether the launcher's search holds the focus once two frames have run, so a focus the layout moves after drawing counts. */
@@ -73,11 +74,11 @@ describe('the launcher tiles drag onto a layout zone', () => {
           )
           yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]', { hasText: 'Discover' }).first().locator('[data-wb-close]').click())
           yield* wait(page.locator('[data-wb-center] [data-wb-tab]', { hasText: 'Discover' }), 'detached')
-          yield* wait(page.locator('[data-wb-center] [data-launcher-view="activity"]:visible'))
+          yield* wait(page.locator('[data-wb-center] [data-launcher-view="processes"]:visible'))
 
-          // Dropped on the centre: Activity opens there as a tab of that group, and the launcher stays usable.
-          yield* drag(page, page.locator('[data-launcher-view="activity"]'), yield* centerOf(page, '[data-wb-center]'))
-          yield* wait(page.locator('[data-wb-center] #activity-panel'))
+          // Dropped on the centre: Processes opens there as a tab of that group, and the launcher stays usable.
+          yield* drag(page, page.locator('[data-launcher-view="processes"]'), yield* centerOf(page, '[data-wb-center]'))
+          yield* wait(page.locator('[data-wb-center] #processes-panel'))
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]', { hasText: 'New tab' }).count()),
             1,

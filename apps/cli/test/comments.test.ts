@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { recordOutput, runCliIn, sharingScratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { sharingScratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre comments` (multiplayer M7): the generated commands for people's comments on a message, with their render specs.
@@ -26,6 +28,7 @@ describe('notre comments', () => {
         const ids: Array<string> = [thread, message]
         const record = (name: string, args: ReadonlyArray<string>, output: string) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.map(arg => (/\s/u.test(arg) ? `'${arg}'` : arg)).join(' ')}`,
             text: output,

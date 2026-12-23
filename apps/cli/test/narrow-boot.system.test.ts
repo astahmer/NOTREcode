@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -13,17 +15,15 @@ const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Sche
 
 describe('narrowed query boot from the bundle', () => {
   it.live(
-    '`threads list` and `threads new` load only the chunks of their plans’ built-ins, `--version` and `help` boot none, and the manifest stays as written',
+    '`threads list` loads only the chunks of its plan’s built-ins, `threads new` every one, `--version` and `help` boot none, and the manifest stays as written',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
+          const fs = yield* FileSystem.FileSystem
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-narrow-bundle-' })
-          const dist = path.join(scratch, 'dist')
-          const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist], { cwd: project, env: {} })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const dist = yield* cliBundle
 
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'project')
@@ -76,9 +76,22 @@ describe('narrowed query boot from the bundle', () => {
           assert.isFalse(first.chunks.has(participants), 'the first read on a fresh installation booted the participants built-in')
           assert.isFalse(yield* fs.exists(manifests), 'a read wrote the command manifest')
 
-          // A write boots its plan like a read: participants plays no part in `threads.create`.
+          // A write nobody compared boots every built-in, also one its plan does not name.
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
-          assert.isFalse(created.chunks.has(participants), 'threads new booted the participants built-in')
+          assert.isTrue(created.chunks.has(participants), 'threads new left the participants built-in out')
+
+          // The session archive reads threads by id, outside any plan: a boot narrowed to `sessions` answered "no sessions
+          // matched" for this very thread, and stopped an import after it began.
+          // `CODEX_HOME` is named too: a machine that sets it would have its own sessions read instead of the fixture's.
+          yield* writeFixtureHome(home)
+          const archive = (args: ReadonlyArray<string>) => notre(['sessions', ...args], { HOME: home, CODEX_HOME: path.join(home, '.codex') })
+          assert.match((yield* archive(['search', 'narrowed boot'])).stdout, /^notrecode:\S+\t.*\tNarrowed boot$/m)
+          yield* archive(['enable', 'codex'])
+          yield* archive(['index', '--source', 'codex'])
+          assert.match((yield* archive(['import', 'codex:codex-1'])).stdout, /^imported codex:codex-1 as thread \S+: /m)
+
+          // The names on the contracts hold everything these commands look up: none had to start over on every built-in.
+          assert.isFalse(yield* fs.exists(path.join(home, 'cache', 'cli-boot-widened.json')), 'a sessions command looked up an operation it does not name')
 
           yield* notre(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
@@ -133,11 +146,13 @@ describe('narrowed query boot from the bundle', () => {
           const setups = (stderr: string) => stderr.split('\n').filter(line => line.includes('plugin setup')).length
           assert.isBelow(setups(derived.stderr), setups(full.stderr) / 5, 'config get booted only the entries it derived')
 
-          // A write: `config set` boots the entries its plan names (and what they require), one generation for the call.
+          // A write: `config set` boots every built-in the full boot does. Named, not counted: the live apply after the
+          // write resolves each of them a second time in the same process.
           const resolved = (stderr: string) => stderr.split('\n').filter(line => line.includes('plugin resolve ')).length
+          const entries = (stderr: string) => [...new Set(stderr.split('\n').flatMap(line => /plugin resolve\s+[\d.]+\s+(\S+)/.exec(line)?.[1] ?? []))]
           const set = yield* notre(['config', 'set', 'runs.pollIntervalMillis', '1500', '--json'], { NOTRECODE_BOOT_TRACE: '1' })
-          assert.isAbove(resolved(set.stderr), 0)
-          assert.isBelow(resolved(set.stderr), resolved(full.stderr) / 5, `config set booted ${resolved(set.stderr)} entries`)
+          assert.isNotEmpty(entries(full.stderr))
+          assert.sameMembers(entries(set.stderr), entries(full.stderr), 'config set boots what a full config get boots')
 
           // A bare argv answer boots nothing at all.
           for (const args of [['--version'], ['help'], ['--help']]) {

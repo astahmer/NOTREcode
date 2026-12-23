@@ -116,4 +116,19 @@ const ignore = (spec: RunSpec) =>
 /** Whether coreutils `timeout` is on PATH, as the shell's `command -v timeout` checked once at startup. */
 const detectTimeout = capture({ command: 'sh', args: ['-c', 'command -v timeout >/dev/null'] }).pipe(Effect.map(result => result.code === 0))
 
-export const Runner = { capture, toFile, ignore, detectTimeout }
+/**
+ * A command for a remote shell that ends with its ssh client. A killed client (a deadline, an early refusal, the queue's
+ * stop) left Vitest running over there, in the folder the next gate ships its tree to. Without a pty nothing tells the
+ * remote shell, but its parent, sshd's process for the connection, is gone: a watcher that holds no output stream sees it.
+ * It ignores TERM while it ends the run: the run's first process ends first, and the shell below then stops the watcher.
+ */
+const withClient = (command: string) =>
+  [
+    `client=$(ps -o ppid= -p $$); { ${command}; } & run=$!`,
+    `(while sleep 1; do kill -0 $run 2>/dev/null || exit; [ "$(ps -o ppid= -p $$)" = "$client" ] && continue`,
+    `trap '' TERM; for pid in $(ps -A -o pid=,ppid= | awk -v root=$run '{ kids[$2] = kids[$2] " " $1 } END { q[1] = root; n = 1; for (i = 1; i <= n; i++) { print q[i]; m = split(kids[q[i]], k, " "); for (j = 1; j <= m; j++) q[++n] = k[j] } }'); do kill -TERM $pid; done; exit`,
+    `done) </dev/null >/dev/null 2>&1 & watch=$!`,
+    `wait $run; code=$?; kill $watch 2>/dev/null; exit $code`,
+  ].join('\n')
+
+export const Runner = { withClient, capture, toFile, ignore, detectTimeout }

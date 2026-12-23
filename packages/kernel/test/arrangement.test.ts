@@ -72,6 +72,29 @@ describe('arrangements: a trusted plugin rearranges other plugins’ contributio
     }),
   )
 
+  it.live('`scope: null` makes a scoped contribution installation-wide', () =>
+    Effect.gen(function* () {
+      const scoped = definePlugin({
+        id: 'scoped',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(greet).finalize({
+            name: 'here',
+            scope: { level: 'project', id: 'p1' },
+            map: output => Effect.succeed(`${output}[here]`),
+          }),
+        ]),
+      })
+      const current = yield* Ref.make<ArrangementSpec | undefined>(undefined)
+      const kernel = yield* makeKernel([core, scoped, arranger('compose', current)], { arrangers: ['compose'] })
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada')
+
+      yield* Ref.set(current, table({ 'scoped/here': { by: 'composition test@1', scope: null } }))
+      yield* kernel.refresh({ strict: true })
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada[here]')
+    }),
+  )
+
   it.live('a plugin not named in arrangers cannot rearrange anything', () =>
     Effect.gen(function* () {
       const current = yield* Ref.make<ArrangementSpec | undefined>(table({ 'deco/upper': { by: 'sneaky', disabled: 'no' } }))

@@ -21,17 +21,27 @@
  * anywhere either (`plugins/project-checks/src/function-carry.ts` loads it when it runs): a compiled binary resolves every
  * static import of its bundle at startup, where no `node_modules` sits.
  *
+ * `playwright-core` reads `browsers.json` and starts its own scripts from its package directory, which an inlined copy no
+ * longer sits in. The thread browser's child (`plugins/agent-browser/src/sidecar.ts`) imports it when it opens a browser.
+ *
  * `vite` is the loader `notre tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
  * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
  * pins both.
  */
-export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, '@lydell/node-pty', 'oxc-parser', 'vite']
+export const bundleExternals: ReadonlyArray<string | RegExp> = [
+  'bun:sqlite',
+  /^@number0\/iroh(?:-[a-z0-9-]+)?$/u,
+  '@lydell/node-pty',
+  'oxc-parser',
+  'playwright-core',
+  'vite',
+]
 
 /**
- * The bare specifiers `bun build --compile` must also be told to leave alone. Rolldown keeps the three above as runtime
+ * The bare specifiers `bun build --compile` must also be told to leave alone. Rolldown keeps the packages above as runtime
  * imports, and Bun then resolves every bare import against the *bundle's* directory: an out-of-tree `--out-dir` (the
  * release test's) or a dist with no `node_modules` beside it stopped the compile with `Could not resolve: "oxc-parser"`,
  * which is what the two lists in `apps/cli` drifted into keeping by hand (2026-12-22). `bun:sqlite` and the addon are
  * Bun's own or unloadable, so they never need naming.
  */
-export const bunCompileExternals: ReadonlyArray<string> = ['vite', '@lydell/node-pty', 'oxc-parser']
+export const bunCompileExternals: ReadonlyArray<string> = ['vite', '@lydell/node-pty', 'oxc-parser', 'playwright-core']

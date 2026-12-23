@@ -57,6 +57,10 @@ describe('LanderSelection', () => {
       'selected 4 (bounded added x.ts,y.ts+path-readers); deferred 2 (120s recorded) to main-check over the 900s budget; slow over 90s, main-check only: s1.test.ts,s2.test.ts,s3.test.ts; fallback: f1,f2,f3,f4,f5',
     )
     assert.strictEqual(LanderSelection.note({ count: 1, fileMax: '90' }), 'selected 1 (record)')
+    assert.strictEqual(
+      LanderSelection.note({ count: 1, fileMax: '90', unrelated: { files: ['boots.test.ts'], seconds: 7 } }),
+      'selected 1 (record); not related 1 (7s recorded): they read nothing that moved',
+    )
   })
 
   it('estimates the shard work from recorded durations, 3 s for a file with none', () => {

@@ -1,6 +1,7 @@
 import * as WebTesting from '@notrecode/web-testing'
 import { checkout } from '@notrecode/web-testing/checkout'
-import { registerWebBoot, type WebSceneCapture, type WebPaletteTools } from '@notrecode/web-plugin/testing-registry'
+import { liveTimeout, type LiveOptions } from '@notrecode/web-testing/live'
+import { registerWebBoot, type WebBoot, type WebSceneCapture, type WebPaletteTools } from '@notrecode/web-plugin/testing-registry'
 import { seePopoverContract } from '@notrecode/web-testing/popover-contract'
 import { Effect, Schema } from 'effect'
 import { scriptedTurns } from './scripted.ts'
@@ -26,9 +27,15 @@ const sceneCapture: WebSceneCapture = {
   serveSandbox: () => Effect.suspend(() => Effect.promise(() => import('../sandbox/serve.ts')).pipe(Effect.flatMap(module => module.serveSandbox()))),
 }
 
+/** Loaded when a case opens one: a browser test does not load the server it spawns. */
+const openLiveSession = (script: string, options?: LiveOptions) =>
+  Effect.promise(() => import('./fixtures/live-app.ts')).pipe(
+    Effect.flatMap((app): ReturnType<WebBoot['openLiveSession']> => app.openLiveSession(script, options)),
+  )
+
 /**
  * The browser harness this checkout hands `@notrecode/web-plugin/testing`: a plugin's `test/` imports the contract, and
  * the first import of it loads this module by path. It is not imported statically by anything, which is the point
  * (knip.jsonc lists it as an entry): the app keeps its own assembly, and no package depends on it.
  */
-registerWebBoot({ ...WebTesting, checkout, scriptedTurns, paletteTools, sceneCapture, seePopoverContract })
+registerWebBoot({ ...WebTesting, checkout, scriptedTurns, openLiveSession, liveTimeout, paletteTools, sceneCapture, seePopoverContract })

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
-import { runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**

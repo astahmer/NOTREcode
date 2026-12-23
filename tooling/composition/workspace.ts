@@ -91,7 +91,7 @@ const allowlist = Effect.fn('composition allowlist')(function* (root: string): E
     .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(AllowlistSchema))))
 })
 
-/** The composition workspace: what the inventory prints and the boundary test refuses on. */
+/** The composition workspace: what the inventory prints and the tree rules judge with. */
 export class CompositionWorkspace {
   static readonly sources = cliSources
   static readonly runtimeSources = runtimeSources

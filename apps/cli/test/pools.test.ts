@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /** The scripted provider answers every call once, reporting 12 tokens in and 3 out. */
 const script = JSON.stringify([{ text: ['Pooled answer.'], usage: { inputTokens: 12, outputTokens: 3 } }])
@@ -69,6 +71,7 @@ describe('notre pools', () => {
         yield* notre(['pools', 'list'])
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'pools-session',
           command: 'notre pools … (one session: enable, reciprocity refusal, offer, lease, use with a receipt, exhausted and expired leases, ledger)',
           text: stable(transcript.join('\n')),

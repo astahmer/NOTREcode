@@ -337,9 +337,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'top', value: 'var(--app-top, 0px)', count: 1 },
   // The solid strip over the status bar's band is exactly as tall as the band iOS reports.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone.&::before', property: 'height', value: 'env(safe-area-inset-top)', count: 1 },
-  // A phone's thread bar keeps the room the dock's folded switcher sits in (its tab's icon and ×, or More panels alone
-  // on a bar that names the thread): the layout that draws the switcher counts it once, so the bar asks it for the room
-  // rather than spelling a number the switcher owns.
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
   {
@@ -354,13 +351,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     recipe: 'styles.rail.phoneLayout',
     property: 'bottom',
     value: 'calc(anchor(--notre-composer top) + 60px)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.header.phoneLayout',
-    property: 'paddingRight',
-    value: 'var(--wb-panel-bar-room, 8px)',
     count: 1,
   },
   // The More sheet's head clears the status bar viewport-fit=cover draws it under.

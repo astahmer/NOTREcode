@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@notrecode/host'
+import { Host } from '@notrecode/host/host'
 import { Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

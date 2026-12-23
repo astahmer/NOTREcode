@@ -551,7 +551,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             case 'rule':
               if (row.org === undefined || row.org === null)
                 return yield* failure('invalid', 'a project rule needs its organization', 'Pass `--org <id>` from `notre multiplayer exposure`.')
-              yield* call('orgs.rules.remove', { org: row.org, project: row.id }, 'members')
+              yield* call('orgs.rules.remove', { org: row.org, project: row.id, confirm: true }, 'members')
               break
             case 'tunnel': {
               if (!reachesTunnel(caller, 'tunnel.stop') || !reachesTunnel(caller, 'tunnel.status')) return yield* forbiddenTunnel()

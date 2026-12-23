@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * The recorded session the five commands print: rewritten by `plugins/compute/test/render.test.ts` with
@@ -25,19 +25,19 @@ describe('notre compute over notre serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const entry = (yield* checkout).cliMain
+        const entry = yield* builtCli
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cp4-' })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
           JSON.stringify({
-            // The on-demand workers these commands drive; the local adapter is billed one dollar an hour, so the session
-            // reads in dollars.
+            // The on-demand workers these commands drive; the local adapter is billed ten cents an hour, so the session
+            // reads in dollars and its cost stays at $0.00 for 180 s, longer than this test may run.
             // Machine homes go inside this home, not the shared `$TMPDIR/notrecode-compute` default, so nothing outlives the test.
             plugins: {
               builtin: {
                 fleet: { enabled: true },
                 compute: { enabled: true },
-                'compute-local': { enabled: true, config: { costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } },
+                'compute-local': { enabled: true, config: { costMicrosPerHour: 100_000, homeRoot: path.join(home, 'machines') } },
               },
             },
             // Every compute command this recorded session drives is an @admin operation (they spend or report machine

@@ -501,6 +501,7 @@ export const accountsRank = defineOperation({
   input: RankInput,
   output: Schema.Array(AccountId),
   error: AccountStoreFailure,
+  seam: true,
   matchKey: input => input.strategy,
 })
 

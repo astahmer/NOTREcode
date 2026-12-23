@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { cellWidth } from '@notrecode/cli-plugin/cell-width'
-import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>

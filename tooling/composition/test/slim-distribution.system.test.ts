@@ -89,7 +89,10 @@ describe('a slim distribution built from its profile document', () => {
             const chunks = (yield* fs.readDirectory(path.join(dist, 'chunks')))
               .filter(file => file.endsWith('.mjs'))
               .map(file => path.join(dist, 'chunks', file))
-            const files = [path.join(dist, 'notre.mjs'), ...chunks]
+            // `notre.mjs` only imports the build's own entry (`notre-<build>.mjs`), which holds the code.
+            const entries = (yield* fs.readDirectory(dist)).filter(file => /^notre(?:-[\w-]+)?\.mjs$/u.test(file))
+            assert.lengthOf(entries, 2, `build ${name}: \`notre.mjs\` and the build's own entry`)
+            const files = [...entries.map(file => path.join(dist, file)), ...chunks]
             const sizes = yield* Effect.forEach(files, file => Effect.map(fs.stat(file), info => Number(info.size)))
             const texts = yield* Effect.forEach(files, file => fs.readFileString(file))
 

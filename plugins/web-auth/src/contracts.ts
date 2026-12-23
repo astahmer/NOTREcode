@@ -347,7 +347,6 @@ export const webLogin = defineOperation({
  * answers this instead of a token. The browser keeps the request id (it polls `web.requestStatus` with it), the sharer
  * compares the two-word match code and approves or denies. The /web/login route answers it with HTTP 202.
  */
-// audit-justified error-hint: not a failure: the redeem answers it while the sharer has not let the browser in yet; the page shows the match code and waits, no command to suggest
 export class GuestWaiting extends Schema.TaggedError<GuestWaiting>()('GuestWaiting', {
   requestId: Schema.String,
   matchCode: Schema.String,
@@ -355,6 +354,7 @@ export class GuestWaiting extends Schema.TaggedError<GuestWaiting>()('GuestWaiti
   sharer: Schema.String,
   expiresAt: Millis,
   thread: Schema.String,
+  hint: Schema.String,
 }) {}
 
 export const webRedeem = defineOperation({
@@ -391,7 +391,7 @@ export const webResume = defineOperation({
   id: 'web.resume',
   kind: 'mutation',
   description:
-    'Answer the live browser session a token names, so a page whose storage was cleared signs back in from its HttpOnly cookie. The /web/resume route calls it; a revoked, expired, idle or other-origin token resumes nothing.',
+    'Answer the live browser session a token names, so a page whose storage was cleared signs back in from its HttpOnly cookie. Runs only when the /web/resume route calls it; a revoked, expired, idle or other-origin token resumes nothing.',
   input: Schema.Struct({
     token: Bounded(100),
     /** The `Host` the cookie came back on: a session bound to another origin resumes nothing. */
@@ -405,7 +405,7 @@ export const webTailnet = defineOperation({
   id: 'web.tailnet',
   kind: 'mutation',
   description:
-    'Sign in, as the installation owner, a browser that opened the page through tailscale serve under a login `tailnetLogins` lists. The /web/tailnet route calls it after checking that tailscaled carried the request.',
+    'Sign in, as the installation owner, a browser that opened the page through tailscale serve under a login `tailnetLogins` lists. Runs only when the /web/tailnet route calls it, after checking that tailscaled carried the request.',
   input: Schema.Struct({
     login: Bounded(200),
     /** The tailnet name the request reached: the session is bound to it. */
@@ -450,7 +450,7 @@ export const webPasskeyChallenge = defineOperation({
   id: 'web.passkeyChallenge',
   kind: 'mutation',
   description:
-    'Start saving a passkey for the paired device whose session token this is: a single-use challenge for this host that expires in five minutes. The /web/passkey/challenge route calls it.',
+    'Start saving a passkey for the paired device whose session token this is: a single-use challenge for this host that expires in five minutes. Runs only when the /web/passkey/challenge route calls it.',
   input: Schema.Struct(PasskeyDevice),
   output: Schema.Struct({
     challenge: Schema.String,
@@ -467,7 +467,7 @@ export const webPasskeySave = defineOperation({
   id: 'web.passkeySave',
   kind: 'mutation',
   description:
-    'Save the passkey a paired phone just created, after checking it answers this device’s challenge, on this origin, with the user verified. The /web/passkey/save route calls it.',
+    'Save the passkey a paired phone just created, after checking it answers this device’s challenge, on this origin, with the user verified. Runs only when the /web/passkey/save route calls it.',
   input: Schema.Struct({ ...PasskeyDevice, origin: Bounded(300), credential: PasskeyAttestation }),
   output: Schema.Struct({ credentialId: Schema.String }),
   error: WebFailure,
@@ -477,7 +477,7 @@ export const webPasskeyRecoverChallenge = defineOperation({
   id: 'web.passkeyRecoverChallenge',
   kind: 'mutation',
   description:
-    'A single-use challenge, for this host and five minutes, that a signed-out phone answers with its passkey. Rate limited per address. The /web/passkey/recover/challenge route calls it.',
+    'A single-use challenge, for this host and five minutes, that a signed-out phone answers with its passkey. Rate limited per address. Runs only when the /web/passkey/recover/challenge route calls it.',
   input: Schema.Struct({ host: Bounded(255), address: Schema.optionalKey(Bounded(100)) }),
   output: Schema.Struct({ challenge: Schema.String, rpId: Schema.String }),
   error: Schema.Union([WebFailure, WebRateLimited]),
@@ -487,7 +487,7 @@ export const webPasskeyRecover = defineOperation({
   id: 'web.passkeyRecover',
   kind: 'mutation',
   description:
-    'Sign a paired phone back in with the passkey it saved: a fresh paired-device session for the same participant, on this host, ended with the device by one revoke. The /web/passkey/recover route calls it.',
+    'Sign a paired phone back in with the passkey it saved: a fresh paired-device session for the same participant, on this host, ended with the device by one revoke. Runs only when the /web/passkey/recover route calls it.',
   input: Schema.Struct({
     host: Bounded(255),
     origin: Bounded(300),
@@ -698,6 +698,112 @@ export const webExtend = defineOperation({
   error: WebFailure,
 })
 
+/** The phone this page runs on: the token it holds and the host it reached, like every sign-in route. */
+const PinDevice = { token: Bounded(100), host: Bounded(255) }
+
+/** Four digits. The refusal names the rule, never what was typed. */
+export const PhonePinCode = Schema.String.check(Schema.isPattern(/^[0-9]{4}$/u, { message: 'a PIN of exactly four digits' }))
+
+/** Minutes a phone may sit unused before it locks: one minute to a day. */
+export const PhonePinMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))
+
+/** Durations, never moments: the phone's clock may differ from the server's. */
+export const PhonePinStatus = Schema.Struct({
+  /** False on a guest's session, which has no PIN. */
+  offered: Schema.Boolean,
+  /** This session is a phone or tablet: the PIN locks it. */
+  phone: Schema.Boolean,
+  configured: Schema.Boolean,
+  locked: Schema.Boolean,
+  afterMinutes: PhonePinMinutes,
+  /** How long until this phone locks if nobody touches it; null when it never does. */
+  locksInMillis: Schema.NullOr(Schema.Int),
+  /** How long wrong PINs make the next one wait; 0 when it may be typed now. */
+  retryInMillis: Schema.Int,
+})
+export type PhonePinStatus = typeof PhonePinStatus.Type
+
+/** The phone lock refused: a wrong PIN, too many of them, or a change this device may not make. The session stands. */
+export class PhonePinRefused extends Schema.TaggedError<PhonePinRefused>()('PhonePinRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+  retryInMillis: Schema.Int,
+}) {}
+
+const phonePinError = Schema.Union([WebFailure, PhonePinRefused])
+
+export const webPinStatus = defineOperation({
+  id: 'web.pinStatus',
+  kind: 'mutation',
+  description: 'Whether this browser session has the phone lock, and whether it is locked now. Runs only when the /web/pin/status route calls it.',
+  /** `touch`: the page runs on a touch device whose user agent reads as a computer. It only ever adds the lock. */
+  input: Schema.Struct({ ...PinDevice, touch: Schema.optionalKey(Schema.Boolean) }),
+  output: PhonePinStatus,
+  error: WebFailure,
+})
+
+export const webPinSave = defineOperation({
+  id: 'web.pinSave',
+  kind: 'mutation',
+  description:
+    'Set the phone PIN or the minutes before a phone locks, for every phone of the signed-in person. A phone types the current PIN first; a computer does not. Runs only when the /web/pin/save route calls it.',
+  input: Schema.Struct({
+    ...PinDevice,
+    pin: Schema.optionalKey(PhonePinCode),
+    afterMinutes: Schema.optionalKey(PhonePinMinutes),
+    current: Schema.optionalKey(PhonePinCode),
+  }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinClear = defineOperation({
+  id: 'web.pinClear',
+  kind: 'mutation',
+  description: 'Turn the phone lock off from the page. A phone types the current PIN first. Runs only when the /web/pin/clear route calls it.',
+  input: Schema.Struct({ ...PinDevice, current: Schema.optionalKey(PhonePinCode) }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinUnlock = defineOperation({
+  id: 'web.pinUnlock',
+  kind: 'mutation',
+  description: 'Unlock this phone with its PIN. Wrong PINs make the next one wait. Runs only when the /web/pin/unlock route calls it.',
+  input: Schema.Struct({ ...PinDevice, pin: PhonePinCode }),
+  output: PhonePinStatus,
+  error: phonePinError,
+})
+
+export const webPinActivity = defineOperation({
+  id: 'web.pinActivity',
+  kind: 'mutation',
+  description:
+    'A person touched this phone, so its lock moves back; or lock it now. A locked phone stays locked. Runs only when the /web/pin/activity route calls it.',
+  input: Schema.Struct({
+    ...PinDevice,
+    /** How long ago the last touch was. */
+    idleMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
+    lock: Schema.optionalKey(Schema.Boolean),
+  }),
+  output: PhonePinStatus,
+  error: WebFailure,
+})
+
+export const webPinRemove = defineOperation({
+  id: 'web.pinRemove',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Remove a person’s phone PIN, for one who forgot it: their phones unlock and stop locking until they set a new one. Your own, or anyone’s for the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({
+    participant: Schema.optionalKey(Bounded(200)).annotate({ description: 'Whose PIN; yours when omitted.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ participant: Schema.String, removed: Schema.Boolean }),
+  error: WebFailure,
+})
+
 export const operations = [
   webLogin,
   webRedeem,
@@ -708,6 +814,12 @@ export const operations = [
   webPasskeyRecoverChallenge,
   webPasskeyRecover,
   webPasskeyRemove,
+  webPinStatus,
+  webPinSave,
+  webPinClear,
+  webPinUnlock,
+  webPinActivity,
+  webPinRemove,
   webSessions,
   webRevoke,
   webExtend,

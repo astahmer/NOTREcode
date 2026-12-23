@@ -19,8 +19,34 @@ const viewports = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ] as const
 
-const cliMain = `${import.meta.dirname}/../../../apps/cli/src/main.ts`
 const repoRoot = `${import.meta.dirname}/../../..`
+
+/** What the page shows when a step stops: read with a short limit, since a page that answers nothing is an answer too. */
+const pageState = (page: Page, seen: ReadonlyArray<string>) =>
+  Effect.tryPromise(() =>
+    page.evaluate(() => ({
+      url: globalThis.location.origin + globalThis.location.pathname + globalThis.location.search,
+      login: document.querySelector('#login') !== null,
+      connection: document.querySelector('#connection')?.getAttribute('data-status') ?? 'not drawn',
+      threads: (document.querySelector('#threads')?.textContent ?? 'not drawn').slice(0, 300),
+    })),
+  ).pipe(
+    Effect.timeout('3 seconds'),
+    Effect.match({ onFailure: () => 'the page answered nothing for 3 seconds', onSuccess: state => JSON.stringify(state) }),
+    Effect.map(state => `page: ${state}; page events: ${seen.slice(-12).join(' | ') || 'none'}`),
+  )
+
+/**
+ * One wait with its own limit: every step here takes under 5 seconds on a quiet machine, so 40 seconds is a stop and not
+ * a slow host. Without it the test stands still until its whole limit and the report names no step.
+ */
+const step = <A, E, R>(name: string, wait: Effect.Effect<A, E, R>, state: Effect.Effect<string> = Effect.succeed('no page is open yet')) =>
+  wait.pipe(
+    Effect.timeoutOrElse({
+      duration: '40 seconds',
+      orElse: () => Effect.flatMap(state, found => Effect.die(new Error(`stood still for 40 seconds while waiting for ${name}; ${found}`))),
+    }),
+  )
 
 const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
@@ -58,10 +84,15 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
   })
 
 /** One command in another installation (`HOME`, so it never reads this checkout's config), as that home's participant. */
-const runNotre = (options: { readonly home: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
+const runNotre = (options: {
+  readonly bundle: string
+  readonly home: string
+  readonly env: Readonly<Record<string, string>>
+  readonly args: ReadonlyArray<string>
+}) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [cliMain, ...options.args],
+      args: [options.bundle, ...options.args],
       cwd: repoRoot,
       env: { ...options.env, HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', NOTRECODE_COMPILE_CACHE: 'off' },
     })
@@ -116,16 +147,25 @@ const shoot = (page: Page, name: string) =>
 
 const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
 
+/**
+ * A device that keeps "Empty drafts" open. `threads new` sends nothing, so the thread is an empty draft: the live feed draws
+ * it under Earlier, and the next page read (a reconnect, a phone opening its Threads panel) files it in that group, which
+ * is folded by default. With the group open the row is drawn in both places, whichever comes first.
+ */
+const keepDraftsOpen = (page: Page) =>
+  Effect.promise(() =>
+    page.addInitScript(() => {
+      // `about:blank` refuses storage.
+      if (globalThis.location.protocol !== 'http:') return
+      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: ['extra:drafts'], expandedParents: [] }))
+    }),
+  )
+
 const seeThread = (page: Page, title: string) =>
   Effect.promise(async () => {
-    // `threads new` sends nothing, so the list files the new thread under the folded "Empty drafts" group (83fa94940):
-    // it appears live there, and opening the group draws its row.
     const row = page.locator('#threads li[data-thread]', { hasText: title })
-    const folded = page.locator('[data-extra-group="drafts"] button[aria-expanded="false"]')
-    await row.or(folded).first().waitFor({ state: 'attached', timeout: 0 })
-    if ((await row.count()) === 0) await folded.click()
     await row.waitFor({ state: 'attached', timeout: 0 })
-    const creator = await page.locator('#threads li[data-thread]', { hasText: title }).locator('[data-creator]').getAttribute('data-creator')
+    const creator = await row.locator('[data-creator]').getAttribute('data-creator')
     assert.strictEqual(creator, 'mac', 'the row says who started it')
   })
 
@@ -171,56 +211,95 @@ describe('web: the served UI', () => {
             `${JSON.stringify({ server: { tokens: [{ token: 'secret:MAC', participant: { id: 'mac', kind: 'human' } }] } }, null, 2)}\n`,
           )
 
-          const bundle = yield* servedBundle
-          const serve = yield* Effect.acquireRelease(
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
+          // The spawner kills the server when the scope closes, also when this step stops before the address is printed.
+          const serve = yield* step(
+            'the address `notre serve` prints',
             startServe({
-              bundle: path.join(bundle, 'notre.mjs'),
+              bundle,
               home: serveHome,
               cwd: outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SECRET_MAC: macToken },
             }),
-            ({ child }) => child.kill().pipe(Effect.ignore),
           )
 
           const browser = yield* Effect.acquireRelease(
-            Effect.promise(() => chromium.launch()),
+            // Playwright waits 180 seconds for a browser by default, which is this test's whole limit.
+            Effect.promise(() => chromium.launch({ timeout: 40_000 })),
             instance => Effect.promise(() => instance.close()),
           )
           const pageErrors: Array<string> = []
 
           for (const viewport of viewports) {
-            const page = yield* open(browser, viewport)
+            const page = yield* step(`a new ${viewport.name} page`, open(browser, viewport))
+            yield* keepDraftsOpen(page)
+            const seen: Array<string> = []
+            const state = pageState(page, seen)
+            const at = (name: string) => `${name} (${viewport.name})`
+            page.on('websocket', socket => {
+              seen.push('socket opened')
+              socket.on('close', () => seen.push('socket closed'))
+              socket.on('socketerror', error => seen.push(`socket error: ${error}`))
+            })
+            page.on('response', response => {
+              if (response.status() >= 400) seen.push(`${response.status()} ${new URL(response.url()).pathname}`)
+            })
+            page.on('requestfailed', request => seen.push(`${new URL(request.url()).pathname} failed: ${request.failure()?.errorText ?? 'no reason'}`))
             page.on('pageerror', error => pageErrors.push(error.message))
             page.on('console', message => {
               if (message.type() === 'error') pageErrors.push(message.text())
             })
             // Nothing stored yet: the served page has no session, so it shows the way in.
-            yield* Effect.promise(() => page.goto(serve.url))
-            yield* Effect.promise(() => page.locator('#login').waitFor({ timeout: 0 }))
+            yield* step(
+              at('the served page to load'),
+              Effect.promise(() => page.goto(serve.url, { timeout: 0 })),
+              state,
+            )
+            yield* step(
+              at('the sign-in screen'),
+              Effect.promise(() => page.locator('#login').waitFor({ timeout: 0 })),
+              state,
+            )
             yield* shoot(page, `served-${viewport.name}-01-login.png`)
 
-            const link = yield* mintLink({ url: serve.url, token: ownerToken })
+            const link = yield* step(at('the login link from `web.login`'), mintLink({ url: serve.url, token: ownerToken }), state)
             if (viewport.touch) {
               // A phone copies the link as text: the field takes the whole link, the code in its fragment is what posts.
-              yield* Effect.promise(() => page.fill('#login-code', link))
-              yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
+              yield* step(
+                at('the sign-in form to take the link'),
+                Effect.promise(async () => {
+                  await page.fill('#login-code', link, { timeout: 0 })
+                  await page.getByRole('button', { name: 'Sign in', exact: true }).click({ timeout: 0 })
+                }),
+                state,
+              )
             } else {
               // A fresh document, as a link printed by `notre serve` opens in a browser (a fragment change alone does not reload).
-              yield* Effect.promise(() => page.goto('about:blank'))
-              yield* Effect.promise(() => page.goto(link))
+              yield* step(
+                at('the login link to load'),
+                Effect.promise(async () => {
+                  await page.goto('about:blank', { timeout: 0 })
+                  await page.goto(link, { timeout: 0 })
+                }),
+                state,
+              )
             }
 
-            yield* connected(page)
+            yield* step(at('the signed-in page to connect'), connected(page), state)
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
             const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') !== null))
             assert.isTrue(stored, 'the session is kept for the next load')
 
             // Another participant on another home creates a thread: no turn, no reload on this page.
             const title = `from the mac ${viewport.name}`
-            yield* runNotre({ home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
+            yield* step(
+              at('`notre threads new --remote-url` to exit'),
+              runNotre({ bundle, home: remoteHome, env: { NOTRECODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] }),
+              state,
+            )
             // A phone draws one panel at a time: the Threads panel has to be the shown one before its rows exist.
-            yield* openThreads(page, viewport)
-            yield* seeThread(page, title)
+            yield* step(at('the Threads panel to open'), openThreads(page, viewport), state)
+            yield* step(at('the new thread to appear without a reload'), seeThread(page, title), state)
             yield* shoot(page, `served-${viewport.name}-02-list.png`)
 
             if (viewport.width === 390) {

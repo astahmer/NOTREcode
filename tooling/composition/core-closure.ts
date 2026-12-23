@@ -1,5 +1,5 @@
 import { Effect, FileSystem, Path, Predicate, Record, Schema } from 'effect'
-import { parseSync, Visitor } from 'oxc-parser'
+import { ImportScan } from '../tree-rules/rules/imports.ts'
 import { CompositionImports } from './imports.ts'
 
 /**
@@ -36,27 +36,10 @@ const Manifest = Schema.fromJsonString(
   Schema.Struct({ name: Schema.String, exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Json]))) }),
 )
 
-const valueImportsIn = (path: string, text: string): ReadonlyArray<ModuleImport> => {
-  if (!/from\s*['"]|import\s*\(|import\s*['"]/u.test(text)) return []
-  const found: Array<ModuleImport> = []
-  const allTypes = CompositionImports.bindsTypesOnly
-  new Visitor({
-    ImportDeclaration: node => {
-      if (node.importKind !== 'type' && !allTypes(node.specifiers)) found.push({ specifier: node.source.value, dynamic: false })
-    },
-    ExportNamedDeclaration: node => {
-      if (node.source === null || node.source === undefined || node.exportKind === 'type' || allTypes(node.specifiers ?? [])) return
-      found.push({ specifier: node.source.value, dynamic: false })
-    },
-    ExportAllDeclaration: node => {
-      if (node.exportKind !== 'type') found.push({ specifier: node.source.value, dynamic: false })
-    },
-    ImportExpression: node => {
-      if (node.source.type === 'Literal' && typeof node.source.value === 'string') found.push({ specifier: node.source.value, dynamic: true })
-    },
-  }).visit(parseSync(path, text, { lang: path.endsWith('x') ? 'tsx' : 'ts' }).program)
-  return found
-}
+const valueImportsIn = (path: string, text: string): ReadonlyArray<ModuleImport> =>
+  ImportScan.of({ path, text })
+    .filter(entry => !entry.typeOnly)
+    .map(({ specifier, dynamic }) => ({ specifier, dynamic }))
 
 /** Every workspace package (`apps/*`, `packages/*`, `plugins/*`) with its string `exports`, by name. */
 const workspacePackages = Effect.fn('composition workspace packages')(function* (root: string) {

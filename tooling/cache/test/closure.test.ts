@@ -5,7 +5,7 @@ import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOf, traceOf } from '../../../plugins/project-checks/src/test-select.ts'
 import { closureKeyOf } from '../cache.ts'
-import { listingOf } from '../closure.ts'
+import { linksOf, listingOf } from '../closure.ts'
 import { readTree } from '../inputs.ts'
 import { unitKey, unitsOf } from '../packages.ts'
 
@@ -49,6 +49,10 @@ const repository = Effect.gen(function* () {
   yield* write('plans/work.md', 'a plan\n')
   yield* write('test/a.test.ts', "import { a } from '../packages/a/src/a.ts'\nexport const fromA = a\n")
   yield* write('data/notes.txt', 'one\n')
+  // git tracks the link and its target, and no path through it: `.agents/skills` in this repository is one.
+  yield* write('behind/notes.md', 'one\n')
+  const link = (target: string, name: string) => fs.symlink(target, path.join(root, name))
+  yield* link('behind', 'linked')
   // What Vitest writes after a recorded run: `test/a.test.ts` loaded itself and `packages/a/src/a.ts`.
   yield* write(
     'node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/dependencies.json',
@@ -73,11 +77,15 @@ const repository = Effect.gen(function* () {
   yield* sh(root, ['add', '-A', '-f'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
 
-  return { root, write, remove }
+  return { root, write, remove, link }
 }).pipe(Effect.provide(layer))
 
 /** The key `runVitest` would look up for one recorded unit test file. */
-const testKey = (root: string, file: string, more: { readonly listed?: ReadonlyArray<string>; readonly probed?: ReadonlyArray<string> } = {}) =>
+const testKey = (
+  root: string,
+  file: string,
+  more: { readonly read?: ReadonlyArray<string>; readonly listed?: ReadonlyArray<string>; readonly probed?: ReadonlyArray<string> } = {},
+) =>
   Effect.gen(function* () {
     const tree = yield* readTree(root)
     const record = yield* recordOf(root)
@@ -87,11 +95,12 @@ const testKey = (root: string, file: string, more: { readonly listed?: ReadonlyA
       tree,
       modules: Option.getOrUndefined(record)?.files.get(file),
       trace: {
-        read: trace?.read ?? [],
+        read: [...(trace?.read ?? []), ...(more.read ?? [])],
         listed: [...(trace?.listed ?? []), ...(more.listed ?? [])],
         probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
       },
       project: 'project',
+      links: yield* linksOf({ cwd: root, tree }),
       listing: listingOf(tree),
     })
 
@@ -164,6 +173,38 @@ describe('per-file test keys', () => {
   )
 
   it.effect(
+    'follow a tracked symlink to the files behind it, and give no key to a path that leaves the checkout through one',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const file = 'test/a.test.ts'
+          const read = testKey(repo.root, file, { read: ['linked/notes.md'] })
+          const listed = testKey(repo.root, file, { listed: ['linked'] })
+          const probed = testKey(repo.root, file, { probed: ['linked/later.md'] })
+          const before = { read: yield* read, listed: yield* listed, probed: yield* probed }
+          assert.isDefined(before.read)
+          yield* repo.write('behind/notes.md', 'two\n')
+          assert.notStrictEqual(yield* read, before.read, 'a file read through the link was edited')
+          yield* repo.write('behind/notes.md', 'one\n')
+          assert.strictEqual(yield* read, before.read)
+          yield* repo.write('behind/later.md', 'new\n')
+          assert.notStrictEqual(yield* listed, before.listed, 'a file appeared in a folder listed through the link')
+          assert.notStrictEqual(yield* probed, before.probed, 'a path probed through the link exists now')
+          yield* repo.remove('behind/later.md')
+          yield* repo.write('elsewhere/notes.md', 'one\n')
+          yield* repo.remove('linked')
+          yield* repo.link('elsewhere', 'linked')
+          assert.notStrictEqual(yield* probed, before.probed, 'the link points elsewhere')
+          yield* repo.remove('linked')
+          yield* repo.link('..', 'linked')
+          assert.isUndefined(yield* read, 'nothing here can name what is outside')
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+
+  it.effect(
     'fall back to no key at all for a checkout with no record, so nothing unrecorded is served from a stale one',
     () =>
       Effect.scoped(
@@ -177,6 +218,20 @@ describe('per-file test keys', () => {
         }),
       ).pipe(Effect.provide(layer)),
     60_000,
+  )
+})
+
+describe('a folder listing', () => {
+  it.effect('names every file under the folder and no file beside it, whatever order the tree came in', () =>
+    Effect.gen(function* () {
+      const inside = ['data/z.txt', 'data/deep/er/a.txt', 'data/a.txt']
+      // `data-x` and `data.txt` sort before `data/`, `data0` right after it: a run that starts or ends one name off takes one.
+      const beside = ['data-x/a.txt', 'data.txt', 'data0/a.txt', 'dat/a.txt', 'other/data/a.txt']
+      const of = (files: ReadonlyArray<string>) => listingOf(new Map(files.map(file => [file, 'hash'])))('data')
+      const listed = yield* of(inside)
+      assert.strictEqual(yield* of([...beside, ...inside].reverse()), listed, 'a file beside the folder is not listed')
+      for (const file of inside) assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)
+    }),
   )
 })
 

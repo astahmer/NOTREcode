@@ -122,7 +122,7 @@ const build = Effect.gen(function* () {
     })
   // The entry and every module it reaches through a relative import, copied so that its own path resolves to this
   // fixture's root. Walked rather than listed: a hand list went stale the day `test-select.ts` gained a module.
-  const pending = ['tooling/test-select/main.ts']
+  const pending = ['tooling/test-select/main.ts', 'tooling/test-select/t.ts', 'tooling/vitest/load-reporter.ts']
   const copied = new Set<string>()
   for (let relative = pending.pop(); relative !== undefined; relative = pending.pop()) {
     if (copied.has(relative)) continue
@@ -148,7 +148,7 @@ const build = Effect.gen(function* () {
   // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
   // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
-  for (const name of ['vitest', 'effect', '@effect', '@notrecode']) {
+  for (const name of ['vitest', 'effect', 'oxc-parser', '@effect', '@notrecode']) {
     yield* fs.symlink(path.join(repo, 'node_modules', name), path.join(root, 'node_modules', name))
   }
   const identity = ['-c', 'user.name=Test Select', '-c', 'user.email=test-select@example.invalid']
@@ -184,7 +184,31 @@ const build = Effect.gen(function* () {
       env: { CI: '1', NO_COLOR: '1' },
       timeout: '120 seconds',
     })
-  return { root, path: (relative: string) => path.join(root, relative), write, record, entry, marker }
+  /** The map a lander would hold, made from this fixture's own record: `t` copies it from `NOTRECODE_TEST_MAP`. */
+  const map = path.join(root, 'node_modules/.fleet-map')
+  const publish = Effect.gen(function* () {
+    yield* fs.remove(path.join(root, 'node_modules/.vitest'), { recursive: true, force: true })
+    yield* record
+    yield* fs.makeDirectory(map, { recursive: true })
+    const recorded = path.join(root, 'node_modules/.vitest/vitest')
+    for (const folder of yield* fs.readDirectory(recorded))
+      yield* Effect.ignore(fs.copyFile(path.join(recorded, folder, 'dependencies.json'), path.join(map, 'dependencies.json')))
+    yield* fs.writeFileString(path.join(map, 'reads.json'), JSON.stringify({ version: 1, files: {} }))
+    yield* fs.writeFileString(path.join(map, 'sha'), `${'a'.repeat(40)}\n`)
+    yield* forget
+  })
+  /** The checkout as a fresh workspace has it: no record of any run, and no map fetched yet. */
+  const forget = fs.remove(path.join(root, 'node_modules/.vitest'), { recursive: true, force: true })
+  /** `node --run t`, spawned as the script spawns it, with the map `from` names. */
+  const t = (args: ReadonlyArray<string>, from: string = map) =>
+    run({
+      command: 'node',
+      args: [path.join(root, 'tooling/test-select/t.ts'), ...args],
+      cwd: root,
+      env: { CI: '1', NO_COLOR: '1', NOTRECODE_TEST_MAP: from },
+      timeout: '120 seconds',
+    })
+  return { root, path: (relative: string) => path.join(root, relative), write, record, entry, marker, publish, forget, t }
 })
 
 /** The scratch Git checkout this file shares: `write` one fixture file, `record` the runtime map, `entry` the command. */
@@ -364,5 +388,123 @@ describe('node --run test:select', () => {
         expect(answer.stderr).toContain('unknown argument')
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
+  )
+})
+
+/**
+ * `node --run t`: what an agent runs after an edit. The cases read the last line and the exit code, because those two are
+ * what an agent acts on: a run that left something out must never look like one that did not.
+ */
+describe('node --run t', () => {
+  const command = 'plugins/fleet/src/cli/fleet.ts'
+  const test = 'plugins/fleet/test/fleet.test.ts'
+  /** The fixture as committed again, whatever the case did: they share one checkout. */
+  const restored = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fixture.write(command, moduleFile('fleet', 5))
+    yield* fixture.write('a.test.ts', markedTest([]))
+    yield* fs.remove(fixture.path('plugins/fleet/test/slow.system.test.ts'), { force: true })
+  }).pipe(Effect.orDie)
+  const lastLine = (answer: CommandResult) => answer.stdout.trimEnd().split('\n').at(-1) ?? ''
+  const checked = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>) =>
+    restored.pipe(Effect.andThen(body), Effect.ensuring(restored), Effect.provide(NodeServices.layer))
+
+  beforeAll(() => Effect.runPromise(restored.pipe(Effect.andThen(fixture.publish), Effect.provide(NodeServices.layer))), 120_000)
+
+  it.live(
+    'fetches the map a fresh checkout lacks, runs the affected files and passes; a fault in the same file is red, and the row survives it',
+    () =>
+      checked(
+        Effect.gen(function* () {
+          yield* fixture.write(command, moduleFile('fleet', 9))
+          const green = yield* fixture.t([])
+          expect(green.stdout, green.stderr).toContain('test map: main aaaaaaaaa, 0 min old')
+          expect(green.stdout).toContain('left to the landing gate')
+          expect(lastLine(green)).toMatch(/^t: PASS: 2 files, 2 tests passed; \d+ affected files? left to the landing gate$/u)
+          expect(green.code).toBe(0)
+
+          yield* fixture.write(command, moduleFile('fleet', -1))
+          const red = yield* fixture.t([])
+          expect(lastLine(red)).toContain('t: FAILED: 1 test failed, 1 passed')
+          expect(red.code).toBe(1)
+
+          yield* fixture.write(command, 'export const fleet = (\n')
+          const broken = yield* fixture.t([])
+          expect(broken.code, broken.stdout).toBe(1)
+          // The file never loaded, so its run recorded no import of the command it still depends on.
+          expect([...(yield* loadedBy(test))]).toContain(command)
+        }),
+      ),
+    180_000,
+  )
+
+  it.live(
+    'cuts at the cap, names how many it left out and exits 3',
+    () =>
+      checked(
+        Effect.gen(function* () {
+          yield* fixture.write(command, moduleFile('fleet', 9))
+          const answer = yield* fixture.t(['--budget', '2'])
+          expect(lastLine(answer), answer.stderr).toContain('PARTIAL, NOT A FULL PASS: 1 file, 1 test passed; 1 affected file left out')
+          expect(answer.code).toBe(3)
+        }),
+      ),
+    120_000,
+  )
+
+  it.live(
+    'answers from the import graph when no map is reachable, says so, and never passes on it',
+    () =>
+      checked(
+        Effect.gen(function* () {
+          yield* fixture.forget
+          yield* fixture.write(command, moduleFile('fleet', 9))
+          const answer = yield* fixture.t([], fixture.path('no-such-map'))
+          expect(answer.stdout, answer.stderr).toContain('test map: none (')
+          expect(lastLine(answer)).toMatch(/PARTIAL, NOT A FULL PASS: 1 file, 1 test passed; .*left to the landing gate; selected from the import graph/u)
+          expect(answer.code).toBe(3)
+        }),
+      ),
+    120_000,
+  )
+
+  it.live(
+    'runs nothing without an edit and exits 3; an edit no test loads is a pass that says no test ran',
+    () =>
+      checked(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.remove(fixture.marker, { force: true })
+          const clean = yield* fixture.t([])
+          expect(lastLine(clean), clean.stderr).toContain('t: NOTHING RAN: no edit')
+          expect(clean.code).toBe(3)
+          yield* fixture.write('g.ts', moduleFile('g', 8))
+          const unread = yield* fixture.t([])
+          yield* fixture.write('g.ts', moduleFile('g', 7))
+          expect(lastLine(unread), unread.stderr).toMatch(/(NO TEST AFFECTED|NOT A FULL PASS).*left to the landing gate/u)
+          expect(yield* fs.exists(fixture.marker)).toBe(false)
+        }),
+      ),
+    120_000,
+  )
+
+  it.live(
+    'runs the files named and names the system file it skipped; a name that is no file is bad usage',
+    () =>
+      checked(
+        Effect.gen(function* () {
+          yield* fixture.write('plugins/fleet/test/slow.system.test.ts', pluginTest('fleet'))
+          const both = yield* fixture.t(['plugins/fleet/test'])
+          expect(lastLine(both), both.stderr).toContain('1 file, 1 test passed; system files not run: plugins/fleet/test/slow.system.test.ts')
+          expect(both.code).toBe(3)
+          const one = yield* fixture.t([test])
+          expect(lastLine(one)).toBe('t: PASS: 1 file, 1 test passed')
+          expect(one.code).toBe(0)
+          const wrong = yield* fixture.t(['plugins/fleet/test/none.test.ts'])
+          expect(wrong.stderr).toContain('no such file here')
+          expect(wrong.code).toBe(2)
+        }),
+      ),
+    120_000,
   )
 })

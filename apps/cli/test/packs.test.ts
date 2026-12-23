@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 describe('notre packs and skills', () => {
   it.live(
@@ -23,6 +24,7 @@ describe('notre packs and skills', () => {
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
+            directory: 'apps/cli/artifacts',
             name,
             command: `notre ${args.map(arg => replace.reduce((text, [from, to]) => text.replaceAll(from, to), arg.includes(' ') ? `'${arg}'` : arg)).join(' ')}`,
             text: `${result.output}${result.failure === undefined ? '' : `error: ${result.failure.message}\nhint: ${result.failure.hint}\n[exit ${result.exitCode}]\n`}`,

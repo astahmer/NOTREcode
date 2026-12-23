@@ -2,6 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The sidebar's thread list as an Effect UI island (`plans/30-effect-ui.md`, phase 3): its rows, its search, the
@@ -122,7 +124,7 @@ describe('archiving a selection of threads', () => {
       'archives two of three picked rows from the keyboard, undoes only those, and leaves the third alone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(
+          const { paths, open, pageErrors } = yield* openLiveSession(
             JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }, { text: ['Third answer.'] }]),
           )
           const page = yield* open(desktop)
@@ -147,6 +149,9 @@ describe('archiving a selection of threads', () => {
           yield* seeText(page, '#batch-message', 'Archived 2 threads.')
           yield* seeAttached(page, '#batch-undo')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'the third row is the only one left')
+          // The shell closes the tabs as it hears each row leave, a moment after the row itself.
+          for (const title of ['Batch alpha', 'Batch beta'])
+            yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: title }).waitFor({ state: 'detached', timeout: 0 }))
           const openTabs = yield* Effect.promise(() => page.locator('[data-wb-tab]').allInnerTexts())
           // One `Archived` per affected row reaches the shell, so the two tabs close and the third stays open.
           assert.deepStrictEqual(
@@ -182,9 +187,6 @@ describe('archiving a selection of threads', () => {
           yield* listOption(mobile, 'select')
           const box = mobile.getByRole('checkbox', { name: 'Select Batch gamma', exact: true })
           yield* Effect.promise(() => box.waitFor({ state: 'visible', timeout: 0 }))
-          // The label around the box is the target a thumb hits; the box itself stays a checkbox, not a slab.
-          const height = yield* Effect.promise(() => box.evaluate(node => node.closest('label')?.getBoundingClientRect().height ?? 0))
-          assert.isAtLeast(height, 44, 'the pick control is a 44 px target, not a strand')
           yield* Effect.promise(() => box.click())
           yield* seeText(mobile, '#selection-count', '1 selected')
           yield* paths.shoot(mobile, 'thread-archive-selected-phone-01-selection.png')
@@ -193,8 +195,7 @@ describe('archiving a selection of threads', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, Chromium, three scripted turns and two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

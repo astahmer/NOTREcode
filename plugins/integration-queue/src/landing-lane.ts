@@ -4,7 +4,7 @@ import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
 import type { HostLedger, LedgerRow } from './landing-ledger.ts'
-import type { makeLandingPush } from './landing-push.ts'
+import { LandedOutput, type makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
 import { WorkStamp } from './work-stamp.ts'
 
@@ -217,9 +217,16 @@ export class LaneGate {
    * Starts the gate detached from this ssh session: it outlives the consumer, and writes `<base>.rc` when it ends. `set -m`
    * gives it its own process group, so the end of the launching shell's group (a spawner's kill on scope close, an ssh
    * hang-up) does not end the gate; `setsid` is not on macOS landers.
+   *
+   * The wrapper writes its own pid, and the launch ends only once it did: a forked shell carries the launch's argv until it
+   * runs `nohup`, so a pid written at the fork could name a gate that `owned` does not know yet. The follower then read a
+   * starting gate as gone (`ssh 254`, requeued), and a stop did nothing and left it running (2026-12-23).
+   *
+   * A gate that dies before that, or has not started after `looks` looks 50 ms apart, is killed with its group and the
+   * launch exits `neverStarted`, so nothing starts later unowned.
    */
-  static launch(base: string, command: string) {
-    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" && { nohup bash -c 'bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & echo $! >"$b.pid"; }`
+  static launch(base: string, command: string, looks = 400) {
+    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" "$b.pid" && { nohup bash -c 'echo $$ >"$1.pid"; bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & g=$! n=0; while [ ! -s "$b.pid" ] && kill -0 "$g" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.05; n=$((n+1)); done; [ -s "$b.pid" ] || { kill -KILL -- "-$g" 2>/dev/null; rm -f "$b.pid"; false; }; } || exit ${String(LaneGate.neverStarted)}`
   }
 
   /**
@@ -288,6 +295,9 @@ export class LaneGate {
     return bases.map(base => `b=${base}; rm -f "$b.out" "$b.rc" "$b.rc.tmp" "$b.pid"`).join('; ')
   }
 
+  /** The exit `launch` gives when no gate started on the lander: its folder cannot be written, or the gate died at once. */
+  static readonly neverStarted = 253
+
   /** The exit `watch` gives for a gate the lander no longer runs and left no exit code for. */
   static readonly gone = 254
 
@@ -313,7 +323,10 @@ export class LaneGate {
     const shard = input.mode === 'alone' ? 'LAND_SHARD_ABOVE=0 ' : ''
     const drop = input.regateDrop === undefined || input.regateDrop.length === 0 ? '' : `LAND_REGATE_DROP='${input.regateDrop.join(' ')}' `
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${drop}${awake} ${input.host.command} ${list}`
+    // Only a batch can split; a half waits this long for the one before it to reach main (`publishReady`).
+    const wait = input.branches.length > 1 ? 'LAND_PUSH_WAIT=30 ' : ''
+
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${awake} ${input.host.command} ${list}`
   }
 
   /**
@@ -400,6 +413,28 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   const stopLater = (base: string) => fs.writeFileString(pendingStops, `${base}\n`, { flag: 'a' }).pipe(Effect.ignore)
 
   /**
+   * Each green half of a split batch is pushed when its verdict is printed, not when the whole batch ended
+   * (`pusher.publish`). A try in progress ends before the gate's scope closes, so it never overlaps the final verify. A
+   * re-attached gate is left to that verify: its lines may already be recorded.
+   */
+  const publishReady = Effect.fnUntraced(function* (token: string, out: string) {
+    const remote = input.remote(yield* henv('LANDER_CLONE'))
+    const tries = new Map<string, number>()
+    while (true) {
+      yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
+      const output = LandedOutput.whole(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
+      for (const sha of LandedOutput.ready(output)) {
+        const left = tries.get(sha) ?? 3
+        if (left === 0) continue
+        const pushed = yield* Effect.uninterruptible(input.pusher.publish(output, sha, token, remote))
+        tries.set(sha, pushed ? 0 : left - 1)
+        if (pushed) yield* appendLog(`=== lane ${String(input.lane)}: ${sha} pushed while gate ${token} still runs`)
+      }
+    }
+  })
+
+  /**
    * The gate: its exit and the budget kill (`OVER`). It runs detached on the lander and is followed from here, so a
    * consumer that restarts re-attaches to it (`attachedAt`: the gate's start, nothing launched) instead of gating again,
    * and an ssh drop while the lander still runs the gate follows it again instead of failing the host.
@@ -450,6 +485,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.gen(function* () {
         const done = yield* Ref.make(Option.none<number>())
         const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
+        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out))
         let polled = started
         let gateStarted = started
         let finished = 0
@@ -564,7 +600,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       }
       // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
       if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
-        const why = ran.over === '' ? `lander ${host.name} answered nothing (ssh ${String(ran.code)})` : ran.over
+        const why =
+          ran.over === ''
+            ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
+            : ran.over
         if (ran.over === '') {
           yield* forget
           yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
@@ -623,9 +662,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* remove(out)
         continue
       }
-      // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch.
+      // Two verify failures in a row refuse instead of spinning on a lander whose output never matches the batch. A main
+      // that moved is no such failure: the lines were green and another lane's push came first, so it never counts.
       if (partial) yield* remove(verifyFails)
-      else {
+      else if (why !== 'main-moved') {
         const before = Number((yield* fs.readFileString(verifyFails).pipe(Effect.orElseSucceed(() => '0'))).trim())
         const failures = (Number.isInteger(before) && before > 0 ? before : 0) + 1
         yield* fs.writeFileString(verifyFails, `${String(failures)}\n`).pipe(Effect.ignore)

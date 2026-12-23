@@ -1,5 +1,14 @@
 import { accountsList } from '@notrecode/ai-accounts/contracts'
-import { agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, agentsOfThread, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import {
+  agentEvents,
+  agentInterrupt,
+  agentRun,
+  agentSteer,
+  agentSteerDeliver,
+  agentsList,
+  agentsOfThread,
+  isAgentProgress,
+} from '@notrecode/agent-loop/contracts'
 import { MessagePart } from '@notrecode/threads/contracts'
 import { type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Schema, Stream } from 'effect'
@@ -62,6 +71,7 @@ const views: AgentReads = {
       ),
     ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
+  deliver: (client, input) => client.invoke(agentSteerDeliver, input),
   events: (client, input, options) =>
     client.stream(agentEvents, input, options).pipe(
       Stream.filter(isAgentProgress),

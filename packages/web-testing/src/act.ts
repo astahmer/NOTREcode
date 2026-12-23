@@ -128,6 +128,9 @@ export const openMenu = (page: Page, viewport: Viewport) =>
       })
     : Effect.void
 
+/** How a page without a screen holds a finger on an element (`live/session.ts`); a browser's page takes a real touch. */
+export const touchHolds = new WeakMap<Page, (element: Element) => () => void>()
+
 /**
  * Opens a thread row's menu as a person does on this viewport: its `⋯` on a wide page (hovered first), a finger held on the row on a phone
  * (the row draws no `⋯` there; the shell's `row-press.ts` asks the row for its menu after 500 ms).
@@ -139,7 +142,14 @@ export const openRowMenu = (page: Page, row: Locator) =>
       await row.hover()
       return row.locator('[data-row-actions]').click()
     }
-    const box = await row.locator('[data-part="row-title"]').first().boundingBox()
+    const title = row.locator('[data-part="row-title"]').first()
+    const hold = touchHolds.get(page)
+    if (hold !== undefined) {
+      const lift = await title.evaluate(hold)
+      await page.locator('#thread-row-menu [data-row-menu-item]').first().waitFor({ state: 'visible', timeout: 5_000 })
+      return lift()
+    }
+    const box = await title.boundingBox()
     if (box === null) throw new Error('the row has no title on screen to hold')
     const point = { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2 }
     const cdp = await page.context().newCDPSession(page)

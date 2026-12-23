@@ -78,7 +78,8 @@ const isAlive = (pid: number) =>
     }
   })
 
-describe('fleet.exec', () => {
+/** Concurrent: each case has its own coordinator, worker and workspace. */
+describe.concurrent('fleet.exec', () => {
   // 15 s: a real worker over a loopback WebSocket and a real `node` process.
   it.live(
     'a run with no workspace streams in an empty run directory it deletes before the exit frame',
@@ -154,14 +155,15 @@ describe('fleet.exec', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const runs = path.join(cluster.homes, 'worker-1', 'runs')
-          // Prints, holds the run open long enough for this test to take the write permission away, then exits green.
-          const script = 'console.log("ready"); setTimeout(() => process.exit(0), 2_000)'
+          // Prints, holds the run open until this test took the write permission away, then exits green.
+          const release = path.join(cluster.homes, 'release')
+          const script = 'setInterval(() => { if (require("fs").existsSync(process.argv[1])) process.exit(0) }, 20)'
           const collecting = yield* Effect.forkScoped(
             Stream.runCollect(
               cluster.kernel.stream(fleetExec, {
                 workerId: 'worker-1',
                 binary: process.execPath,
-                args: ['-e', script],
+                args: ['-e', script, release],
                 workspace: workspace.root,
                 timeoutMs: 60_000,
               }),
@@ -181,6 +183,7 @@ describe('fleet.exec', () => {
           const runDirectory = path.join(runs, runDirectories[0] ?? '')
           // A directory with no write bit: removing what it holds now fails the way a real worker hit it.
           yield* fs.chmod(runDirectory, 0o500)
+          yield* fs.writeFileString(release, '')
           const seen = Array.from(
             yield* Effect.ensuring(
               Fiber.join(collecting),

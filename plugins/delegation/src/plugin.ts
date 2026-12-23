@@ -110,9 +110,9 @@ export interface DelegationOptions {
   readonly injectSettled?: boolean
   /**
    * What delegation does with a child's final answer that looks like it handed the task back instead of doing it: `off`
-   * (default) reads the answer as the result; `decide` puts an answer the fixed rule cannot name to the `decide.ask`
+   * reads the answer as the result; `decide` (default) puts an answer the fixed rule cannot name to the `decide.ask`
    * seam and resumes the child once, with the task restated. Costs one judge call per completed child the rule does not
-   * name, plus the resumed turn, so it stays off until asked for.
+   * name, plus the resumed turn.
    */
   readonly handbackAdvice?: HandbackAdviceMode
   /**

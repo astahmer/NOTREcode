@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { notreCli, openSession, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Owner round 35 (image 20): Traces was raw "op x" lines under a bare Run id field. On the real app it is a table (kind
@@ -19,7 +21,7 @@ describe('web: the Traces list (r35)', () => {
       'the list is a table with its filters above, and By operation groups the repeats, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const { paths, open, pageErrors, home } = yield* openLiveSession('[]')
           yield* notreCli(home, ['plugins', 'enable', 'tracing'])
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -35,8 +37,7 @@ describe('web: the Traces list (r35)', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
-      120_000,
+      liveTimeout,
     )
   })
 })

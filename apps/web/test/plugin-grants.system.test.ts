@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { click, fill, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -50,7 +52,7 @@ describe('Settings > Plugins > Install asks for permissions', () => {
           // The plugin these panels install runs isolated and is granted no `net`: on a host that cannot take the network
           // away (the GitHub runner forbids unprivileged user namespaces) it is refused at load, so this installation runs
           // such plugins with the network anyway. The isolation suite holds the denial.
-          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_ALLOW_UNENFORCED_NETWORK: '1' } })
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_WEB_ALLOW_UNENFORCED_NETWORK: '1' } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `plugin-grants-${viewport.name}-${name}.png`)
@@ -78,9 +80,7 @@ describe('Settings > Plugins > Install asks for permissions', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite), one Chromium, two installs each starting an isolated Node child; every
-      // wait is a DOM signal, so this deadline only bounds a hung run.
-      60_000,
+      liveTimeout,
     )
   })
 })

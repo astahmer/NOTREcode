@@ -240,6 +240,12 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       assert.deepStrictEqual(goToFile(model), [
         ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1', path: 'src/a.ts' } } }),
       ])
+      const dock = Layouts.openPanel(layout, { kind: 'test.files', params: { threadId: 't1' }, to: { _tag: 'Dock', side: 'right', index: 0 } })
+      const explorer = Object.values(dock.panels).find(panel => panel.kind === 'test.files' && !panel.params['path'])
+      assert.isDefined(explorer)
+      assert.deepStrictEqual(goToFile({ ...model, panels: { ...model.panels, layout: dock } }), [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', panel: explorer.id, params: { threadId: 't1' } } }),
+      ])
       assert.deepStrictEqual(goToFile(shell), [
         ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1' } } }),
       ])

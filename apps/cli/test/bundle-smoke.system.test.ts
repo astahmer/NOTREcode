@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { bundleCopy, servedBundle } from '@notrecode/cli-testing/served'
+import { Duration, Effect, Option, Path, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -38,19 +39,11 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const project = yield* path.fromFileUrl(root)
           // Inside apps/cli like `apps/cli/dist`, so the bundle resolves its runtime packages from the same node_modules.
-          const scratchParent = path.join(project, 'apps/cli/.tmp')
-          yield* fs.makeDirectory(scratchParent, { recursive: true })
-          const scratch = yield* fs.makeTempDirectoryScoped({ directory: scratchParent, prefix: 'bundle-smoke-' })
-          const dist = path.join(scratch, 'dist')
-          const home = path.join(scratch, 'home')
-          yield* fs.makeDirectory(home, { recursive: true })
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries'], { cwd: project })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const { dist, home } = yield* bundleCopy({ bundle: yield* servedBundle, parent: path.join(project, 'apps/cli/.tmp') })
 
           // An installed `notre` runs without pnpm's NODE_PATH, so the child must too.
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NODE_PATH: '' }
@@ -103,7 +96,7 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
           assert.strictEqual(script.status, 200, `the entry chunk ${asset} is served from the bundle`)
         }),
       ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
-    // A rolldown build with the web UI, three CLI boots and one server boot.
+    // The run's bundle with its web UI (another file may be building it), four CLI boots and one server boot.
     420_000,
   )
 })

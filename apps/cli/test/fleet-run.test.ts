@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, startCli, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -74,6 +76,7 @@ describe('notre fleet run', () => {
           block('notre fleet run --remote-url <url>', empty),
         ].join('\n\n')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'fleet-run',
           command: 'notre fleet run -- echo fleet-hi --workspace <project> --remote-url <url>',
           text,

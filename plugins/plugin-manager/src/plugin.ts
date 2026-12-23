@@ -1,4 +1,4 @@
-import { PluginControl } from '@notrecode/runtime-contracts/services'
+import { ConfigStore, PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -594,7 +594,7 @@ export const makePluginManagerPlugin = (options: {
       const control = yield* PluginControl
       const path = yield* Path.Path
       const services = PersonalConfig.unviewed(
-        yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>(),
+        yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl | ConfigStore>(),
       )
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })

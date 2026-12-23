@@ -526,7 +526,8 @@ const drawn = {
       }),
   },
   // The plugin manager's Update NOTREcode panel, its Discover panel (`plugin-manager-discover-*` scenes) and a solo home's
-  // Share (`plugin-manager-share-*`) and Settings › Sharing (`plugin-manager-sharing-settings-*`).
+  // Share (`plugin-manager-share-*`), Settings › Sharing (`plugin-manager-sharing-settings-*`) and the Join a team form
+  // (`plugin-manager-join-team-*`).
   'plugin-manager': {
     draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
@@ -555,6 +556,18 @@ const drawn = {
             onEvent: () => {},
           })
           yield* pressWhenDrawn(box, '[data-share-entry="open"]')
+          return
+        }
+        if (scene.startsWith('plugin-manager-join-team')) {
+          const join = yield* loading(() => import('@notrecode/plugin-manager/ui/join-team'))
+          yield* mountIsland({
+            component: join.default.component,
+            events: join.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
           return
         }
         if (scene.startsWith('plugin-manager-plugins')) {

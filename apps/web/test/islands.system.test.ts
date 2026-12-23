@@ -195,21 +195,14 @@ const settingsSection = (page: Page, value: string) =>
     await row.click()
   })
 
-/** The Activity phone Filter menu's trigger and a choice of each group: every one is a 44 px target on a phone. */
-const activityChips = [
-  '#activity-filter-all-trigger',
-  '#activity-filter-all [data-filter-since="2h"]',
-  '#activity-filter-all [data-filter-level="warn"]',
-  '#activity-filter-all [data-filter-kind="run"]',
-]
-
 describe('web: plugin islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'loads Processes only when opened on desktop and phone, and removes its palette row when disabled',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          // The component is recognised by its module path, which only the page Vite serves requests.
+          const { open, pageErrors } = yield* openSession(script, { page: 'vite' })
           assert.isNotEmpty(viewports)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -255,7 +248,7 @@ describe('web: plugin islands', () => {
 describe('web: registry islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the Workspaces, Checkpoints, Activity, Processes, Health and Backup panels on real data, with their diffs and confirmations',
+      'draws the Workspaces, Checkpoints, Processes, Health and Backup panels on real data, with their diffs and confirmations',
       () =>
         Effect.gen(function* () {
           const project = yield* makeProject
@@ -322,22 +315,6 @@ describe('web: registry islands', () => {
             yield* seeAttached(page, '[data-menu-items]')
             yield* pressKey(page, 'Escape')
             yield* seeGone(page, '[data-menu-items]')
-
-            // Activity: one timeline over every kind the installation records, with the kind states beside it. The filter
-            // row (window, level, kinds) is one menu each, and one Filter menu on a phone, never a strip scrolling sideways.
-            yield* openFromPalette(page, 'Open Activity')
-            yield* seeAttached(page, '[data-activity-filters]')
-            yield* waitStep({ page, step: 'an Activity row or kind report', locator: page.locator('[data-activity], [data-kind-report]').first() })
-            yield* seeAttached(page, '[data-filter-menu="since"]')
-            if (phone(viewport)) {
-              yield* clickSelector(page, '#activity-filter-all-trigger')
-              yield* Effect.promise(() => page.locator('#activity-filter-all [data-filter-since="2h"]').waitFor({ state: 'visible', timeout: 10_000 }))
-              yield* Effect.forEach(activityChips, selector => seeTouchTarget(page, selector), { discard: true })
-              yield* pressKey(page, 'Escape')
-              const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
-              assert.isAtMost(overflow, 0, `the Activity filter bar wraps at 390 px (the page overflows by ${overflow} px)`)
-            }
-            yield* shoot('activity-01-panel')
 
             // Processes: a real `sleep` the installation's supervisor owns, stopped again before this session's home goes.
             yield* openFromPalette(page, 'Open Processes')

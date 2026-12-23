@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { click, fill, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -18,7 +20,7 @@ describe('Settings > Export and import', () => {
       'exports the setup to a file and a share string, and previews that file as an import, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `portable-${viewport.name}-${name}.png`)
@@ -47,9 +49,7 @@ describe('Settings > Export and import', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite) and one Chromium, as config.system.test.ts measures: every wait is a DOM
-      // signal, the deadline only bounds a hung run.
-      60_000,
+      liveTimeout,
     )
   })
 })

@@ -2033,7 +2033,7 @@ const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
             placeholder: 'Default reasoning',
             options: [
               { value: '', label: 'Default reasoning' },
-              ...reasoningEfforts.map(effort => ({ value: effort, label: `${Efforts.label(effort)} reasoning` })),
+              ...reasoningEfforts.map(effort => ({ value: effort, label: effort === 'off' ? 'Reasoning off' : `${Efforts.label(effort)} reasoning` })),
             ],
             wide: true,
           },

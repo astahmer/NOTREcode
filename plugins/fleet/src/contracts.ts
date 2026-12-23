@@ -303,7 +303,7 @@ export const fleetTunnel = defineOperation({
   id: 'fleet.tunnel',
   kind: 'mutation',
   description:
-    "Internal seam: a loopback port on this machine that reaches `127.0.0.1:<port>` on a connected worker, carried over the worker's own outbound fleet connection (the worker listens on nothing public). Idempotent per worker and port; the listener lives as long as the fleet plugin. A portal on a placed process opens one.",
+    "Internal seam: a loopback port on this machine that reaches `127.0.0.1:<port>` on a connected worker, carried over the worker's own outbound fleet connection (the worker listens on nothing public). Idempotent per worker and port; the listener lives as long as the fleet plugin. Runs only when a portal opens on a placed process.",
   input: Schema.Struct({ worker: Schema.String, port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })) }),
   output: Schema.Struct({ worker: Schema.String, port: Schema.Int, localPort: Schema.Int }),
   error: FleetFailure,
@@ -377,7 +377,7 @@ export const fleetHostForget = defineOperation({
     'Forgets one host that is not connected: its name, weight, pause and note leave the roster and the join tokens bound to its id are revoked, so the machine comes back only with a fresh `notre fleet enroll` token. Without `confirm: true` it changes nothing and answers what it would remove. A connected host is refused: drain it first. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
-    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True forgets it; absent or false previews what it would remove.' })),
+    confirm: Schema.optionalKey(Schema.Literal(true).annotate({ description: 'True forgets it; absent previews what it would remove.' })),
   }),
   output: Schema.Struct({
     host: FleetHost,
@@ -523,7 +523,7 @@ export const fleetHandover = defineOperation({
   id: 'fleet.handover',
   kind: 'mutation',
   description:
-    'Internal: releases the coordinator port so the successor `notre serve` binds it, stops placing work here, and closes each worker once the work it holds finishes (or after timeoutMs), with a close that makes it rejoin the successor. The draining `notre serve` calls it after handing over; never call it otherwise.',
+    'Internal: releases the coordinator port so the successor `notre serve` binds it, stops placing work here, and closes each worker once the work it holds finishes (or after timeoutMs), with a close that makes it rejoin the successor. Runs only when a draining `notre serve` hands over.',
   input: Schema.Struct({ timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   output: Schema.Struct({ workers: Schema.Number }),
 })

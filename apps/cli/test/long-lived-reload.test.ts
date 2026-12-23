@@ -5,7 +5,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream,
 import { longLived } from '../src/long-lived.ts'
 import { stdioOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * An in-process surface that stays open (`notre repl`, `notre tui`) watches like `notre serve` does: a plugin file dropped in

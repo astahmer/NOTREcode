@@ -4,24 +4,10 @@ import { locate } from './plugin-state.ts'
 import type { NarrowWatch } from './watched-kernel.ts'
 
 /**
- * Operations whose call reached a built-in outside the set their plan derives, on some boot: their commands boot every
- * built-in. This build's list is checked in here (a guard test keeps it to operations this build exposes); an
- * installation adds what its own boots met (`learnedFile`), so the next call of that command starts whole at once instead
- * of starting narrowed, missing and either booting twice (a query) or stopping (a write). A plugin whose operation calls
- * others by id says so on its contract (`callsOthersById`, read where the manifest records boot sets): list here only what
- * the boot audit found and no contract declares yet.
+ * The operations whose call reached a built-in outside its narrowed boot on this installation. The next call of that
+ * command starts whole at once instead of starting narrowed, missing and either booting twice (a query) or stopping (a
+ * write).
  */
-export const knownWidened: ReadonlyArray<string> = [
-  // apps/cli/bench/boot-audit.md, 2026-12-12: each answered differently on its derived set than on every built-in. Their
-  // implementations look for an operation outside their plan (`config.set`, `inbox`, `workspace.root`, the agent loop)
-  // and report its absence themselves, so no resolution failure tells the boot it left something out.
-  'agentPresets.set',
-  'disk.rootAssign',
-  'host.open',
-  'notifications.sendTest',
-  'toolkit.describe',
-]
-
 const Learned = Schema.fromJsonString(Schema.Struct({ operations: Schema.Array(Schema.String) }))
 
 const learnedFile = Effect.gen(function* () {
@@ -44,7 +30,7 @@ export const unlessWidened = (options: {
 }): Effect.Effect<Option.Option<ReadonlyArray<string>>, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     if (Option.isNone(options.only)) return options.only
-    const widened = new Set([...knownWidened, ...(yield* learned)])
+    const widened = new Set(yield* learned)
 
     return options.operations.some(operation => widened.has(operation)) ? Option.none() : options.only
   }).pipe(Effect.withSpan('cli boot widened'))

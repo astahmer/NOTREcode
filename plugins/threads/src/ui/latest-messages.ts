@@ -9,9 +9,11 @@ const refreshWindow = '2 seconds'
  * A thread's newest message, then each new one: the one `messages.watch` the header chips, the subagent rows and the
  * cards follow to know the thread changed. The feed is a snapshot then its changes, so it asks the transport client to
  * replay what a late reader missed: a page holds one server stream per thread however many readers follow it.
+ * The timeline's own watch already brings each message, so this one asks its `outline`: who wrote it and the kinds of its
+ * extension parts, no body.
  */
 export const latestMessages = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 }, { replay: true }))))
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1, view: 'outline' }, { replay: true }))))
 
 /**
  * When a reader of the thread should read again: once per window in which an event `changes` its read. A running agent

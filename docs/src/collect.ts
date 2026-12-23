@@ -109,6 +109,8 @@ const notre = <S extends Schema.Top>(options: {
   readonly repo: string
   readonly args: ReadonlyArray<string>
   readonly schema: S
+  /** Where Node keeps the modules it compiled: shared by one collection's calls, whose homes are all new. */
+  readonly compileCache: string
   /** Written to `<home>/config.json` before the call: the catalog boots with every built-in switched on. */
   readonly config?: string
 }) =>
@@ -129,7 +131,7 @@ const notre = <S extends Schema.Top>(options: {
           cwd: home,
           stdin: 'ignore',
           stdout: 'ignore',
-          env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1' },
+          env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1', NODE_COMPILE_CACHE: options.compileCache },
           extendEnv: false,
         }),
       )
@@ -219,6 +221,15 @@ const publishedOperations = (sources: {
   return [...operations.values()]
 }
 
+/**
+ * What `tools.list` answers without a scope: the full list with only the operations marked as tools, read from the two
+ * answers a collection already holds instead of one more boot.
+ */
+export const exposedOf = (sources: { readonly exposures: ReadonlyArray<ExposureEntry>; readonly all: ToolsList }): ToolsList => {
+  const marked = new Set(sources.exposures.flatMap(entry => (entry._tag === 'Tool' && entry.operation !== undefined ? [entry.operation] : [])))
+  return { tools: sources.all.tools.filter(tool => marked.has(tool.operation)), resources: sources.all.resources }
+}
+
 /** The built-ins a default installation runs, with every switch on: the boot the reference and the catalog describe. */
 const allBuiltinsConfig = (plugins: ReadonlyArray<ListedPlugin>) =>
   JSON.stringify({
@@ -239,19 +250,27 @@ interface Installation {
  */
 export const collectInstallation = (repo: string) =>
   Effect.gen(function* () {
-    const defaults = yield* notre({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
+    const fs = yield* FileSystem.FileSystem
+    // The CLI keeps its compile cache in its home, so every new home compiled the same sources again. The first call
+    // fills this one and the calls after it read it; Node keys each entry by the file's content.
+    const compileCache = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-compile-' })
+    const defaults = yield* notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin) })
     const boot = allBuiltinsConfig(defaults)
     const on = yield* Effect.all(
       {
-        operations: notre({ repo, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
-        contracts: notre({ repo, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
-        exposures: notre({ repo, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
-        all: notre({ repo, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
-        exposed: notre({ repo, args: ['ops', 'run', 'tools.list', '{}', '--json'], schema: ToolsList, config: boot }),
-        commands: notre({ repo, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
-        config: notre({ repo, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
-        plugins: notre({ repo, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
-        profiles: notre({ repo, args: ['ops', 'run', 'profiles.list', '{}', '--json'], schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }) }),
+        operations: notre({ repo, compileCache, args: ['ops', '--json'], schema: Schema.Array(Operation), config: boot }),
+        contracts: notre({ repo, compileCache, args: ['ops', 'run', 'operations.contracts', '{}', '--json'], schema: ContractManifest, config: boot }),
+        exposures: notre({ repo, compileCache, args: ['ops', 'run', 'tools.exposed', '{}', '--json'], schema: Schema.Array(ExposureEntry), config: boot }),
+        all: notre({ repo, compileCache, args: ['ops', 'run', 'tools.list', '{"scope":"all"}', '--json'], schema: ToolsList, config: boot }),
+        commands: notre({ repo, compileCache, args: ['guide', 'commands', '--json'], schema: Schema.Array(Command), config: boot }),
+        config: notre({ repo, compileCache, args: ['config', 'schema', '--json'], schema: ConfigRegistry }),
+        plugins: notre({ repo, compileCache, args: ['plugins', 'list', '--json'], schema: Schema.Array(ListedPlugin), config: boot }),
+        profiles: notre({
+          repo,
+          compileCache,
+          args: ['ops', 'run', 'profiles.list', '{}', '--json'],
+          schema: Schema.Struct({ profiles: Schema.Array(BuiltinProfile) }),
+        }),
       },
       // Each call has its own home, so they run side by side.
       { concurrency: 'unbounded' },
@@ -261,7 +280,7 @@ export const collectInstallation = (repo: string) =>
       operations: publishedOperations({ staticOperations: on.operations, contracts: on.contracts.operations, all: on.all }),
       exposures: on.exposures,
       all: on.all,
-      exposed: on.exposed,
+      exposed: exposedOf(on),
       commands: on.commands,
       config: on.config,
     }
@@ -274,4 +293,4 @@ export const collectInstallation = (repo: string) =>
       profiles: on.profiles.profiles.filter(profile => profile.source === 'builtin'),
     }
     return { registry, catalog } satisfies Installation
-  })
+  }).pipe(Effect.scoped)

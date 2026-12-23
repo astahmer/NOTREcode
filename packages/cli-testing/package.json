@@ -5,15 +5,19 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    ".": "./src/boot.ts",
+    "./scratch": "./src/scratch.ts",
+    "./recording": "./src/recording.ts",
     "./scrub": "./src/scrub.ts",
     "./clock": "./src/clock.ts",
     "./checkout": "./src/checkout.ts",
     "./fixture-clis": "./src/fixture-clis.ts",
     "./served": "./src/served.ts",
-    "./scratch-supervisor": "./src/scratch-supervisor.ts"
+    "./process": "./src/process.ts"
   },
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },

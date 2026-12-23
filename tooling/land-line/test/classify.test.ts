@@ -34,6 +34,7 @@ const rows: ReadonlyArray<{ readonly path: string; readonly expected: string }> 
   { path: 'research/README.md', expected: 'main-regen' },
   { path: 'packages/ui-scenes/index.json', expected: 'main-regen' },
   { path: 'packages/sdk/src/generated/operations.ts', expected: 'main-regen' },
+  { path: 'plugins/disk/artifacts/generated/disk.scan.txt', expected: 'main-regen' },
   { path: 'apps/cli/src/exposed/builtin-operations.gen.ts', expected: 'main-regen' },
   { path: 'plans/31-deferred.md', expected: 'merge' },
   { path: 'plans/work/README.md', expected: 'merge' },
@@ -49,24 +50,27 @@ const rows: ReadonlyArray<{ readonly path: string; readonly expected: string }> 
 ]
 
 describe('classify.ts', () => {
+  it('classifies every row the two resolvers share', () => {
+    for (const row of rows) assert.strictEqual(classifyPath({ path: row.path, captureStampsSplit: true }), row.expected, row.path)
+  })
+
+  // The two resolvers read the script's one printed word and its exit code: these rows go through the process. The stamps
+  // row also proves the script reads the tree it runs in (this one is split, so the flat file is no longer merged).
   it.effect(
-    'prints every row the two resolvers share, with no failure',
+    'prints the word for the path it is given, and a missing path is a usage error',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
         const script = path.join(root, 'tooling/land-line/classify.ts')
-        const results = yield* Effect.forEach(
-          rows,
-          row => Effect.map(exec({ command: process.execPath, args: [script, row.path], cwd: root }), result => ({ row, result })),
-          { concurrency: 1 },
-        )
-        for (const { row, result } of results) {
-          assert.strictEqual(result.exitCode, 0, `${row.path}: ${result.output}`)
-          assert.strictEqual(result.output.trim(), row.expected, row.path)
-        }
-        const missing = yield* exec({ command: process.execPath, args: [script], cwd: root })
+        const classify = (args: ReadonlyArray<string>) => exec({ command: process.execPath, args: [script, ...args], cwd: root })
+        const [stamps, readme, missing] = yield* Effect.all([classify(['apps/web/artifacts/capture-stamps.json']), classify(['README.md']), classify([])], {
+          concurrency: 'unbounded',
+        })
+        assert.deepStrictEqual(stamps, { exitCode: 0, output: 'unhandled\n' })
+        assert.deepStrictEqual(readme, { exitCode: 0, output: 'merge\n' })
         assert.notStrictEqual(missing.exitCode, 0, 'a missing path is a usage error')
+        assert.include(missing.output, 'usage: classify.ts <path>')
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

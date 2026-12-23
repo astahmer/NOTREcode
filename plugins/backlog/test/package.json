@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/backlog": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

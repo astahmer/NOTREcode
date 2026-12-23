@@ -187,6 +187,8 @@ export const vcsHistoryPanel = {
   threadLauncher: true,
   // Shows the project the page's project scope chooses; its own root picker hides while scope is on.
   project: 'follows',
+  // The tab names the panel; its toolbar is the top (owner round 8).
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/workspace/ui/vcs-history' },
 } satisfies UiContribution
 

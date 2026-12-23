@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 import { openFolds } from '@notrecode/web-testing/folds'
 
 /**
@@ -67,7 +69,7 @@ describe('web: the first send of a new thread', () => {
           yield* fs.makeDirectory(project, { recursive: true })
           yield* claudeShim(shims)
 
-          const { open, pageErrors } = yield* openSession('[]', {
+          const { open, pageErrors } = yield* openLiveSession('[]', {
             devArgs: ['--project', project],
             env: {
               HOME: loginHome,
@@ -135,8 +137,7 @@ describe('web: the first send of a new thread', () => {
           )
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime), Chromium with two pages and one fake CLI turn.
-      120_000,
+      liveTimeout,
     )
   })
 })

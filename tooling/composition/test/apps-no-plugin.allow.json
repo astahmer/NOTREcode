@@ -20,7 +20,7 @@
     "apps/web/src/server/demo-tool.ts": 2,
     "apps/web/src/server/profile.ts": 3,
     "apps/web/src/server/scripted.ts": 1,
-    "apps/web/src/web/entry.ts": 2,
+    "apps/web/src/web/entry.ts": 1,
     "apps/web/src/web/page-actions.ts": 2,
     "apps/web/src/web/shell-actions.ts": 12,
     "apps/web/src/web/shell/agent-reads.ts": 4,
@@ -50,6 +50,7 @@
     "apps/web/src/web/views/palette-component.ts": 1,
     "apps/web/src/web/views/palette-rows.ts": 2,
     "apps/web/src/web/views/palette-scopes.ts": 2,
-    "apps/web/src/web/web-settings.ts": 1
+    "apps/web/src/web/web-settings.ts": 1,
+    "apps/web/src/web/shell/page-mount.ts": 1
   }
 }

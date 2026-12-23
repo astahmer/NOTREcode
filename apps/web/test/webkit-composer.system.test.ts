@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { webkit, type Browser, type Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { composerValue, devReady, fill, platform, seeAttached, seeText, startDevChild, type Viewport } from '@notrecode/web-testing'
+import { composerValue, devReady, fill, openMenu, platform, seeAttached, seeText, startDevChild, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The composer and the phone drawer on WebKit (plans/17-verification-debt.md W2): Safari is the second engine a person
  * opens this app in, and the Chromium suite (`web.system.test.ts`) cannot say anything about it. Two rules the app owns
  * rather than the markup: Enter sends and Shift+Enter inserts a newline (`thread-view.ts`'s composer key handler, where
- * the browser's default must survive the app's own key), and the drawer is closed by tapping away from it.
+ * the browser's default must survive the app's own key), and the More sheet opens and closes by touch.
  *
  * The dev session here is `dev-session.ts`'s, with WebKit in Chromium's place: the same scripted provider, the same
  * `--port 0 --home` child and the same ready line, so the page under test is the one `pnpm run dev` serves.
@@ -99,36 +99,17 @@ const draft = (page: Page) => Effect.promise(() => composerValue(page.locator('#
 const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
 /**
- * The scrim the phone's drawer draws over the page (`chrome.ts`'s scrim, `ClosedSidebar` on a click): found by what
- * it is, the one fixed overlay at the drawer's own z-index, so no rules-in-JS class name is guessed in a test.
- */
-const scrim = (page: Page) =>
-  Effect.promise(() =>
-    page.evaluate(() => {
-      const root = document.querySelector('[data-sidebar="open"]')
-      if (root === null) throw new Error('the drawer is not open')
-      // The scrim is a slot region's item (`shell.scrim`), drawn inside its region's box: any descendant, not a child.
-      const overlay = Array.from(root.querySelectorAll('*')).find(child => {
-        const style = getComputedStyle(child)
-        return style.position === 'fixed' && style.zIndex === '10'
-      })
-      if (overlay === undefined) throw new Error('the open drawer draws no scrim')
-      const box = overlay.getBoundingClientRect()
-      return { x: box.right - 12, y: box.top + box.height / 2 }
-    }),
-  )
-
-/**
  * A host without Playwright's WebKit build cannot launch the engine at all: the suite skips there and its name says the
  * install step (`pnpm exec playwright install --with-deps webkit`), rather than failing on a missing executable. A
  * workstation with the build but not the system libraries it links (a Linux box that ran `install webkit` without
- * `--with-deps`) cannot launch it either: off CI, one launch decides. CI installs both, so there a broken WebKit fails.
+ * `--with-deps`) cannot launch it either, so one launch decides. Only the CI workflow installs both, so only there a
+ * broken WebKit fails; `CI` alone does not say that, since a fleet host sets it too.
  */
 const webkitInstalled = await Effect.runPromise(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     if (!(yield* fs.exists(webkit.executablePath()))) return false
-    if (process.env['CI'] !== undefined) return true
+    if (process.env['GITHUB_ACTIONS'] !== undefined) return true
     const browser = yield* Effect.tryPromise(() => webkit.launch())
     yield* Effect.promise(() => browser.close())
 
@@ -175,14 +156,13 @@ describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playw
             yield* seeAttached(page, '#run-state[data-state="completed"]')
 
             if (viewport.touch === true) {
-              // The phone's More sheet: More is a touch target, and tapping the scrim puts the sheet away.
+              // The phone's More sheet, opened once the caret left the draft (the bottom bar steps aside for the keyboard). It
+              // covers the screen, so its Close puts it away: no scrim is left to press.
               yield* seeAttached(page, '[data-sidebar="closed"]')
-              yield* seeAttached(page, '#open-sidebar')
-              yield* Effect.promise(() => page.locator('#open-sidebar').first().tap())
+              yield* openMenu(page, viewport)
               yield* seeAttached(page, '[data-sidebar="open"]')
               yield* Effect.promise(() => page.locator('#sidebar [data-wb-phone-more-sheet]').waitFor({ state: 'visible', timeout: 10_000 }))
-              const away = yield* scrim(page)
-              yield* Effect.promise(() => page.touchscreen.tap(away.x, away.y))
+              yield* Effect.promise(() => page.locator('#sidebar [aria-label="Close"]').tap())
               yield* seeAttached(page, '[data-sidebar="closed"]')
             }
           }

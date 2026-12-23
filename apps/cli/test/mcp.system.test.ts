@@ -6,7 +6,7 @@ import { mcpServersAdd } from '@notrecode/mcp/contracts/servers'
 import { layerEnvSecrets } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const ToolOutput = Schema.Struct({ text: Schema.String })
 

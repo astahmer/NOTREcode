@@ -1,3 +1,4 @@
+import { Efforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Option, Schema } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { opencodeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -121,12 +122,18 @@ const opencodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent
   ])
 }
 
+/**
+ * OpenCode names a model `provider/model` and its reasoning level as a variant of it (`opencode-go/qwen4-max#high`): a
+ * chosen level joins the id. An id that already names a variant goes through whole.
+ */
+const modelWithVariant = (model: string, effort: ExternalProtocolArgs['effort']) =>
+  effort == null || model.includes('#') ? model : `${model}#${Efforts.providerName(effort)}`
+
 const opencodeArgs = (input: ExternalProtocolArgs) => [
   'run',
   '--format',
   'json',
-  // OpenCode names a model `provider/model` (`opencode-go/<model>`), `#variant` included: the id goes through whole.
-  ...(input.model == null ? [] : ['--model', input.model]),
+  ...(input.model == null ? [] : ['--model', modelWithVariant(input.model, input.effort)]),
   // A private server inside the account profile's XDG directories: the shared background service would answer for
   // another profile. `--auto` only in a full-access thread: otherwise a turn needing a permission it was not granted
   // is refused, which is this runtime's default: a CLI never auto-approves work on the user's machine.
@@ -136,11 +143,12 @@ const opencodeArgs = (input: ExternalProtocolArgs) => [
   ...(input.images ?? []).flatMap(image => ['--file', image.path]),
 ]
 
-/** `opencode run --format json [--model <provider/model>] --standalone [--session <id>] [--file <image>…]`, prompt on stdin. */
+/** `opencode run --format json [--model <provider/model>[#<level>]] --standalone [--session <id>] [--file <image>…]`, prompt on stdin. */
 export const opencodeProtocol: ExternalProtocol = {
   id: opencodeProtocolId,
   binary: 'opencode',
   defaultModel: 'opencode',
+  efforts: [],
   args: opencodeArgs,
   stdin: prompt => prompt,
   images: true,

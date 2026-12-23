@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { builtCli, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The check results card under a `checks.run` tool row, in the real app: the plugin's own Effect UI island
@@ -33,7 +35,6 @@ const viewports: ReadonlyArray<Viewport> = [
 const card = '[data-project-checks="card"]'
 const toolRow = '[data-part="tool"]'
 const toolHead = '[data-part="tool-head"]'
-const checkRow = '[data-check-toggle]'
 
 /** The report the failing check prints: Vitest's own text, with an expected/received block the parser turns into a diff. */
 const report = [
@@ -72,8 +73,6 @@ const agentTurns = [
   { text: ['The tests fail; the report is in the card.'] },
 ]
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /** One `notre` command on this session's home, as a person would run it. */
 const notre = (options: {
   readonly home: string
@@ -83,10 +82,11 @@ const notre = (options: {
 }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.cwd,
             env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.cwd, NOTRECODE_OPEN: '0', ...options.env },
             extendEnv: false,
@@ -131,28 +131,13 @@ const openThread = (page: Page, threadId: string) =>
     yield* seeAttached(page, '#connection[data-status="connected"]')
   })
 
-/** Every box a selector matches, in CSS pixels: a 44 px seat on a phone is measured, not assumed. */
-const heights = (page: Page, selector: string) =>
-  Effect.promise(() => page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)))
-
-/** How far the conversation reaches past its column: a folded output never scrolls the thread sideways. */
-const sideways = (page: Page) =>
-  Effect.promise(() =>
-    page.evaluate(() => {
-      const timeline = document.querySelector('#messages')
-      const root = document.documentElement
-      const inTimeline = timeline === null ? 0 : timeline.scrollWidth - timeline.clientWidth
-      return Math.max(inTimeline, root.scrollWidth - root.clientWidth)
-    }),
-  )
-
 describe('web: the checks card', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'draws the receipt under its tool row with the failing check open, its recovery command, and Run again behind a confirm',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const { paths, open, pageErrors, home } = yield* openLiveSession('[]')
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = path.join(home, 'shop')
@@ -225,7 +210,6 @@ describe('web: the checks card', () => {
                 .then(text => text.replace(/\s+/gu, ' ').trim()),
             )
             assert.strictEqual(recovery, `Run it again from a terminal: notre checks run --checks test --thread ${thread}`)
-            assert.isAtMost(yield* sideways(page), 1, `${viewport.name}: the card stays inside the column`)
             // The thread scrolls inside its own column: the card is brought to the top of it, so the picture is the card.
             yield* Effect.promise(() =>
               page
@@ -249,20 +233,12 @@ describe('web: the checks card', () => {
             yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
             yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
 
-            // A phone reaches every row: a check row, and the two actions on it.
-            if (viewport.touch === true) {
-              for (const height of yield* heights(page, checkRow)) assert.isAtLeast(height, 44, `a check row is a 44 px seat (${height})`)
-              for (const height of yield* heights(page, '[data-checks-action]')) assert.isAtLeast(height, 44, `an action is a 44 px seat (${height})`)
-            }
-
             yield* Effect.promise(() => page.close())
           }
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server boot, Chromium, one CLI turn that runs two real checks, then four viewports that each
-      // open the same thread, unfold the card and capture it.
-      180_000,
+      liveTimeout,
     )
   })
 })

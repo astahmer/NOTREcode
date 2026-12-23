@@ -125,28 +125,32 @@ export const ComposerAudienceNoDeps = Def.make({
   view: (h, model) => {
     const shown = model.shown
     if (shown === null || shown.kind === 'local') return h.span.attr('data-composer-audience', 'none').attr('hidden', '')
-    return h.div
-      .attr('data-composer-audience', shown.kind)
-      .attr('data-tip', shown.detail)
-      .class(styles.row)
-      .children(
-        h.span.class(shown.kind === 'private' ? iconMasks.eyeOff : iconMasks.users, styles.glyph).attr('aria-hidden', 'true'),
-        h.span.class(styles.label).attr('data-part', 'audience-label').children(shown.composer),
-        ...(shown.kind === 'rule' && shown.manages
-          ? [
-              h.span.attr('aria-hidden', 'true').children('·'),
-              h.button
-                .attr('type', 'button')
-                .attr('data-members-action', 'keep-private')
-                .attr('aria-label', `Keep private: stop sharing this thread with ${shown.composer.replace(/^Shared with /, '')}`)
-                .attr('disabled', model.busy ? '' : undefined)
-                .class(styles.keep)
-                .on('click', ComposerAudienceMessage.KeepPrivate())
-                .children('Keep private'),
-            ]
-          : []),
-        ...(model.error === null ? [] : [h.span.attr('role', 'alert').class(styles.error).children(model.error)]),
-      )
+    return (
+      h.div
+        .attr('data-composer-audience', shown.kind)
+        // The composer's stack hides an item with no control and no role (`dock` in `thread-panel-part.ts`).
+        .attr('role', 'note')
+        .attr('data-tip', shown.detail)
+        .class(styles.row)
+        .children(
+          h.span.class(shown.kind === 'private' ? iconMasks.eyeOff : iconMasks.users, styles.glyph).attr('aria-hidden', 'true'),
+          h.span.class(styles.label).attr('data-part', 'audience-label').children(shown.composer),
+          ...(shown.kind === 'rule' && shown.manages
+            ? [
+                h.span.attr('aria-hidden', 'true').children('·'),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-members-action', 'keep-private')
+                  .attr('aria-label', `Keep private: stop sharing this thread with ${shown.composer.replace(/^Shared with /, '')}`)
+                  .attr('disabled', model.busy ? '' : undefined)
+                  .class(styles.keep)
+                  .on('click', ComposerAudienceMessage.KeepPrivate())
+                  .children('Keep private'),
+              ]
+            : []),
+          ...(model.error === null ? [] : [h.span.attr('role', 'alert').class(styles.error).children(model.error)]),
+        )
+    )
   },
 })
 

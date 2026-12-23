@@ -34,6 +34,8 @@ const file = 'src/retry.ts'
 const base = `${Array.from({ length: 10 }, (_, index) => `const step${String(index + 1)} = ${String(index + 1)}`).join('\n')}\n`
 const edited = base.replace('const step5 = 5\n', 'const step5 = retry(fetch)\n')
 const words = 'Should this retry be capped?'
+/** The edited line as the code viewer draws it: the file has one. */
+const changedLine = `[data-review-file="${file}"] .cm-changedLine`
 
 /** The page is signed in and live. */
 const connected = (page: Page) =>
@@ -76,7 +78,7 @@ const openReview = (page: Page) =>
 describe('web: a commenter’s line comments go to people', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Lee comments on a diff line and sends it to people at 1280; Sam reads it under the line at 390, and no message reaches the agent',
+      'Lee comments on a diff line and sends it to people at 1280; Sam reads it under the code at 390, and no message reaches the agent',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -115,12 +117,13 @@ describe('web: a commenter’s line comments go to people', () => {
           const lee = yield* signIn(desktop, 'lee')
           yield* openThread(lee, desktop, thread)
           yield* openReview(lee)
-          const leeLine = lee.locator(`[data-review-file="${file}"] [data-line="5"][data-side="new"]`).first()
-          yield* Effect.promise(() => leeLine.click())
-          yield* waitStep({ page: lee, step: 'the line comment editor', locator: lee.locator('[data-review-editor]'), state: 'visible' })
+          // The clicked line is the place; the file head's Comment opens the input on it.
+          yield* Effect.promise(() => lee.locator(changedLine).click())
+          yield* Effect.promise(() => lee.locator(`[data-review-comment="${file}"]`).click())
+          yield* waitStep({ page: lee, step: 'the line comment editor', locator: lee.locator('[data-review-editor="new:5"]'), state: 'visible' })
           yield* Effect.promise(() => lee.locator('#review-line-comment').fill(words))
           yield* Effect.promise(() => lee.locator('#review-line-comment-add').click())
-          yield* waitStep({ page: lee, step: 'the comment under its line', locator: lee.locator('[data-comment]', { hasText: words }), state: 'visible' })
+          yield* waitStep({ page: lee, step: 'the comment under the code', locator: lee.locator('[data-comment]', { hasText: words }), state: 'visible' })
           // The panel draws the comment while `annotations.add` is in flight: wait until the server keeps the draft.
           yield* call('lee', 'annotations.list', { threadId: thread }).pipe(
             Effect.map(body => Schema.decodeUnknownSync(Drafts)(body).annotations.length),
@@ -155,7 +158,7 @@ describe('web: a commenter’s line comments go to people', () => {
           const messagesAfter = Schema.decodeUnknownSync(Messages)(yield* call('owner', 'messages.list', { thread })).messages.length
           assert.strictEqual(messagesAfter, messagesBefore, 'nothing reached the agent')
 
-          // 2. Sam, at 390 px: the Review panel draws Lee's comment, by name, under line 5.
+          // 2. Sam, at 390 px: the Review panel draws Lee's comment under the file's code, by name and line, and marks line 5.
           const sam = yield* signIn(phone, 'owner')
           yield* openThread(sam, phone, thread)
           yield* openReview(sam)
@@ -164,14 +167,15 @@ describe('web: a commenter’s line comments go to people', () => {
           yield* Effect.promise(() => discussion.scrollIntoViewIfNeeded())
           assert.strictEqual((yield* Effect.promise(() => discussion.locator('[data-discussion-author]').innerText())).trim(), 'Lee')
           assert.include(yield* Effect.promise(() => discussion.innerText()), words)
-          const samLine = sam.locator(`[data-review-file="${file}"] [data-line="5"][data-side="new"]`).first()
-          const lineBox = yield* Effect.promise(() => samLine.boundingBox())
+          assert.include(yield* Effect.promise(() => discussion.innerText()), 'Line 5')
+          const marked = sam.locator(`[data-review-file="${file}"] [data-code-comment-line]`)
+          yield* waitStep({ page: sam, step: 'the commented line’s mark', locator: marked, state: 'visible' })
+          assert.strictEqual((yield* Effect.promise(() => marked.innerText())).trim(), 'const step5 = retry(fetch)', 'the mark is on the line she wrote on')
+          const lineBox = yield* Effect.promise(() => marked.boundingBox())
           const discussionBox = yield* Effect.promise(() => discussion.boundingBox())
           assert.isNotNull(lineBox)
           assert.isNotNull(discussionBox)
-          assert.isAtLeast(discussionBox?.y ?? 0, (lineBox?.y ?? 0) + (lineBox?.height ?? 0) - 1, 'the comment reads under its line')
-          const nextLine = yield* Effect.promise(() => sam.locator(`[data-review-file="${file}"] [data-line="6"][data-side="new"]`).first().boundingBox())
-          if (nextLine !== null) assert.isAtMost((discussionBox?.y ?? 0) + (discussionBox?.height ?? 0), nextLine.y + 1, 'and above the next one')
+          assert.isAtLeast(discussionBox?.y ?? 0, (lineBox?.y ?? 0) + (lineBox?.height ?? 0) - 1, 'the comment reads under the code')
           const sideways = yield* Effect.promise(() => sam.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
           assert.isAtMost(sideways, 0, 'the page does not scroll sideways at 390 px')
           yield* shoot(sam, 'discuss-phone-02-under-the-line.png')

@@ -2,9 +2,9 @@ import { notConfigured, registerAdapter, type ComputeAdapter } from '@notrecode/
 import { ComputeFailure, type ComputeSpec, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { runWorker } from '@notrecode/fleet'
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Config, Effect, Exit, FileSystem, Path, Redacted, Scope, Stream } from 'effect'
+import { Config, Effect, Exit, FileSystem, Option, Path, Redacted, Scope, Stream } from 'effect'
 import type { PlatformError } from 'effect/PlatformError'
 import type { Digest } from 'effect/crypto'
 import type { Socket } from 'effect/socket'
@@ -95,7 +95,27 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
 })
 
 /**
- * Provider `local`: each machine is a `worker-main.ts` process on this machine with its own directory, started with
+ * How this build starts a worker, before its flags; `{url}` becomes the coordinator URL. A checkout runs the fleet package's
+ * entry; a bundle or a compiled binary has no such file, so it runs its own `notre worker join`, the command the other
+ * adapters run on their machines. `undefined` when it can do neither.
+ */
+const workerCommand = Effect.fn('compute-local worker command')(function* (input: { readonly nodePath: string; readonly workerMain: string | undefined }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const installed = Effect.try(() => new URL(import.meta.resolve('@notrecode/fleet/worker-main'))).pipe(Effect.flatMap(path.fromFileUrl), Effect.option)
+  const source = input.workerMain === undefined ? yield* installed : Option.some(input.workerMain)
+  if (Option.isSome(source) && (yield* fs.exists(source.value).pipe(Effect.orElseSucceed(() => false))))
+    return [input.nodePath, source.value, '--url', '{url}'] as const
+  if (input.workerMain !== undefined) return undefined
+  const script = yield* OwnEntry.of(host.script)
+
+  // A compiled binary is its own runtime, so `nodePath` names the Node of a bundle only.
+  return OwnEntry.reenter({ execPath: script?.endsWith('.mjs') === true ? input.nodePath : host.execPath, script, args: ['worker', 'join', '{url}'] })
+})
+
+/**
+ * Provider `local`: each machine is a worker process (`workerCommand`) on this machine with its own directory, started with
  * the one-time enrollment token in its environment (`NOTRECODE_ENROLLMENT_TOKEN`), never on its command line. Its
  * stderr goes to `<machine>/worker.log`. Destroying the machine kills the process group and removes the directory.
  */
@@ -109,24 +129,17 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
       const host = yield* Host
       const services = yield* Effect.context<Services>()
       const nodePath = options.nodePath ?? host.execPath
-      const workerMain = options.workerMain ?? (yield* path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main'))))
-      if (!path.isAbsolute(nodePath))
-        return registerAdapter(
-          notConfigured({
-            ...info(options.costMicrosPerHour ?? 0),
-            configured: false,
-            hint: `nodePath must be an absolute path, got ${nodePath}; set compute-local.nodePath (notre config edit).`,
-          }),
-        )
+      const unavailable = (hint: string) => registerAdapter(notConfigured({ ...info(options.costMicrosPerHour ?? 0), configured: false, hint }))
+      if (!path.isAbsolute(nodePath)) return unavailable(`nodePath must be an absolute path, got ${nodePath}; set compute-local.nodePath (notre config edit).`)
+      const command = yield* workerCommand({ nodePath, workerMain: options.workerMain })
+      if (command === undefined) return unavailable('This installation has no fleet worker to start: run `notre upgrade`, then restart the server.')
       const tools = options.tools ?? ['node']
       const adapter = yield* makeLocal(options, input =>
         Effect.gen(function* () {
           const handle = yield* ChildProcess.make(
-            nodePath,
+            command[0],
             [
-              workerMain,
-              '--url',
-              input.url,
+              ...Shell.withUrl(command.slice(1), input.url),
               ...Shell.workerFlags({ machineId: input.machineId, home: input.home, slots: input.spec.cpu ?? 1, tools, labels: input.spec.labels }),
             ],
             {

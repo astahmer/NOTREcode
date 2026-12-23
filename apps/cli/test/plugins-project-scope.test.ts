@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const files = {
   'notrecode.plugin.json': JSON.stringify({
@@ -80,6 +82,7 @@ describe('project plugin settings', () => {
           'If the next command still shows the old value, run notre trust status, then notre trust in this project to review and load the changed config.',
         )
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'plugins-project-scope',
           command: 'notre plugins disable trophy --project',
           text: disabled.output,

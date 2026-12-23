@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { panelsOf, stateOf } from './all-kinds-session.ts'
-import { openSession, pairedTools, platform, seeAttached, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { pairedTools, platform, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A panel keeps its view while it moves between the main area and a sidebar (the layout keeps each body alive instead of
@@ -36,8 +38,7 @@ describe('web: a panel keeps its view when it moves', () => {
       'an unsaved prompt survives the Prompts panel moving to the sidebar and back',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]', {
-            browserArgs: webmcpBrowser,
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             env: { NOTRECODE_WEB_ENABLE: 'prompt-stash' },
           })
           for (const viewport of viewports) {
@@ -62,13 +63,12 @@ describe('web: a panel keeps its view when it moves', () => {
             yield* call('page.layout.activate', { panel: prompts })
             yield* seeAttached(page, viewport.touch === true ? `[data-wb-body="${prompts}"]` : `[data-wb-center] [data-wb-body="${prompts}"]`)
             yield* draftIn(page, prompts)
-            yield* call('page.layout.reset', {})
+            yield* call('page.layout.reset')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, then a panel opened, typed in and moved twice in two viewports.
-      240_000,
+      liveTimeout,
     )
   })
 })

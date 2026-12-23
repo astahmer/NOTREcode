@@ -145,10 +145,51 @@ const codexEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
   ['gpt-5.6-luna', toMax],
 ])
 
+const lowHighMax = ['low', 'high', 'max'] as const satisfies ReadonlyArray<ReasoningEffort>
+
+/** Vibe: the `parameters.reasoning` of its model cache (Vibe 3.2.1, read 2026-12-22). */
+const vibeEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
+  ['mistral-5-0-flash', lowHighMax],
+  ['mistral-5-0-nano', lowHighMax],
+  ['mistral-large-4-0', commonEfforts],
+  ['mistral-medium-latest', ['off', 'high']],
+  ['zai-glm-5-3', lowHighMax],
+  ['zai-glm-5-3-flash', lowHighMax],
+  ['deepseek-v4-1-flash-1017', ['off', ...lowHighMax]],
+])
+
+/** OpenCode: the levels `opencode acp` names per OpenCode Go model (OpenCode 2.4.4, read 2026-12-22). */
+const opencodeGoEfforts = new Map<string, ReadonlyArray<ReasoningEffort>>([
+  ['opencode-go/deepseek-v4.1-flash', lowHighMax],
+  ['opencode-go/deepseek-v4-pro', ['high', 'max']],
+  ['opencode-go/glm-5.4', lowHighMax],
+  ['opencode-go/glm-5.3', lowHighMax],
+  ['opencode-go/glm-5.3-flash', lowHighMax],
+  ['opencode-go/kimi-k3.1-pro', lowHighMax],
+  ['opencode-go/kimi-k3', ['max']],
+  ['opencode-go/qwen4-max', ['off', 'low', 'high', 'xhigh']],
+  ['opencode-go/qwen3.8-max', ['off', 'low', 'medium', 'xhigh']],
+  ['opencode-go/qwen3.8-flash', ['off', 'low', 'medium', 'xhigh']],
+  ['opencode-go/qwen3.7-plus', ['off', 'high', 'max']],
+  ['opencode-go/minimax-m4', toMax],
+  ['opencode-go/minimax-m3.1-flash', toMax],
+  ['opencode-go/minimax-m3', ['off']],
+  ['opencode-go/gpt-6-luna', ['off', ...toMax]],
+  ['opencode-go/gpt-5.6-luna', ['off', ...toMax]],
+  ['opencode-go/claude-haiku-5-5', ['off', ...toMax]],
+  ['opencode-go/gemini-4-argon', commonEfforts],
+  ['opencode-go/grok-4.7', [...commonEfforts, 'xhigh']],
+  ['opencode-go/hy4', ['off', 'high']],
+  ['opencode-go/hy4-flash', ['off', 'high']],
+  ['opencode-go/step-5', toMax],
+  ['opencode-go/beam-contributor', toMax],
+  ['opencode-go/subq-savant-1.4-free', lowHighMax],
+])
+
 /**
  * The efforts AI accounts keeps for a CLI's model. Claude Code's `initialize` lists `low` to `max` for every model it
- * offers (2.1.354, read 2026-12-22). OpenCode, Copilot and Vibe take no effort flag, and an Antigravity id names its own
- * (`gemini-4-neon-high`), so their models offer none.
+ * offers (2.1.354, read 2026-12-22). An OpenCode or Vibe model nobody listed levels for offers none: a level is that
+ * model's own there. Copilot's runtime passes no effort, and an Antigravity id names its own (`gemini-4-neon-high`).
  */
 export const maintainedEffortsOf = (kind: CliKind, id: string): ReadonlyArray<ReasoningEffort> => {
   switch (kind) {
@@ -156,6 +197,10 @@ export const maintainedEffortsOf = (kind: CliKind, id: string): ReadonlyArray<Re
       return maintainedModelIds.claude.includes(id) ? toMax : commonEfforts
     case 'codex':
       return codexEfforts.get(id) ?? commonEfforts
+    case 'vibe':
+      return vibeEfforts.get(id) ?? []
+    case 'opencode':
+      return opencodeGoEfforts.get(id) ?? []
     default:
       return []
   }

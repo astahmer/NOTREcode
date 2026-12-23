@@ -1,33 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { servedBundle } from '@notrecode/cli-testing/served'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { version as cliVersion } from '../src/version.ts'
-import { recordOutput, runCliIn } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 const root = new URL('../../../', import.meta.url)
-
-const build = (options: { readonly project: string; readonly dist: string }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const path = yield* Path.Path
-      const child = yield* spawner.spawn(
-        ChildProcess.make('node', [path.join(options.project, 'apps/cli/build.ts'), '--out-dir', options.dist, '--no-binaries'], {
-          cwd: options.project,
-          extendEnv: true,
-          stdin: 'ignore',
-        }),
-      )
-      const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode, Stream.runDrain(child.stdout)], {
-        concurrency: 'unbounded',
-      })
-
-      return { stderr, exitCode: Number(exitCode) }
-    }),
-  )
 
 const Check = Schema.fromJsonString(
   Schema.Struct({
@@ -51,8 +32,7 @@ describe('notre upgrade (built bundle)', () => {
           const elsewhere = path.join(tmp, 'elsewhere')
           yield* fs.makeDirectory(elsewhere, { recursive: true })
           const dist = path.join(tmp, 'dist')
-          const built = yield* build({ project, dist })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          yield* fs.copy(yield* servedBundle, dist)
           const notre = (...args: ReadonlyArray<string>) => runCliIn({ home, project: elsewhere, args, env: { NOTRECODE_LKG_ROOT: '', NOTRECODE_LKG_ID: '' } })
           assert.isTrue((yield* notre('threads', 'new', 'kept across the upgrade')).success)
           const sql = <A>(use: (client: SqlClient.SqlClient) => Effect.Effect<A, unknown>) =>
@@ -101,6 +81,7 @@ describe('notre upgrade (built bundle)', () => {
           const show = (label: string, ran: typeof check) =>
             `$ ${label}\n${ran.output}${ran.failure === undefined ? '' : `error: ${ran.failure.message}\nhint: ${ran.failure.hint}\n`}[exit ${ran.exitCode}]\n`
           yield* recordOutput({
+            directory: 'apps/cli/artifacts',
             name: 'upgrade',
             command: 'notre upgrade … (one session: check with a pending migration, promote through the LKG gate, refuse a build older than the data)',
             text: [
@@ -119,6 +100,6 @@ describe('notre upgrade (built bundle)', () => {
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // One rolldown build, then the preview and the LKG gate run the bundle as ~12 Node processes.
-    180_000,
+    420_000,
   )
 })

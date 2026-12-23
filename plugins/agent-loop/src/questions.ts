@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { processState } from '@notrecode/kernel/process-state'
@@ -1157,7 +1157,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     Effect.gen(function* () {
       if (settings.staleAdvice !== 'decide' || question.threadId === null) return Option.none<string>()
       const kernel = yield* Kernel
-      if (!(yield* kernel.operations).some(operation => operation.id === DecisionAdvice.id)) return Option.none<string>()
+      if (!(yield* isLoaded(kernel, DecisionAdvice.id))) return Option.none<string>()
       const page = yield* kernel.invoke(messagesList, { thread: question.threadId, order: 'desc', limit: 20, view: 'text' })
       const since = page.messages.filter(message => message.at > question.createdAt).toReversed()
       const last = since.at(-1)
@@ -1403,8 +1403,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const threadPresence = (thread: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const loaded = yield* kernel.operations
-      if (!loaded.some(operation => operation.id === threadsGet.id)) return 'unknown' as const
+      if (!(yield* isLoaded(kernel, threadsGet.id))) return 'unknown' as const
       return yield* kernel.invoke(threadsGet, { thread }).pipe(
         Effect.map(found => (found.archivedAt === null ? ('present' as const) : ('archived' as const))),
         Effect.catchTag('ThreadNotFound', () => Effect.succeed('missing' as const)),
@@ -1415,8 +1414,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const readableThread = (thread: string, what: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const loaded = yield* kernel.operations
-      if (!loaded.some(operation => operation.id === 'threads.access')) return
+      if (!(yield* isLoaded(kernel, 'threads.access'))) return
       // A thread this installation does not hold has no membership to decide on, like a question asked in no thread.
       if ((yield* threadPresence(thread)) === 'missing') return
       const outcome = yield* Effect.result(kernel.invokeEncoded('threads.access', { thread }))

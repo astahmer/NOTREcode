@@ -127,7 +127,7 @@ export const TeamRequests = {
     ),
   /** Withdraws a request this installation filed, or one an admin of the organization should not decide. */
   withdraw: (options: { readonly kernel: KernelShape; readonly request: string }) =>
-    options.kernel.invokeEncoded('members.withdraw', { request: options.request }).pipe(
+    options.kernel.invokeEncoded('members.withdraw', { request: options.request, confirm: true }).pipe(
       Effect.mapError(error => asTeamFailure('members.withdraw', error)),
       Effect.flatMap(answer => decode(TeamJoinRequest, answer, 'members.withdraw')),
     ),

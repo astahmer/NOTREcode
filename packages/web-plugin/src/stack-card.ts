@@ -17,8 +17,6 @@ export const stackCard = css.class({
   borderStyle: 'solid',
   borderColor: 'border',
   borderRadius: 'md',
-  // A row unfolding its cut text (`stackText`) wraps, so the text takes a whole line under the row's controls.
-  '&:has(> [data-tip-when]:focus)': { flexWrap: 'wrap', paddingBlock: 0.5 },
 })
 
 /** The page's 16 px mask glyph: these few load with the stack's lazy rows, not with the page. */
@@ -71,10 +69,24 @@ export const stackIcons = {
 }
 
 /**
+ * What a cut text unfolds into: the whole of it, in the column it already holds, its first line where it was and the
+ * further lines under it, up to 8, then it scrolls inside itself. A text that fits stays one line, so it costs the row
+ * nothing.
+ */
+const unfolded = {
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+  overflowY: 'auto',
+  maxHeight: 'calc(8 * 1lh)',
+} as const
+
+/**
  * A row's text cut to one line that still reads in full without editing (owner round 10): a pointer resting on it gets
- * the page's tip with the whole text, but only while the line is cut (`data-tip-when="cut"`); a tap on a phone or a
- * keyboard's focus unfolds the row in place, until focus leaves. Join it with the face the row draws the text in
- * (`stackRow.detail`, `stackRow.title`, the goal's objective) and spread `stackReadable(text)` on the same element.
+ * the page's tip with the whole text, but only while the line is cut (`data-tip-when="cut"`); a keyboard's focus or a
+ * finger's tap unfolds the row in place, until focus leaves. A pointer's press focuses the text too, and moves nothing:
+ * the unfold answers `:focus-visible` and, where a finger is the only pointer (`hover: none`), a focus. Join it with the
+ * face the row draws the text in (`stackRow.detail`, `stackRow.title`, the goal's objective) and spread
+ * `stackReadable(text)` on the same element.
  */
 export const stackText = css.class({
   minWidth: 0,
@@ -83,8 +95,8 @@ export const stackText = css.class({
   whiteSpace: 'nowrap',
   borderRadius: 'sm',
   cursor: 'default',
-  _focus: { order: 1, flexBasis: '100%', lineHeight: 'tight', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', paddingBlock: 0.5, outline: 'none' },
-  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  _focusVisible: { ...unfolded, outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  touch: { _focus: unfolded },
 })
 
 /** How much of a cut text its tip holds: a heredoc filled the window (owner 2026-12-11); focus reads it whole. */
@@ -98,7 +110,7 @@ const tipOf = (text: string) => {
   return cut.length < text.length ? `${cut}…` : text
 }
 
-/** The attributes that make a `stackText` element readable in full: focusable (focus unfolds it), its first lines as its tip. */
+/** The attributes that make a `stackText` element readable in full: focusable (a keyboard's focus or a tap unfolds it), its first lines as its tip. */
 export const stackReadable = (text: string) => ({ tabindex: '0', 'data-tip': tipOf(text), 'data-tip-when': 'cut' })
 
 /** A quiet text control of a live row: Open in …, Stop, Open beside. */
@@ -129,16 +141,20 @@ export const stackRow = {
    * The one line a row is folded: on a phone too, so the stack never pushes the composer off the screen. Its words share
    * one baseline (owner round 38 item 10: centred boxes of three sizes and two faces sat at four heights). Each word's
    * line box is as tall as the row's controls, so the words aligned on their baselines fill the line the controls centre
-   * in; a wrapping line is a flex line of its own size, so `alignContent` centres it in the row's height.
+   * in; a wrapping line is a flex line of its own size, so `alignContent` centres it in the row's height. The line fills
+   * the row (its inset plus the controls' 28 px is the row's 32 px), so what holds it sits where a centred one sat and a
+   * text that unfolds further lines grows the row under its own first line alone (owner 2026-12-22).
    */
   line: css.class({
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'baseline',
     alignContent: 'center',
+    boxSizing: 'border-box',
     gap: 1,
     minWidth: 0,
     minHeight: '32px',
+    paddingBlock: 0.25,
     paddingInline: 0.5,
     paddingRight: 1,
     fontSize: 'sm',
@@ -146,17 +162,16 @@ export const stackRow = {
     lineHeight: 2.154,
     color: 'fg',
     whiteSpace: 'nowrap',
-    touch: { lineHeight: 3.385 },
-    phone: { minHeight: '44px', gap: 0.75, lineHeight: 3.385 },
-    '&:has(> [data-tip-when]:focus)': { flexWrap: 'wrap', paddingBlock: 0.5 },
+    touch: { lineHeight: 3.385, paddingBlock: 0 },
+    phone: { minHeight: '44px', gap: 0.75, lineHeight: 3.385, paddingBlock: 0 },
   }),
-  /** The fold: a small quiet `>` that turns down when the row is open. */
+  /** The fold: a small quiet `>` that turns down when the row is open, held at the line's top so a text unfolding beside it leaves it there. */
   toggle: css.class({
     display: 'inline-flex',
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'center',
+    alignSelf: 'flex-start',
     width: '28px',
     height: '28px',
     padding: 0,

@@ -5,7 +5,8 @@ import { Effect, type Scope } from 'effect'
 import { renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 import { entries as mcpRows } from '@notrecode/mcp/exposures'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What `notre compositions get|blocks`, `notre events recent` and `notre watchtower sources` draw on a terminal (CLI output,

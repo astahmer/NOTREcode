@@ -91,9 +91,6 @@ describe('the shell’s regions on the real page', () => {
                 state: 'attached',
               })
             else yield* waitStep({ page, step: 'the thread list drew', locator: page.locator('#thread-list-island[data-threads-panel]') })
-            // The first-run card is a lazy body: when this home still asks its questions, settle it before shooting. A home
-            // whose profile is already set up (the scripted model this test runs) draws the card empty and hidden.
-            yield* waitStep({ page, step: 'the first-run card settled', locator: page.locator('#onboarding'), state: 'attached' })
             yield* conform(page)
             // The wrappers have no box: the dock still fills the work area and the phone's drawer is inside its region.
             const dock = yield* box(page, '[data-wb-root]')

@@ -36,6 +36,7 @@ import {
   artifactsOpen,
   artifactsPrune,
   artifactsPut,
+  artifactsPutPart,
   artifactsRelease,
   artifactsRemove,
   artifactsReveal,
@@ -55,7 +56,7 @@ import { storeLossNotice } from './store-loss.ts'
 import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
-import { modelsAttachments } from './model-attachments.ts'
+import { maxResolvedBytes, modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/tools-core/reveal'
 import { FsFailure, fsGlob } from '@notrecode/tools-core/contracts'
@@ -63,6 +64,7 @@ import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
+import { makeUploadParts } from './upload-parts.ts'
 import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
 import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel, renderCardSlot } from './ui-metadata.ts'
@@ -293,6 +295,7 @@ const exposures = exposeTools({
       cli: { positional: ['id'], capabilities: [] },
       render: { _tag: 'Text', lines: [{ status: 'shown {path}' }] },
     },
+    { _tag: 'Internal', operation: artifactsPutPart.id, reason: 'one part of a file the web page uploads; other callers use artifacts.put with a path' },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
     { _tag: 'Internal', operation: artifactsMaterialize.id, reason: 'materializes an upload into the thread workspace for shell and file tools' },
   ],
@@ -546,11 +549,17 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         return (yield* entries.get(id)) ?? artifact
       })
 
+      const parts = makeUploadParts({ maxBytes: settings.maxBytes })
+      yield* Effect.forkScoped(parts.sweep)
+      const uploader = Effect.map(CurrentInvocation, ({ participant }) => `${participant.kind}:${participant.id}`)
+
       const put = Effect.fn('artifacts put')(function* (input: ArtifactPutInput) {
+        const owner = yield* uploader
         const loaded = yield* loadSource({
           input,
           maxBytes: settings.maxBytes,
           localSource,
+          takeUpload: upload => parts.take({ owner, upload }),
           guardUrl,
           http: sourceHttp,
           maxRedirects: settings.maxRedirects,
@@ -755,6 +764,14 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         ...cards,
         artifactsUi,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
+        contribute(artifactsPutPart).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              return { upload: input.upload, received: yield* parts.append({ ...input, owner: yield* uploader }) }
+            }),
+        }),
         contribute(artifactsGet).impl({
           name: 'store',
           strength: 'default',
@@ -971,7 +988,10 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           }),
         ),
         ...modelsAttachments({
-          get: id => invoke(artifactsGet, { id, include: 'base64' }),
+          get: id =>
+            Effect.flatMap(invoke(artifactsGet, { id }), found =>
+              found.artifact.size > maxResolvedBytes ? Effect.succeed(found) : invoke(artifactsGet, { id, include: 'base64' }),
+            ),
           maxInlineTextChars: settings.maxInlineTextChars,
           maxImagesPerRequest: settings.maxImagesPerRequest,
           toolAllowlist: settings.toolAttachments,

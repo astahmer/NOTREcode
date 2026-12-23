@@ -2,10 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runtimeInfo } from '@notrecode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
-import { knownWidened } from '../src/exposed/widened.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
@@ -15,22 +14,21 @@ describe('the boot set a hand-written command derives', () => {
     onScratch(() =>
       Effect.gen(function* () {
         const derived = (command: ReadonlyArray<string>) => commandBuiltins({ command, bundled: true })
-        for (const command of [['config', 'get'], ['usage'], ['skills', 'show']]) {
+        for (const command of [
+          ['config', 'get'],
+          ['threads', 'show'],
+          ['skills', 'show'],
+        ]) {
           const only = yield* derived(command)
           assert.isTrue(Option.isSome(only), `notre ${command.join(' ')} derives a boot set`)
           assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
         }
-        // A write derives its set from its plan like a read: `config set` boots the settings registry, the guard and the
-        // timing wrapper its plan names, and nothing else. Nobody lists it by hand.
-        const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
-        const planned = builtinOperations.find(each => each.operation === 'config.set')?.builtins
-        assert.includeMembers([...(planned ?? [])], ['config', 'plugin-manager', 'runs'])
         for (const command of [
           ['config', 'set'],
           ['config', 'unset'],
           ['config', 'undo'],
         ])
-          assert.deepStrictEqual(Option.getOrUndefined(yield* derived(command)), planned, `notre ${command.join(' ')} boots config.set's plan`)
+          assert.isTrue(Option.isNone(yield* derived(command)), `notre ${command.join(' ')} is a write nobody compared: it boots every built-in`)
         // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
         assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
         // A write whose plan reaches an entry nobody can bound (a keyed secret store), a row that names no operation, and
@@ -70,56 +68,112 @@ describe('the boot set a hand-written command derives', () => {
     60_000,
   )
 
-  it.effect('every operation listed as needing more than its plan is one this build exposes with a derived set', () =>
+  it.effect('an operation has a boot set only when its narrowed call was compared with the full one', () =>
     Effect.gen(function* () {
-      // A call that missed after its write began is recorded per installation; one seen in the field moves to `knownWidened`.
-      const { builtinOperations, builtinPlacements } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
-      // An operation a built-in serves only once its config names it (the email relay's `inbox.email.*`) is in no
-      // default snapshot: the built-in that declares it is what this build still ships.
-      const declared = (operation: string) =>
-        builtinPlacements.some(entry =>
-          entry.operations.some(prefix => (prefix.endsWith('.*') ? operation.startsWith(prefix.slice(0, -1)) : prefix === operation)),
-        )
-      for (const operation of knownWidened) {
-        const row = builtinOperations.find(each => each.operation === operation)
-        assert.isTrue(row === undefined ? declared(operation) : row.builtins !== undefined, `${operation} derives no set any more: drop it from knownWidened`)
-      }
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const narrowed = builtinOperations.filter(each => each.builtins !== undefined)
+      assert.include(
+        narrowed.map(each => each.operation),
+        'threads.list',
+        'a compared read has its set',
+      )
+      // It answered without the accounts plugin, so every provider that needs a key read as unavailable (2026-12-23).
+      assert.notInclude(
+        narrowed.map(each => each.operation),
+        'models.providers',
+        'a read nobody compared boots every built-in',
+      )
+      assert.deepStrictEqual(
+        narrowed.filter(each => each.kind === 'mutation').map(each => each.operation),
+        [],
+        'no write was compared, so none narrows',
+      )
+    }),
+  )
+
+  it.effect('sending mail boots every built-in on a default installation', () =>
+    Effect.gen(function* () {
+      // `notre agents send … --via peer` said "Enable federation" with federation on: the shipped set had left it out.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const row = builtinOperations.find(each => each.operation === 'agents.send')
+      assert.isDefined(row, 'agents.send is exposed')
+      assert.isUndefined(row?.builtins, 'a peer is reached through federation, and a woken agent may call any plugin')
     }),
   )
 
   it.live(
-    'an operation that calls other plugins by id boots every built-in because its contract says so, never a list here',
+    'an operation that calls other plugins by id boots the plugins its contract names, or every built-in when it names none',
     () =>
       onScratch(dirs =>
         Effect.gen(function* () {
           // On the 2026-12-21 side servers the narrowed boot held one plugin and lost what it calls by id: `notre inbox
           // email set-address` stopped on "config.set is not registered" (M51), the bundled test mail never printed the
           // router's answer, and the owner's `notre multiplayer exposure` came back empty with every source "not loaded"
-          // (M56). Each contract declares `callsOthersById`, so its manifest row records no boot set at all.
+          // (M56). `notre sessions search` said "no sessions matched" for a thread that existed (2026-12-23). Each contract
+          // declares `callsOthersById`: the row of one that names them holds their plugins, and one that says `true` no set.
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
           yield* fs.writeFileString(
             path.join(dirs.home, 'config.json'),
-            JSON.stringify({ sharing: true, profile: { default: 'team' }, plugins: { builtin: { inbox: { config: { email: relay } } } } }),
+            JSON.stringify({
+              sharing: true,
+              profile: { default: 'team' },
+              // The plugins a contract below names are on, so each name is found and its plugin is expected in the set.
+              plugins: {
+                builtin: { inbox: { config: { email: relay } }, policies: { enabled: true }, 'share-links': { enabled: true }, tunnel: { enabled: true } },
+              },
+            }),
           )
           const written = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
-          const callers = [
-            'inbox.email.setAddress',
-            'inbox.email.test',
-            'multiplayer.exposure',
-            'multiplayer.revoke',
-            'multiplayer.revokeAll',
-            'multiplayer.status',
-            'multiplayer.summary',
-          ]
-          for (const operation of callers) {
+          const setOf = (operation: string) => {
             const row = written.find(each => each.operation === operation)
             assert.isDefined(row, `${operation} is exposed on this installation`)
-            assert.isUndefined(row?.builtins, `${operation} calls other plugins by id and must not narrow`)
-            assert.notInclude(knownWidened, operation, `${operation} is declared by its plugin, not listed in apps/`)
+            return row?.builtins
           }
-          assert.isDefined(written.find(each => each.operation === 'inbox.email.status')?.builtins, 'a read that calls nobody still narrows')
+          // The last five gather from whatever is registered, so a plugin left out is no missing name: the card list came back
+          // empty and the feature map read our own features as absent (all 268 narrowed reads compared, 2026-12-23).
+          for (const operation of [
+            'inbox.email.setAddress',
+            'inbox.email.test',
+            'multiplayer.revoke',
+            'multiplayer.revokeAll',
+            'threads.replay',
+            'ui.contextCards',
+            'ui.statusItems',
+            'watchtower.diff',
+            'watchtower.featuremap',
+          ])
+            assert.isUndefined(setOf(operation), `${operation} cannot name what it calls and must not narrow`)
+          const named: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+            ['multiplayer.exposure', ['multiplayer', 'config', 'invites', 'members', 'participants', 'share-links', 'threads', 'tunnel', 'web-auth']],
+            ['multiplayer.status', ['multiplayer', 'config', 'invites', 'members', 'participants', 'share-links', 'threads', 'tunnel', 'web-auth']],
+            ['multiplayer.summary', ['multiplayer', 'config', 'invites', 'members', 'share-links', 'web-auth']],
+            ['reviews.threadDiff', ['reviews', 'workspace']],
+            ['sessions.search', ['sessions', 'ai-accounts', 'threads']],
+            ['sessions.settings.preview', ['sessions', 'config', 'mcp', 'models', 'policies']],
+            ['sessions.show', ['sessions', 'threads']],
+            ['sessions.sources', ['sessions', 'ai-accounts']],
+            ['skills.diff', ['skills', 'workspace']],
+            ['skills.history', ['skills', 'workspace']],
+          ]
+          for (const [operation, plugins] of named) {
+            const builtins = setOf(operation)
+            // No set is right too, only slower: a plugin it names may be one no set can bound.
+            if (builtins !== undefined) assert.includeMembers([...builtins], [...plugins], `${operation} boots what it names`)
+          }
+          // A name no contract declares would be ignored as a plugin that is off, and the command would answer with less.
+          const operations = yield* withCliRuntime(({ kernel }) => kernel.operations)
+          const declared = new Set(operations.map(operation => operation.id))
+          const unknown = operations.flatMap(operation => {
+            const calls = operation.callsOthersById
+            return calls === undefined || calls === true ? [] : calls.filter(id => !declared.has(id)).map(id => `${operation.id} names ${id}`)
+          })
+          assert.deepStrictEqual(unknown, [], 'callsOthersById names an operation no contract declares')
+          // `accounts.rank` is a seam, so it opens the accounts plugin to writes only: these loaded every built-in before.
+          for (const operation of ['accounts.list', 'sessions.search', 'sessions.show', 'sessions.sources'])
+            assert.isDefined(setOf(operation), `${operation} is a read and starts only the plugins it names`)
+          assert.isUndefined(setOf('accounts.add'), 'a write boots every entry')
         }),
       ),
     60_000,
@@ -231,49 +285,17 @@ describe('a narrowed hand-written boot answers like the full one', () => {
       60_000,
     )
 
-  live('config set writes on the boot its plan derives, and boots fewer built-ins', () =>
-    Effect.gen(function* () {
-      const only = Option.getOrThrow(yield* commandBuiltins({ command: ['config', 'set'], bundled: true }))
-      const ids = ({ kernel }: { readonly kernel: KernelShape }) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)
-      const set = Schema.decodeUnknownSync(Schema.Struct({ key: Schema.String, value: Schema.Json, scope: Schema.String, restartRequired: Schema.Boolean }))
-      const settings = Schema.decodeUnknownSync(Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) }))
-      const written = set(
-        yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded('config.set', { key: 'runs.pollIntervalMillis', value: 1500 }), {
-          capabilities: ['config'],
-          onlyBuiltins: only,
-        }),
-      )
-      assert.deepStrictEqual(
-        { key: written.key, value: written.value, scope: written.scope, restartRequired: written.restartRequired },
-        { key: 'runs.pollIntervalMillis', value: 1500, scope: 'installation', restartRequired: false },
-      )
-      const read = settings(
-        yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded('config.get', { key: 'runs.pollIntervalMillis' }), {
-          capabilities: ['config'],
-          onlyBuiltins: only,
-        }),
-      )
-      assert.deepStrictEqual(
-        read.settings.map(({ key, value }) => ({ key, value })),
-        [{ key: 'runs.pollIntervalMillis', value: 1500 }],
-      )
-      const narrowedIds = yield* withCliRuntime(ids, { capabilities: ['config'], onlyBuiltins: only })
-      assert.isBelow(narrowedIds.length, (yield* withCliRuntime(ids, { capabilities: ['config'] })).length, 'the derived boot boots fewer built-ins')
-      for (const id of only) assert.include(narrowedIds, id, `${id} was derived but not booted`)
-    }),
-  )
-
-  live('config get and review list print what the full boot prints', () =>
+  live('config get and config diff print what the full boot prints', () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<Case> = [
         { command: ['config', 'get'], operation: 'config.get', capabilities: ['config'] },
-        { command: ['review', 'list'], operation: 'reviews.list', capabilities: [] },
+        { command: ['config', 'diff'], operation: 'config.diff', capabilities: ['config'] },
       ]
       for (const each of cases) {
         const result = yield* compared(each)
         assert.deepStrictEqual(result.narrowed, result.full, `notre ${each.command.join(' ')} answers the same`)
         assert.isBelow(result.narrowedIds.length, result.fullIds.length, `notre ${each.command.join(' ')} boots fewer built-ins`)
-        // Every entry its row derived is up; the boot may add one a derived entry requires (`reviews` requires `threads`).
+        // Every entry its row derived is up; the boot may add one a derived entry requires.
         for (const id of result.only) assert.include(result.narrowedIds, id, `${id} was derived but not booted`)
       }
     }),

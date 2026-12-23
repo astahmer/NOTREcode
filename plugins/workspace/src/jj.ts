@@ -1,4 +1,5 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JjCommandFailed, type Revision } from './contracts.ts'
@@ -15,7 +16,28 @@ const globalArgs = ['--no-pager', '--color=never']
 
 const materializesTree = (args: ReadonlyArray<string>) => (args[0] === 'workspace' && args[1] === 'add') || (args[0] === 'sparse' && args[1] === 'reset')
 
-/** What a failed `jj` command says, for a failure message that has to fit in one line. */
+/**
+ * The commands whose only effect is to read: everything else (a new revision, a describe, a bookmark, a fetch, a push, an
+ * undo, a workspace add, a rebase, a squash, a restore) writes the repository and its refs. A command is the first word
+ * after the global flags, so a caller's `--ignore-working-copy` does not hide it. The list is the short one on purpose:
+ * a command nobody listed here — a new one, or one jj grows — is a write, which is the safe way round.
+ */
+export const readsOnly = (args: ReadonlyArray<string>, runOptions: Pick<JjRunOptions, 'ignoreWorkingCopy'> = {}) => {
+  const [command = '', subcommand = ''] = args.filter(arg => !arg.startsWith('-'))
+  // `log`, `diff`, `status` and `show` only read when they are told to skip the snapshot: without it they snapshot the
+  // working copy and import git refs first, which writes, so they run to their end like any other write.
+  if (command === 'log' || command === 'diff' || command === 'status' || command === 'show')
+    return runOptions.ignoreWorkingCopy === true || args.includes('--ignore-working-copy')
+  if (command === 'cat' || command === 'version') return true
+  if (command === 'file') return subcommand === 'show' || subcommand === 'list'
+  if (command === 'git') return subcommand === 'root' || subcommand === 'remote'
+  if (command === 'config') return subcommand === 'get' || subcommand === 'path' || subcommand === 'list'
+  if (command === 'bookmark' || command === 'workspace' || command === 'sparse' || command === 'op')
+    return subcommand === 'list' || subcommand === 'root' || subcommand === 'log'
+
+  return false
+}
+
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
 
 // One line per revision, tab-separated; the description keeps its own tabs as the last field.
@@ -158,8 +180,12 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
       Effect.withSpan(`jj ${args[0] ?? 'run'}`, { attributes: { cwd: runOptions.cwd } }),
     )
 
+  /** A write keeps running after its caller goes (`ToCompletion`); a read is the caller's to cut. */
+  const runToCompletion = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    readsOnly(args, runOptions) ? run(args, runOptions) : ToCompletion.run(run(args, runOptions))
+
   const text = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-    Effect.flatMap(run(args, runOptions), result =>
+    Effect.flatMap(runToCompletion(args, runOptions), result =>
       result.exitCode === 0
         ? Effect.succeed(result.stdout.trim())
         : Effect.fail(
@@ -173,7 +199,7 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
     )
 
   const report = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
-    Effect.flatMap(run(args, runOptions), result =>
+    Effect.flatMap(runToCompletion(args, runOptions), result =>
       result.exitCode === 0
         ? Effect.succeed(
             [result.stdout, result.stderr]

@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { ChildProcess } from 'effect/process'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
+import { IntegrationEntry, isSettled } from '@notrecode/integration-queue/contracts'
 import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
@@ -73,7 +74,7 @@ const initRepo = Effect.gen(function* () {
 })
 
 /** A thread with a workspace on `project`, one file written and snapshotted: what `integrations.enqueue` lands. */
-const queuedEntry = (call: DoorCall, options: { readonly project: string; readonly title: string; readonly file: string; readonly text: string }) =>
+const changedThread = (call: DoorCall, options: { readonly project: string; readonly title: string; readonly file: string; readonly text: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -81,7 +82,39 @@ const queuedEntry = (call: DoorCall, options: { readonly project: string; readon
     const workspace = yield* decode(Workspace, yield* call('workspaces.create', { thread, project: options.project }))
     yield* fs.writeFileString(path.join(workspace.path, options.file), options.text)
     yield* call('workspaces.snapshot', { thread, message: `adds ${options.file}` })
-    return yield* decode(Enqueued, yield* call('integrations.enqueue', { thread }))
+
+    return thread
+  })
+
+const Entries = Schema.Array(IntegrationEntry)
+
+/** One line per entry, as the queue itself records it: what a red case prints instead of a selector that never showed. */
+const standing = (entries: typeof Entries.Type) =>
+  entries
+    .map(
+      entry =>
+        `${entry.description ?? entry.thread}: ${entry.status}, attempt ${entry.attempts}, ${JSON.stringify(entry.phases ?? {})}, ${entry.note ?? 'no note'}`,
+    )
+    .join('\n')
+
+/** The queue's own list once every entry is settled; a landing that never ends fails with where each entry stood. */
+const settledEntries = (call: DoorCall) =>
+  Effect.gen(function* () {
+    let last: typeof Entries.Type = []
+    const read = Effect.gen(function* () {
+      last = yield* decode(Entries, yield* call('integrations.list', {}))
+
+      return last.length > 0 && last.every(entry => isSettled(entry.status))
+    })
+    yield* read.pipe(
+      Effect.repeat({ until: done => done, schedule: Schedule.spaced('250 millis') }),
+      Effect.timeoutOrElse({
+        duration: '60 seconds',
+        orElse: () => Effect.die(new Error(`the queue did not settle its entries within 60 s:\n${standing(last)}`)),
+      }),
+    )
+
+    return last
   })
 
 /** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
@@ -120,6 +153,10 @@ const openQueue = (page: Page) =>
   Effect.gen(function* () {
     const selector = yield* paletteWith(page, { query: 'Open Landing queue', value: 'action:panel.open:integration-queue' })
     yield* Effect.promise(() => page.locator(selector).first().click())
+    // The panel opens on All, every source in one list; the workspace queue and its controls are under Threads.
+    const threads = '[data-landing-panel] [data-landing-section="threads"]'
+    yield* seeVisible(page, threads, 60_000)
+    yield* Effect.promise(() => page.locator(threads).first().click())
     yield* seeVisible(page, '#queue-panel', 60_000)
   })
 
@@ -148,10 +185,21 @@ describe('Landing queue panel', () => {
           const entries = yield* Effect.gen(function* () {
             const first = yield* open(viewports[0]!)
             const call = yield* door(first)
-            const dark = yield* queuedEntry(call, { project: repo, title: 'Add a dark mode toggle', file: 'theme.txt', text: 'dark\n' })
-            const login = yield* queuedEntry(call, { project: repo, title: 'Fix the login redirect', file: 'login.txt', text: 'redirect\n' })
-            // The same new file as the first entry, other content: its rebase onto the landed base conflicts.
-            const rename = yield* queuedEntry(call, { project: repo, title: 'Rename the theme setting', file: 'theme.txt', text: 'light\n' })
+            // Every change is written before the first is queued: a workspace made after a landing branches from it, so the
+            // third change would edit the landed file instead of conflicting with it.
+            const darkThread = yield* changedThread(call, { project: repo, title: 'Add a dark mode toggle', file: 'theme.txt', text: 'dark\n' })
+            const loginThread = yield* changedThread(call, { project: repo, title: 'Fix the login redirect', file: 'login.txt', text: 'redirect\n' })
+            const renameThread = yield* changedThread(call, { project: repo, title: 'Rename the theme setting', file: 'theme.txt', text: 'light\n' })
+            const enqueue = (thread: string) => Effect.flatMap(call('integrations.enqueue', { thread }), body => decode(Enqueued, body))
+            const dark = yield* enqueue(darkThread)
+            const login = yield* enqueue(loginThread)
+            const rename = yield* enqueue(renameThread)
+            const settled = yield* settledEntries(call)
+            assert.deepStrictEqual(
+              [dark, login, rename].map(entry => settled.find(each => each.id === entry.id)?.status),
+              ['landed', 'landed', 'conflicted'],
+              standing(settled),
+            )
             yield* Effect.promise(() => first.close())
 
             return { dark, login, rename }
@@ -162,7 +210,7 @@ describe('Landing queue panel', () => {
             yield* openQueue(page)
             // The conflicted entry parks under Needs attention, named by its thread's title, with why.
             const parked = `[data-queue-section="attention"] [data-queue-entry="${entries.rename.id}"][data-queue-state="conflicted"]`
-            yield* seeVisible(page, parked, 180_000)
+            yield* seeVisible(page, parked, 20_000)
             assert.include(yield* Effect.promise(() => page.locator(parked).innerText()), 'Rename the theme setting')
             // A parked entry can be queued again from its row (owner-approved 2026-12-05).
             yield* seeVisible(page, `${parked} [data-queue-action="retry"]`, 60_000)
@@ -193,7 +241,7 @@ describe('Landing queue panel', () => {
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime), a scratch jj repository and Chromium, then lands one entry: the first
+      // Boots the dev server (Vite + runtime), a scratch jj repository and Chromium, then lands two entries: the first
       // palette open waits for Vite to transform the island chunk, which a cold cache makes slow.
       300_000,
     )

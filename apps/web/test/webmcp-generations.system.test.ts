@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { pageToolsOp } from '@notrecode/webmcp/contracts'
 import { Effect, Schema } from 'effect'
-import { openSession, pageCaller, pairedTools, pairingWithdrawn, platform, type Viewport, webmcpBrowser } from '@notrecode/web-testing'
+import { pageCaller, pairedTools, pairingWithdrawn, platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * WM2 ([plans/17-verification-debt.md](../plans/17-verification-debt.md)): an open page's registered tools follow a hot
@@ -37,7 +39,7 @@ describe('webmcp: a page tool follows the plugin generations that expose it', ()
       'exposes an enabled plugin’s operations as page tools and withdraws them when it is disabled, without reloading the tab',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const { open, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Noted.'] }]))
           const page = yield* open(desktop)
           // The page's own token: what a person's `notre plugins …` and Settings › WebMCP go through on this installation.
           const request = yield* pageCaller(page)
@@ -89,8 +91,7 @@ describe('webmcp: a page tool follows the plugin generations that expose it', ()
           assert.isFalse(state.isError, `the re-paired tab answers: ${state.content[0]?.text ?? ''}`)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process, one Chromium, three generations each built, swapped and paired.
-      180_000,
+      liveTimeout,
     )
   })
 })

@@ -19,30 +19,13 @@ export const atScratch = (seen: Seen, root: string): string => {
   return seen.text
 }
 
-/** Just what a wait needs: the newest frame the TUI drew, and the event the app code first answered an operation. */
+/** Just what a wait needs: the newest frame the TUI drew. */
 interface Frames {
   readonly latest: Effect.Effect<Seen | null>
-  readonly live: Effect.Effect<void>
 }
 
 const attempts = 400
 const poll = Schedule.spaced('25 millis')
-
-/**
- * Waits for the app code's first answer, then for a frame matching `predicate`. The first wait is the loop scheduling the
- * message it was handed and drawing what the answer changed; it is bounded by the test's own timeout, since a loop that
- * never answers never comes back. Only frames drawn after that answer are read, so a case never inspects the first frame
- * the built-in shell drew before `connect` and the kernel contracts loaded.
- */
-export const liveFrameMatching = (frames: Frames, predicate: (seen: Seen) => boolean, what: string): Effect.Effect<Seen> =>
-  Effect.andThen(
-    frames.live,
-    // The answer schedules the loop and a frame: one yield lets that fiber draw it before the first read.
-    Effect.forEach(
-      Array.from({ length: 400 }, () => Effect.yieldNow),
-      () => Effect.void,
-    ).pipe(Effect.andThen(frameMatching(frames, predicate, what))),
-  )
 
 /**
  * The frame a snapshot may record: the screen's own reads landed. A screen opens before the composer's reads answer, and

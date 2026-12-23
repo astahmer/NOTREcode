@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
-  checkout,
+  builtCli,
   openPhonePanel,
   openSession,
   pairedTools,
@@ -57,8 +57,8 @@ const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUr
 
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    const cliMain = (yield* checkout).cliMain
-    const child = yield* runIn({ home: options.home, args: [cliMain, 'serve', '--no-hot', '--json', '--port', '0'], env: options.env })
+    const cli = yield* builtCli
+    const child = yield* runIn({ home: options.home, args: [cli, 'serve', '--no-hot', '--json', '--port', '0'], env: options.env })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
       Stream.decodeText,
@@ -75,8 +75,8 @@ const startServe = (options: { readonly home: string; readonly env: Readonly<Rec
 /** One CLI call against the running server, as its owner; its output is drained and its exit awaited. */
 const call = (options: { readonly home: string; readonly url: string; readonly env: Readonly<Record<string, string>>; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
-    const cliMain = (yield* checkout).cliMain
-    const child = yield* runIn({ home: options.home, args: [cliMain, ...options.args, '--remote-url', options.url], env: options.env })
+    const cli = yield* builtCli
+    const child = yield* runIn({ home: options.home, args: [cli, ...options.args, '--remote-url', options.url], env: options.env })
     const [out, err] = yield* Effect.all([child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString)], {
       concurrency: 'unbounded',
     })

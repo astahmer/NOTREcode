@@ -37,12 +37,14 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/compositions": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/skills": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

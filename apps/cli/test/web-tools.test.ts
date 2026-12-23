@@ -3,7 +3,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, type Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { recordOutput, runCliIn, runMainIn, scratch } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -76,6 +78,7 @@ describe('notre web', () => {
         assert.include(fetched.stderr, 'untrusted web content')
         assert.include(fetched.stderr, 'title: Release notes')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'web-fetch',
           command: 'notre web fetch http://127.0.0.1:<port>/notes',
           text: fetched.output,
@@ -104,6 +107,7 @@ describe('notre web', () => {
         )
         assert.include(searched.stderr, 'searxng: 2 result(s) for "rust ownership"')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'web-search',
           command: 'notre web search "rust ownership" --limit 2',
           text: searched.output,
@@ -114,7 +118,13 @@ describe('notre web', () => {
         assert.isTrue(providers.success, providers.output)
         assert.match(providers.stdout, /^searxng\s+SearXNG\s+yes/mu)
         assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+apiKey secret:BRAVE/mu)
-        yield* recordOutput({ name: 'web-providers', command: 'notre web providers', text: providers.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'web-providers',
+          command: 'notre web providers',
+          text: providers.output,
+          replace: [[base, 'http://127.0.0.1:<port>']],
+        })
       }),
     30_000,
   )
@@ -130,6 +140,7 @@ describe('notre web', () => {
         assert.include(blocked.stderr, 'is a loopback address')
         assert.include(blocked.stderr, 'allowHosts')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'web-fetch-blocked',
           command: 'notre web fetch http://127.0.0.1:<port>/notes',
           text: blocked.output,
@@ -140,7 +151,13 @@ describe('notre web', () => {
         assert.strictEqual(unconfigured.exitCode, 1)
         assert.include(unconfigured.stderr, 'no web search provider is configured')
         assert.include(unconfigured.stderr, 'secret:BRAVE')
-        yield* recordOutput({ name: 'web-search-unconfigured', command: 'notre web search rust', text: unconfigured.output, replace: [] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'web-search-unconfigured',
+          command: 'notre web search rust',
+          text: unconfigured.output,
+          replace: [],
+        })
       }),
     30_000,
   )

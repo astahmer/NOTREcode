@@ -3,11 +3,12 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import type { Caller } from '../caller.ts'
-import { type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
+import { type Contributors, type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
+import { callsOf } from './calls-of.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
-export { ExposedOperation, type ManifestInspection } from './manifest-file.ts'
+export { type Contributors, ExposedOperation, type ManifestInspection } from './manifest-file.ts'
 
 const {
   ManifestJson,
@@ -30,6 +31,14 @@ type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' 
  * (`github:owner/repo`), so the plugin ends at the first slash past the scope.
  */
 const pluginOf = (contribution: string) => contribution.slice(0, contribution.indexOf('/', contribution.startsWith('@') ? contribution.indexOf('/') + 1 : 0))
+
+/** Every contribution in a plan: the implementation, the ones it shadows, wrappers, guards, observers and skipped ones. */
+const contributionsOf = (plan: PlanExplanation) => [
+  plan.impl.winner,
+  ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
+  ...plan.steps.map(step => step.contribution),
+  ...plan.skipped.map(skipped => skipped.contribution),
+]
 
 /**
  * Operation id → the plugin it belongs to, for the clash policy. An operation any built-in plugin implements is built
@@ -85,13 +94,17 @@ const runKinds = 'runs.kinds'
  * unkeyed operation is not) leaves who serves it unknown for every call, while a **seam** (an internal operation another
  * plugin fills, `workstream.backend.apply`, `secrets.backend.get`) can never be reached by a query — only a read that
  * fans out over seams (`readsSeams`: `leftovers.list`, `activity.list`) would report a contributor left out as
- * unavailable — and a write can route through one a config names. An operation whose contract says it calls other
- * plugins by id (`callsOthersById`) never narrows either. `bootOf` is `undefined` for an operation that never narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
+ * unavailable — and a write can route through one a config names. An operation whose contract names the
+ * operations it calls by id (`callsOthersById`) boots their plans beside its own, and one that says `true` never narrows. A call
+ * nobody compared with the full boot (`compared`) never narrows either, and no write was compared yet. `bootOf`
+ * is `undefined` for an operation that never narrows; all of it is `undefined` without the map (a runtime the CLI did not
+ * compose).
  */
 const bootPlansOf = Effect.fn('boot plans of')(function* (
   explained: ReadonlyMap<string, PlanExplanation>,
   unplanned: ReadonlySet<string>,
   seams: ReadonlySet<string>,
+  compared: ReadonlySet<string>,
 ) {
   const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/services'))
   const control = yield* Effect.serviceOption(PluginControl)
@@ -103,13 +116,7 @@ const bootPlansOf = Effect.fn('boot plans of')(function* (
   const servedBy = new Map<string, string | undefined>()
   for (const [id, plan] of explained) {
     servedBy.set(id, entryOf.get(pluginOf(plan.impl.winner)))
-    const contributions = [
-      plan.impl.winner,
-      ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
-      ...plan.steps.map(step => step.contribution),
-      ...plan.skipped.map(skipped => skipped.contribution),
-    ]
-    plans.set(id, new Set(contributions.flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
+    plans.set(id, new Set(contributionsOf(plan).flatMap(contribution => entryOf.get(pluginOf(contribution)) ?? [])))
   }
   // An entry with an operation nobody explains and that is no seam: who serves it is unknown for every call.
   const open = new Set(
@@ -125,17 +132,29 @@ const bootPlansOf = Effect.fn('boot plans of')(function* (
       .map(([id]) => id),
   )
   const runDrivers = plans.get(runKinds) ?? new Set<string>()
+  const contributors: { [operation: string]: Contributors[string] } = {}
+  for (const id of [...explained.keys(), ...unplanned].sort()) {
+    const others = [...(plans.get(id) ?? [])].filter(entry => entry !== servedBy.get(id) && !alwaysBooted.includes(entry)).sort()
+    if (unplanned.has(id)) contributors[id] = null
+    else if (others.length > 0) contributors[id] = others
+  }
   return {
+    contributors,
     bootOf: (options: {
       readonly operation: string
       readonly kind: 'query' | 'mutation'
       readonly formatter: string | undefined
       readonly readsSeams: boolean
-      readonly callsOthersById: boolean
+      /** What its implementation calls by id, theirs included; `undefined` when nobody can name it. */
+      readonly calls: ReadonlySet<string> | undefined
     }) => {
-      // Its implementation calls plugins its plan does not name: no set derived here could hold them.
-      if (options.callsOthersById) return undefined
-      const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
+      // A call narrows only once it was compared with the full boot: one nobody compared may lack something.
+      if (!compared.has(options.operation)) return undefined
+      // Its implementation calls plugins nobody names: no set derived here could hold them.
+      if (options.calls === undefined) return undefined
+      // A named operation this installation does not hold belongs to a plugin that is off: the full boot lacks it too.
+      const named = [...options.calls].filter(id => explained.has(id) || unplanned.has(id))
+      const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter]), ...named].map(id => plans.get(id))
       const entries = new Set(own.flatMap(each => [...(each ?? [])]))
       if (own.includes(undefined) || entries.size === 0) return undefined
       // A query pays for a seam entry only when it fans out over the seam; every other query narrows past it. A write
@@ -189,8 +208,17 @@ const listedToolCatalog = Effect.fn('exposed tools ids')(function* (
   return yield* caller.invoke(toolsIds, selection)
 })
 
-/** `tools.list` in this kernel, written as the manifest for the signature computed now. */
-const write = (kernel: KernelShape) =>
+/** The operations the shipped table holds a boot set for: each was compared with the full boot (`tooling/cli-exposed-snapshot/compared.ts`). */
+const comparedInSnapshot = Effect.map(
+  builtinSnapshot,
+  operations => new Set(operations.filter(each => each.builtins !== undefined).map(each => each.operation)),
+)
+
+/**
+ * `tools.list` in this kernel, written as the manifest for the signature computed now. `compared` names the operations
+ * that may have a boot set; the generator of the shipped table passes its list, everyone else reads it from that table.
+ */
+const record = (kernel: KernelShape, compared: Effect.Effect<ReadonlySet<string>> = comparedInSnapshot) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -215,21 +243,21 @@ const write = (kernel: KernelShape) =>
     // names who fills it, and blocking every read on it would refuse narrowing the plugins that serve one.
     const seams = new Set(operations.filter(operation => operation.seam === true && unplanned.has(operation.id)).map(operation => operation.id))
     const readsSeams = new Set(operations.filter(operation => operation.readsSeams === true).map(operation => operation.id))
-    const callsOthersById = new Set(operations.filter(operation => operation.callsOthersById === true).map(operation => operation.id))
+    const contracts = new Map(operations.map(operation => [operation.id, operation]))
     const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation), explained })
-    const plans = yield* bootPlansOf(explained, unplanned, seams)
+    const plans = yield* bootPlansOf(explained, unplanned, seams, yield* compared)
     const builtinsOf = (tool: (typeof catalog.tools)[number]) => {
       const builtins = plans?.bootOf({
         operation: tool.operation,
         kind: tool.kind,
         formatter: tool.render?._tag === 'Formatter' ? tool.render.operation : undefined,
         readsSeams: readsSeams.has(tool.operation),
-        callsOthersById: callsOthersById.has(tool.operation),
+        calls: callsOf(tool.operation, id => contracts.get(id)),
       })
       return builtins === undefined ? {} : { builtins }
     }
     const manifest: Manifest = {
-      format: 11,
+      format: 12,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => {
@@ -250,6 +278,7 @@ const write = (kernel: KernelShape) =>
           ...builtinsOf(tool),
         }
       }),
+      contributors: plans?.contributors ?? {},
     }
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
     // Write then rename: a concurrent `notre --help` reads the old manifest or the new one, never half of one.
@@ -257,8 +286,10 @@ const write = (kernel: KernelShape) =>
     yield* fs.writeFileString(temporary, yield* Schema.encodeEffect(ManifestJson)(manifest))
     yield* fs.rename(temporary, where.file)
 
-    return manifest.operations
+    return manifest
   }).pipe(Effect.withSpan('cli manifest write'))
+
+const write = (kernel: KernelShape) => Effect.map(record(kernel), manifest => manifest.operations)
 
 /**
  * `cached`: whatever the manifest holds, stale or not (commands that do not need the generated table to be current).
@@ -313,6 +344,7 @@ const follow = (kernel: KernelShape) =>
 
 export const exposedManifest = {
   load,
+  record,
   write,
   refresh,
   follow,

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeGone, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeGone, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A brand-new installation (setup not complete, no thread yet) opens the setup page by itself on its first visit, and
@@ -31,7 +33,7 @@ describe('the setup page on a brand-new installation', () => {
       'opens by itself on the first visit, and never again once it was left',
       () =>
         Effect.gen(function* () {
-          const { home, open, openAt, pageErrors } = yield* openSession('[]', {
+          const { home, open, openAt, pageErrors } = yield* openLiveSession('[]', {
             // No model is set up yet: the scripted model would complete the checklist this test needs left to do.
             env: { NOTRECODE_WEB_SETUP_OPENS: 'first-visit', NOTRECODE_SCRIPTED_MODEL: undefined },
           })
@@ -54,8 +56,7 @@ describe('the setup page on a brand-new installation', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, two pages and a navigation on a loaded shared machine.
-      120_000,
+      liveTimeout,
     )
   })
 })

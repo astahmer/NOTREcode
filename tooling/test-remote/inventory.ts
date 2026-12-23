@@ -2,13 +2,12 @@ import { Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * The workspace's file list, the only thing a run sends as its inventory: every tracked file plus the untracked files
- * `.gitignore` does not cover, NUL-separated by the tool that knows the workspace.
+ * The files a workspace holds: every tracked file plus the untracked files `.gitignore` does not cover, from the tool
+ * that knows the workspace. The old-name rule (`tooling/tree-rules/name-verdict.ts`) asks it which hits are the repository's.
  *
- * A jj workspace answers `jj file list`; a git checkout — `main-system.ts`'s worktree on the queue host, a CI clone, any
- * plain checkout — has no `.jj` and used to die with `There is no jj repo in "."` before a shard started (2026-12-14:
- * `landq.sh system-run` could never write `main-system/reds.txt`). So git is the fallback, and its listing means the same
- * thing: `--cached` for the index, `--others --exclude-standard` for the files nobody tracks yet.
+ * A jj workspace answers `jj file list`; a git checkout (a gate's or a fleet host's worktree, a CI clone) has no `.jj`.
+ * So git is the fallback, and its listing means the same thing: `--cached` for the index, `--others --exclude-standard`
+ * for the files nobody tracks yet.
  */
 
 class InventoryFailure extends Schema.TaggedError<InventoryFailure>()('InventoryFailure', {
@@ -32,8 +31,8 @@ const readListing = Effect.fn('remote tests listing')(function* (binary: string,
 const listing = (binary: string, args: ReadonlyArray<string>, root: string) =>
   readListing(binary, args, root).pipe(Effect.orElseSucceed((): Listing => ({ _tag: 'Missing' })))
 
-/** What a usable inventory must name, so an empty or foreign directory is refused instead of sending nothing. */
-const marker = (files: ReadonlyArray<string>) => files.includes('pnpm-lock.yaml') && files.includes('tooling/test-remote/worker.sh')
+/** What a usable inventory must name, so an empty or foreign directory is refused instead of listing nothing. */
+const marker = (files: ReadonlyArray<string>) => files.includes('pnpm-lock.yaml') && files.includes('tooling/test-remote/host.sh')
 
 const split = (stdout: string) => stdout.split('\0').filter(Boolean)
 

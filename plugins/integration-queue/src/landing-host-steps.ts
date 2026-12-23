@@ -11,6 +11,7 @@ import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hos
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
 import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
@@ -90,7 +91,7 @@ export class MainCheckRules {
 export class BaseStatusRules {
   /**
    * The static-only base-status run (`landq.sh base-status`, 2026-12-22): due when main's tip has no record; one start
-   * per tip every `retry` seconds. The run itself takes the sha's claim, so a main-check already on that sha (or an
+   * per tip every `retry` seconds, or every `look` seconds while it waits for a lander with no gate. The run itself takes the sha's claim, so a main-check already on that sha (or an
    * earlier start still going) makes it end at once: one writer per sha.
    */
   static due(input: {
@@ -99,10 +100,26 @@ export class BaseStatusRules {
     readonly last: { readonly sha: string; readonly at: number }
     readonly now: number
     readonly retry: number
+    /** The last run left `.static-waiting`: a gate held the lander, so nothing is wrong and the next look comes soon. */
+    readonly waiting: boolean
+    readonly look: number
   }) {
     if (input.sha === '' || input.recorded) return false
 
-    return input.last.sha !== input.sha || input.now - input.last.at >= input.retry
+    return input.last.sha !== input.sha || input.now - input.last.at >= (input.waiting ? input.look : input.retry)
+  }
+}
+
+export class DeferredSystemRules {
+  /**
+   * The system files gates left out (`main-check.ts --deferred-system`): due while the queue host still holds a list or an
+   * unanswered start, every `retry` seconds, because a free lander is found only by looking again. A push starts one at
+   * once, without this. `names` is `<fleet>/main-check/system-deferred/`: a list per commit sha, `.pending` a start.
+   */
+  static due(input: { readonly names: ReadonlyArray<string>; readonly last: number; readonly now: number; readonly retry: number }) {
+    if (!input.names.some(name => name === '.pending' || /^[0-9a-f]{40}$/u.test(name))) return false
+
+    return input.now - input.last >= input.retry
   }
 }
 
@@ -110,8 +127,8 @@ export class MainSystemRules {
   /**
    * The nightly SYSTEM baseline's next run (2026-12-14): `main_system_workers` is the opt-in, and nothing else started
    * `main-system.ts`, so `main-system/reds.txt` was never written and every gate counted main's system reds as new. The
-   * baseline is due when it is missing, older than `every` seconds, or main moved `lines` commits past the sha it was
-   * taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
+   * baseline is due when no run was complete yet, when the last complete one is older than `every` seconds, or main moved
+   * `lines` commits past the sha it was taken on. `moved` is unknown while the queue's repo cannot count it: the age alone decides, never a guess.
    */
   static due(input: {
     readonly baseline: boolean
@@ -226,6 +243,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** This consumer's pid, which the push locks and the consumer lock name. */
   readonly pid: string
   readonly hostname: string
+  /** The lanes in plugin storage (R3b-3); absent, the `lane<n>` files are read. */
+  readonly board?: Lanes | undefined
 }) {
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const fs = yield* FileSystem.FileSystem
@@ -330,6 +349,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const lanes = yield* makeLandingLanes({
     directory: config.directory,
     landers: config.landers,
+    lanes: input.board?.texts,
     settings: {
       batch: config.limits.batch,
       batchSeconds: config.limits.batchSeconds,
@@ -681,11 +701,20 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** A hook in the background, from the fleet folder, its output appended to its own log: the landing never waits on it. */
   const background = (command: string, logName: string) => backgroundHook({ fleet: config.fleet, command, logName })
 
+  /** The system files the gates left out: once a push may have put their commit on main, then on each due tick. */
+  const lastDeferredSystem = yield* Ref.make(0)
+  const startDeferredSystem = Effect.gen(function* () {
+    if (Option.isNone(config.mainCheck)) return
+    yield* Ref.set(lastDeferredSystem, yield* seconds)
+    yield* background(`${HookRules.command(config.mainCheck.value)} --deferred-system`, 'deferred-system.log')
+  })
+
   /** The post-record steps: hooks after a push, the lander's reds, flakes and gate records here, then the mirror. */
   const afterRecord = (lander: string, gateOutput: string) =>
     Effect.gen(function* () {
       const pushed = gateOutput.includes(' PUSHED ')
       if (pushed && Option.isSome(config.mainCheck)) yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
+      if (pushed) yield* startDeferredSystem
       if (pushed && Option.isSome(config.retakeMain)) yield* background(config.retakeMain.value, 'retake-main.log')
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_KNOWN_REDS')), path.join(config.fleet, 'known-reds.txt'))
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_FLAKES')), path.join(config.fleet, 'flakes.txt'))
@@ -796,7 +825,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const [pid = '', host = ''] = owner.split(' ')
     if (!/^\d+$/u.test(pid)) return
     for (let n = 1; n <= config.limits.lanes; n++) {
-      const [lander = ''] = (yield* read(queueFile(`lane${String(n)}`))).split('\t')
+      const [lander = ''] = (input.board === undefined ? yield* read(queueFile(`lane${String(n)}`)) : yield* input.board.read(n)).split('\t')
       const name = lander.trim()
       if (name === '' || name === 'idle' || keep.includes(name)) continue
       // Its detached gates, by the pid files whose token names it; no process's environment is read.
@@ -876,9 +905,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     if (Option.isNone(config.mainSystem)) return
     const settings = config.mainSystem.value
     const now = yield* seconds
-    const reds = yield* fs.stat(path.join(config.fleet, 'main-system', 'reds.txt')).pipe(Effect.option)
+    // Written by a complete run alone: `reds.txt` also moves with a partial one, which has to stay due.
+    const complete = yield* fs.stat(path.join(config.fleet, 'main-system', 'last-sha')).pipe(Effect.option)
     const stamp = yield* Clock.currentTimeMillis
-    const ageSeconds = Option.match(reds, {
+    const ageSeconds = Option.match(complete, {
       onNone: () => 0,
       onSome: info =>
         Math.max(
@@ -894,7 +924,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         ),
     })
     const moved = yield* movedPast
-    const due = MainSystemRules.due({ baseline: Option.isSome(reds), ageSeconds, moved, every: settings.every, lines: settings.moved })
+    const due = MainSystemRules.due({ baseline: Option.isSome(complete), ageSeconds, moved, every: settings.every, lines: settings.moved })
     if (!due) return
     // A due baseline waits `retry` (1 h), not the whole window: an INCOMPLETE run leaves it due, and six hours of no
     // retry is how a missing baseline stayed missing (2026-12-14).
@@ -933,9 +963,14 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     const recorded = names.some(name => name.startsWith(`base-status-${sha}`) && name.endsWith('.json'))
     const now = yield* seconds
-    if (!BaseStatusRules.due({ sha, recorded, last: yield* Ref.get(lastBaseStatus), now, retry: 900 })) return
+    if (!BaseStatusRules.due({ sha, recorded, last: yield* Ref.get(lastBaseStatus), now, retry: 900, waiting: names.includes('.static-waiting'), look: 60 }))
+      return
     yield* Ref.set(lastBaseStatus, { sha, at: now })
     yield* background(`bash ${quoted(config.launcher.value)} base-status`, 'base-status.log')
+  }).pipe(Effect.ignore)
+  const deferredSystemTick = Effect.gen(function* () {
+    const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check', 'system-deferred')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    if (DeferredSystemRules.due({ names, last: yield* Ref.get(lastDeferredSystem), now: yield* seconds, retry: 60 })) yield* startDeferredSystem
   }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
     yield* importReds
@@ -948,6 +983,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }
     yield* systemBaseline
     yield* baseStatusTick
+    yield* deferredSystemTick
     yield* postMergeTick
   })
 
@@ -972,7 +1008,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           return yield* lanes.next({
             queued: all.filter(line => !done.has(branchOf(line))),
             lander,
-            exclude: Option.map(exclude, value => value.file),
+            exclude: Option.flatMap(exclude, value => (value.files === undefined ? Option.some(value.file) : Option.none())),
+            excludeFiles: Option.flatMap(exclude, value => Option.fromNullishOr(value.files)),
             filesHost: Option.map(exclude, value => value.host),
           })
         }).pipe(Effect.orElseSucceed(() => '')),

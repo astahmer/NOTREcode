@@ -4,8 +4,8 @@ import { Effect } from 'effect'
  * SHA-256, for the one hash the served page computes before it can connect: the operation-contract fingerprints.
  *
  * A page opened over plain HTTP from a LAN or tailnet address is not a secure context, so the browser exposes no
- * `crypto.subtle`; the fingerprint check then threw `crypto.subtle is unavailable` and the app stayed blank. WebCrypto is
- * still first when it exists (a secure context, Node, workerd); the pure implementation loads only when needed.
+ * `crypto.subtle`; the fingerprint check then threw `crypto.subtle is unavailable` and the app stayed blank. Fingerprints
+ * use the pure implementation everywhere, because it answers at once (`contracts.ts`); `sha256Hex` still takes WebCrypto.
  * Checked against the NIST vectors in `sha256.test.ts`, which also pins it to WebCrypto's output.
  *
  * FIPS 180-4. Four kilobytes of code, no dependency: `@noble/hashes` is not in the lockfile and a hash is not worth a
@@ -90,7 +90,7 @@ const wordsOf = (hash: Uint32Array): Uint8Array => {
 }
 
 /** A hash over bytes fed in chunks: `update` any number of times, `digest` once. */
-export interface Sha256Hasher {
+interface Sha256Hasher {
   /** Feeds the next bytes. */
   readonly update: (chunk: Uint8Array) => void
   /** The digest of everything fed so far; repeatable, it never changes the state. */

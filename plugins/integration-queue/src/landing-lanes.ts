@@ -137,6 +137,8 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
   readonly landers: ReadonlyArray<string>
   readonly settings: LaneSettings
   readonly transport: LaneTransport
+  /** Every lane's text, when the lanes are kept in plugin storage (R3b-3); absent, each `lane<n>` file is read. */
+  readonly lanes?: Effect.Effect<ReadonlyArray<string>> | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -160,13 +162,22 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     )
   const candidates = (first: Option.Option<string>) => Array.dedupe([...Option.toArray(first), ...input.landers]).filter(host => host !== 'local')
 
-  /** `running_branches`: the lines the lanes gate now, from each `lane<n>` file. */
+  const laneTexts = Effect.fnUntraced(function* () {
+    if (input.lanes !== undefined) return yield* input.lanes
+    const names = yield* fs.readDirectory(input.directory).pipe(Effect.orElseSucceed(() => []))
+    return yield* Effect.forEach(Array.filter(names, name => /^lane\d+$/u.test(name)).sort(), lane =>
+      Effect.map(
+        read(path.join(input.directory, lane)),
+        Option.getOrElse(() => ''),
+      ),
+    )
+  })
+
+  /** `running_branches`: the lines the lanes gate now, from each lane's text. */
   const running = Effect.fnUntraced(function* () {
     const out: Array<string> = []
-    const names = yield* fs.readDirectory(input.directory).pipe(Effect.orElseSucceed(() => []))
-    for (const lane of Array.filter(names, name => /^lane\d+$/u.test(name)).sort()) {
-      const text = yield* read(path.join(input.directory, lane))
-      for (const line of Option.getOrElse(text, () => '').split('\n')) {
+    for (const text of yield* laneTexts()) {
+      for (const line of text.split('\n')) {
         const [host = '', , lines = ''] = line.split('\t')
         if (host === '' || host === 'idle' || lines === '') continue
         for (const entry of lines.split(' ')) if (entry !== '') out.push(entry.replace(/^\d+:/u, ''))
@@ -257,6 +268,8 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     readonly queued: ReadonlyArray<string>
     readonly lander: Option.Option<string>
     readonly exclude: Option.Option<string>
+    /** The excluded files themselves, kept in memory instead of an `exclude` file (`fleet.state: storage`). */
+    readonly excludeFiles?: Option.Option<ReadonlyArray<string>> | undefined
     readonly filesHost: Option.Option<string>
   }) {
     let readHost = options.filesHost
@@ -268,13 +281,11 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
         }
       }
     }
-    const excluded = Option.isSome(options.exclude)
-      ? new Set(
-          Option.getOrElse(yield* read(options.exclude.value), () => '')
-            .split('\n')
-            .filter(line => line !== ''),
-        )
-      : undefined
+    const listed = Option.isSome(options.exclude)
+      ? Option.some(Option.getOrElse(yield* read(options.exclude.value), () => '').split('\n'))
+      : Option.none<ReadonlyArray<string>>()
+    const named = Option.orElse(options.excludeFiles ?? Option.none(), () => listed)
+    const excluded = Option.isSome(named) ? new Set(Array.filter(named.value, line => line !== '')) : undefined
     const busy = Option.isSome(readHost) ? yield* running() : []
     let picked: Array<string> = []
     let seen = 0

@@ -7,7 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/compute": "workspace:*",
     "@notrecode/compute-local": "workspace:*",
     "@notrecode/compute-microvm": "workspace:*",

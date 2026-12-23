@@ -222,12 +222,12 @@ const reset = Effect.gen(function* () {
 const edit = (file: string, text: string) => fixture.fs.writeFileString(fixture.path.join(fixture.dir, file), text)
 
 /** The script's own answer for one shard: its exit code and what it printed. */
-const shard = (args: ReadonlyArray<string>) => exec({ dir: fixture.dir, command: 'bash', args: [script, 'run', '--root', fixture.dir, ...args] })
+const shard = (args: ReadonlyArray<string>, dir = fixture.dir) => exec({ dir, command: 'bash', args: [script, 'run', '--root', dir, ...args] })
 
 /** The `unit` files one shard handed the runner, read back from the log the script tees: no flag, only paths. */
-const named = (shardNumber: number) =>
+const named = (shardNumber: number, dir = fixture.dir) =>
   Effect.gen(function* () {
-    const file = fixture.path.join(fixture.dir, 'test-reports', `unit-${String(shardNumber)}.log`)
+    const file = fixture.path.join(dir, 'test-reports', `unit-${String(shardNumber)}.log`)
     const exists = yield* fixture.fs.exists(file)
     if (!exists) return []
     const text = (yield* fixture.fs.readFileString(file)).trim()
@@ -247,15 +247,43 @@ const selection = () =>
     return JSON.parse(result.stdout.trim()) as { readonly _tag: string; readonly files?: ReadonlyArray<string> }
   })
 
-/** What each of the three shards named, in `--shard` order. */
-const threeShards = Effect.gen(function* () {
-  for (const shardNumber of [1, 2, 3]) {
-    const result = yield* shard(['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline, '--unit', 'node recorder.ts'])
-    console.log('DBG', shardNumber, JSON.stringify(result.stdout.slice(0, 800)), JSON.stringify(result.stderr.slice(0, 800)))
-    assert.strictEqual(result.code, 0, `shard ${String(shardNumber)} must finish: ${result.stdout}${result.stderr}`)
-  }
-  return yield* Effect.forEach([1, 2, 3], named)
+/** Another checkout of the fixture as it stands, with its links kept as links: the one a second CI job would have. */
+const checkoutCopy = Effect.gen(function* () {
+  const { fs, path } = fixture
+  const holder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-shard-copy-' })
+  const dir = path.join(holder, 'checkout')
+  yield* execOk({ dir: fixture.dir, command: 'cp', args: ['-RP', fixture.dir, dir] })
+  yield* fs.makeDirectory(homeOf(dir))
+  yield* fs.makeDirectory(tmpOf(dir))
+
+  return dir
 })
+
+/**
+ * What each of the three shards named, in `--shard` order. They run together, each in its own checkout as the three CI
+ * jobs do: a shard installs the restored records into the checkout it runs in, so two of them never share one.
+ */
+const threeShards = Effect.scoped(
+  Effect.gen(function* () {
+    const copies = yield* Effect.all([checkoutCopy, checkoutCopy], { concurrency: 'unbounded' })
+
+    return yield* Effect.forEach(
+      [fixture.dir, ...copies],
+      (dir, index) =>
+        Effect.gen(function* () {
+          const shardNumber = index + 1
+          const result = yield* shard(
+            ['--shard', String(shardNumber), '--base', fixture.head, '--baseline', fixture.baseline, '--unit', 'node recorder.ts'],
+            dir,
+          )
+          assert.strictEqual(result.code, 0, `shard ${String(shardNumber)} must finish: ${result.stdout}${result.stderr}`)
+
+          return yield* named(shardNumber, dir)
+        }),
+      { concurrency: 'unbounded' },
+    )
+  }),
+)
 
 describe('the unit shard selection', () => {
   it.live(

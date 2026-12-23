@@ -2,6 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { click, count, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -44,7 +46,7 @@ describe('Settings > General', () => {
       'edits a setting from its Schema form, filters non-defaults and resets it',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `config-${viewport.name}-${name}.png`)
@@ -125,10 +127,7 @@ describe('Settings > General', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite) and one Chromium; every wait is a DOM signal, so this deadline only
-      // bounds a hung run. Measured 26.6 s with a warm machine; the first Settings open now also fetches the section
-      // list's chunk, so a loaded machine (parallel agents, screenshot writes) needs headroom above 30 s.
-      60_000,
+      liveTimeout,
     )
 
     // The section list, not a horizontal tab strip: with the built-ins, the Settings islands and one tab per plugin

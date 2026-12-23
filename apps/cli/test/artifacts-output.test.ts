@@ -5,7 +5,8 @@ import { ConfigProvider, Effect, Layer, Path, Schema, type Scope, Stdio, Stream 
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * What the four preview screens print when a person reads them: the stored files, the leftovers, the starter tasks and

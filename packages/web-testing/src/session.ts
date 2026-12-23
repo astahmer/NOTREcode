@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { chromium, type Page } from '@playwright/test'
-import { Console, Context, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { type BrowserContext, type BrowserContextOptions, chromium, type Page } from '@playwright/test'
+import { Console, Context, Effect, Fiber, FileSystem, Layer, Option, Path, Record, Schema, Stream } from 'effect'
 import { checkout } from './checkout.ts'
 import { devReady as Ready, startDevChild } from './dev-child.ts'
-import { launchBrowser } from './engine.ts'
-import { stopSupervisorOnClose } from '@notrecode/cli-testing/scratch-supervisor'
+import { workerBrowser } from './engine.ts'
+import { builtPage } from './built-page.ts'
+import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
 import { writeScreenshotReported } from './screenshot-write.ts'
 import { pageLogs, waitStep } from './see.ts'
+import { warmSession } from './warm-server.ts'
 import type { Viewport } from './viewports.ts'
 
 export const platform = NodeServices.layer
@@ -162,6 +164,17 @@ const sealedEnv = (home: string) => ({
 interface DevServerOptions {
   readonly devArgs?: ReadonlyArray<string>
   readonly env?: Readonly<Record<string, string | undefined>>
+  /**
+   * `built` (default): the page comes from the build this run shares (`builtPage`), and nothing compiles. `vite`: this
+   * session's own Vite dev server, for a test of hot reload, of a module path (`/src/…`, `/@fs/…`) or of the source stamps
+   * only Vite writes.
+   */
+  readonly page?: 'built' | 'vite'
+  /**
+   * `warm` (default): the session runs in the dev server process this test worker keeps (`warm-server.ts`). `own`: a process
+   * of its own, for a test about the process itself: its pid, its command line, its end. A `vite` page has its own always.
+   */
+  readonly server?: 'warm' | 'own'
   /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. A plugin's test passes its `artifacts/`. */
   readonly artifacts?: string
 }
@@ -186,8 +199,29 @@ export const devServer = Effect.fn('dev server session')(function* (script: stri
   // A fresh home's first visit would open `?setup` by itself: the suites drive the shell, and the setup test asks for it.
   const userHome = path.join(scratch, 'user-home')
   yield* fs.makeDirectory(userHome, { recursive: true })
-  const env = { ...sealedEnv(userHome), NOTRECODE_WEB_SETTINGS_OPENS_IN: 'overlay', NOTRECODE_WEB_SETUP_OPENS: 'never', ...options.env }
-  const ready = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args: options.devArgs ?? [], env })
+  const env = {
+    ...sealedEnv(userHome),
+    NOTRECODE_WEB_SETTINGS_OPENS_IN: 'overlay',
+    NOTRECODE_WEB_SETUP_OPENS: 'never',
+    ...(options.page === 'vite' ? {} : { NOTRECODE_WEB_PAGE: yield* builtPage }),
+    ...options.env,
+  }
+  const args = options.devArgs ?? []
+  // A test's own plugin module runs inside the server and may change anything global there: its process serves nobody else.
+  if (options.page === 'vite' || options.server === 'own' || options.env?.['NOTRECODE_WEB_PLUGINS'] !== undefined) {
+    const ready = yield* startDev({ paths, home, scriptFile, viteCacheDir: sessionViteCacheDir({ path, scratch }), args, env })
+    return { ready, paths, home, scratch }
+  }
+  // A test that wants no model at all (a live install with no account) passes `NOTRECODE_SCRIPTED_MODEL: undefined`.
+  const whole: Readonly<Record<string, string | undefined>> = { ...globalThis.process.env, NOTRECODE_SCRIPTED_MODEL: scriptFile, ...env, NOTRECODE_OPEN: '0' }
+  const session = yield* warmSession({
+    entry: path.join(paths.root, 'src', 'dev-sessions.ts'),
+    cwd: paths.root,
+    home,
+    args: ['--port', '0', ...args],
+    env: Record.filter(whole, (value): value is string => value !== undefined),
+  })
+  const ready = { ...(yield* Schema.decodeUnknownEffect(Ready)(session.ready)), pid: session.pid }
 
   return { ready, paths, home, scratch }
 })
@@ -213,16 +247,24 @@ interface SessionOptions extends DevServerOptions {
 }
 
 /**
- * One dev session: the dev process (`devServer`) and the chosen engine (`launchBrowser`) booting concurrently. `open`
+ * One dev session: the dev process (`devServer`) and the worker's browser (`workerBrowser`) booting concurrently. `open`
  * gives a page at a viewport, connected; page errors are collected for the test's final assertion. Closing the scope
- * kills the dev process and the browser.
+ * closes the session's home and its pages; the process and the browser stay for the worker's next session.
  */
 export const openSession = Effect.fn('dev session open')(function* (script: string, options: SessionOptions = {}) {
-  const [{ ready, paths, home }, browser] = yield* Effect.all([devServer(script, options), launchBrowser({ args: options.browserArgs })], {
+  const [{ ready, paths, home }, browser] = yield* Effect.all([devServer(script, options), workerBrowser({ args: options.browserArgs })], {
     concurrency: 'unbounded',
   })
 
   const pageErrors: Array<string> = []
+  // The browser outlives the session: the contexts this session opened go with it, and nothing of theirs stays.
+  const contexts = new Set<BrowserContext>()
+  yield* Effect.addFinalizer(() => Effect.promise(() => Promise.all([...contexts].map(context => context.close()))))
+  const newPage = async (pageOptions: BrowserContextOptions) => {
+    const page = await browser.newPage(pageOptions)
+    contexts.add(page.context())
+    return page
+  }
   const devArgs = options.devArgs ?? []
   const projectAt = devArgs.indexOf('--project')
   const lastFolder = options.lastFolder ?? (projectAt === -1 ? '' : (devArgs[projectAt + 1] ?? ''))
@@ -247,7 +289,7 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
   const open = (viewport: Viewport, options: { readonly as?: string; readonly navigationTimeout?: number } = {}) =>
     Effect.promise(async () => {
       // Reduced motion settles the drawer and dialog at once, so a screenshot never catches them mid-slide.
-      const page = await browser.newPage({
+      const page = await newPage({
         viewport: { width: viewport.width, height: viewport.height },
         reducedMotion: 'reduce',
         colorScheme: viewport.colorScheme ?? 'light',
@@ -278,7 +320,7 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
    */
   const openAt = (viewport: Viewport, path: string, options: { readonly serviceWorkers?: 'allow' | 'block'; readonly navigationTimeout?: number } = {}) =>
     Effect.promise(async () => {
-      const page = await browser.newPage({
+      const page = await newPage({
         viewport: { width: viewport.width, height: viewport.height },
         reducedMotion: 'reduce',
         colorScheme: viewport.colorScheme ?? 'light',
@@ -289,6 +331,7 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
       await remember(page)
       page.on('pageerror', error => pageErrors.push(error.message))
       await page.goto(`${ready.url}${path}`, { timeout: options.navigationTimeout ?? navigationTimeout })
+
       return page
     })
   return { paths, open, openAt, pageErrors, home }

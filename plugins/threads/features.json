@@ -472,7 +472,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/threads.replay.txt"
+          "recording": "plugins/threads/artifacts/generated/threads.replay.txt"
         }
       ]
     },

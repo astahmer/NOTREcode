@@ -57,10 +57,43 @@ const listed = {
   },
 }
 
+const project = '/Users/me/dev/notrecode'
+
 const around = [
-  { operation: 'web.servers', reply: { ok: true as const, output: { servers: [{ name: 'build-box' }] } } },
-  { operation: 'projects.list', reply: { ok: true as const, output: { projects: [{ path: '/Users/me/dev/notrecode', name: 'notrecode' }] } } },
-  { operation: 'runtime.info', reply: { ok: true as const, output: { project: '/Users/me/dev/notrecode' } } },
+  {
+    operation: 'web.servers',
+    reply: { ok: true as const, output: { servers: [{ name: 'build-box', url: 'https://build-box.example.com', status: 'online', lastSeenAt: now }] } },
+  },
+  {
+    operation: 'projects.list',
+    reply: {
+      ok: true as const,
+      output: {
+        projects: [{ path: project, name: 'notrecode', addedAt: now - 40 * day, lastUsedAt: now, threads: 3, position: null, image: null, imageSource: null }],
+      },
+    },
+  },
+  {
+    operation: 'runtime.info',
+    reply: {
+      ok: true as const,
+      output: {
+        profile: 'server',
+        home: '/Users/me/.notrecode',
+        project,
+        participant: { id: 'local', kind: 'human' },
+        sqlite: '/Users/me/.notrecode/notrecode.sqlite',
+        plugins: { load: 'watch', sources: [], builtin: ['secret-stores'] },
+        approvals: 'ask',
+        trust: null,
+        bootMillis: 420,
+        server: { url: 'http://127.0.0.1:7340', wsUrl: 'ws://127.0.0.1:7340' },
+        uptime: { since: now - day, restarts: 0, reloads: 0 },
+        pendingRestart: [],
+        hot: null,
+      },
+    },
+  },
 ]
 
 const populated = [{ operation: 'secrets.list', reply: listed }, ...around]

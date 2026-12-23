@@ -31,6 +31,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/memory": "workspace:*",

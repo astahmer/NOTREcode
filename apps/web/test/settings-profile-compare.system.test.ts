@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -19,7 +21,7 @@ describe('Settings > Profiles > Compare', () => {
       'opens what another profile changes against the active one',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const { paths, open, pageErrors, home } = yield* openLiveSession('[]')
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -46,7 +48,7 @@ describe('Settings > Profiles > Compare', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.provide(NodeServices.layer)),
-      120_000,
+      liveTimeout,
     )
   })
 })

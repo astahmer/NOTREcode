@@ -10,28 +10,20 @@ export const pageLogs = new WeakMap<Page, { readonly errors: ReadonlyArray<strin
  * instead of only which selector never came.
  */
 const pageState = (page: Page) =>
-  page
-    .evaluate(() => ({
+  Promise.all([
+    page.evaluate(() => ({
       url: location.href,
       dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')].map(element => element.id || element.tagName.toLowerCase()),
       loading: document.querySelectorAll('[data-wb-loading]').length,
-      drawn: [...document.querySelectorAll('[id]')]
-        .filter(element => element.getClientRects().length > 0)
-        .map(element => element.id)
-        .slice(0, 80),
-    }))
-    .then(
-      state =>
-        JSON.stringify({
-          url: state.url,
-          dialogs: state.dialogs,
-          loading: state.loading,
-          drawn: state.drawn,
-          errors: pageLogs.get(page)?.errors.slice(-10),
-          failures: pageLogs.get(page)?.failures.slice(-10),
-        }),
-      (error: unknown) => `unreadable (${String(error)})`,
-    )
+    })),
+    page
+      .locator('[id]')
+      .filter({ visible: true })
+      .evaluateAll(elements => elements.map(element => element.id).slice(0, 80)),
+  ]).then(
+    ([state, drawn]) => JSON.stringify({ ...state, drawn, errors: pageLogs.get(page)?.errors.slice(-10), failures: pageLogs.get(page)?.failures.slice(-10) }),
+    (error: unknown) => `unreadable (${String(error)})`,
+  )
 
 /**
  * The longest one step of a browser test waits for its DOM signal. A signal that never comes then fails that step, by
@@ -64,6 +56,13 @@ export const seeText = (page: Page, selector: string, text: string) =>
 /** Waits for an element to exist, drawn or not (a state carried only by an attribute and screen-reader text). */
 export const seeAttached = (page: Page, selector: string) =>
   waitStep({ page, step: `see ${selector} attached`, locator: page.locator(selector), state: 'attached' })
+
+/** Waits until exactly `total` elements match. */
+export const seeCount = Effect.fn('page count wait')(function* (page: Page, selector: string, total: number) {
+  const found = page.locator(selector)
+  if (total > 0) yield* waitStep({ page, step: `see ${total} of ${selector}`, locator: found.nth(total - 1), state: 'attached' })
+  yield* waitStep({ page, step: `see no more than ${total} of ${selector}`, locator: found.nth(total), state: 'detached' })
+})
 
 /** Waits for every element `selector` matches to leave the page. */
 export const seeGone = (page: Page, selector: string) => waitStep({ page, step: `see ${selector} gone`, locator: page.locator(selector), state: 'detached' })

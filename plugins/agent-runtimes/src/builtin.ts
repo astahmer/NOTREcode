@@ -59,6 +59,14 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 30 min.',
   }),
+  claudeWakeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'With claudeSessions: how long the run started by a background task’s report waits for a Claude Code that prints nothing and starts no turn for it. The run then completes with no answer and the session stays warm. A turn Claude Code did start is always waited for. Default 10 min.',
+  }),
+  claudeUnansweredMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'With claudeSessions: how long a Claude Code that waits for an answer (a permission, a question) is kept with no server connected to give it, for example with this plugin off. It is then stopped, and the next turn resumes its session. A Claude Code that still works is left to finish. Default 15 min.',
+  }),
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default one per 2 GB of this machine’s memory, at most 16.',
@@ -66,6 +74,10 @@ export const AgentRuntimesConfig = Schema.Struct({
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       "How long the server waits for a local turn's keeper process to start listening, and the keeper for a server to attach before it exits without running the CLI. Raise it on a heavily loaded host. Default 2 min.",
+  }),
+  keeperLostMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      'The longest a running local turn takes to notice that its keeper process died. The turn then stops what is left of the CLI, withdraws a question or approval nobody can answer any more, and ends so you can retry it. Default 5 s.',
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:

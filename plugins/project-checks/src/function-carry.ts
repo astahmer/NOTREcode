@@ -33,8 +33,8 @@
  * observation). That is why the recording run must isolate test files: with one module graph per worker a file can
  * call a closure another file's run created, and its parent is then missing.
  *
- * Pure and synchronous (oxc-parser's `parseSync`), so the recording worker (tooling/vitest/trace-coverage.ts) and the
- * selector share one definition of "the same code".
+ * Pure and synchronous but for `loadParser` (the cut is oxc-parser's `parseSync`), so the recording worker
+ * (tooling/vitest/trace-coverage.ts) and the selector share one definition of "the same code".
  */
 import { ContentHash } from '@notrecode/kernel/hash'
 import type { ArrowFunctionExpression, Directive, Expression, Function as FunctionNode, Statement } from 'oxc-parser'
@@ -44,13 +44,17 @@ import type { ArrowFunctionExpression, Directive, Expression, Function as Functi
  * every bundle (`tooling/build-externals.ts`), and a Bun-compiled binary resolves each *static* import of its bundle at
  * startup, where no `node_modules` sits — every `notre` command stopped there with "Cannot find package 'oxc-parser'"
  * (2026-12-22, the release binary `apps/cli/test/serve-install.test.ts` builds). Only the selector and the recorder load
- * this module, on demand, and a host without the parser gets none: `entityTable` then cuts nothing and every caller
- * answers `undefined`, which they already read as "compare the module whole".
+ * this module, and each loads the parser once and hands it to `entityTable`; a host without it gets none: `entityTable`
+ * then cuts nothing and answers `undefined`, which every caller already reads as "compare the module whole".
+ *
+ * Not a top-level await: Rolldown stops merging shared chunks in a whole bundle as soon as one of its modules has one, and
+ * the CLI's entry then opened extra files on every start (`apps/cli/test/entry-chunk.test.ts`).
  */
-const parser: typeof import('oxc-parser') | undefined = await import('oxc-parser').then(
-  module => module,
-  () => undefined,
-)
+const loadParser = (): Promise<typeof import('oxc-parser') | undefined> =>
+  import('oxc-parser').then(
+    module => module,
+    () => undefined,
+  )
 
 /** One function of a module, in preorder: its nesting path, its span, and the hash of its own text. */
 export interface FunctionEntry {
@@ -295,7 +299,7 @@ const local = (source: string) => source.startsWith('.') || source.startsWith('@
  * nothing is cut (the caller then compares it whole). Offsets are UTF-16 indices into `text`, the unit V8 and source maps
  * count in.
  */
-const entityTable = (path: string, text: string): EntityTable | undefined => {
+const entityTable = (parser: typeof import('oxc-parser') | undefined, path: string, text: string): EntityTable | undefined => {
   if (parser === undefined) return undefined
   const parsed = parser.parseSync(path, text, { lang: lang(path), range: false, preserveParens: false })
   if (parsed.errors.length > 0) return undefined
@@ -609,6 +613,7 @@ const carries = (input: {
 
 /** Function-level carry: the cut a recording and a selection share, and the rule that drops a selected file. */
 export class FunctionCarry {
+  static readonly loadParser = loadParser
   static readonly entityFile = entityFile
   static readonly entityTable = entityTable
   static readonly functionAt = functionAt

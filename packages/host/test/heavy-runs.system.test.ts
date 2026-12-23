@@ -110,7 +110,7 @@ const twoHolders = Effect.gen(function* () {
   return { fs, path, directory, env, first, second }
 })
 
-const work = (name: string) => ({ command: `vitest:${name}`, workspace: '/w', fleet: 'node --run test:remote -- system --shards 1 <files>' })
+const work = (name: string) => ({ command: `vitest:${name}`, workspace: '/w', fleet: 'node --run test:remote -- system <files>' })
 
 /**
  * What one of the fixture processes printed: the admission, as the test needs it. Every field of every admission is
@@ -436,7 +436,7 @@ describe('the machine-wide heavy queue', () => {
           const line = HeavyRuns.queuedLine({ position: queued.position, running: queued.running, fleet: work('third').fleet })
           assert.strictEqual(
             line,
-            'Queued, position 1, not a failure: 2 heavy runs are using this machine. Run the same command again to keep your place, or use the fleet: node --run test:remote -- system --shards 1 <files>',
+            'Queued, position 1, not a failure: 2 heavy runs are using this machine. Run the same command again to keep your place, or use the fleet: node --run test:remote -- system <files>',
           )
         }),
       30_000,

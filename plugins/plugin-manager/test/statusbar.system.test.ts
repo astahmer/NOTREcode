@@ -1,7 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
-import { expect, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { behindCheckout, click, git, notreCli, openMenu, openSession, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  behindCheckout,
+  click,
+  git,
+  liveTimeout,
+  notreCli,
+  openLiveSession,
+  openMenu,
+  platform,
+  seeCount,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * Owner round 9 on the real app: the status bar's `Update · N` while the NOTREcode checkout is behind (dshfiles' Update
@@ -54,7 +67,7 @@ describe('web: status bar update chip and rail foot', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const checkout = yield* behindCheckout(incoming)
-          const { open, paths, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
+          const { open, paths, pageErrors, home } = yield* openLiveSession(JSON.stringify([{ text: ['Done.'] }]), {
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           // The running server reloads on the config change and follows the fixture from its next generation.
@@ -73,13 +86,13 @@ describe('web: status bar update chip and rail foot', () => {
             // The chip opens its popover (owner round 18): what is new and the two actions, then Open details for the panel.
             yield* Effect.promise(() => page.locator(chip).click())
             yield* seeText(page, '[data-update-popover="headline"]', '3 new revisions')
-            yield* Effect.promise(() => expect(page.locator('[data-update-popover="incoming"] li')).toHaveCount(3))
+            yield* seeCount(page, '[data-update-popover="incoming"] li', 3)
             yield* shoot('01b-update-popover')
             yield* Effect.promise(() => page.locator('[data-update-popover="details"]').click())
             yield* closeDrawer(page, viewport)
             yield* seeText(page, '#update-headline', '3 new revisions for notrecode: review them, then Update')
-            yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]')).toHaveCount(3))
-            yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]').first()).toContainText('docs: three'))
+            yield* seeCount(page, '#update-incoming [data-revision]', 3)
+            yield* seeText(page, '#update-incoming [data-revision]:first-child', 'docs: three')
             yield* shoot('02-update-panel')
 
             yield* click(page, 'button', 'Update…')
@@ -88,7 +101,7 @@ describe('web: status bar update chip and rail foot', () => {
             yield* seeVisible(page, '#update-applied', 15_000)
             yield* seeText(page, '#update-headline', 'notrecode is up to date with origin/main')
             // The chip follows what the panel learned: nothing waits any more.
-            yield* Effect.promise(() => expect(page.locator(chip)).toHaveCount(0))
+            yield* seeCount(page, chip, 0)
             // What finishes it: Restart server (`serve.restart`), not pressed here, which would hand this dev server's port over.
             yield* seeText(page, '#update-applied [data-update-action="restart"]', 'Restart server')
             yield* shoot('03-updated')
@@ -100,20 +113,20 @@ describe('web: status bar update chip and rail foot', () => {
             // opened the same drawer (`openStatusRow`), so only open it here when it is not already.
             if ((yield* Effect.promise(() => page.locator('[data-sidebar="open"]').count())) === 0) yield* openMenu(page, viewport)
             const pair = page.getByRole('button', { name: 'Pair a phone', exact: true })
-            yield* Effect.promise(() => expect(pair).toBeVisible())
-            yield* Effect.promise(() => expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible())
+            yield* Effect.promise(() => pair.waitFor())
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).first().waitFor())
             yield* shoot('04-rail-foot')
             // Owner round 35 #2: the QR opens dshfiles' popover. This server binds loopback only, so it draws no code a
             // phone could not open and says so instead (share-pairing, 2026-12-19).
             yield* Effect.promise(() => pair.click())
             yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="unreachable"]', 15_000)
-            yield* Effect.promise(() => expect(page.locator('[data-pair-phone="qr"]')).toHaveCount(0))
+            yield* seeCount(page, '[data-pair-phone="qr"]', 0)
             yield* shoot('05-pair-phone')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      120_000,
+      liveTimeout,
     )
   })
 })

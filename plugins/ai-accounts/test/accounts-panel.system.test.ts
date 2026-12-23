@@ -1,7 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Clock, Effect, FileSystem } from 'effect'
-import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  fill,
+  liveTimeout,
+  notreCli,
+  openLiveSession,
+  openSession,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
 
@@ -66,7 +79,7 @@ describe("web: DSH's AI accounts panel", () => {
       "the thread header's route chip opens the panel on the thread's account, with its Models, Settings and Usage tabs",
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
+          const { open, home, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
           yield* addAccounts(home)
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'First')
@@ -103,7 +116,7 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '[data-account-row="claude-work"]')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      180_000,
+      liveTimeout,
     )
 
     it.effect(
@@ -118,7 +131,8 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
           yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click({ timeout: 60_000 }))
-          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Not checked"]', 60_000)
+          // The page's first read checks the new account by itself, and nobody signed in to its profile yet.
+          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Unconfirmed"]', 60_000)
           // What `copilot login` leaves in the profile: the server reads who signed in, never the token.
           const fs = yield* FileSystem.FileSystem
           yield* fs.writeFileString(
@@ -153,6 +167,10 @@ describe("web: DSH's AI accounts panel", () => {
           // Back on the list, the row carries the same verdict (a healthy account says nothing beside its windows), then its detail.
           yield* Effect.promise(() => page.locator('[data-panel-back]').click())
           yield* seeAttached(page, '[data-account-row="copilot-r13"] [data-part="account-state"][data-health="healthy"]')
+          const target = yield* Effect.promise(() =>
+            page.locator('[data-account-open="copilot-r13"]').evaluate(element => element.getBoundingClientRect().height),
+          )
+          assert.isAtLeast(target, 44, 'an account row opens from a 44 px target')
           yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click())
           yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Connected"]', 10_000)
           yield* paths.shoot(page, 'accounts-r13/accounts-r13-phone-checked.png')
@@ -165,17 +183,13 @@ describe("web: DSH's AI accounts panel", () => {
       'on a phone the panel lists the accounts, a press shows that account, Back returns to the list',
       () =>
         Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession('[]', { artifacts })
+          const { open, home, paths, pageErrors } = yield* openLiveSession('[]', { artifacts })
           yield* addAccounts(home)
           const page = yield* open(phone)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* openFromPalette(page)
           yield* seeVisible(page, '[data-ai-accounts-panel][data-view="list"]', 60_000)
           yield* seeVisible(page, '[data-account-row="codex-mine"]')
-          const target = yield* Effect.promise(() =>
-            page.locator('[data-account-open="codex-mine"]').evaluate(element => element.getBoundingClientRect().height),
-          )
-          assert.isAtLeast(target, 44, 'an account row opens from a 44 px target')
           yield* paths.shoot(page, 'ai-accounts/ai-accounts-phone-01-list.png')
 
           yield* Effect.promise(() => page.locator('[data-account-open="codex-mine"]').click())
@@ -186,7 +200,7 @@ describe("web: DSH's AI accounts panel", () => {
           yield* seeVisible(page, '[data-ai-accounts-panel][data-view="list"]', 10_000)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      180_000,
+      liveTimeout,
     )
   })
 })

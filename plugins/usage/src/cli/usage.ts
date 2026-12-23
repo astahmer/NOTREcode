@@ -112,7 +112,7 @@ export const usageCommand = defineCliCommand({
     account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls the given account paid for.' })),
     project: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls from the given project.' })),
     provider: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls served by the given provider.' })),
-    model: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls to the given model (provider/model).' })),
+    model: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls to the given model, as --by model prints it or as provider/model.' })),
   }),
   run: ({ flags }) =>
     report({ by: flags.by, since: flags.since, account: flags.account, project: flags.project, provider: flags.provider, model: flags.model }),

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { ChildProcess } from 'effect/process'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
@@ -35,9 +36,6 @@ const identity = {
   JJ_EMAIL: 'test@notrecode.local',
 }
 
-/** The CLI entry this worktree runs, so the coordinator and the worker are the binary a service file would exec. */
-const cliMain = (path: Path.Path) => path.join(import.meta.dirname, '..', 'src', 'main.ts')
-
 /** Where `notre worker join` keeps the credential a reboot rejoins with: `NOTRECODE_HOME/workers/<id>` (`homeFor`). */
 const joinCredentialOf = (path: Path.Path, home: string) => path.join(home, 'workers', 'w1', 'join-credential.json')
 
@@ -47,11 +45,12 @@ const joinCredentialOf = (path: Path.Path, home: string) => path.join(home, 'wor
  */
 const startProcess = (input: { readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>>; readonly cwd: string }) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path
+    // The built CLI, as the binary a service file would exec.
+    const cli = yield* builtCli
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const text = yield* Ref.make('')
     const handle = yield* spawner.spawn(
-      ChildProcess.make(globalThis.process.execPath, [cliMain(path), ...input.args], {
+      ChildProcess.make(globalThis.process.execPath, [cli, ...input.args], {
         env: { ...identity, ...input.env },
         extendEnv: true,
         stdin: 'ignore',
@@ -85,12 +84,13 @@ const startProcess = (input: { readonly args: ReadonlyArray<string>; readonly en
 /** One `notre` command run to completion as its own process: the submitting terminal, and every read this test makes. */
 const runCli = (input: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
-    const path = yield* Path.Path
+    // The built CLI, as the binary a service file would exec.
+    const cli = yield* builtCli
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain(path), ...input.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...input.args], {
             env: { HOME: input.home, NOTRECODE_HOME: input.home, NOTRECODE_PROJECT: input.project, ...identity },
             extendEnv: true,
             stdin: 'ignore',

@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { runMain } from '../src/cli.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /** The installation home as bytes: sorted `relative:hex`, so a help call either changed something or it did not. */
 const snapshot = (directory: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>

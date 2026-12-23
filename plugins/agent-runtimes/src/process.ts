@@ -41,8 +41,8 @@ import { vcsStoreDirs } from './vcs-store.ts'
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20
 
-/** How long a wake turn waits, with no new line from the CLI, before it settles without an answer. */
-const wakeIdleMs = 10 * 60_000
+/** How long a wake turn waits for the CLI to start its own turn, with no new line from it, before it settles without an answer. */
+const defaultWakeIdleMs = 10 * 60_000
 
 const tail = (lines: ReadonlyArray<string>) => lines.slice(-stderrLines).join('\n')
 
@@ -62,6 +62,8 @@ export interface KeeperOptions {
   /** Directories made for this CLI that the keeper removes once it ended (pictures, an instructions scope). */
   readonly cleanup: ReadonlyArray<string>
   readonly attachTimeoutMs: number
+  /** The longest this turn takes to notice that its keeper died. */
+  readonly lostMs?: number | undefined
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
   /** The spool a keeper that is gone left for this run: settle the turn from it instead of starting a CLI. */
@@ -84,6 +86,7 @@ interface WarmSession {
   readonly messages: ReadonlyArray<{ readonly uuid: string; readonly text: string; readonly images: ReadonlyArray<ExternalImage> }>
   readonly idleMs: number
   readonly backgroundPinMs: number
+  readonly unansweredMs: number
   /** Idle sessions kept warm under this home at most: over it, the least recently used idle one stops first. */
   readonly maxWarmIdle: number
   /** A wake turn: no message, it reads the session `keeperId` printed after line `after`, up to its next result. */
@@ -99,13 +102,33 @@ interface WarmSession {
    * the run reads it from there.
    */
   readonly onStart?: ((at: WarmStart) => Effect.Effect<void>) | undefined
+  /** How long a wake turn waits, with nothing new from a CLI that started no turn of its own. Default 10 min. */
+  readonly wakeIdleMs?: number | undefined
+  /**
+   * The keeper of the session whose CLI ended by itself under this turn (`CutTurn`): this attempt resumes that session on
+   * a new keeper of the same name, once. `wake` when the cut turn was a wake: a live turn of the session takes its place.
+   */
+  readonly cut?: (CutTurn['keeper'] & { readonly wake?: { readonly armedBy?: string | undefined } | undefined }) | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /** This turn settled from the spool of a session whose keeper is gone: removes it once no other turn needs it. */
+  readonly releaseSpool?: Effect.Effect<void> | undefined
   /**
    * The live session runs on `account`, not the one this turn leased: true when that account may still take the turn
    * (it then runs there, and its usage is counted there), false when the session must make way for a fresh one.
    */
   readonly adopt?: ((account: string | null) => Effect.Effect<boolean>) | undefined
+}
+
+/**
+ * A warm session's turn whose CLI ended by itself before its result line: the CLI session to resume, and the messages it
+ * did not answer. A wake turn has none: it asks the session to go on with the turn the CLI had started.
+ */
+export interface CutTurn {
+  /** The session's keeper whose CLI ended: another turn may have started a new one under its name since. */
+  readonly keeper: { readonly runId: string; readonly token: string }
+  readonly sessionId: string
+  readonly uuids: ReadonlyArray<string>
 }
 
 interface WarmStart {
@@ -121,10 +144,11 @@ interface WarmStart {
  * turn settles once every message it wrote, its own and the steers that joined it, is answered.
  */
 /**
- * What a recovered turn writes when its resumed session already holds the turn's message: the CLI read it before the
- * server, keeper and CLI died, so sending it again would be dropped, and a fresh copy would ask twice.
+ * What a recovered turn writes when its resumed session already holds the turn's message: the CLI read it before it
+ * died, so sending it again would be dropped, and a fresh copy would ask twice.
  */
-export const heldContinuation = 'The server restarted while you were answering my last message. Continue from where you stopped.'
+export const heldContinuation =
+  'You were stopped before you finished. Your last tool call may already have run: check its effect before you do it again. Then continue from where you stopped.'
 
 export const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
@@ -185,6 +209,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   })
   /** Whether a wake turn read the result of the CLI's own turn. */
   let woken = false
+  /** Whether the CLI is in a turn: it started one, or printed an answer of its own, and its result did not come yet. */
+  let working = false
   /** Set once a line settled the turn: nothing it reads afterwards answers a message, so no steer may join it. */
   let closed = false
   /** Steers that joined but whose message is not posted yet: the turn does not settle while one is pending. */
@@ -232,6 +258,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       if (Option.isNone(line)) return false
       if (line.value.type === 'system') {
         countTasks(line.value)
+        if (line.value.subtype === 'init') working = true
         const task = line.value.task_id
         if (task !== undefined && line.value.subtype === 'task_notification' && !subagentOwned.has(task)) ended.push(task)
         return false
@@ -253,6 +280,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         yield* Deferred.succeed(entry.applied, undefined)
         return yield* settles
       }
+      if (line.value.type === 'assistant') {
+        // A subagent works on between the session's turns.
+        if (line.value.parent_tool_use_id == null) working = true
+        return false
+      }
+      working = false
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
       for (const uuid of line.value.user_message_uuids ?? []) {
@@ -265,20 +298,31 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
 
       return yield* settles
     })
+  /** Whether a message this turn knows is still unread and unanswered: read means the CLI took it, so no interrupt. */
+  const holds = (uuid: string) =>
+    Effect.sync(() => {
+      const known = tracked.get(uuid)
+
+      return known !== undefined && !Deferred.isDoneUnsafe(known.delivered) && !Deferred.isDoneUnsafe(known.applied)
+    })
   return {
     reserve,
+    holds,
     observe,
     seed,
     running: () => [...running],
     ended: () => [...ended],
     held: () => [...held],
+    working: () => working,
+    /** The CLI is gone: no steer joins from here on, and one still posting is waited for, so the resumed CLI gets it too. */
+    close: Effect.suspend(() => {
+      closed = true
+      return reserving > 0 ? Deferred.await(reserved) : Effect.void
+    }),
+    /** The messages no result answered yet. */
+    unanswered: () => [...tracked].flatMap(([uuid, entry]) => (Deferred.isDoneUnsafe(entry.applied) ? [] : [uuid])),
     continueHeld: (write: (uuid: string) => Effect.Effect<void>) => {
       continueHeld = write
-    },
-    /** A dead CLI started messages it never answered: the resumed one starts or holds them afresh. */
-    rearm: () => {
-      for (const [uuid, entry] of tracked)
-        if (!Deferred.isDoneUnsafe(entry.applied)) tracked.set(uuid, { delivered: Deferred.makeUnsafe<void>(), applied: Deferred.makeUnsafe<void>() })
     },
     /** Whether a line reports the end of a task a subagent started for itself: never the session's own turn trigger. */
     endsSubagentTask: (text: string) => {
@@ -333,7 +377,9 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
-  readonly askQuestion?: ((questions: ReadonlyArray<CliQuestion>, callId?: string) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
+  readonly askQuestion?:
+    | ((questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) => Effect.Effect<ReadonlyArray<CliAnswer>>)
+    | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -455,7 +501,15 @@ export const runExternalProcess = <E>(
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
   request: ProcessRequest<E>,
 ): Effect.Effect<
-  { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string; readonly unhandledLines: number; readonly events: number },
+  {
+    readonly exitCode: number | null
+    readonly signal: string | null
+    readonly stderr: string
+    readonly unhandledLines: number
+    readonly events: number
+    /** The CLI ended by itself in the middle of this warm turn: the caller may resume its session once. */
+    readonly cut?: CutTurn | undefined
+  },
   E | ExternalAgentFailure,
   FileSystem.FileSystem | Path.Path
 > =>
@@ -519,6 +573,9 @@ export const runExternalProcess = <E>(
       const stderr = yield* Ref.make<ReadonlyArray<string>>([])
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
+      /** The CLI session this process named, and the turn it left unfinished (`CutTurn`). */
+      let cliSession: string | undefined
+      let cut: CutTurn | undefined
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
@@ -560,7 +617,7 @@ export const runExternalProcess = <E>(
               // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
               const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked.value)
               if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
-                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId))
+                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId, Deferred.await(cliGone)))
                 if (yield* Deferred.isDone(cliGone)) return yield* cut()
                 yield* Queue.offer(answers, prompt.answerQuestion(asked.value, decided))
                 return
@@ -603,6 +660,7 @@ export const runExternalProcess = <E>(
           if (partly) yield* Ref.update(unhandled, count => count + 1)
           if (partly && readable.length === 0) return
           yield* Ref.update(seen, count => count + 1)
+          cliSession = readable.findLast(event => event._tag === 'Session')?.sessionId ?? cliSession
           if (closing !== undefined && readable.some(event => event._tag === closing)) yield* Ref.set(answered, true)
           if (!replay) return yield* request.onEvents(readable, key)
           if (request.onReplayed !== undefined) yield* request.onReplayed(readable)
@@ -746,18 +804,25 @@ export const runExternalProcess = <E>(
               signal: `the resumed session already holds message ${held.join(', ')} from an earlier turn, so ${request.binary} completed it without answering it again: send it again as a new message to ask anew`,
             }
           }
+          // One turn of the thread at a time looks for its keeper, ends it and starts the next: a turn between another
+          // one's end and start found none, started a second CLI on the session and removed the first one's files.
+          const starting = session === undefined ? undefined : yield* ClaudeSessions.startLock(session.threadId)
+          yield* starting?.take ?? Effect.void
+          const started = starting?.release ?? Effect.void
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
               ? keeper.runId
               : (session.resume?.keeperId ??
                 wake?.keeperId ??
+                session.cut?.runId ??
                 (yield* ClaudeSessions.keeperIdFor({
                   home: keeper.home,
                   threadId: session.threadId,
                   own: ClaudeSessions.keeperIdOf({ threadId: session.threadId, args: [...request.extraArgs, ...args] }),
                 })))
-          if (wake !== undefined && ClaudeSessions.liveBusy(keeperId, wake.armedBy)) {
+          const wakes = wake ?? session?.cut?.wake
+          if (wakes !== undefined && ClaudeSessions.liveBusy(keeperId, wakes.armedBy)) {
             // A live turn of the thread already reads this session: the wake folds into it instead of attaching beside it.
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
@@ -766,7 +831,12 @@ export const runExternalProcess = <E>(
           const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId)
           if (fold !== undefined) yield* Effect.addFinalizer(() => Effect.sync(fold.end))
           if (session !== undefined && wake === undefined) ClaudeSessions.foldWakes(keeperId)
-          const found = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          const running = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          // The keeper whose CLI ended leaves first: this turn read every line it had, and the new one takes its name.
+          // Another turn of the session may have resumed it already: this one then joins that CLI.
+          const resumesCut = session?.cut !== undefined && !Option.exists(running, each => each.token !== session.cut?.token)
+          if (resumesCut) yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
+          const found = resumesCut ? Option.none<KeeperRecord>() : running
           // The live session runs on another account than this turn leased: it takes the turn while that account still
           // may; a refused, spent or disabled one is stopped, so the fresh session on the leased account is the only one.
           const replaced =
@@ -788,12 +858,15 @@ export const runExternalProcess = <E>(
           let lastSeq = wake?.after ?? session?.resume?.after ?? 0
           const resume = session?.resume
           if (resume?.retry === true) linePrefix = 'retry:'
-          /** The session's keeper died before it answered: this turn resumes the CLI session on a new keeper, once. */
-          let recovering = false
+          /** The session's CLI died before it answered: this turn goes on in the resumed session, once. */
+          const recovering = session?.cut !== undefined
+          if (recovering) linePrefix = 'retry:'
           // Resuming a turn whose session keeper is gone too: settle it from the keeper's spool, from where it started up
-          // to the result that answers its messages. A spool without that result resumes the CLI's session once, if it
-          // named one; else the turn is uncertain.
+          // to the result that answers its messages. A spool without that result leaves the turn cut: the caller resumes
+          // the CLI's session once, if the spool named one; else the turn is uncertain.
           if (resume !== undefined && tracker !== undefined && Option.isNone(warm)) {
+            // A line may ask the person: no other turn of the thread waits for that.
+            yield* started
             const spool = yield* KeeperClient.readSpool({ home: keeper.home, runId: resume.keeperId })
             const spooledLines = Option.match(spool, { onNone: () => [], onSome: each => each.lines.filter(line => line.seq > resume.after) })
             let answeredAll = false
@@ -804,19 +877,19 @@ export const runExternalProcess = <E>(
               answeredAll = yield* tracker.observe(line.text)
               if (answeredAll) break
             }
+            // The session is gone: this turn is done with its spool, which another turn of the session may still settle from.
+            if (answeredAll) {
+              yield* session?.releaseSpool ?? KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
+              return answeredOr({ exitCode: 0, signal: null })
+            }
             // A steer the dead session read is not in this turn's messages: a resumed session could not be asked about it.
-            const resumable =
-              resume.retry !== true && request.sessionId !== null && resume.uuids.every(uuid => session?.messages.some(message => message.uuid === uuid))
-            if (!answeredAll && !resumable)
-              return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
-            // The session is gone: its spool served the one turn it was answering, or the resumed session takes it over.
-            yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
-            if (answeredAll) return answeredOr({ exitCode: 0, signal: null })
-            recovering = true
-            tracker.rearm()
-            linePrefix = 'retry:'
-            lastSeq = 0
+            if (resume.retry !== true && request.sessionId !== null && resume.uuids.every(uuid => session?.messages.some(message => message.uuid === uuid)))
+              // No keeper is left to name: one found under this name later is another turn's, and the resumed turn joins it.
+              cut = { keeper: { runId: resume.keeperId, token: '' }, sessionId: request.sessionId, uuids: tracker.unanswered() }
+            return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
           }
+          /** Where the last drive of this run started reading; a recovery reads another keeper, whose lines count from 1. */
+          const resumedAt = recovering ? undefined : resume
           // Claude drops a user line whose uuid it already read (claude 2.1.314, incident 2026-12-12-stuck-warm): a turn
           // started again on a live session after another drive read its answer waited for a result that never came. The
           // session's spool names the messages it already took: they are not written again, and the lines that answered
@@ -831,7 +904,7 @@ export const runExternalProcess = <E>(
                 : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
             const prior = Option.match(earlier, {
               onNone: () => [],
-              onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
+              onSome: spool => spool.lines.filter(line => line.seq <= (resumedAt?.after ?? spool.lines.length)),
             })
             const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
             // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
@@ -840,6 +913,8 @@ export const runExternalProcess = <E>(
             const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
             let readThrough: number | null = null
             if (firstTaken >= 0 && tracker !== undefined) {
+              // A line may ask the person, and this keeper runs already: no other turn of the thread waits for that.
+              yield* started
               const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
               // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
               for (const line of prior.slice(firstTaken)) {
@@ -860,7 +935,7 @@ export const runExternalProcess = <E>(
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
           const lines = session === undefined ? null : unsent.map(message => request.protocol.stdin(message.text, message.images, message.uuid) ?? '').join('')
-          if (session !== undefined && resume === undefined && Option.isNone(warm))
+          if (session !== undefined && resumedAt === undefined && Option.isNone(warm))
             yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
           if (session !== undefined) {
             ClaudeSessions.begin(keeperId)
@@ -880,7 +955,15 @@ export const runExternalProcess = <E>(
             (yield* KeeperClient.start(spawner, {
               home: keeper.home,
               runId: keeperId,
-              session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs, threadId: session.threadId },
+              session:
+                session === undefined
+                  ? null
+                  : {
+                      idleMs: session.idleMs,
+                      backgroundPinMs: session.backgroundPinMs,
+                      unansweredMs: session.unansweredMs,
+                      threadId: session.threadId,
+                    },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
               launchPriority: request.launchPriority ?? null,
@@ -895,7 +978,7 @@ export const runExternalProcess = <E>(
           // A turn on a session already running reads it from the last line a turn of this server read: what the session's
           // subagents printed in between reaches their threads (incident 2026-12-14, sub-thread 1ce3d28e).
           const unread =
-            session !== undefined && reused && wake === undefined && resume === undefined && readThrough === null
+            session !== undefined && reused && wake === undefined && resumedAt === undefined && readThrough === null
               ? ClaudeSessions.lastRead({ keeperId, token: record.token })
               : undefined
           /** The last line printed before this turn: a line up to it is one no turn read. */
@@ -921,7 +1004,7 @@ export const runExternalProcess = <E>(
           )
           const turnUuids = session?.messages.map(message => message.uuid) ?? []
           const writer = yield* Deferred.make<(text: string) => Effect.Effect<void>>()
-          if (recovering && tracker !== undefined && session !== undefined)
+          if (resumesCut && tracker !== undefined && session !== undefined)
             tracker.continueHeld(uuid =>
               Effect.gen(function* () {
                 if (session.onStart !== undefined) yield* session.onStart({ keeperId, after: lastSeq, uuids: [uuid], retry: true })
@@ -930,16 +1013,17 @@ export const runExternalProcess = <E>(
               }).pipe(Effect.orDie),
             )
           // A new session's CLI gets this turn's lines with its launch: they start at line 0.
-          if (session?.onStart !== undefined && (resume === undefined || recovering) && wake === undefined && !reused)
+          if (session?.onStart !== undefined && resumedAt === undefined && wake === undefined && !reused)
             yield* session.onStart({ keeperId, after: 0, uuids: turnUuids, retry: recovering })
           const attached = KeeperClient.attach({
             record,
             authorize: keeper.authorize ?? Effect.void,
+            lostMs: keeper.lostMs,
             // The prompt goes with the launch, so a server that dies right after it cannot leave the CLI without one. A CLI
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
-            after: recovering ? 0 : (wake?.after ?? resume?.after ?? (reused ? (readThrough ?? unread ?? null) : 0)),
+            after: wake?.after ?? resumedAt?.after ?? (reused ? (readThrough ?? unread ?? null) : 0),
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
             until: tracker?.observe,
@@ -949,14 +1033,20 @@ export const runExternalProcess = <E>(
                 yield* Effect.forkScoped(Effect.andThen(controls.ended, Deferred.succeed(cliGone, undefined)))
                 printedBefore = controls.printed
                 yield* Deferred.succeed(writer, controls.write)
-                if (lines !== null && reused && wake === undefined && resume === undefined) {
+                if (lines !== null && reused && wake === undefined && resumedAt === undefined) {
                   // A warm CLI's turn starts after the lines it printed so far: recorded before its messages go out.
-                  if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids })
+                  if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids, retry: recovering })
                   if (lines !== '') yield* controls.write(lines)
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
-                  ClaudeSessions.follow(keeper.runId, { threadId: session.threadId, write: controls.write, reserve: tracker.reserve })
+                  ClaudeSessions.follow(keeper.runId, {
+                    threadId: session.threadId,
+                    // A connection whose keeper is gone never takes the line: the turn's resumed CLI gets the message instead.
+                    write: text => Effect.raceFirst(controls.write(text), controls.ended),
+                    reserve: tracker.reserve,
+                    holds: tracker.holds,
+                  })
                   yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.unfollow(keeper.runId)))
                 }
                 if (prompt === undefined) return
@@ -967,10 +1057,12 @@ export const runExternalProcess = <E>(
                 )
               }),
             onAttached: attached =>
-              Effect.andThen(
-                Ref.set(kill, attached.kill),
-                Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
-              ),
+              Effect.gen(function* () {
+                yield* Ref.set(kill, attached.kill)
+                request.register({ kill: attached.kill, pid: attached.childPid, kept: true })
+                // The CLI runs and its record names it: the thread's next turn joins it.
+                yield* started
+              }),
             // A warm session's lines are this turn's from `after` on, except, for a wake turn, the ones a turn of this server
             // read since its watcher was armed: that turn posted them and recorded their usage (thread ae2be877, 2026-12-17).
             onLine:
@@ -992,18 +1084,21 @@ export const runExternalProcess = <E>(
           /**
            * A wake turn waits for the CLI's own next turn. One the CLI never starts (a report it reads without answering)
            * left the thread "Working" for as long as the session lived: after `wakeIdleMs` without a line, the wake settles
-           * quietly and the session stays up.
+           * quietly and the session stays up. A turn the CLI did start is waited for, however long its tool stays silent:
+           * leaving it failed the run and left its answer unread (run wake-session-20c976df2534c5e3-1861, 2026-12-22).
            */
           const idleWake = Effect.gen(function* () {
             let seenAt = lastSeq
             while (true) {
-              yield* Effect.sleep(Duration.millis(wakeIdleMs))
-              if (lastSeq === seenAt) break
+              yield* Effect.sleep(Duration.millis(session?.wakeIdleMs ?? defaultWakeIdleMs))
+              if (lastSeq === seenAt && tracker?.working() !== true) break
               seenAt = lastSeq
             }
             leftQuietly = true
+            yield* Ref.set(sawResult, true)
+            yield* Ref.set(answered, true)
 
-            return { exitCode: 0, signal: null, stderr: '' }
+            return { exitCode: 0, signal: null, stderr: '', endedItself: false }
           })
           const folded = Effect.gen(function* () {
             if (fold === undefined) return yield* Effect.never
@@ -1012,11 +1107,26 @@ export const runExternalProcess = <E>(
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
 
-            return { exitCode: 0, signal: null, stderr: '' }
+            return { exitCode: 0, signal: null, stderr: '', endedItself: false }
           })
           const result = yield* wake === undefined ? attached : Effect.raceFirst(attached, Effect.raceFirst(idleWake, folded))
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
           if (session !== undefined && tracker !== undefined && wake !== undefined && session.onTasks !== undefined) yield* session.onTasks(tracker.ended())
+          // A CLI nobody stopped ended in the middle of the turn: its session holds the work, so the caller resumes it once.
+          // A turn that joined a CLI already gone read no line of it: its session is the one the thread recorded. A CLI this
+          // turn started names it itself, or it never got that far (a refused launch, a lost session).
+          const cutSession = cliSession ?? (reused ? request.sessionId : null)
+          if (tracker !== undefined && result.endedItself && cutSession !== null && !recovering && resume?.retry !== true) {
+            yield* tracker.close
+            const uuids = tracker.unanswered()
+            if (uuids.length > 0 || (wake !== undefined && tracker.working())) {
+              cut = { keeper: { runId: keeperId, token: record.token }, sessionId: cutSession, uuids }
+              return {
+                exitCode: null,
+                signal: result.signal ?? `${request.binary} exited with code ${String(result.exitCode)} before it printed the result line of its turn`,
+              }
+            }
+          }
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
             yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running() })
@@ -1057,6 +1167,7 @@ export const runExternalProcess = <E>(
         stderr: tail(yield* Ref.get(stderr)),
         unhandledLines,
         events,
+        ...(cut === undefined ? {} : { cut }),
       }
     }),
   ).pipe(Effect.withSpan('agent external process', { attributes: { binary: request.binary } }))

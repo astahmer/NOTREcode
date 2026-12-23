@@ -15,6 +15,7 @@ import {
   PlatformError,
   Queue,
   Ref,
+  Runtime,
   Schedule,
   Schema,
   Semaphore,
@@ -33,10 +34,13 @@ import {
   type KeeperEnd,
   type KeeperFrame,
   KeeperSpec,
+  keeperStartExits,
   type SpoolEntry,
   socketLines,
 } from './wire.ts'
 import { makeBackgroundTasks } from './background-tasks.ts'
+import { makeOpenAsks } from './open-asks.ts'
+import { makeToolGroups } from './tool-groups.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -56,8 +60,14 @@ import { makeBackgroundTasks } from './background-tasks.ts'
  * and the directories the turn handed it on the way out.
  */
 
-/** The keeper could not start serving: the turn's server reports it as a failed start and runs nothing. */
-class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', { message: Schema.String, hint: Schema.String }) {}
+/** The keeper could not start serving: the turn's server reads why from its exit code and runs nothing. */
+class KeeperStartFailed extends Schema.TaggedError<KeeperStartFailed>()('KeeperStartFailed', {
+  step: Schema.Literals(['spec', 'listen', 'record']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {
+  override readonly [Runtime.errorExitCode] = keeperStartExits[this.step]
+}
 
 /** The stdout lines that move a warm session's background-task count: Claude Code's `task_started` and `task_notification`. */
 const decodeTaskLine = Schema.decodeUnknownOption(
@@ -86,7 +96,17 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const stdio = yield* Stdio.Stdio
   const first = yield* stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead)
-  const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => ''))
+  const spec = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(KeeperSpec))(Option.getOrElse(first, () => '')).pipe(
+    // Never the decode error itself: it quotes the spec, and the spec holds the CLI's credentials.
+    Effect.mapError(
+      () =>
+        new KeeperStartFailed({
+          step: 'spec',
+          message: 'the keeper could not read the spec the server sent it',
+          hint: 'Run `notre serve --restart`, so the server and its keepers run the same build.',
+        }),
+    ),
+  )
   titleProcess(`notre keeper ${spec.runId} for ${spec.owner.home}`)
 
   const lines: Array<string> = []
@@ -175,6 +195,8 @@ const program = Effect.gen(function* () {
           Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
           Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
         )
+        // Before its end is announced: whoever resumes the session finds no tool of the dead CLI still working.
+        if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
         // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
         // open for hours: the end waits only a short drain for it.
         yield* Effect.forEach([pump, pumpErr], fiber => Fiber.join(fiber).pipe(Effect.timeoutOption(outputDrain), Effect.andThen(Fiber.interrupt(fiber))), {
@@ -202,7 +224,11 @@ const program = Effect.gen(function* () {
    * (2026-12-17 13:20, three turns).
    */
   let answering = false
+  const asks = makeOpenAsks()
+  const tools = yield* makeToolGroups
   const countTurn = (line: string) => {
+    asks.printed(line)
+    tools.printed(line)
     // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
     const answered =
       answering && Option.exists(decodeTaskLine(line), each => each.type === 'result' || (each.type === 'command_lifecycle' && each.state === 'completed'))
@@ -212,9 +238,11 @@ const program = Effect.gen(function* () {
   /** Lines a server writes to the CLI's stdin: a warm session's `user` line starts a turn its CLI then answers. */
   const toCli = (text: string) =>
     Effect.suspend(() => {
-      const asks = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
-      if (asks) answering = true
-      return Effect.andThen(asks ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
+      asks.written(text)
+      tools.written(text)
+      const starts = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
+      if (starts) answering = true
+      return Effect.andThen(starts ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
     })
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
@@ -222,8 +250,10 @@ const program = Effect.gen(function* () {
   let killBy: number | undefined
   let endInputBy: number | undefined
   let doneBy: number | undefined
-  /** The timer that closed a warm session's stdin when its idle reap fired, for the end log. */
-  let idleCause: 'idle' | 'background-pin' | undefined
+  /** The timer that ended a warm session's CLI, for the end log. */
+  let idleCause: 'idle' | 'background-pin' | 'unanswered' | undefined
+  /** Whether a server or a timer ended the CLI, rather than the CLI itself. */
+  const wasAsked = Effect.map(Deferred.isDone(killed), stopped => stopped || endInputBy !== undefined || idleCause !== undefined)
   const senderOf = (cause: KeeperEnd['cause']) => {
     switch (cause) {
       case 'kill':
@@ -255,6 +285,8 @@ const program = Effect.gen(function* () {
   /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
   const controlling = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
+  /** When the last connection left; unlike `lastSeen`, a line the CLI prints does not move it. */
+  const leftAt = yield* Ref.make(yield* Clock.currentTimeMillis)
   const token = globalThis.crypto.randomUUID()
 
   const session = (socket: Socket.Socket) =>
@@ -280,7 +312,9 @@ const program = Effect.gen(function* () {
           Effect.gen(function* () {
             yield* Ref.update(attached, count => count - 1)
             if (controls) yield* Ref.update(controlling, count => count - 1)
-            yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
+            const now = yield* Clock.currentTimeMillis
+            yield* Ref.set(lastSeen, now)
+            yield* Ref.set(leftAt, now)
           }),
         )
         const send = (frame: KeeperFrame) => conn.write(encodeKeeperFrame(frame))
@@ -348,21 +382,32 @@ const program = Effect.gen(function* () {
           )
           const exit = yield* Deferred.await(ended)
           yield* sendUpTo(lines.length)
-          yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
+          const asked = yield* wasAsked
+          yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr], asked })
           return yield* Effect.never
         })
         yield* Effect.raceAll([stream, listen])
       }),
     ).pipe(Effect.ignore)
 
-  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  const listenFailed = (message: string) => new KeeperStartFailed({ step: 'listen', message, hint: 'Retry the turn; a keeper listens on 127.0.0.1 only.' })
+  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(
+    Effect.mapError(error => listenFailed(`the keeper could not listen: ${error.message}`)),
+  )
   const address = server.address
-  if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6')
-    return yield* new KeeperStartFailed({ message: 'the keeper bound no loopback TCP address', hint: 'Retry the turn; a keeper listens on 127.0.0.1 only.' })
+  if (address._tag !== 'InetAddressV4' && address._tag !== 'InetAddressV6') return yield* listenFailed('the keeper bound no loopback TCP address')
   // Sessions live in the keeper's own scope: when it leaves, their connections close with it and the process exits.
   const keeperScope = yield* Effect.scope
   yield* Effect.forkScoped(server.run(socket => Effect.forkIn(session(socket), keeperScope)))
-  yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 })
+  const recordFailed = Effect.mapError(
+    (error: { readonly message: string }) =>
+      new KeeperStartFailed({
+        step: 'record',
+        message: `the keeper could not write its record: ${error.message}`,
+        hint: 'Check that the installation home is writable and its disk has room (`notre doctor`).',
+      }),
+  )
+  yield* fs.makeDirectory(path.dirname(spec.record), { recursive: true, mode: 0o700 }).pipe(recordFailed)
   const host = yield* Host
   const staged = `${spec.record}.${String(host.pid)}`
   /** Record writes and the record's removal take turns: a pin change written after `leave` would leave a stale record. */
@@ -386,7 +431,12 @@ const program = Effect.gen(function* () {
                   account: spec.account,
                   ...(spec.session === null
                     ? {}
-                    : { background: background.summary(), answering, ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }) }),
+                    : {
+                        background: background.summary(),
+                        answering,
+                        toolGroups: tools.groups(),
+                        ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }),
+                      }),
                 }),
                 { mode: 0o600 },
               ),
@@ -403,7 +453,7 @@ const program = Effect.gen(function* () {
     )
     yield* Effect.forEach(spec.cleanup, directory => Effect.ignore(fs.remove(directory, { recursive: true })), { discard: true })
   })
-  yield* writeRecord(null)
+  yield* writeRecord(null).pipe(recordFailed)
 
   // No server launched the CLI in time (the one that started this keeper gave up on it): nobody would read it, so it
   // never starts.
@@ -417,45 +467,66 @@ const program = Effect.gen(function* () {
   const child = yield* spawnCli.pipe(
     Effect.catch(error => Effect.as(Deferred.succeed(ended, { exitCode: null, signal: `the CLI could not start: ${error.message}` }), null)),
   )
+  // Before `Launched` goes out: the turn that hears it lets the thread's next turn read the record.
+  if (child !== null) yield* writeRecord(child.pid)
   yield* Deferred.succeed(spawned, child)
   // A Kill that arrived between Launch and the spawn found no CLI to stop: stop it now.
   if (child !== null && (yield* Deferred.isDone(killed))) yield* Effect.forkScoped(stopCli(child))
   yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
-  if (child !== null) yield* writeRecord(child.pid)
-  if (child !== null && spec.session !== null)
+  if (child !== null && spec.session !== null) {
     yield* Effect.forkScoped(SubscriptionRef.changes(pin).pipe(Stream.runForEach(() => Effect.ignore(writeRecord(child.pid)))))
+    yield* Effect.forkScoped(tools.follow({ cli: child.pid, onChange: SubscriptionRef.set(pin, background.summary()) }))
+  }
 
   /**
    * A warm session outlives its turns: it stops once nobody attached and its CLI printed nothing for `idleMs`, with no
    * turn left unanswered and no background task running (or past `backgroundPinMs` either way), by closing its CLI's
    * stdin as an idle CLI expects, or when its CLI ended with nobody attached. A CLI that ended with lines no server
    * acknowledged leaves the spool: the turn that resumes the session settles from it.
+   *
+   * A CLI that waits for an answer is the exception: only a server can give it, and none may come back (the runtime's
+   * plugin is off). Once nobody was attached for `unansweredMs` it is stopped, whatever else it runs, and its spool stays,
+   * so a server that does come back resumes the CLI's session. A wake turn's reader counts as attached: it may answer.
    */
   if (spec.session !== null) {
     const session = spec.session
     const idle = Effect.gen(function* () {
       if ((yield* Ref.get(attached)) > 0) return false
       if (yield* Deferred.isDone(ended)) return true
-      const quiet = (yield* Clock.currentTimeMillis) - (yield* Ref.get(lastSeen))
+      const now = yield* Clock.currentTimeMillis
+      if (asks.waiting() && now - (yield* Ref.get(leftAt)) > session.unansweredMs) {
+        idleCause = 'unanswered'
+        return true
+      }
+      const quiet = now - (yield* Ref.get(lastSeen))
       const pinned = quiet > session.backgroundPinMs
       const reap = quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned)
       if (reap) idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
 
       return reap
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
-    const how = yield* Effect.raceFirst(
+    const how = yield* Effect.raceAllFirst([
       Effect.as(idle, 'idle' as const),
+      // The turn whose CLI ended read all of it and said so: its next CLI takes this keeper's name, so nothing waits here.
+      Effect.as(Effect.andThen(Deferred.await(finished), Deferred.await(ended)), 'idle' as const),
       Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
-    )
+    ])
     if (how === 'idle' && child !== null && !(yield* Deferred.isDone(ended))) {
-      yield* Queue.end(input)
-      const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
-      if (Option.isNone(closed)) yield* stopCli(child)
+      if (idleCause === 'unanswered') {
+        // Not by closing its stdin: a CLI could take that for a refusal and work on with nobody there.
+        yield* stopCli(child)
+        yield* Deferred.await(ended)
+      } else {
+        yield* Queue.end(input)
+        const closed = yield* Deferred.await(ended).pipe(Effect.timeoutOption('10 seconds'))
+        if (Option.isNone(closed)) yield* stopCli(child)
+      }
     }
     if (how === 'killed') yield* logEnd({ cause: 'kill' })
     else if (idleCause !== undefined) yield* logEnd({ cause: idleCause })
     else yield* logEnd({ cause: endInputBy === undefined ? 'cli-exit' : 'end-input' })
-    if (how === 'killed' || (yield* Ref.get(acked)) >= lines.length) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    const settled = idleCause !== 'unanswered' && (yield* Ref.get(acked)) >= lines.length
+    if (how === 'killed' || settled) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
     return yield* leave
   }
 

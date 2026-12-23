@@ -156,7 +156,7 @@ export const devicesTrust = defineOperation({
   ownerOnly: true,
   description:
     'Name a paired device as this installation owner’s own (`owner: true`), or take that standing back (`owner: false`): an owner device acts as the owner — it reaches every operation the server serves, reveals secrets, sets approval modes and saves profiles — and is listed as such by devices.list. Runs only when the user asked, from the owner’s own credential: a device can never name itself, and the transport refuses every non-owner credential. Both directions take effect on the device’s next call, which asks it to reconnect. `owner: true` needs a confirmed device (compare its match code first).',
-  input: Schema.Struct({ id: Schema.String, owner: Schema.Boolean }),
+  input: Schema.Struct({ id: Schema.String, owner: Schema.Boolean, confirm: Schema.Literal(true) }),
   output: Device,
   error: RelayFailure,
 })
@@ -293,7 +293,7 @@ export const devicesRevokeInvited = defineOperation({
   id: 'devices.revokeInvited',
   kind: 'mutation',
   description:
-    'Internal: revokes the relay devices bound to this invitation (only those of `guest` when given) and drops its unused pairing links. Returns the devices it revoked.',
+    'Internal: revokes the relay devices bound to this invitation (only those of `guest` when given) and drops its unused pairing links. Returns the devices it revoked. Runs only when a person revokes the invitation or one of its guests.',
   input: Schema.Struct({ invite: Schema.String, guest: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ devices: Schema.Array(Device), pairings: Schema.Int }),
   error: RelayFailure,
@@ -329,7 +329,7 @@ export const devicesAskThread = defineOperation({
   id: 'devices.askThread',
   kind: 'mutation',
   description:
-    'Internal: opens this thread to phones asking through the relay (remembering who opened it) and returns its relay link, or closes it again. Closing is idempotent.',
+    'Internal: opens this thread to phones asking through the relay (remembering who opened it) and returns its relay link, or closes it again. Closing is idempotent. Runs only when a person opens or closes a thread to requests in Share.',
   input: Schema.Struct({ thread: Schema.String, by: Schema.String, open: Schema.Boolean }),
   output: Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }),
   error: RelayFailure,
@@ -364,7 +364,8 @@ export const devicesAsks = defineOperation({
 export const devicesAskDecide = defineOperation({
   id: 'devices.askDecide',
   kind: 'mutation',
-  description: 'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends.',
+  description:
+    'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends. Runs only when a person answered that request.',
   input: Schema.Union([
     Schema.TaggedStruct('Approve', {
       id: Schema.String,

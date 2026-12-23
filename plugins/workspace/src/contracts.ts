@@ -1020,7 +1020,7 @@ export const workspacesLandAll = defineOperation({
   description: `Queues every ready thread workspace of one project for landing, through \`landing.enqueue\` (a thread the queue refuses is reported in its \`note\`, and the next one still queues). Without \`confirm: true\` it changes nothing and returns the workspaces it would queue as \`planned\`. Each landing runs in the queue, never here. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project whose ready workspaces land (its absolute path).' }),
-    confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'true lands them; omitted returns the plan and changes nothing.' }),
+    confirm: Schema.optionalKey(Schema.Literal(true)).annotate({ description: 'true lands them; omitted returns the plan and changes nothing.' }),
   }),
   output: Schema.Struct({ project: Schema.String, outcomes: Schema.Array(LandAllOutcome) }),
   error: Schema.Union([WorkspaceStorageFailure]),

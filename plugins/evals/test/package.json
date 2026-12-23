@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/evals": "workspace:*",
     "@notrecode/host": "workspace:*",

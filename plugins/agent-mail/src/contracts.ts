@@ -103,6 +103,8 @@ export const agentsSend = defineOperation({
   }),
   output: Mail,
   error: MailError,
+  /** It reaches a peer's agent through federation and wakes a local one through the agent loop, both by id; the turn it starts may call any plugin. */
+  callsOthersById: true,
 })
 
 export const MailBox = Schema.Literals(['in', 'out', 'all'])

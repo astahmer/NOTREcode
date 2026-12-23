@@ -4,7 +4,8 @@ import { OperationFailed, resolutionError } from '@notrecode/kernel/errors'
 import { Cause, Effect, Schema, type Scope } from 'effect'
 import { type CliFailure, cliErrors } from '../src/errors.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
-import { runMainIn, scratch } from './harness.ts'
+import { runMainIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)

@@ -76,9 +76,9 @@ describe('tab operations', () => {
 
 /**
  * The layout part with its view, the store answered by the scene; `newTab` is what a `+` opens. A marker shows while a
- * tab's menu is open, as the shell draws the menu itself from `menu`, and always for the `labelled` tab (a title field).
+ * tab's menu is open, as the shell draws the menu itself from `menu`.
  */
-const host = (options: { readonly phone?: boolean; readonly labelled?: string; readonly newTab?: boolean } = {}) => {
+const host = (options: { readonly newTab?: boolean } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: () => ({ kind: 'thread', params: { threadId: 't9' } }) })
@@ -86,8 +86,7 @@ const host = (options: { readonly phone?: boolean; readonly labelled?: string; r
   const Host = Html.component({ name: 'TabStripHost', model: LayoutModel, message: LayoutMessage }).make({
     init: $ => {
       const started = part.layoutInit()
-      const model = options.phone === true ? part.layoutUpdate(started.model, LayoutMessage.ChangedViewport({ phone: true })).model : started.model
-      return $.set(model).run(...started.commands)
+      return $.set(started.model).run(...started.commands)
     },
     update: ($, message) => {
       const next = part.layoutUpdate($.model, message)
@@ -97,8 +96,7 @@ const host = (options: { readonly phone?: boolean; readonly labelled?: string; r
       view(h, model, {
         wrap: message => message,
         newTab: options.newTab !== false,
-        tabLabel: panel =>
-          model.menu === `tab:${panel.id}` || options.labelled === panel.id ? h.span.attr('data-menu-open', panel.id).children('menu') : null,
+        tabLabel: panel => (model.menu === `tab:${panel.id}` ? h.span.attr('data-menu-open', panel.id).children('menu') : null),
       }),
   })
   return Host
@@ -172,19 +170,6 @@ describe('strip controls', () => {
     }),
   )
 
-  it.effect('draws no Add to the sidebar `+` in a guest’s phone switcher', () =>
-    Effect.gen(function* () {
-      const switcher = (newTab: boolean) =>
-        Effect.gen(function* () {
-          const s = yield* HtmlScene.make(host({ phone: true, newTab }), {})
-
-          return s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
-        })
-      ;(yield* switcher(true)).expect(Locator.attr('data-wb-rail-add', 'left')).toExist()
-      ;(yield* switcher(false)).expect(Locator.attr('data-wb-switch', 'p2')).toExist().expect(Locator.attr('data-wb-rail-add', 'left')).toBeAbsent()
-    }),
-  )
-
   it.effect('opens a tab’s menu on a right click and on the Menu key', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(), {})
@@ -202,6 +187,37 @@ describe('strip controls', () => {
         .keydown(tab('p0'), 'F10', { shift: true })
         .expect(Locator.attr('data-menu-open'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('shows and focuses the tab an arrow, Home or End moves to, and the neighbour of a closed one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(host(), {})
+      const tab = (panel: string) => Locator.attr('data-wb-tab', panel)
+      const press = (from: string, key: string, to: string) =>
+        s
+          .keydown(tab(from), key)
+          .expectExact(FocusSelector.make({ selector: `[data-wb-tab="${to}"]` }))
+          .resolve(FocusSelector, LayoutMessage.FocusedElement())
+          .expect(tab(to))
+          .toHaveAttribute('aria-selected', 'true')
+          // One tab stop for the whole strip: the shown tab.
+          .expect(tab(to))
+          .toHaveAttribute('tabindex', '0')
+          .expect(tab(from))
+          .toHaveAttribute('tabindex', '-1')
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: threeThreads(), states: {} }, notice: '' }))
+      press('p3', 'ArrowLeft', 'p2')
+      press('p2', 'ArrowRight', 'p3')
+      press('p3', 'Home', 'p0')
+      press('p0', 'End', 'p3')
+      s.click(Locator.attr('data-wb-close', 'p3'))
+        .expectExact(FocusSelector.make({ selector: '[data-wb-tab="p2"]' }))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(tab('p3'))
+        .toBeAbsent()
+        .expect(tab('p2'))
+        .toHaveAttribute('aria-selected', 'true')
     }),
   )
 
@@ -225,19 +241,6 @@ describe('strip controls', () => {
         .toHaveAttribute('aria-selected', 'true')
         .expect(Locator.attr('data-wb-tabs-menu', 'g1'))
         .toHaveAttribute('aria-expanded', 'false')
-    }),
-  )
-
-  it.effect('draws the host’s label for the shown tab on a phone too, in place of its switch', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(host({ phone: true, labelled: 'p0' }), {})
-      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
-        .expect(Locator.attr('data-menu-open', 'p0'))
-        .toExist()
-        .expect(Locator.attr('data-wb-switch', 'p0'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-wb-switch', 'p2'))
-        .toExist()
     }),
   )
 })

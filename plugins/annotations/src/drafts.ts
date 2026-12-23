@@ -1,5 +1,5 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
@@ -82,7 +82,7 @@ const mayQueue = (thread: string) =>
   )
 
 /** Whether a plugin answering `id` is loaded: an optional plugin is reached by id, never imported. */
-const loaded = (id: string) => Effect.flatMap(Kernel, kernel => Effect.map(kernel.operations, operations => operations.some(operation => operation.id === id)))
+const loaded = (id: string) => Effect.flatMap(Kernel, kernel => isLoaded(kernel, id))
 
 /** Where the people's discussions live (multiplayer M7, M13). */
 const commentsAdd = 'comments.add'

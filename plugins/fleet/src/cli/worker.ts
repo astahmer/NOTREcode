@@ -49,8 +49,6 @@ export interface JoinOptions {
   readonly tools: ReadonlyArray<string> | undefined
   readonly labels: ReadonlyArray<string> | undefined
   readonly keepAwake: boolean
-  /** A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again. */
-  readonly oneShot: boolean
 }
 
 /** `notre worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
@@ -69,7 +67,6 @@ const JoinFlags = Schema.Struct({
     Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
   ),
   noKeepAwake: toggle('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
-  oneShot: toggle('A worker a harness starts for one run: a drain ends it saying the run ended, not how to enroll this machine again.'),
 })
 
 /**
@@ -85,7 +82,6 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
   tools: input.flags.tools === undefined ? undefined : commaList(input.flags.tools),
   labels: input.flags.labels === undefined ? undefined : commaList(input.flags.labels),
   keepAwake: input.flags.noKeepAwake !== true,
-  oneShot: input.flags.oneShot === true,
 })
 
 /**
@@ -108,7 +104,6 @@ const join = Effect.fn('fleet join')(function* (options: JoinOptions) {
       tools: options.tools,
       labels: options.labels,
       keepAwake: options.keepAwake,
-      oneShot: options.oneShot,
     },
     {
       onJoined: out.status(`joined ${options.url} as ${workerId}`),

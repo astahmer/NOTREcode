@@ -1,3 +1,4 @@
+import { ReloadQuiet } from '@notrecode/web-plugin/reload-quiet'
 import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
 
 /**
@@ -7,13 +8,16 @@ import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
  * composition, playing media, the gesture under way and, in a long transcript, the reading position. So only a tab the
  * person left (hidden, or its window lost focus) reloads by itself, once it sat `awayPauseMs` without input and nothing is
  * open or playing: Slack and Linear update a background client the same way. A tab in front of the person never reloads
- * itself, however long they read without touching it (megacook 2026-12-19, all three seats: a pause is no proof they
- * stopped reading; VS Code and Chrome show a pending update instead). The "Reload to update" card takes over when a
- * field they typed in still holds text, when the wait runs past `longestWaitMs`, or when this tab already reloaded for an
- * update a moment ago (a server still answering the old contract would otherwise reload it in a loop).
+ * itself while they work in it, however long they read without touching it (megacook 2026-12-19, all three seats: a pause
+ * is no proof they stopped reading; VS Code and Chrome show a pending update instead). The "Reload to update" card takes
+ * over when a field they typed in still holds text, when the wait runs past `longestWaitMs`, or when this tab already
+ * reloaded for an update a moment ago (a server still answering the old contract would otherwise reload it in a loop).
  * A newer build found on coming back from a drop is the exception (owner 2026-12-20: "the reconnect must reload the page
- * if the web build changed while down"): the person just watched the page lose its server, so the tab reloads in front
- * of them too, at once, unless it would lose text, an open overlay or a gesture.
+ * if the web build changed while down"): the person just watched the page lose its server, so the tab reloads in front of
+ * them too, at once. At once is still never under their hands (owner 2026-12-22: "i got a page reload even tho i was
+ * typing"): not within `pauseAfterActivityMs` of their last key, edit, pointer or touch, and not while the field they are
+ * in, the composer included, holds text or an attachment (`reload-quiet.ts`). The page waits those 10 s out and then
+ * reloads, and past `longestWaitMs` the card asks instead of holding the update back forever.
  */
 export type ReloadVerdict = 'now' | 'wait' | 'ask'
 
@@ -25,10 +29,12 @@ export interface PageQuiet {
   readonly overlayOpen: boolean
   /** An IME composition under way or media playing. */
   readonly busy: boolean
-  /** Milliseconds since the person's last key, edit, pointer, wheel or touch (never the page's own scrolls); counted from the start of the wait. */
+  /** Milliseconds since the person's last key, edit, pointer, wheel or touch (never the page's own scrolls). */
   readonly sinceActivity: number
   /** A field the person typed in (not the draft-keeping composer) still holds text a reload would drop. */
   readonly unkeptText: boolean
+  /** The field the focus sits in holds text or, in the composer, a file: a reload would land under their hands. */
+  readonly focusedHolds: boolean
   /** This tab reloaded for an update less than `loopGuardMs` ago. */
   readonly reloadedRecently: boolean
   /** Milliseconds since this wait began. */
@@ -40,60 +46,31 @@ export interface PageQuiet {
 /** A person who left a tab this long without input is not coming back mid-gesture. */
 const awayPauseMs = 60_000
 /** Past this, a page that never went quiet asks instead of holding the update back silently. */
-const longestWaitMs = 120_000
+const longestWaitMs = ReloadQuiet.longestWaitMs
 const loopGuardMs = 60_000
 
+/**
+ * A tab the person left reloads once it sat quiet. A tab in front of them reloads at once after a drop, but never within
+ * the pause of a keystroke: the wait then comes back a second later. The composer its focus sits in holds that reload only
+ * while they are there and only up to the longest wait — the draft store keeps their words, and a tab they walked away from
+ * must not wait on a half-written message forever (owner 2026-12-22, the dead end the first fix left: it ended on the card).
+ */
 const decide = (quiet: PageQuiet): ReloadVerdict => {
   if (quiet.unkeptText || quiet.reloadedRecently) return 'ask'
-  const blocked = quiet.overlayOpen || quiet.busy || (!quiet.afterOutage && (!quiet.away || quiet.sinceActivity < awayPauseMs))
+  const keptDraftHolds = !quiet.away && quiet.focusedHolds && quiet.sinceActivity < longestWaitMs
+  const typing = quiet.sinceActivity < ReloadQuiet.pauseAfterActivityMs
+  const blocked = quiet.overlayOpen || quiet.busy || keptDraftHolds || (quiet.afterOutage ? typing : !quiet.away || quiet.sinceActivity < awayPauseMs)
   if (!blocked) return 'now'
   return quiet.waited >= longestWaitMs ? 'ask' : 'wait'
 }
 
 const overlays = '[role="dialog"], [role="alertdialog"], dialog[open], [role="menu"], [role="listbox"], [popover]'
-const fields =
-  'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="hidden"]), [contenteditable="true"], [contenteditable=""]'
 const reloadedAtKey = 'notrecode:update-reload-at'
-
-let lastActivityAt = Number.NEGATIVE_INFINITY
-let composing = false
-let following = false
-const edited = new Set<Element>()
-
-const noteActivity = () => {
-  lastActivityAt = globalThis.performance.now()
-}
-
-/** Notes the person's activity and the fields they type in from the first call on; every call counts as activity, so a wait starts with one pause. */
-const followInput = (): void => {
-  noteActivity()
-  if (following) return
-  following = true
-  for (const type of ['keydown', 'pointerdown', 'wheel', 'touchstart']) globalThis.addEventListener(type, noteActivity, { capture: true, passive: true })
-  const typed = (event: Event) => {
-    noteActivity()
-    const field = event.target instanceof Element ? event.target.closest(fields) : null
-    if (field !== null) edited.add(field)
-  }
-  const composeStart = () => {
-    composing = true
-  }
-  const composeEnd = () => {
-    composing = false
-    noteActivity()
-  }
-  globalThis.addEventListener('input', typed, { capture: true })
-  globalThis.addEventListener('compositionstart', composeStart, { capture: true })
-  globalThis.addEventListener('compositionend', composeEnd, { capture: true })
-}
 
 const shown = (element: Element) =>
   typeof element.checkVisibility === 'function' ? element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true
 
-const holdsText = (element: Element) =>
-  element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.value.trim() !== '' : (element.textContent ?? '').trim() !== ''
-
-const unkept = (field: Element) => field.closest('[data-draft-kept]') === null && holdsText(field)
+const unkept = (field: Element) => field.closest('[data-draft-kept]') === null && ReloadQuiet.holdsText(field)
 
 const playing = (document: Document) => [...document.querySelectorAll('audio, video')].some(media => media instanceof HTMLMediaElement && !media.paused)
 
@@ -101,14 +78,14 @@ const reloadedAt = () => Number(globalThis.sessionStorage.getItem(reloadedAtKey)
 
 /** The page as `decide` reads it now: `startedAt` is when the wait began (`performance.now()`), `wallClockMs` the time now. */
 const read = (options: { readonly document: Document; readonly startedAt: number; readonly wallClockMs: number; readonly afterOutage: boolean }): PageQuiet => {
-  for (const field of edited) if (!field.isConnected) edited.delete(field)
   const now = globalThis.performance.now()
   return {
     away: options.document.visibilityState === 'hidden' || !options.document.hasFocus(),
     overlayOpen: [...options.document.querySelectorAll(overlays)].some(shown),
-    busy: composing || playing(options.document),
-    sinceActivity: now - lastActivityAt,
-    unkeptText: [...edited].some(unkept),
+    busy: ReloadQuiet.isComposing() || playing(options.document),
+    sinceActivity: ReloadQuiet.sinceActivity(),
+    unkeptText: ReloadQuiet.typedFields().some(unkept),
+    focusedHolds: ReloadQuiet.focusedHolds(options.document),
     reloadedRecently: options.wallClockMs - reloadedAt() < loopGuardMs,
     waited: now - options.startedAt,
     afterOutage: options.afterOutage,
@@ -122,4 +99,13 @@ const reload = (options: { readonly wallClockMs: number }): void => {
   globalThis.location.reload()
 }
 
-export const ReloadMoment = { decide, read, followInput, reload, saveBeforeReload, awayPauseMs, longestWaitMs }
+export const ReloadMoment = {
+  decide,
+  read,
+  followInput: ReloadQuiet.followInput,
+  reload,
+  saveBeforeReload,
+  awayPauseMs,
+  longestWaitMs,
+  pauseAfterActivityMs: ReloadQuiet.pauseAfterActivityMs,
+}

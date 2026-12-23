@@ -2,7 +2,7 @@ import { type Duration, Effect, FileSystem, Option, type PlatformError, Queue, R
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * A real terminal for the CLI: Python's `pty.spawn` allocates the pty and copies the pipe a test writes to, because
+ * A real terminal for the CLI: Python's `pty.fork` allocates the pty and copies the pipe a test writes to, because
  * `script` refuses a socket stdin (`tcgetattr`). The shell line records the pid of the process it execs into (the CLI
  * itself), so a test signals exactly that pid. `python3` is on macOS and the Ubuntu runners, unlike `expect`.
  */
@@ -54,10 +54,12 @@ const ptyRunner = [
 ].join('\n')
 
 /**
- * One CLI in a pty, as a person runs it: `args` after the CLI entry, `cwd` the project, `pidFile` where the exec'd pid is
- * written before the CLI starts. Boot text and keys are both streamed, so a test waits on a line before typing.
+ * One CLI in a pty, as a person runs it: `args` after the CLI entry (`entry`: a built bundle, else the source CLI), `cwd`
+ * the project, `pidFile` where the exec'd pid is written before the CLI starts. Boot text and keys are both streamed, so a
+ * test waits on a line before typing.
  */
 export const spawnPty = (options: {
+  readonly entry?: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
@@ -67,7 +69,7 @@ export const spawnPty = (options: {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const fs = yield* FileSystem.FileSystem
     const node = globalThis.process?.execPath ?? 'node'
-    const cli = `${import.meta.dirname}/../src/main.ts`
+    const cli = options.entry ?? `${import.meta.dirname}/../src/main.ts`
     const line = `echo $$ > ${quote(options.pidFile)}; exec ${quote(node)} ${quote(cli)} ${options.args.map(quote).join(' ')}`
     const handle = yield* spawner.spawn(
       // -B: macOS python caches bytecode under $HOME/Library, which would write into a home a test proves untouched.

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openThreads, platform, seeAttached, seeVisible, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { builtCli, openSession, openThreads, platform, seeAttached, seeVisible, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * The mail tool call card under an `agents.send` row, in the real app: a `thread:<id>` recipient with its chip, the
@@ -38,8 +38,6 @@ const body = [
   'Last line after the code.',
 ].join('\n')
 
-const cliMain = `${import.meta.dirname}/../../../apps/cli/src/main.ts`
-
 /** One `notre` command on this session's home, as a person would run it. */
 const notre = (options: {
   readonly home: string
@@ -49,10 +47,11 @@ const notre = (options: {
 }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.cwd,
             env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.cwd, NOTRECODE_OPEN: '0', ...options.env },
             extendEnv: false,

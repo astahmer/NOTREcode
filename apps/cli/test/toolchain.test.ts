@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * A host whose whole `PATH` is one fixture directory: node, pnpm and jj at their floors, the git 2.43 the fleet incident
@@ -57,6 +59,7 @@ describe('notre toolchain', () => {
         assert.include(text.stdout, `floors raised in ${path.join(dirs.project, 'package.json')}`)
         assert.include(text.stdout, '! packageManager `pnpm@^12`: Write `packageManager` as `pnpm@x.y.z`')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'toolchain-requirements',
           command: 'notre toolchain requirements',
           text: text.stdout,
@@ -82,7 +85,13 @@ describe('notre toolchain', () => {
           `git is below 2.45.0:\n  chose brew: ${host.root}/bin/git → ${host.root}/opt/homebrew/Cellar/git/2.43.0/bin/git resolves into Homebrew's Cellar, so brew raises the git on PATH\n  brew upgrade git\n  nix profile install nixpkgs#git\n`,
         )
         assert.include(plan.stdout, '`notre config set toolchain.toolchainUpgrade true` lets --apply run it')
-        yield* recordOutput({ name: 'toolchain-plan', command: 'notre toolchain plan', text: plan.stdout, replace: [[host.root, '<host>']] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'toolchain-plan',
+          command: 'notre toolchain plan',
+          text: plan.stdout,
+          replace: [[host.root, '<host>']],
+        })
 
         const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git'], env: host.env })
         assert.isTrue(preview.success, preview.output)
@@ -94,7 +103,13 @@ describe('notre toolchain', () => {
             'next: Run `notre config set toolchain.toolchainUpgrade true`, then `notre toolchain upgrade git --apply` to run it.',
           ].join('\n'),
         )
-        yield* recordOutput({ name: 'toolchain-upgrade', command: 'notre toolchain upgrade git', text: preview.stdout, replace: [[host.root, '<host>']] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'toolchain-upgrade',
+          command: 'notre toolchain upgrade git',
+          text: preview.stdout,
+          replace: [[host.root, '<host>']],
+        })
 
         const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['toolchain', 'upgrade', 'git', '--apply'], env: host.env })
         assert.isFalse(refused.success, 'apply is refused while the installation keeps upgrades off')

@@ -32,7 +32,8 @@ describe('the new-tab focus', () => {
       'opens a new tab and focuses its search without the lazy command catalog',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession('[]')
+          // The catalog is held back by its module path, which only the page Vite serves requests.
+          const { open, pageErrors } = yield* openSession('[]', { page: 'vite' })
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').first().waitFor({ timeout: 30_000 }))
           yield* Effect.promise(() => page.route('**/shell-actions.ts*', route => route.abort()))

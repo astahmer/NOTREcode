@@ -13,7 +13,7 @@ const agentExternalHandover = defineOperation({
   id: 'agent.external.handover',
   kind: 'mutation',
   description:
-    'Internal: hands every external CLI turn this server follows through a keeper over to the next server, which re-attaches to their keepers; the CLIs keep running. Answers the runs handed over. The draining `notre serve` calls it; never call it otherwise.',
+    'Internal: hands every external CLI turn this server follows through a keeper over to the next server, which re-attaches to their keepers; the CLIs keep running. Answers the runs handed over. Runs only when a draining `notre serve` hands over.',
   input: Schema.Struct({
     warmOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Mark only warm session turns: a plain stop leaves them working under their keepers, while a turn’s own keeper still stops its CLI.',

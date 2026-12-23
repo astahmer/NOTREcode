@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Result, Schema, type Scope } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { recordOutput, runCliIn, type Scratch, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -53,6 +55,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.include(chat.output, '[attached dot.png]')
         assert.include(chat.stdout, 'I see a single transparent pixel.')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'chat-attach',
           command: 'notre chat new "What is in this image?" --attach dot.png',
           text: chat.output,
@@ -63,7 +66,13 @@ describe.concurrent('attachments in the CLI', () => {
         assert.isTrue(listed.success, listed.output)
         assert.include(listed.stdout, 'image/png')
         assert.include(listed.stdout, 'dot.png')
-        yield* recordOutput({ name: 'artifacts-list', command: 'notre artifacts list', text: listed.output, replace: placeholders(dirs, listed.output) })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'artifacts-list',
+          command: 'notre artifacts list',
+          text: listed.output,
+          replace: placeholders(dirs, listed.output),
+        })
 
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['artifacts', 'list', '--json'], env })
         const artifact = decodeListed(json.stdout).artifacts.find(each => each.name === 'dot.png')
@@ -82,6 +91,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.isTrue(printed.success, printed.output)
         assert.include(printed.output, '[attached notes.md, dot.png]')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'print-mention-image',
           command: 'notre -p "Compare @dot.png with @notes.md"',
           text: printed.output,
@@ -109,6 +119,7 @@ describe.concurrent('attachments in the CLI', () => {
         assert.include(failed.failure?.message ?? '', 'nope.png')
         assert.include(failed.failure?.hint ?? '', 'nothing was posted')
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'chat-attach-missing',
           command: 'notre chat new look --attach nope.png',
           text: `${failed.output}error: ${failed.failure?.message}\nhint: ${failed.failure?.hint}\n`,

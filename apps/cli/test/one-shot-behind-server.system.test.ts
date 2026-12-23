@@ -1,12 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
-
-const root = new URL('../../../', import.meta.url)
 
 /** The one-shot commands a person runs while a server starts; none of them needs that server or a database write. */
 const commands = [['config', 'get', 'server.port'], ['doctor'], ['threads', 'list'], ['plugins', 'list']]
@@ -26,15 +25,8 @@ describe('one-shot commands behind a starting server, from the bundle', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
-          const project = yield* path.fromFileUrl(root)
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-behind-server-' })
-          const dist = path.join(scratch, 'dist')
-          const built = yield* runChild({
-            command: 'node',
-            args: [path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist],
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const dist = yield* cliBundle
 
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'project')

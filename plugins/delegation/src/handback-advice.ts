@@ -12,8 +12,8 @@ import { Effect, Option, Schema } from 'effect'
  * and never loops.
  *
  * A fixed rule can name a hand-back but never certify finished work, which is why `decide` sends every completed
- * child whose answer the rule does not already name to the judge. It is off by default: that is one model call per
- * child, and the resume it may cause is a whole agent turn.
+ * child whose answer the rule does not already name to the judge. It is on by default: that is one model call per
+ * child, less than the whole coordinator turn a child that hands its task back costs.
  */
 
 /** What the rule reads of one answer: an explicit hand-back, or prose no fixed rule can settle. */

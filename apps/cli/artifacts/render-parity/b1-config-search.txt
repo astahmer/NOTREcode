@@ -68,6 +68,11 @@ agent-runtimes.claudePruneTools           true                   default
   Remove Claude Code's tools that cannot work in a headless notrecode turn
   (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), about
   1,900 prompt tokens saved per request. Set false to keep them. Default true.
+agent-runtimes.claudeWakeIdleMs           (plugin default)       default
+  With claudeSessions: how long the run started by a background task’s report
+  waits for a Claude Code that prints nothing and starts no turn for it. The run
+  then completes with no answer and the session stays warm. A turn Claude Code
+  did start is always waited for. Default 10 min.
 ai-accounts.dshCredentials                true                   default
   Resolve a `secret:NAME` nothing else holds from the keys DSH already uses,
   read at call time and never copied: a name from `refs` in
@@ -196,9 +201,5 @@ thread-notify.enabled                     true                   default
 threads.settleAfterHours                  6                      default
   Hours without a write before a thread counts as settled: the thread list draws
   it under Done, and `threads.housekeeping` reports it. Default 6.
-tracing.enabled                           false                  default
-  Load the tracing plugin. One span per operation call, kept in a local trace
-  store (traces.list, traces.get, runs.inspect) and optionally exported to an
-  OpenTelemetry collector.
-56 settings found
+57 settings found
 

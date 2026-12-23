@@ -32,7 +32,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/disk.headroom.txt"
+          "recording": "plugins/disk/artifacts/generated/disk.headroom.txt"
         }
       ]
     },
@@ -88,7 +88,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/generated/disk.reclaim.txt"
+          "recording": "plugins/disk/artifacts/generated/disk.reclaim.txt"
         },
         {
           "kind": "unit",

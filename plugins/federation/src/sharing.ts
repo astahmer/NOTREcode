@@ -742,7 +742,7 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
               hint: 'list them with `notre shares list`',
             })
           }
-          yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId })
+          yield* kernel.invoke(capabilitiesRevoke, { resource: record.signed.capability.resource, capabilityId, confirm: true })
 
           return issuedShare({ ...record, revoked: true })
         }),

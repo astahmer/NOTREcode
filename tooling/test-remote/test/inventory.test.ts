@@ -5,9 +5,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inventory } from '../inventory.ts'
 
 /**
- * `main-system.ts` runs `test:remote` inside a git worktree of main on the queue host, which has no `.jj`: the inventory
- * answered `There is no jj repo in "."` and `landq.sh system-run` could never write `main-system/reds.txt` (2026-12-14).
- * The fallback lists the same files a jj workspace does — the index plus the untracked files `.gitignore` does not cover.
+ * A gate and a fleet host judge the tree in a git worktree, which has no `.jj` (2026-12-14: the inventory answered
+ * `There is no jj repo in "."` there). The fallback lists the same files a jj workspace does — the index plus the untracked files `.gitignore` does not cover.
  */
 const git = (args: ReadonlyArray<string>, root: string) =>
   Effect.gen(function* () {
@@ -34,19 +33,19 @@ describe('test:remote inventory', () => {
       const fs = yield* FileSystem.FileSystem
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-inventory-' })
       yield* write(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n")
-      yield* write(root, 'tooling/test-remote/worker.sh', '#!/usr/bin/env bash\n')
+      yield* write(root, 'tooling/test-remote/host.sh', '#!/usr/bin/env bash\n')
       yield* write(root, 'README.md', 'x\n')
       yield* write(root, '.gitignore', 'ignored.txt\n')
       assert.strictEqual(yield* git(['init', '-q'], root), 0)
       assert.strictEqual(yield* git(['add', '-A'], root), 0)
       assert.strictEqual(yield* git(['commit', '-qm', 'one'], root), 0)
-      // An untracked file the workspace owns is sent; an ignored one is not.
+      // An untracked file the workspace owns is listed; an ignored one is not.
       yield* write(root, 'new.txt', 'n\n')
       yield* write(root, 'ignored.txt', 'i\n')
 
       const files = yield* inventory(root).pipe(Effect.provide(NodeServices.layer))
       assert.include(files, 'pnpm-lock.yaml')
-      assert.include(files, 'tooling/test-remote/worker.sh')
+      assert.include(files, 'tooling/test-remote/host.sh')
       assert.include(files, 'README.md')
       assert.include(files, 'new.txt')
       assert.notInclude(files, 'ignored.txt')

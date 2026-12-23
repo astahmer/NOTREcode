@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Settings › Models and Settings › MCP servers on the real app: the model catalog a fresh home reads (no account
@@ -27,7 +29,7 @@ describe('web: Settings › Models and MCP servers', () => {
       () =>
         Effect.gen(function* () {
           // No scripted model: a live install with no account, where Models is the guided empty state (owner round 18).
-          const { paths, open, pageErrors } = yield* openSession(script, { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
+          const { paths, open, pageErrors } = yield* openLiveSession(script, { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -54,8 +56,7 @@ describe('web: Settings › Models and MCP servers', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then two viewports that each read two sections.
-      90_000,
+      liveTimeout,
     )
   })
 })

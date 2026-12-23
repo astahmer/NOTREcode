@@ -56,6 +56,8 @@ export const accountsPanel = {
   params: ['account'],
   paletteLabel: 'Open AI accounts',
   description: 'Accounts, their models, settings and usage',
+  // A list beside its detail, whose name is the heading.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/panel' },
 } satisfies UiContribution
 

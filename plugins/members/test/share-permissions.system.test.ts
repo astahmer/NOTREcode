@@ -59,6 +59,8 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
           NOTRECODE_HOME: options.home,
           NOTRECODE_PROJECT: options.outside,
           NOTRECODE_OPEN: '0',
+          // The scratch home is removed under the still-shutting-down process: its compile cache would race that removal.
+          NOTRECODE_COMPILE_CACHE: 'off',
         },
         extendEnv: false,
         stdin: 'ignore',
@@ -278,12 +280,13 @@ describe('web: who must approve in a shared thread', () => {
           yield* settled(lee, 'completed')
           assert.isTrue(yield* written('lee-1.txt'), 'Sam’s answer let the write run')
 
-          // Nobody, from the thread's own setting that Share links to: Lee's next turn runs as Sam's would.
+          // Nobody, picked in Share's foot and confirmed: Lee's next turn runs as Sam's would.
           yield* Effect.promise(() => sam.locator('[data-share="open"]').click())
-          yield* Effect.promise(() => sam.locator('[data-share="approvals"]').click())
-          yield* Effect.promise(() => sam.locator('[data-approvals-choice="nobody"]').click())
+          const approvals = sam.locator('[data-select-field="share-approvals"]')
+          yield* Effect.promise(() => approvals.click())
+          yield* Effect.promise(() => sam.locator('[data-select-option="share-approvals"][data-value="nobody"]').click())
           yield* Effect.promise(() => sam.locator('#page-dialog-confirm').click())
-          yield* Effect.promise(() => sam.locator('[data-approvals-choice="nobody"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => approvals.filter({ hasText: 'Nobody' }).waitFor({ state: 'visible', timeout: 30_000 }))
           yield* shoot(sam, 'desktop-03-nobody.png')
           yield* send(lee, 'Write lee-2.txt')
           // The third "Written." is this turn's reply: Sam's and Lee's first turn wrote the other two.
@@ -292,7 +295,7 @@ describe('web: who must approve in a shared thread', () => {
               timeout: 60_000,
             }),
           )
-          assert.isTrue(yield* written('lee-2.txt'), 'under Never ask Lee’s turn wrote unasked')
+          assert.isTrue(yield* written('lee-2.txt'), 'under Nobody Lee’s turn wrote unasked')
           assert.strictEqual(yield* Effect.promise(() => sam.locator('#approve').count()), 0, 'and nobody was asked')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),

@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Logger, Path, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -68,6 +70,7 @@ describe('a notice a plugin raises', () => {
 
         // Golden rule 9: the proof of the one line, recorded beside the command that prints it.
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'notices',
           command: 'notre threads list  # in a project with an untrusted .notrecode/',
           text: first.output,

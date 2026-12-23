@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
+import { builtCli } from '@notrecode/cli-testing/served'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 
@@ -14,7 +15,6 @@ import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Stream } 
  * the peer installation's `agents.read` answering the mail out of its own database.
  */
 
-const entry = new URL('../../../apps/cli/src/main.ts', import.meta.url)
 const artifacts = new URL('../artifacts/send-via-peer.txt', import.meta.url)
 
 interface Installation {
@@ -44,12 +44,11 @@ const freePort = Effect.map(NodeSocketServer.makeWebSocket({ port: 0, host: '127
 const notre = (options: { readonly installation: Installation; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const main = yield* path.fromFileUrl(entry)
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, [main, ...options.args], {
+          ChildProcess.make(process.execPath, [cli, ...options.args], {
             cwd: options.installation.project,
             env: options.installation.env,
             extendEnv: true,
@@ -72,11 +71,10 @@ const serve = (installation: Installation) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const path = yield* Path.Path
-      const main = yield* path.fromFileUrl(entry)
+      const cli = yield* builtCli
       const bound = yield* Deferred.make<string>()
       const child = yield* spawner.spawn(
-        ChildProcess.make(process.execPath, [main, 'serve', '--no-hot'], {
+        ChildProcess.make(process.execPath, [cli, 'serve', '--no-hot'], {
           cwd: installation.project,
           env: installation.env,
           extendEnv: true,

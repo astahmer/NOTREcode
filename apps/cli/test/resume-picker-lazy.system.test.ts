@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
-import { type Duration, Effect, FileSystem, Option, Path, type PlatformError, Queue, Ref, type Scope, Schedule, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { type PtySession, spawnPty } from './pty.ts'
 
 /**
  * `repl-loop.ts` imports `thread-picker.ts` only where a person picks a thread: interactive `--resume` with no id. A
@@ -15,7 +16,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * Two seeded threads give the picker two rows, so the frame assertion reads real content and not just a header.
  */
-const root = new URL('../../../', import.meta.url)
 
 /** The picker's first line, and a string only its module holds: whatever chunk contains it is the picker's chunk. */
 const pickerMarker = 'resume a thread in '
@@ -24,68 +24,6 @@ const pickerMarker = 'resume a thread in '
 const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Schema.Struct({ url: Schema.String })) }))
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
-
-const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
-
-/** The same pty `pty.ts` drives, over a chosen entry: this proof needs the built bundle, not `src/main.ts`. */
-const ptyRunner = 'import os, pty, sys\npty.spawn(["/bin/sh", "-c", sys.argv[1]])\nos._exit(0)\n'
-
-interface BundlePty {
-  readonly handle: ChildProcessSpawner.ChildProcessHandle
-  readonly text: () => Effect.Effect<string>
-  readonly type: (input: string) => Effect.Effect<boolean>
-  readonly waitFor: (needle: string, what: string) => Effect.Effect<string, Error>
-  readonly exitWithin: (limit: Duration.Input) => Effect.Effect<Option.Option<number>, PlatformError.PlatformError>
-}
-
-const spawnBundlePty = (options: {
-  readonly entry: string
-  readonly args: ReadonlyArray<string>
-  readonly cwd: string
-  readonly env: Readonly<Record<string, string>>
-}): Effect.Effect<BundlePty, unknown, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope | FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const node = globalThis.process?.execPath ?? 'node'
-    const line = `exec ${quote(node)} ${quote(options.entry)} ${options.args.map(quote).join(' ')}`
-    const handle = yield* spawner.spawn(
-      ChildProcess.make('python3', ['-c', ptyRunner, line], {
-        cwd: options.cwd,
-        env: options.env,
-        extendEnv: true,
-        stdin: 'pipe',
-        killSignal: 'SIGKILL',
-      }),
-    )
-    const keys = yield* Queue.unbounded<Uint8Array>()
-    const printed = yield* Ref.make('')
-    const encoder = new TextEncoder()
-    yield* Stream.fromQueue(keys).pipe(Stream.run(handle.stdin), Effect.forkScoped)
-    for (const stream of [handle.stdout, handle.stderr])
-      yield* stream.pipe(
-        Stream.decodeText(),
-        Stream.runForEach(text => Ref.update(printed, current => current + text)),
-        Effect.forkScoped,
-      )
-
-    const text = () => Ref.get(printed)
-    const type = (input: string) => Queue.offer(keys, encoder.encode(input))
-    const waitFor = (needle: string, what: string) =>
-      Effect.gen(function* () {
-        const found = yield* text().pipe(
-          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed.includes(needle) }),
-          Effect.timeoutOption('90 seconds'),
-        )
-        if (Option.isNone(found)) {
-          const printed = yield* text()
-          return yield* Effect.fail(new Error(`${what}: the terminal never printed ${JSON.stringify(needle)}; saw: ${printed.slice(-2000)}`))
-        }
-
-        return found.value
-      })
-    const exitWithin = (limit: Duration.Input) => handle.exitCode.pipe(Effect.timeoutOption(limit))
-    return { handle, text, type, waitFor, exitWithin }
-  })
 
 /** The file names one run of the bundle compiled, from its own V8 dump: chunk membership as Node saw it. */
 const evaluatedBy = (options: { readonly coverage: string }) =>
@@ -110,18 +48,8 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-resume-picker-' })
-          const dist = path.join(scratch, 'dist')
-          // The shipped build: `--no-binaries` stops before Bun compiles the same file, `--no-web` skips the UI map
-          // this check does not read.
-          const built = yield* runChild({
-            command: 'node',
-            args: [path.join(project, 'apps/cli/build.ts'), '--no-web', '--no-binaries', '--out-dir', dist],
-            cwd: project,
-            env: {},
-          })
-          assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
+          const dist = yield* cliBundle
           const entry = path.join(dist, 'notre.mjs')
 
           /** The one emitted chunk holding the picker's own text: a static import beside the dynamic one merges it elsewhere. */
@@ -161,10 +89,10 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
           const second = yield* seed('Second seeded thread', 'the second thread says hello')
 
           /** One terminal session on the bundle, with the V8 dump its own process wrote. */
-          const session = (args: ReadonlyArray<string>, keys: (terminal: BundlePty) => Effect.Effect<void, Error>) =>
+          const session = (args: ReadonlyArray<string>, keys: (terminal: PtySession) => Effect.Effect<void, Error>) =>
             Effect.gen(function* () {
               const coverage = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: 'coverage-' })
-              const terminal = yield* spawnBundlePty({ entry, args, cwd: work, env: { ...env, NODE_V8_COVERAGE: coverage } })
+              const terminal = yield* spawnPty({ entry, args, cwd: work, env: { ...env, NODE_V8_COVERAGE: coverage }, pidFile: path.join(scratch, 'pid') })
               yield* keys(terminal)
               const code = yield* terminal.exitWithin('90 seconds')
               assert.isTrue(Option.isSome(code), `notre ${args.join(' ')} stayed on its prompt: ${(yield* terminal.text()).slice(-2000)}`)

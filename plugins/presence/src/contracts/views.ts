@@ -207,7 +207,7 @@ export const presenceTyping = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    "Say the caller is typing in a thread's composer (`typing: true`, renewed while keys are pressed; it lapses `typingMillis` after the last one) or has stopped (`typing: false`, on send). `presence.overview` carries it to everyone else's row of the thread, never to the caller, and never for a participant that hides where it is. An agent is never typing: its call records nothing and answers `typing: false`. Readers of the thread only. Runs only as the user types.",
+    "Say the caller is typing in a thread's composer (`typing: true`, renewed while keys are pressed; it lapses `typingMillis` after the last one) or has stopped (`typing: false`, on send). `presence.overview` carries it to everyone else's row of the thread, never to the caller, and never for a participant that hides where it is. An agent is never typing: its call records nothing and answers `typing: false`. Readers of the thread only. Runs only when the user types or stops.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), typing: Schema.Boolean }),
   output: Schema.Struct({
     thread: Schema.String,

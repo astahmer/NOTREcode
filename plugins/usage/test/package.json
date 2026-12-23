@@ -11,7 +11,7 @@
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/backup": "workspace:*",
-    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runs": "workspace:*",

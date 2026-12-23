@@ -58,6 +58,22 @@ const crowd = answer([
   }),
 ])
 
+/** One person as `participants.resolve` answers it. */
+const profile = (participant: string, name: string, initials: string, color: 'green' | 'ink') => ({
+  participant,
+  installation: null,
+  kind: 'human',
+  name,
+  defaultName: participant,
+  source: 'custom',
+  nickname: null,
+  color,
+  avatar: null,
+  initials,
+  updatedAt: at - 600_000,
+  handle: null,
+})
+
 const populated = [
   { operation: 'presence.watch', reply: { ok: true as const, output: crowd } },
   {
@@ -65,14 +81,11 @@ const populated = [
     reply: {
       ok: true as const,
       output: {
-        profiles: [
-          { participant: 'bea', color: 'green' },
-          { participant: 'cy', color: 'ink' },
-        ],
+        profiles: [profile('bea', 'Bea Rivers', 'BR', 'green'), profile('cy', 'Cy Park', 'CP', 'ink')],
       },
     },
   },
-  { operation: 'presence.visibility', reply: { ok: true as const, output: { where: true } } },
+  { operation: 'presence.visibility', reply: { ok: true as const, output: { where: true, agents: 'grouped', status: 'visible', showIdle: true } } },
 ]
 
 export default defineScenes({

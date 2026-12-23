@@ -111,7 +111,7 @@ describe('swarm.land', () => {
             yield* write(fs, path, first?.workspace ?? '', 'one.txt', 'one changed\n')
             yield* write(fs, path, first?.workspace ?? '', 'shared.txt', 'shared by the predecessor\n')
 
-            const afterFirst = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const afterFirst = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(afterFirst.stage, 'layer-started')
             assert.isTrue(afterFirst.layers[0]?.accepted ?? false, 'layer 0 is accepted: claim-checked and stacked')
             assert.isNotNull(afterFirst.layers[0]?.topCommit, 'the stacked tip is recorded on the layer')
@@ -132,7 +132,7 @@ describe('swarm.land', () => {
             assert.deepStrictEqual(dependent?.escaped, [], 'a predecessor’s file is below the input revision, never the dependent’s escape')
             assert.strictEqual(dependent?.inputRevision, afterFirst.layers[0]?.topCommit)
 
-            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(landed.stage, 'landed')
             assert.strictEqual(landed.landing.state, 'landed')
             assert.isNotNull(landed.landing.reviewId, 'one review gate opened on what landed')
@@ -174,7 +174,7 @@ describe('swarm.land', () => {
             yield* write(fs, path, first?.workspace ?? '', 'one.txt', 'one changed\n')
             yield* write(fs, path, second?.workspace ?? '', 'two.txt', 'two changed\n')
 
-            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(landed.stage, 'landed')
             const status = yield* kernel.invoke(SwarmStatusQuery, { runId: started.runId })
             const [one, two] = status.tasks
@@ -222,7 +222,7 @@ describe('swarm.land', () => {
             yield* write(fs, path, first?.workspace ?? '', 'one.txt', 'one changed\n')
             yield* write(fs, path, first?.workspace ?? '', 'stray.txt', 'outside the claim\n')
 
-            const refused = failureOf(yield* Effect.exit(kernel.invoke(SwarmLand, { runId: started.runId })))
+            const refused = failureOf(yield* Effect.exit(kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })))
             assert.strictEqual(refused._tag, 'SwarmClaimEscaped', 'refusal: ' + refused.message)
             assert.include(refused._tag === 'SwarmClaimEscaped' ? refused.message : '', 'claim-escaped')
             assert.include(refused._tag === 'SwarmClaimEscaped' ? refused.message : '', 'stray.txt')
@@ -248,14 +248,14 @@ describe('swarm.land', () => {
             const predecessor = layered.tasks[0]
             yield* finished(kernel, predecessor?.runId ?? '')
             yield* write(fs, path, predecessor?.workspace ?? '', 'one.txt', 'one changed\n')
-            const accepted = yield* kernel.invoke(SwarmLand, { runId: layered.runId })
+            const accepted = yield* kernel.invoke(SwarmLand, { runId: layered.runId, confirm: true })
             assert.strictEqual(accepted.stage, 'layer-started')
             const follower = accepted.started.find(task => task.key === 'two')
             yield* finished(kernel, follower?.runId ?? '')
             yield* write(fs, path, follower?.workspace ?? '', 'two.txt', 'two changed\n')
             yield* write(fs, path, follower?.workspace ?? '', 'stray2.txt', 'outside the dependent claim\n')
 
-            const escaped = failureOf(yield* Effect.exit(kernel.invoke(SwarmLand, { runId: layered.runId })))
+            const escaped = failureOf(yield* Effect.exit(kernel.invoke(SwarmLand, { runId: layered.runId, confirm: true })))
             assert.strictEqual(escaped._tag, 'SwarmClaimEscaped', 'refusal: ' + escaped.message)
             assert.deepStrictEqual(
               escaped._tag === 'SwarmClaimEscaped' ? escaped.tasks : [],
@@ -300,13 +300,13 @@ describe('swarm.land', () => {
             assert.isTrue((first?.workspace ?? '').length > 0, 'each task has its own workspace')
             yield* finished(kernel, first?.runId ?? '')
             yield* write(fs, path, first?.workspace ?? '', 'one.txt', 'one changed\n')
-            const layerOne = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const layerOne = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(layerOne.stage, 'layer-started')
             const second = layerOne.started.find(task => task.key === 'two')
             yield* finished(kernel, second?.runId ?? '')
             yield* write(fs, path, second?.workspace ?? '', 'two.txt', 'two changed\n')
 
-            const joinStage = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const joinStage = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(joinStage.stage, 'join-started')
             const join = joinStage.started.find(task => task.key === 'join')
             assert.isNotNull(join, 'the writing join is its own task, started on the assembled candidate')
@@ -320,7 +320,7 @@ describe('swarm.land', () => {
             assert.strictEqual(beforeLanding.join?.writing, true)
             assert.deepStrictEqual(beforeLanding.join?.changedPaths, ['join.txt'])
 
-            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(landed.stage, 'landed')
             assert.isNotNull(landed.review, 'one review gate')
             assert.strictEqual(landed.review?.files, 3, 'the gate covers every file the swarm landed, the join included')
@@ -337,7 +337,7 @@ describe('swarm.land', () => {
             const status = yield* kernel.invoke(SwarmStatusQuery, { runId: started.runId })
             assert.isTrue(status.layerStates.every(layer => layer.accepted))
             // A resumed call moves nothing twice: the base stays where the first landing put it.
-            const again = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const again = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(again.stage, 'already-landed')
             assert.strictEqual(yield* mainTip(kernel, root.project), tip)
           }),
@@ -370,7 +370,7 @@ describe('swarm.land', () => {
             yield* finished(kernel, first?.runId ?? '')
             yield* write(fs, path, first?.workspace ?? '', 'one.txt', 'one changed\n')
 
-            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId })
+            const landed = yield* kernel.invoke(SwarmLand, { runId: started.runId, confirm: true })
             assert.strictEqual(landed.stage, 'landed')
             const report = landed.started.find(task => task.key === 'join')
             assert.isNotNull(report, 'the read-only join starts after the landing')

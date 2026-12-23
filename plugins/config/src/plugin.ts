@@ -1,6 +1,6 @@
 import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
 import { contribute } from '@notrecode/kernel/contribution'
-import { KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { isLoaded, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -62,8 +62,7 @@ export interface ConfigPluginOptions {
 const listFrom = (handle: KernelHandleShape, operation: 'plugins.list' | 'packs.list', without: string) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
-    const operations = yield* kernel.operations
-    if (!operations.some(each => each.id === operation)) return null
+    if (!(yield* isLoaded(kernel, operation))) return null
     const listed = yield* kernel.invokeEncoded(operation, {})
     return yield* Schema.decodeUnknownEffect(Schema.Json)(listed)
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`${operation} failed; ${without}. Check \`notre ops run ${operation}\`.`, cause), null)))
@@ -75,8 +74,7 @@ const decodeGrants = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id:
 const grantsFrom = (handle: KernelHandleShape) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
-    const operations = yield* kernel.operations
-    if (!operations.some(each => each.id === 'plugins.permissions')) return null
+    if (!(yield* isLoaded(kernel, 'plugins.permissions'))) return null
     const listed = yield* kernel.invokeEncoded('plugins.permissions', {})
     return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
@@ -96,8 +94,7 @@ const decodeRefusalHint = Schema.decodeUnknownOption(Schema.Struct({ hint: Schem
 const backToSoloThrough = (handle: KernelHandleShape) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
-    const operations = yield* kernel.operations
-    if (!operations.some(each => each.id === 'sharing.stop')) return
+    if (!(yield* isLoaded(kernel, 'sharing.stop'))) return
     const status = decodeSharingMode(yield* kernel.invokeEncoded('sharing.status', {}))
     if (Option.getOrUndefined(status)?.mode === 'solo') return
     yield* kernel.invokeEncoded('sharing.stop', {})

@@ -4,7 +4,7 @@ import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -362,8 +362,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
       const grantTtlMs = options.grantTtlMs ?? 30 * 24 * 3_600_000
       const now = Clock.currentTimeMillis
       const caller = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant)
-      const hasOperation = (id: string) =>
-        Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, all => all.some(operation => operation.id === id)))
+      const hasOperation = (id: string) => Effect.flatMap(Effect.service(Kernel), kernel => isLoaded(kernel, id))
 
       /** A refusal for an owner plugin that is loaded and cannot answer: `accounts.list` failing is not "no accounts". */
       const unreadable = (operation: string, error: { readonly _tag: string }, next: string) =>

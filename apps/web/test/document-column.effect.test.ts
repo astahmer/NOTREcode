@@ -16,7 +16,7 @@ import { appeared } from './fixtures/appeared.ts'
 const handleSelector = '[data-part="column-handle"]'
 
 /** The dock body a panel page is drawn in: the shell puts the handle beside the page there (`data-wb-body`). */
-const panelBody = (options: { readonly panel: string; readonly base: number; readonly width?: number }): Element => {
+const panelBody = (options: { readonly panel: string; readonly base: number; readonly width?: number; readonly header?: number }): Element => {
   const host = document.createElement('div')
   host.setAttribute('data-wb-body', '')
   // A laid-out panel: `width` is the box the page centres in, which bounds how wide a drag goes (0: not laid out).
@@ -26,13 +26,20 @@ const panelBody = (options: { readonly panel: string; readonly base: number; rea
   // A class default, as the page classes carry it: the handle measures it, then writes the width it shows.
   column.setAttribute('style', `max-width: ${options.base}px`)
   column.textContent = options.panel
+  if (options.header !== undefined) {
+    const header = document.createElement('header')
+    header.setAttribute('data-panel-header', '')
+    // Stuck to the pane's top, as the shared header is.
+    header.getBoundingClientRect = () => new DOMRect(0, 0, options.width ?? 0, options.header)
+    column.append(header)
+  }
   host.append(column)
   document.body.append(host)
   return host
 }
 
 /** Mounts one panel's handle into a fresh body and hands back the host once its width is on the page and its drag is live. */
-const mounted = (options: { readonly panel: string; readonly base: number; readonly width?: number; readonly initial?: number }) =>
+const mounted = (options: { readonly panel: string; readonly base: number; readonly width?: number; readonly header?: number; readonly initial?: number }) =>
   Effect.gen(function* () {
     const host = yield* Effect.acquireRelease(
       Effect.sync(() => panelBody(options)),
@@ -125,6 +132,20 @@ describe('web: a panel page’s width handle', () => {
       yield* appeared(host, '[aria-valuenow="932"]')
       press(host, 'Home')
       yield* appeared(host, '[aria-valuenow="900"]')
+    }),
+  )
+
+  it.effect('the handle starts below the panel’s header, whose grip drags the panel, and stays there while the page scrolls', () =>
+    Effect.gen(function* () {
+      freshAddress()
+      const host = yield* mounted({ panel: 'p1', base: 900, width: 900, header: 52 })
+      const strip = host.querySelector('[data-part="document-column-handle-host"]')
+      assert.instanceOf(strip, HTMLElement)
+      assert.deepStrictEqual([strip.style.top, strip.style.bottom], ['52px', '12px'])
+
+      host.scrollTop = 200
+      host.dispatchEvent(new Event('scroll'))
+      assert.deepStrictEqual([strip.style.top, strip.style.bottom], ['252px', '-188px'])
     }),
   )
 

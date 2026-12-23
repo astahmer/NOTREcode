@@ -4,7 +4,8 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, type FileSystem, Path, Ref, Schema, Scope } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { eventually } from './shared-server.ts'
 
 /**

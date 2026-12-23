@@ -20,6 +20,7 @@ const access = (grants: ReadonlyArray<{ readonly participant: string; readonly r
   createdBy: 'local',
   rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'],
   enforced: true,
+  mayShare: true,
   grants: grants.map(grant => ({ participant: grant.participant, rights: [...grant.rights], grantedBy: 'local', at })),
 })
 

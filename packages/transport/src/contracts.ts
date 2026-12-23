@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
  * `@notrecode/language-host/manifest`, which re-exports it): the compatibility key `operations.contracts` serves and the
- * transport handshake compares. Browser-safe: Effect Schema and SHA-256 only (WebCrypto where the page has it).
+ * transport handshake compares. Browser-safe: Effect Schema and SHA-256 only.
  */
 export const OperationContract = Schema.Struct({
   id: Schema.String,
@@ -30,31 +30,31 @@ export type ContractManifest = typeof ContractManifestSchema.Type
 
 const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 
-// The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
-const encoder = new TextEncoder()
-const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-
 /**
- * The fingerprint hex, over WebCrypto where the context has it. A page opened over plain HTTP from a LAN or tailnet
- * address has no `crypto.subtle`: it fetches the pure implementation (`sha256.ts`, a chunk of its own) then, so the
- * ~4 kB fallback is not in every boot. Both produce the same hex, so fingerprints never drift by context.
+ * The compiler and the hash, a chunk of their own so a browser boot does not carry them, held once loaded: from then on a
+ * fingerprint finishes in the caller's own task. WebCrypto answers in a later one, and an operation's first call waits
+ * for its fingerprint, so a busy page sent `agent.run` half a second late. The hash is pure for that reason, which also
+ * serves a page over plain HTTP, where the browser has no `crypto.subtle`.
  */
-const fingerprintHex = (text: string): Effect.Effect<string> =>
-  Effect.suspend(() => {
-    const subtle = globalThis.crypto?.subtle
-    if (subtle === undefined) return Effect.promise(() => import('./sha256.ts')).pipe(Effect.flatMap(module => module.sha256Hex(text, undefined)))
-    return Effect.promise(async () => hex(new Uint8Array(await subtle.digest('SHA-256', encoder.encode(text)))))
-  })
-
-const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: typeof Schema.JsonObject.Type) {
-  const digestHex = yield* fingerprintHex(JSON.stringify(parts))
-
-  return digestHex.slice(0, 16)
-})
+type Compiler = typeof import('./contract-documents.ts')
+let loadedCompiler: Compiler | undefined
+const compiler: Effect.Effect<Compiler> = Effect.suspend(() =>
+  loadedCompiler === undefined
+    ? Effect.tap(
+        Effect.promise(() => import('./contract-documents.ts')),
+        loaded =>
+          Effect.sync(() => {
+            loadedCompiler = loaded
+          }),
+      )
+    : Effect.succeed(loadedCompiler),
+)
 
 const contractOf = Effect.fn('contract export')(function* (operation: AnyOperation) {
   // Compile the same canonical JSON AST as Schema.toJsonSchemaDocument without pulling the compiler into browser boot.
-  const documents = yield* Effect.promise(() => import('./contract-documents.ts'))
+  const documents = yield* compiler
+  // The generator emits keys deterministically, so plain JSON.stringify is a stable hash input.
+  const fingerprintOf = (parts: typeof Schema.JsonObject.Type) => documents.textHash(JSON.stringify(parts)).slice(0, 16)
 
   const standalone = (schema: Schema.Top) => jsonObject(documents.standaloneDocument(Schema.toCodecJson(schema).ast))
   const input = standalone(operation.input)
@@ -64,9 +64,10 @@ const contractOf = Effect.fn('contract export')(function* (operation: AnyOperati
     id: operation.id,
     kind: operation.kind,
     ...(operation.description === undefined ? {} : { description: operation.description }),
-    fingerprint: yield* error === undefined
-      ? fingerprintOf({ id: operation.id, kind: operation.kind, input, output })
-      : fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
+    fingerprint:
+      error === undefined
+        ? fingerprintOf({ id: operation.id, kind: operation.kind, input, output })
+        : fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
     input,
     output,
     ...(error === undefined ? {} : { error }),

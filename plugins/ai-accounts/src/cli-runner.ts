@@ -1,6 +1,6 @@
 import { type WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Record, Ref, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Queue, Record, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
 import { ShellCommands } from './drivers.ts'
@@ -80,6 +80,8 @@ interface CliCall {
   readonly stdin?: ReadonlyArray<string> | undefined
   /** On fleet workers, opt out of EOF after the fixed input when it cancels the protocol exchange. */
   readonly keepStdinOpen?: boolean | undefined
+  /** Lines to write back after an output line, for an exchange whose next request needs an answer. Only a CLI here takes it. */
+  readonly reply?: ((line: string) => ReadonlyArray<string>) | undefined
   readonly done?: ((line: string) => boolean) | undefined
   readonly timeout: Duration.Input
 }
@@ -107,12 +109,16 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
     Effect.scoped(
       Effect.gen(function* () {
         const encoder = new TextEncoder()
+        const replies = yield* Queue.unbounded<string>()
         // No lines means closed stdin, not an open pipe: a one-reply command that prints once it sees end-of-file would
         // otherwise wait until the probe's bound and read `unknown`. A worker already does this (`stdin: 'ignore'`).
         const stdin =
           call.stdin === undefined || call.stdin.length === 0
             ? ('ignore' as const)
-            : { stream: Stream.fromIterable(call.stdin.map(line => encoder.encode(`${line}\n`))), endOnDone: false }
+            : {
+                stream: Stream.concat(Stream.fromIterable(call.stdin), Stream.fromQueue(replies)).pipe(Stream.map(line => encoder.encode(`${line}\n`))),
+                endOnDone: false,
+              }
         const handle = yield* spawner
           .spawn(
             ChildProcess.make(call.binary, [...call.args], {
@@ -141,7 +147,12 @@ const localRunner = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
           stream.pipe(
             Stream.mapAccum(emptyLineBuffer, splitBounded, { onHalt: flushBounded }),
             Stream.runForEach(line =>
-              Effect.andThen(bounded(into, line), watch && call.done?.(line) === true ? Deferred.succeed(answered, undefined) : Effect.void),
+              Effect.gen(function* () {
+                yield* bounded(into, line)
+                if (!watch) return
+                yield* Queue.offerAll(replies, call.reply?.(line) ?? [])
+                if (call.done?.(line) === true) yield* Deferred.succeed(answered, undefined)
+              }),
             ),
             Effect.catchIf(PlatformError.isPlatformError, () => Effect.void),
           )
@@ -397,7 +408,16 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
 
 /** Runs the CLI on a fleet worker, by id: `fleet.run` for a command that prints and exits, `fleet.exec` for an exchange. */
 const fleetRunner = (workerId: string): CliRunner => ({
-  run: call => (call.stdin === undefined ? fleetStatus(workerId, call) : fleetExchange(workerId, call)),
+  run: call => {
+    if (call.reply !== undefined)
+      return Effect.fail(
+        new CliUnavailable({
+          message: `${call.binary} on worker ${workerId} cannot be asked a question that depends on its answer`,
+          hint: `Run it on ${workerId} itself, where a server there reads it.`,
+        }),
+      )
+    return call.stdin === undefined ? fleetStatus(workerId, call) : fleetExchange(workerId, call)
+  },
 })
 
 /** Where an account's CLI runs: here, attached to this terminal, or on a fleet worker. */

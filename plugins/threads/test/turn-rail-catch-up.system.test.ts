@@ -8,7 +8,8 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
  * "Since you left … New J ×" row instead of showing it under the bar's left part, and the card stays inside the window.
  */
 
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+/** Short, so the bar over a tall draft reaches the marks, which the rail draws in the middle of its height. */
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 640 }
 
 const long = (title: string) => [title, ...Array.from({ length: 18 }, (_, line) => `${title}, line ${String(line + 1)}.`)].join('\n\n')
 

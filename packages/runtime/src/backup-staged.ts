@@ -5,7 +5,8 @@ import { SqlClient } from 'effect/sql'
 
 /**
  * Whether another connection has the database open: every open WAL connection that has read keeps a shared lock, so an
- * exclusive transaction with no busy wait fails at once. Any other failure (a damaged file is a common reason to restore)
+ * exclusive transaction with no busy wait fails at once. `busyWait: 0` turns off the driver's own retry too: the pragma
+ * alone left a start waiting 15 s for the other process. Any other failure (a damaged file is a common reason to restore)
  * does not hold the swap back.
  */
 const heldElsewhere = (sqlite: string) =>
@@ -18,7 +19,7 @@ const heldElsewhere = (sqlite: string) =>
 
     return false
   }).pipe(
-    Effect.provide(SqlitePlatform.open({ filename: sqlite })),
+    Effect.provide(SqlitePlatform.open({ filename: sqlite, busyWait: 0 })),
     Effect.catchTag('SqlError', error => Effect.succeed(error.reason._tag === 'LockTimeoutError')),
   )
 

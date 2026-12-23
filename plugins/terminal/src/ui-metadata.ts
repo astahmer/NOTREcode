@@ -20,6 +20,8 @@ export const terminalPanel = {
   opensIn: 'bottom',
   paletteLabel: 'Open a terminal',
   keywords: 'shell console pty command line',
+  // The shell starts at the pane’s edge.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/terminal/ui/terminal' },
 } satisfies UiContribution
 

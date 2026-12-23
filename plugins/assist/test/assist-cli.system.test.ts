@@ -11,10 +11,10 @@ import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Option, Pat
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { type CliResult, type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, type CliStream, runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 /**
  * `notre assist` and `notre get-help --join` together: the helper starts a session for a machine with nothing installed, the
@@ -258,7 +258,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
         yield* awaitStatus(opened.helped, 'session live for mine')
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const { cliMain } = yield* checkout
+        const cli = yield* builtCli
         assert.notInclude(yield* opened.helped.stderr, 'temporary installation')
         assert.isNotEmpty(yield* fs.readDirectory(opened.host.home), 'the installed host’s session lives in its own home')
         const files = yield* fs.readDirectory(path.join(opened.helper.home, 'assist'))
@@ -283,7 +283,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
           Effect.gen(function* () {
             const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
             const handle = yield* spawner.spawn(
-              ChildProcess.make(globalThis.process.execPath, [cliMain, 'assist', 'mcp', sessionId], {
+              ChildProcess.make(globalThis.process.execPath, [cli, 'assist', 'mcp', sessionId], {
                 cwd: opened.helper.project,
                 env: { HOME: opened.helper.home, NOTRECODE_HOME: opened.helper.home, NOTRECODE_PROJECT: opened.helper.project },
                 extendEnv: false,
@@ -336,7 +336,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
             transport: {
               _tag: 'Stdio',
               command: 'node',
-              args: [cliMain, 'assist', 'mcp', sessionId],
+              args: [cli, 'assist', 'mcp', sessionId],
               env: { NOTRECODE_HOME: opened.helper.home, NOTRECODE_PROJECT: opened.helper.project },
             },
           },

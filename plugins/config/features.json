@@ -230,7 +230,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/cli/test/config-live.system.test.ts",
+          "file": "plugins/config/test/config-live.system.test.ts",
           "test": "notre profile use switches the running server live, and a thread open on it keeps its messages"
         },
         {

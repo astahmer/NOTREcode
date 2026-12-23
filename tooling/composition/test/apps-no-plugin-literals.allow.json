@@ -9,7 +9,6 @@
     "apps/cli/src/exposed/call.ts": 2,
     "apps/cli/src/exposed/manifest.ts": 1,
     "apps/cli/src/exposed/plan.ts": 1,
-    "apps/cli/src/exposed/widened.ts": 5,
     "apps/cli/src/lkg/gate.ts": 1,
     "apps/cli/src/runtime.ts": 1,
     "apps/cli/src/serve-handoff.ts": 6,
@@ -18,10 +17,10 @@
     "apps/cli/src/shared-server/server-plugin.ts": 4,
     "apps/tui/src/app/commands.ts": 1,
     "apps/tui/src/app/update.ts": 15,
-    "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,
     "apps/web/src/web/kernel-client.ts": 1,
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
-    "apps/web/src/web/views/palette-component.ts": 1
+    "apps/web/src/web/views/palette-component.ts": 1,
+    "apps/web/src/server/dev-config.ts": 12
   }
 }

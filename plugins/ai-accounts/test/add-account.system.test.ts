@@ -95,7 +95,7 @@ describe("web: DSH's add-account flow", () => {
           yield* seeText(page, `${dialog} [data-add-command]`, 'claude')
           yield* paths.shoot(page, 'ai-accounts-add/add-desktop-02-connect-subscription.png')
           // The prepared account exists, disabled, until Verify or Cancel.
-          assert.include(yield* storedAccounts(home), 'claude-1')
+          assert.include(yield* storedAccounts(home), 'claude')
 
           yield* press(page, `${dialog} [data-add-mode="key"]`)
           yield* seeAttached(page, `${dialog} [data-add-current-mode="key"] [data-add-key]`)

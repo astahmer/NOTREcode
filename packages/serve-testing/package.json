@@ -1,0 +1,17 @@
+{
+  "name": "@notrecode/serve-testing",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./owned-serve": "./src/owned-serve.ts",
+    "./scratch-supervisor": "./src/scratch-supervisor.ts"
+  },
+  "dependencies": {
+    "@notrecode/cli-testing": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/processes": "workspace:*",
+    "effect": "catalog:"
+  }
+}

@@ -292,6 +292,9 @@ export class LoadSource extends Command.Service<LoadSource>()('config-island/Loa
 export class LoadOutside extends Command.Service<LoadOutside>()('config-island/LoadOutside', {
   args: { id: Schema.String },
   success: ConfigMessage,
+  // The read asked last is the one that saw every save before it.
+  mode: 'switch',
+  group: ['id'],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -306,10 +309,15 @@ export class LoadOutside extends Command.Service<LoadOutside>()('config-island/L
   )
 }
 
-/** A plugin outside the registry saves its whole config: `null` restores its defaults. */
+/**
+ * A plugin outside the registry saves its whole config: `null` restores its defaults. Its saves reach the server in the
+ * order they were made, because the last one to arrive decides every field.
+ */
 export class ConfigureOutside extends Command.Service<ConfigureOutside>()('config-island/ConfigureOutside', {
   args: { id: Schema.String, key: Schema.String, config: Schema.NullOr(Schema.Json) },
   success: ConfigMessage,
+  mode: 'queue',
+  group: ['id'],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -351,6 +359,8 @@ const ConfigModel = Schema.Struct({
   errors: Schema.Record(Schema.String, Schema.String),
   /** A setting's whole value as the form last edited it, until the next read: a second edit builds on the first. */
   pending: Schema.Record(Schema.String, Schema.Json),
+  /** The outside plugins' settings with a save on its way, one entry per save. */
+  saving: Schema.Array(Schema.String),
   notice: Schema.String,
   /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
   undo: Schema.NullOr(Schema.Struct({ key: Schema.String, value: Schema.optionalKey(Schema.Json) })),
@@ -444,13 +454,25 @@ const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string)
 
 const draftKey = (key: string, path: ReadonlyArray<string>) => `${key}::${path.join('/')}`
 
+/** A setting's value once the saves on their way are done, `undefined` at its default. A refused edit is never part of it. */
+const savedValue = (model: ConfigModel, setting: EffectiveSetting): Schema.Json | undefined => {
+  const { key } = setting
+  if (model.errors[key] === undefined) {
+    const edited = model.pending[key]
+    if (edited !== undefined) return edited
+    // On its way with no value: a reset.
+    if (model.saving.includes(key)) return undefined
+  }
+  return setting.modified ? setting.value : undefined
+}
+
 /** The config an outside plugin saves after one field changed: every field it sets, this one replaced (or left out). */
 const outsideConfig = (model: ConfigModel, plugin: string, key: string, value: Schema.Json | undefined): Schema.Json | null => {
   const entries = model.settings.flatMap(setting => {
     const name = infoOf(model, setting.key)?.path[0]
     if (setting.plugin !== plugin || name === undefined) return []
-    if (setting.key === key) return value === undefined ? [] : [[name, value] as const]
-    return setting.modified ? [[name, model.pending[setting.key] ?? setting.value] as const] : []
+    const saved = setting.key === key ? value : savedValue(model, setting)
+    return saved === undefined ? [] : [[name, saved] as const]
   })
   return entries.length === 0 ? null : Object.fromEntries(entries)
 }
@@ -463,6 +485,15 @@ const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined
   // `auto` lets config.set put it where it wins; this machine names the installation.
   const scope: WriteTarget = model.saveTo === 'installation' ? 'installation' : null
   return value === undefined ? UnsetConfigValue.make({ key, scope }) : SetConfigValue.make({ key, value, scope })
+}
+
+/** The saves on their way once `key` is written: only an outside plugin's are counted. */
+const savingWith = (model: ConfigModel, key: string) => (model.outside.includes(infoOf(model, key)?.plugin ?? '') ? [...model.saving, key] : model.saving)
+
+/** The saves still on their way once one of `key` was answered. */
+const savingWithout = (saving: ReadonlyArray<string>, key: string) => {
+  const answered = saving.indexOf(key)
+  return saving.filter((_, index) => index !== answered)
 }
 
 /** What a write to `key` replaces: the value a file layer sets, or nothing when the setting is at its default. */
@@ -482,7 +513,14 @@ const applyRoot = (model: ConfigModel, key: string, root: Schema.Json): ConfigSt
     return { model: { ...model, notice: '', drafts, pending: { ...model.pending, [key]: root }, errors: { ...model.errors, [key]: problem } } }
   }
   return {
-    model: { ...model, drafts, pending: { ...model.pending, [key]: root }, errors: withoutKey(model.errors, key), undo: undoOf(model, key) },
+    model: {
+      ...model,
+      drafts,
+      pending: { ...model.pending, [key]: root },
+      saving: savingWith(model, key),
+      errors: withoutKey(model.errors, key),
+      undo: undoOf(model, key),
+    },
     command: writeOf(model, key, root),
   }
 }
@@ -512,6 +550,7 @@ const reset = (apply: ConfigSetter & { readonly model: ConfigModel }, key: strin
     .set({
       ...apply.model,
       pending: withoutKey(apply.model.pending, key),
+      saving: savingWith(apply.model, key),
       drafts: withoutPrefix(apply.model.drafts, `${key}::`),
       errors: withoutKey(apply.model.errors, key),
       undo: undoOf(apply.model, key),
@@ -702,7 +741,13 @@ const styles = {
     '& dt': { color: 'fg-muted' },
     '& dd': { margin: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' },
   }),
-  commit: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'accent', _hover: { textDecoration: 'underline' } }),
+  commit: css.class({
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    color: 'accent',
+    _hover: { textDecoration: 'underline' },
+    phone: { display: 'inline-flex', alignItems: 'center', minHeight: '44px' },
+  }),
 }
 
 /**
@@ -1260,6 +1305,7 @@ export const ConfigNoDeps = ConfigDef.make({
       drafts: {},
       errors: {},
       pending: {},
+      saving: [],
       notice: '',
       undo: null,
       error: '',
@@ -1317,7 +1363,8 @@ export const ConfigNoDeps = ConfigDef.make({
             plugins: [...$.model.plugins.filter(entry => entry.id !== plugin.id), plugin],
             outside: [...$.model.outside.filter(id => id !== plugin.id), plugin.id],
             settings: [...$.model.settings.filter(setting => setting.plugin !== plugin.id), ...settings],
-            pending: Record.filter($.model.pending, (_, key) => $.model.errors[key] !== undefined),
+            // An edit whose save is still on its way is not in what was read.
+            pending: Record.filter($.model.pending, (_, key) => $.model.errors[key] !== undefined || $.model.saving.includes(key)),
           }),
     ToggledGroup: ($, { plugin }) =>
       $.evolve({
@@ -1334,19 +1381,23 @@ export const ConfigNoDeps = ConfigDef.make({
     Undid: $ => {
       const undo = $.model.undo
       if (undo === null) return $
-      return $.evolve({ undo: null, pending: withoutKey($.model.pending, undo.key), errors: withoutKey($.model.errors, undo.key) }).run(
-        writeOf($.model, undo.key, undo.value),
-      )
+      return $.evolve({
+        undo: null,
+        pending: undo.value === undefined ? withoutKey($.model.pending, undo.key) : { ...$.model.pending, [undo.key]: undo.value },
+        saving: savingWith($.model, undo.key),
+        errors: withoutKey($.model.errors, undo.key),
+      }).run(writeOf($.model, undo.key, undo.value))
     },
     Saved: ($, { key, notice }) =>
       $.evolve({
         notice,
+        saving: savingWithout($.model.saving, key),
         drafts: withoutPrefix(withoutKey($.model.drafts, key), `${key}::`),
         errors: withoutKey($.model.errors, key),
       }).run(LoadConfig.make(), ...$.model.outside.map(id => LoadOutside.make({ id }))),
     Refused: ($, { key, message }) =>
       // A value that was not saved cannot sit under the notice of one that was: the form keeps only what is still true.
-      $.evolve({ notice: '', undo: null, errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
+      $.evolve({ notice: '', undo: null, saving: savingWithout($.model.saving, key), errors: { ...$.model.errors, [key]: refusalSentence(message) } }),
     Changed: $ => $.run(LoadConfig.make()),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     // Shown as chosen at once; the page's theme command paints it and saves it, and the next read confirms it.

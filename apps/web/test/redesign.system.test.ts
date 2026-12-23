@@ -6,6 +6,7 @@ import {
   fill,
   openMenu,
   openSession,
+  pickFolded,
   platform,
   press,
   pressKey,
@@ -212,7 +213,8 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
               })),
             )
             if (!isPhone(viewport)) assert.isAtLeast(widths.group, widths.main - 2, 'the layout group fills the main area')
-            yield* seeAttached(page, 'section#onboarding')
+            // The scripted model completes the setup, so the first-run slot is on the page and draws no card.
+            yield* seeAttached(page, '#onboarding-island')
             yield* shoot('01-empty')
             yield* checkPhone('empty')
             yield* checkContrast('empty')
@@ -286,12 +288,13 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* seeText(page, '[data-part="tool-body"]', 'written')
             yield* shoot('05-tool')
 
-            yield* Effect.promise(() => page.locator('#context-meter').click())
+            // Every variant's composer is under 42rem (at 1280 the context column takes the room): the ring is folded into ⋯.
+            yield* pickFolded(page, 'page:context')
             yield* seeAttached(page, '#context-sheet')
             yield* seeInsideWindow(page, '#context-sheet')
             yield* shoot('06-context')
             yield* checkPhone('context')
-            yield* press(page, '#context-meter', 'Escape')
+            yield* pressKey(page, 'Escape')
             yield* seeGone(page, '#context-sheet')
 
             yield* pressKey(page, `${modKey}+k`)
@@ -316,14 +319,14 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* checkContrast('settings')
             for (const [tab, selector, name] of [
               ['Plugins', '#plugin-manager', '12-settings-plugins'],
-              ['Budgets', '#budgets', '15-settings-budgets'],
+              ['Budgets', '[data-config-plugin="budgets"]', '15-settings-budgets'],
             ] as const) {
               yield* settingsTab(page, tab)
               yield* seeAttached(page, selector)
               yield* shoot(name)
             }
             yield* pressKey(page, 'Escape')
-            yield* seeGone(page, '#budgets')
+            yield* seeGone(page, '#config')
 
             yield* openSidebar
             yield* click(page, 'button', 'Board')

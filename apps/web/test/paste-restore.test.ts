@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
+import { maxBytes } from '@notrecode/threads/web/attachments'
 import { restoredFiles } from '@notrecode/threads/web/paste-restore'
 import { providePageViews } from './fixtures/page-views.ts'
 
@@ -106,9 +107,9 @@ describe('the files a copied message brings back', () => {
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'paste-restore-too-large',
-        fixtures: [{ operation: 'artifacts.get', reply: answered({ name: 'huge.png', mediaType: 'image/png', size: 40 * 1024 * 1024, base64: 'AA==' }) }],
+        fixtures: [{ operation: 'artifacts.get', reply: answered({ name: 'huge.png', mediaType: 'image/png', size: maxBytes + 1, base64: 'AA==' }) }],
       })
-      const restored = yield* read(scene, [{ uri, name: 'huge.png', mediaType: 'image/png', size: 40 * 1024 * 1024 }])
+      const restored = yield* read(scene, [{ uri, name: 'huge.png', mediaType: 'image/png', size: maxBytes + 1 }])
       assert.deepStrictEqual(restored.items, [])
       assert.deepStrictEqual(restored.unreadable, ['huge.png'])
     }),

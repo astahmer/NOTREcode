@@ -244,7 +244,7 @@ describe('federation sharing: agents and workers across installations, discovery
         assert.deepStrictEqual(detail.activities.map(each => each.name).sort(), ['edit', 'test:0', 'test:1'])
 
         // Revocation on the owner: A's next dispatch to B's worker is refused, C's still runs; B's audit shows both outcomes.
-        yield* b.kernel.invoke(sharesRevoke, { capabilityId: sharedB.capabilityId })
+        yield* b.kernel.invoke(sharesRevoke, { capabilityId: sharedB.capabilityId, confirm: true })
         const refused = yield* Effect.flip(a.kernel.invoke(workersRemoteRun, { worker: workerB, command: `${node} ok.mjs`, files: [okFile] }).pipe(as(alice)))
         assert.strictEqual(refused._tag, 'OperationDenied')
         const stillC = yield* a.kernel.invoke(workersRemoteRun, { worker: workerC, command: `${node} ok.mjs`, files: [okFile] }).pipe(as(alice))
@@ -290,7 +290,7 @@ describe('federation sharing: agents and workers across installations, discovery
           }).pipe(Effect.provide(SqlitePlatform.node({ filename: owner.databasePath }))),
         )
 
-        const short = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaa' }))
+        const short = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaa', confirm: true }))
         assert.strictEqual(short._tag, 'CapabilityIdInvalid')
         if (short._tag === 'CapabilityIdInvalid') {
           assert.strictEqual(short.reason, 'too-short')
@@ -298,7 +298,7 @@ describe('federation sharing: agents and workers across installations, discovery
           assert.include(short.hint, 'at least the first 8 characters')
         }
 
-        const ambiguous = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa' }))
+        const ambiguous = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa', confirm: true }))
         assert.strictEqual(ambiguous._tag, 'CapabilityIdInvalid')
         if (ambiguous._tag === 'CapabilityIdInvalid') {
           assert.strictEqual(ambiguous.reason, 'ambiguous')
@@ -307,12 +307,16 @@ describe('federation sharing: agents and workers across installations, discovery
           assert.include(ambiguous.hint, secondId)
         }
 
-        const revoked = yield* owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa-2' })
+        const revoked = yield* owner.kernel.invoke(sharesRevoke, { capabilityId: 'aaaaaaaa-2', confirm: true })
         assert.strictEqual(revoked.capabilityId, secondId)
         assert.strictEqual(revoked.revoked, true)
-        assert.strictEqual((yield* owner.kernel.invoke(sharesRevoke, { capabilityId: firstId })).capabilityId, firstId, 'the full id still works')
+        assert.strictEqual(
+          (yield* owner.kernel.invoke(sharesRevoke, { capabilityId: firstId, confirm: true })).capabilityId,
+          firstId,
+          'the full id still works',
+        )
 
-        const missing = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'deadbeef' }))
+        const missing = yield* Effect.flip(owner.kernel.invoke(sharesRevoke, { capabilityId: 'deadbeef', confirm: true }))
         assert.strictEqual(missing._tag, 'UnknownResource')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // One installation (key, loopback server, sqlite) plus a second sqlite connection to seed the two grants.

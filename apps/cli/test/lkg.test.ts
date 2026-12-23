@@ -4,7 +4,8 @@ import { Clock, ConfigProvider, Effect, Layer, Option, Schema } from 'effect'
 import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { LkgData } from '../src/lkg/data.ts'
 import { LkgStore, type LkgManifest } from '../src/lkg/store.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const manifest = (id: string, promotedAt: string): LkgManifest => ({
   schemaVersion: 1,

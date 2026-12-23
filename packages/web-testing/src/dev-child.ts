@@ -29,7 +29,7 @@ const untilGone = (pid: number, within: `${number} seconds`) =>
  * when the group is still there after five seconds. A group that survives both dies with the test rather than outliving
  * it, so the failure names the pid and how it got there.
  */
-const stopGroup = Effect.fn('dev child group stop')(function* (pid: number) {
+export const stopGroup = Effect.fn('dev child group stop')(function* (pid: number) {
   const host = yield* Host
   if (!(yield* host.isAlive(pid)) && !(yield* host.isGroupAlive(pid))) return
   yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)

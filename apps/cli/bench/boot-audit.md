@@ -47,6 +47,9 @@ between the two columns.
 
 ## The fix
 
+Since 2026-12-23 no write narrows and a read narrows only when it is in `tooling/cli-exposed-snapshot/compared.ts` (checked by `apps/cli/bench/compared-reads.ts`); `knownWidened` is gone.
+The rows below are the state of 2026-12-12.
+
 One derivation for every operation, from the registry (rules 15 and 16): the entries of every plugin in the operation's
 plan, `runs` and `plugin-manager`, and what those entries require. Nobody lists a set by hand; `config set`'s declared
 `boot` is gone.

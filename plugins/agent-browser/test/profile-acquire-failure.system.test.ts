@@ -83,6 +83,29 @@ const holdingSpawner = (hold: Hold) =>
 
 describe('browser profile acquisition', () => {
   it.effect(
+    'a sidecar that ends before it answers refuses the call with its last words, long before the call would time out',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* Host
+          const root = yield* scratchDirectory('notrecode-profile-root-')
+          const executable = path.join(yield* scratchDirectory('notrecode-sidecar-stand-in-'), 'sidecar')
+          yield* fs.writeFileString(executable, '#!/bin/sh\necho "no such entry" >&2\nexit 3\n')
+          yield* fs.chmod(executable, 0o755)
+          // The clock is the test's: the bound of a call never passes here, so only the ended process can refuse it.
+          const supervisor = yield* makeBrowserSupervisor({ profileRoot: root }).pipe(Effect.provideService(Host, { ...host, execPath: executable }))
+          const refused = yield* supervisor.call({ threadId: 'thread-ended', body: { method: 'snapshot' } }).pipe(Effect.flip)
+          assert.include(refused.message, 'ended with code 3: no such entry')
+          assert.include(refused.hint, 'browser.close')
+          yield* supervisor.close('thread-ended')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    { timeout: 30_000 },
+  )
+
+  it.effect(
     'a sidecar that cannot start is refused and leaves no profile behind',
     () =>
       Effect.scoped(

@@ -8,8 +8,10 @@
     ".": "./src/index.ts",
     "./browser-command": "./src/browser-command.ts",
     "./compile-cache": "./src/compile-cache.ts",
+    "./heavy-runs": "./src/heavy-runs.ts",
     "./host": "./src/host.ts",
     "./process-name": "./src/process-name.ts",
+    "./test-owner": "./src/test-owner.ts",
     "./web-build-commit": "./src/web-build-commit.ts"
   },
   "dependencies": {

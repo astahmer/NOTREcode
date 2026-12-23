@@ -1,4 +1,4 @@
-import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
+import { ConfigStore, PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { Host, resolveNetworkWrapper } from '@notrecode/host'
 import type { ConformanceReport } from '@notrecode/conformance/report'
 import { type GenerationInfo, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -162,6 +162,7 @@ export interface ManagerOptions {
 
 export const makeManager = Effect.fn('manager make')(function* (options: ManagerOptions) {
   const control: PluginControlShape = yield* PluginControl
+  const configStore = yield* ConfigStore
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const pluginsDirectory = path.join(control.home, 'plugins')
@@ -894,29 +895,41 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
   /**
    * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
-   * the files never describe plugins that are not serving.
+   * the files never describe plugins that are not serving. The files are read and written under the config store's lock,
+   * which `config.set` takes too, or a change saved in between is lost; the generation is applied after it.
    */
   const transact = (options: {
     readonly edits: ReadonlyArray<Edit>
     readonly extra?: ReadonlyArray<{ readonly file: string; readonly previous: Option.Option<string> }>
   }) =>
     Effect.gen(function* () {
-      const previous = yield* Effect.forEach([...new Set(options.edits.map(edit => edit.file))], file =>
-        Effect.map(Store.snapshot(file), text => ({ file, previous: text })),
+      const { previous, write } = yield* configStore.exclusive(
+        Effect.gen(function* () {
+          const previous = yield* Effect.forEach([...new Set(options.edits.map(edit => edit.file))], file =>
+            Effect.map(Store.snapshot(file), text => ({ file, previous: text })),
+          )
+          const write = yield* Effect.exit(
+            Effect.forEach(
+              options.edits,
+              edit =>
+                Effect.gen(function* () {
+                  const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
+                  const next = edit.update(current)
+                  if (edit.removeWhenEmpty === true && Object.keys(next).length === 0) yield* Store.restore(edit.file, Option.none())
+                  else yield* Store.writeJson(edit.file, next)
+                }),
+              { discard: true },
+            ),
+          )
+
+          return { previous, write }
+        }).pipe(Effect.uninterruptible),
       )
-      const rollback = Effect.forEach([...previous, ...(options.extra ?? [])], each => Store.restore(each.file, each.previous), {
-        discard: true,
-      })
-      const written = Effect.gen(function* () {
-        for (const edit of options.edits) {
-          const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
-          const next = edit.update(current)
-          if (edit.removeWhenEmpty === true && Object.keys(next).length === 0) yield* Store.restore(edit.file, Option.none())
-          else yield* Store.writeJson(edit.file, next)
-        }
-        return yield* control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint)))
-      })
-      const info = yield* withRollback(written, rollback)
+      const rollback = configStore.exclusive(
+        Effect.forEach([...previous, ...(options.extra ?? [])], each => Store.restore(each.file, each.previous), { discard: true }),
+      )
+      const applied = Effect.andThen(write, control.apply.pipe(Effect.mapError(error => Store.failed(error.message, error.hint))))
+      const info = yield* withRollback(applied, rollback)
       yield* Ref.set(exposures, Option.none())
 
       const files: Array<FileChange> = options.edits.map(edit => Store.describeChange(edit.file, edit.change))

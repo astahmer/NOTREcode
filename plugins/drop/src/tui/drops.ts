@@ -201,7 +201,7 @@ const dropsScreen: ScreenSpec = {
       key: 'd',
       label: 'Decline',
       operation: 'drop.decline',
-      input: row => ({ id: rowOf(row).id }),
+      input: row => ({ id: rowOf(row).id, confirm: true }),
       confirm: true,
       after: 'result',
       format: changedText,

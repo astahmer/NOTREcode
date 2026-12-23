@@ -9,6 +9,7 @@ const decodeLine = Schema.decodeUnknownOption(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
       Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
+      Schema.Struct({ type: Schema.Literal('assistant'), parent_tool_use_id: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
       Schema.Struct({
         type: Schema.Literal('system'),
         subtype: Schema.String,

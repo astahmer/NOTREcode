@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The rail icon's menu removes a view from the strip (dogfood 2026-12-04 #13): the toast that follows names the view and
@@ -14,7 +16,7 @@ describe('rail undo', () => {
       'hiding a rail view leaves a toast whose Undo shows it again',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           const page = yield* open(desktop)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const usage = page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Usage' }).first()
@@ -32,8 +34,7 @@ describe('rail undo', () => {
           yield* Effect.promise(() => page.locator('#rail-undo').waitFor({ state: 'detached', timeout: 10_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium.
-      90_000,
+      liveTimeout,
     )
   })
 })

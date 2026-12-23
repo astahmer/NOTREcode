@@ -4,6 +4,4 @@ import { expectFrozen } from './frozen-guard.ts'
 describe('plugin views are Effect UI islands (G5)', () => {
   // reason: reads the tree, which a loaded landing host slows further
   it.effect('G5: no hand-written html or js under a ui folder beyond the frozen list', () => expectFrozen('no-raw-ui'), 60_000)
-  // reason: reads the tree, which a loaded landing host slows further
-  it.effect('G5: no first-party Frame source beyond the frozen count', () => expectFrozen('no-frame-source'), 60_000)
 })

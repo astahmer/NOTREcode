@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@notrecode/cli": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:"
   }

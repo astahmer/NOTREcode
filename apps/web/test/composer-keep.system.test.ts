@@ -51,6 +51,25 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           )
           assert.strictEqual(handleOwner, 'composer-card')
 
+          // Dragged up, the field grows although its draft is one line; a double-click gives the height back to the draft.
+          yield* fill(page, '#message-draft', 'short')
+          const fieldHeight = Effect.promise(() => page.locator('[data-part="composer-editor"]').evaluate(field => field.getBoundingClientRect().height))
+          const handle = page.locator('[data-part="composer-resize"][data-drag="ready"]')
+          const shortHeight = yield* fieldHeight
+          const edge = yield* Effect.promise(() => handle.boundingBox())
+          assert.isNotNull(edge)
+          if (edge === null) return
+          const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2]
+          yield* Effect.promise(async () => {
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x, y - 100)
+            await page.mouse.up()
+          })
+          assert.strictEqual(yield* fieldHeight, shortHeight + 100, 'a short draft takes the dragged height')
+          yield* Effect.promise(() => handle.dblclick())
+          assert.strictEqual(yield* fieldHeight, shortHeight, 'a double-click resets it')
+
           // A long draft comes back scrolled where it was after another thread and back (owner, 2026-12-18).
           yield* fill(page, '#message-draft', longDraft)
           const scrolled = yield* Effect.promise(() =>

@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A skipped setup step stays skipped across a reload, and offering it again sticks too (ON3, `plans/onboarding.md`): the
@@ -98,7 +100,7 @@ describe('the first-run card', () => {
       'keeps a skipped step skipped across a reload, and offers it again after the reverse',
       () =>
         Effect.gen(function* () {
-          const { home, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
+          const { home, open, pageErrors } = yield* openLiveSession('[]', { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
           const page = yield* open(desktop)
           yield* allSteps(page)
           yield* expectStep(page, 'todo')
@@ -134,8 +136,7 @@ describe('the first-run card', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, two reloads of the real page on a loaded shared machine.
-      120_000,
+      liveTimeout,
     )
   })
 })

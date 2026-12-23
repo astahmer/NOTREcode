@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { HeavyRuns } from '@notrecode/host'
+import { HeavyRuns } from '@notrecode/host/heavy-runs'
 import { Effect } from 'effect'
 import { FullRunGuard } from '../vitest/full-run-guard.ts'
 
@@ -39,7 +39,7 @@ const fleetOf = (argv: ReadonlyArray<string>): string => {
   const shape = FullRunGuard.shapeOf(argv)
   const project = shape.projects.find(each => heavyProjects.has(each)) ?? 'system'
 
-  return ['node --run test:remote --', project, '--shards 1', ...shape.filters].join(' ')
+  return ['node --run test:remote --', project, ...shape.filters].join(' ')
 }
 
 /** What a caller says about the work it is about to start. */
@@ -50,7 +50,7 @@ interface HeavyWork {
   readonly workspace: string
   /** The command that moves this work to the fleet, printed when the wait ends. */
   readonly fleet: string
-  /** One shard of a fleet run and CI never queue: `tooling/test-remote`'s worker sets `CI`, and a shard is its job. */
+  /** CI and a run in the hosts' queue never wait here: both set `CI`, and a shard is CI's job. */
   readonly sharded?: boolean | undefined
 }
 

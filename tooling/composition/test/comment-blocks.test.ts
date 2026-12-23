@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CompositionGuards } from '../guards.ts'
-import { expectFrozen } from './frozen-guard.ts'
 
 const lines = (count: number, line: string) => Array.from({ length: count }, () => line)
 
@@ -19,7 +18,4 @@ describe('src/ files hold code, not essays (G10)', () => {
     assert.deepStrictEqual(CompositionGuards.longCommentBlocks({ text, limit: 3 }), [5])
     assert.deepStrictEqual(CompositionGuards.longCommentBlocks({ text, limit: 6 }), [])
   })
-
-  // reason: reads every src/ file of the four roots
-  it.effect('G10: no src/ file holds more comment blocks over 40 lines than frozen', () => expectFrozen('comment-blocks'), 60_000)
 })

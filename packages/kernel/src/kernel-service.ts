@@ -159,6 +159,22 @@ export const PlanObserver = Context.Reference<((plan: PlanExplanation) => void) 
   defaultValue: () => undefined,
 })
 
+/**
+ * Called with the id of every operation this fiber looks up or calls that its generation does not hold, nested calls
+ * included, before the call fails. A caller that booted only some plugins sets it: an implementation may handle the
+ * failure itself and answer with less, and only this says something was missing. Unset (the default), only a failing
+ * lookup pays one context read.
+ */
+export const AbsentOperation = Context.Reference<((operationId: string) => Effect.Effect<void>) | undefined>('notrecode/AbsentOperation', {
+  defaultValue: () => undefined,
+})
+
+/**
+ * Whether an operation is loaded, asked by its id. Prefer it to searching `kernel.operations`: a lookup by id that finds
+ * nothing is reported to `AbsentOperation`, so a command that started only some plugins knows its answer lacks one.
+ */
+export const isLoaded = (kernel: Pick<KernelShape, 'operation'>, operationId: string): Effect.Effect<boolean> => Effect.isSuccess(kernel.operation(operationId))
+
 export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String, hint: Schema.String }) {}
 
 export interface KernelHandleShape {

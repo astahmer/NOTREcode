@@ -600,63 +600,71 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       })
     const target = scope === 'profile' ? yield* profileTarget(definition.info.key, input) : yield* targetOf(definition, scope, input)
     yield* ensureHuman(definition.info.key, scope)
-    const before = yield* readTarget(target)
-    const path = pathIn(target, definition.info.path)
-    const previous = ConfigDocument.getAt(before, path)
-    // A field is written into the value in effect (this layer's, else the one that wins, else the default).
-    const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
-    if (scope !== 'installation' && previous === undefined)
-      yield* keepRows({ key: definition.info.key, stored: undefined, next: undefined, covering: yield* inEffect(definition, input) })
-    const next = yield* keepRows({
-      key: input.key,
-      stored: located.field.length === 0 ? previous : ConfigDocument.getAt(isObject(holding) ? holding : {}, located.field),
-      next: input.value,
-      replay: input.via !== undefined,
-    })
-    const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
-      if (located.field.length === 0) return value
-      const base = isObject(holding) ? holding : {}
-      return value === undefined ? ConfigDocument.unsetAt(base, located.field) : ConfigDocument.setAt(base, located.field, value)
-    }
-    const documentWith = (value: Schema.Json | undefined) => {
-      const whole = settingValue(value)
-      return whole === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, whole)
-    }
-    // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
-    // refuses the string: `server.port 8080` stays a port.
-    const asNumber = isDigitString(next) ? Number(next) : undefined
-    const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
-      Effect.as(settingValue(next)),
-      Effect.catchTag('ConfigValueInvalid', error =>
-        asNumber === undefined || !Number.isSafeInteger(asNumber)
-          ? Effect.fail(error)
-          : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-            writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
-      ),
-      Effect.mapError(error =>
-        error._tag === 'ConfigValueInvalid'
-          ? new ConfigValueInvalid({ key: definition.info.key, message: `${definition.info.key}: ${error.message}`, hint: error.hint })
-          : error,
-      ),
+    const { previous, value } = yield* store.exclusive(
+      Effect.gen(function* () {
+        const before = yield* readTarget(target)
+        const path = pathIn(target, definition.info.path)
+        const previous = ConfigDocument.getAt(before, path)
+        // A field is written into the value in effect (this layer's, else the one that wins, else the default).
+        const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
+        if (scope !== 'installation' && previous === undefined)
+          yield* keepRows({ key: definition.info.key, stored: undefined, next: undefined, covering: yield* inEffect(definition, input) })
+        const next = yield* keepRows({
+          key: input.key,
+          stored: located.field.length === 0 ? previous : ConfigDocument.getAt(isObject(holding) ? holding : {}, located.field),
+          next: input.value,
+          replay: input.via !== undefined,
+        })
+        const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
+          if (located.field.length === 0) return value
+          const base = isObject(holding) ? holding : {}
+          return value === undefined ? ConfigDocument.unsetAt(base, located.field) : ConfigDocument.setAt(base, located.field, value)
+        }
+        const documentWith = (value: Schema.Json | undefined) => {
+          const whole = settingValue(value)
+          return whole === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, whole)
+        }
+        // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
+        // refuses the string: `server.port 8080` stays a port.
+        const asNumber = isDigitString(next) ? Number(next) : undefined
+        const written: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
+          Effect.as(settingValue(next)),
+          Effect.catchTag('ConfigValueInvalid', error =>
+            asNumber === undefined || !Number.isSafeInteger(asNumber)
+              ? Effect.fail(error)
+              : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
+                writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
+          ),
+          Effect.mapError(error =>
+            error._tag === 'ConfigValueInvalid'
+              ? new ConfigValueInvalid({ key: definition.info.key, message: `${definition.info.key}: ${error.message}`, hint: error.hint })
+              : error,
+          ),
+        )
+
+        return { previous, value: written }
+      }),
     )
     yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
     const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
     const layers = yield* readLayers(whereOf(target, input))
     if (options.history !== undefined && !ConfigDocument.sameJson(previous, value))
-      yield* options.history.append({
-        id: WallClock.randomId(),
-        key: definition.info.key,
-        scope,
-        location: store.location(target),
-        profile: scope === 'profile' ? layers.profile?.name : undefined,
-        before: previous,
-        after: value,
-        thread: target.scope === 'thread' ? target.thread : undefined,
-        at: yield* Clock.currentTimeMillis,
-        by: yield* changedBy,
-        via: input.via ?? (value === undefined ? 'unset' : 'set'),
-        revertOf: input.revertOf,
-      })
+      yield* store.exclusive(
+        options.history.append({
+          id: WallClock.randomId(),
+          key: definition.info.key,
+          scope,
+          location: store.location(target),
+          profile: scope === 'profile' ? layers.profile?.name : undefined,
+          before: previous,
+          after: value,
+          thread: target.scope === 'thread' ? target.thread : undefined,
+          at: yield* Clock.currentTimeMillis,
+          by: yield* changedBy,
+          via: input.via ?? (value === undefined ? 'unset' : 'set'),
+          revertOf: input.revertOf,
+        }),
+      )
 
     const effective = resolveSetting(definition, layers)
     const masked = value !== undefined && effective.source !== scope && !ConfigDocument.sameJson(effective.value, value)
@@ -1166,16 +1174,28 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     const restartRequired = effective.some(item => item.apply === 'restart')
     const applied = input.apply === true
     if (applied) {
-      for (const slot of targets.values()) if (!ConfigDocument.sameJson(slot.before, slot.after)) yield* store.write(slot.target, slot.after)
-      for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
-      yield* recordWrites({
-        via: 'import',
-        items: effective,
-        locationOf: scope => {
-          const slot = [...targets.values()].find(each => each.target.scope === scope)
-          return slot === undefined ? undefined : store.location(slot.target)
-        },
-      })
+      yield* store.exclusive(
+        Effect.gen(function* () {
+          const written = [...targets.values()].filter(slot => !ConfigDocument.sameJson(slot.before, slot.after))
+          // The plan was made outside the lock (it asks other plugins): a file that moved on since would lose that change.
+          for (const slot of written)
+            if (!ConfigDocument.sameJson(yield* readTarget(slot.target), slot.before))
+              return yield* new ConfigImportInvalid({
+                message: `${store.location(slot.target)} changed while the import was being prepared, so nothing was written`,
+                hint: 'Run the import again.',
+              })
+          for (const slot of written) yield* store.write(slot.target, slot.after)
+          for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
+          yield* recordWrites({
+            via: 'import',
+            items: effective,
+            locationOf: scope => {
+              const slot = [...targets.values()].find(each => each.target.scope === scope)
+              return slot === undefined ? undefined : store.location(slot.target)
+            },
+          })
+        }),
+      )
       yield* portable.apply
     }
     const total = effective.length + sectionWrites + installs.length
@@ -1255,50 +1275,57 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     const target = yield* targetOf(null, scope, input)
     if (!isObject(input.document))
       return yield* new ConfigValueInvalid({ key: null, message: 'a config document is one JSON object', hint: 'Wrap the settings in { … }.' })
-    const before = yield* readTarget(target)
-    let after: JsonObject = input.document
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each setting applies to the document the previous one produced
-    for (const definition of registry.settings) {
-      const info = definition.info
-      if (!PersonalFields.covers(info.key)) continue
-      const sent = ConfigDocument.getAt(after, info.path)
-      const kept = yield* keepRows({
-        key: info.key,
-        stored: ConfigDocument.getAt(before, info.path),
-        next: sent,
-        covering: sent === undefined || scope === 'installation' ? undefined : yield* inEffect(definition, input),
-      })
-      if (kept !== undefined && kept !== sent) after = ConfigDocument.setAt(after, info.path, kept)
-    }
-    yield* validateDocument({ registry, scope, document: after, before })
-    yield* Effect.forEach(
-      registry.settings.filter(
-        definition => !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
-      ),
-      definition => ensureHuman(definition.info.key, scope),
-      { discard: true },
+    const document = input.document
+    const changed = yield* store.exclusive(
+      Effect.gen(function* () {
+        const before = yield* readTarget(target)
+        let after: JsonObject = document
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each setting applies to the document the previous one produced
+        for (const definition of registry.settings) {
+          const info = definition.info
+          if (!PersonalFields.covers(info.key)) continue
+          const sent = ConfigDocument.getAt(after, info.path)
+          const kept = yield* keepRows({
+            key: info.key,
+            stored: ConfigDocument.getAt(before, info.path),
+            next: sent,
+            covering: sent === undefined || scope === 'installation' ? undefined : yield* inEffect(definition, input),
+          })
+          if (kept !== undefined && kept !== sent) after = ConfigDocument.setAt(after, info.path, kept)
+        }
+        yield* validateDocument({ registry, scope, document: after, before })
+        yield* Effect.forEach(
+          registry.settings.filter(
+            definition => !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
+          ),
+          definition => ensureHuman(definition.info.key, scope),
+          { discard: true },
+        )
+        const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
+          const from = ConfigDocument.getAt(before, definition.info.path)
+          const to = ConfigDocument.getAt(after, definition.info.path)
+          if (ConfigDocument.sameJson(from, to)) return []
+          return [
+            {
+              key: definition.info.key,
+              plugin: definition.info.plugin,
+              scope,
+              action: to === undefined ? ('unset' as const) : ('set' as const),
+              from: from ?? null,
+              to: to ?? null,
+              apply: definition.info.apply,
+            },
+          ]
+        })
+        if (input.dryRun !== true) {
+          yield* store.write(target, after)
+          for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
+          yield* recordWrites({ via: 'write', items: changed, locationOf: () => store.location(target) })
+        }
+
+        return changed
+      }),
     )
-    const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
-      const from = ConfigDocument.getAt(before, definition.info.path)
-      const to = ConfigDocument.getAt(after, definition.info.path)
-      if (ConfigDocument.sameJson(from, to)) return []
-      return [
-        {
-          key: definition.info.key,
-          plugin: definition.info.plugin,
-          scope,
-          action: to === undefined ? ('unset' as const) : ('set' as const),
-          from: from ?? null,
-          to: to ?? null,
-          apply: definition.info.apply,
-        },
-      ]
-    })
-    if (input.dryRun !== true) {
-      yield* store.write(target, after)
-      for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
-      yield* recordWrites({ via: 'write', items: changed, locationOf: () => store.location(target) })
-    }
     const result: WriteResult = {
       scope,
       location: store.location(target),

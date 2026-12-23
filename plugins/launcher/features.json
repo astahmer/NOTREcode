@@ -34,7 +34,7 @@
     {
       "id": "count-badges",
       "title": "A view where something waits wears how many on its rail item, tab and launcher row",
-      "summary": "A panel kind names a count query (PanelKind.badge) and the stream that says when it changes; the page reads it and draws DSH's Inbox pill: accent, white tabular digits, 99+ past 99, nothing at 0. Notifications (unread), Access requests, Reviews (pending), Landing queue (in flight) and Processes (running) declare one; the Notifications launcher at the rail's foot and the phone menu wear its count too.",
+      "summary": "A panel kind names a count query (PanelKind.badge) and the stream that says when it changes; the page reads it and draws DSH's Inbox pill: accent, white tabular digits, 99+ past 99, nothing at 0. Notifications (unread), Access requests, Landing queue (in flight) and Processes (running) declare one; the Notifications launcher at the rail's foot and the phone menu wear its count too.",
       "surfaces": ["web"],
       "operations": [],
       "settings": [],
@@ -47,7 +47,7 @@
         {
           "kind": "system",
           "file": "plugins/launcher/test/badges.system.test.ts",
-          "test": "three held reviews put 3 on the Notifications launcher, the Reviews tab and its launcher row; deciding one counts 2"
+          "test": "three held reviews put 3 on the bell, the Notifications tab and its launcher row; deciding one counts 2"
         },
         {
           "kind": "screenshot",

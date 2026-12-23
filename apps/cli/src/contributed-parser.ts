@@ -1,5 +1,6 @@
 import type { CliSyntax } from '@notrecode/cli-plugin'
 import type { ContributedValues } from './contributed.ts'
+import { fieldForms } from '@notrecode/runtime-contracts/field-forms'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { Config, Effect, Option, Schema } from 'effect'
 import { Argument, Flag } from 'effect/cli'
@@ -68,6 +69,11 @@ const inputOf = (fields: ReadonlyArray<FieldSpec>, values: Readonly<Record<strin
     fields.filter(field => values[field.flag] !== undefined),
     field => {
       const value = values[field.flag]
+      const refused = fieldForms.refused(
+        field.forms,
+        [value].flat().filter(each => typeof each === 'string'),
+      )
+      if (refused !== undefined) return Effect.fail(cliErrors.failure(`${field.flag} does not take "${refused.value}"`, refused.hint, 'invalid_value'))
       if (field.type !== 'json' || typeof value !== 'string') return Effect.succeed({ field, value })
       return Schema.decodeUnknownEffect(JsonText)(value).pipe(
         Effect.map(parsed => ({ field, value: parsed })),

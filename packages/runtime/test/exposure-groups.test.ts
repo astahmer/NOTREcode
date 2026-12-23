@@ -171,6 +171,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/triggers/src/ui/triggers.ts',
   'plugins/web-auth/src/ui/access-requests.ts',
   'plugins/web-auth/src/ui/browsers.ts',
+  'plugins/web-auth/src/ui/phone-lock.ts',
   'plugins/web-auth/src/ui/sign-out-timer.ts',
   'plugins/webmcp/src/web/page-agent.ts',
 ]

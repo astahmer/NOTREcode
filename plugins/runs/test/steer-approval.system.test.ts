@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A message sent into a run parked on an approval (a steer) splits that run's rows in the timeline. Each part used to
@@ -17,7 +17,7 @@ describe('web: steering a turn parked on an approval', () => {
       'a steer into a parked turn, then the approval: the run resumes and draws one footer, with no crash',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(script)
+          const { open, pageErrors } = yield* openLiveSession(script)
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Write a note')
           yield* press(page, '#message-draft', 'Enter')
@@ -33,8 +33,7 @@ describe('web: steering a turn parked on an approval', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors (the duplicate slotId crash)')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, two scripted steps around an approval.
-      60_000,
+      liveTimeout,
     )
   })
 })

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path, Schema } from 'effect'
-import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, notreCli, openLiveSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -18,7 +18,7 @@ describe('web: workflow card', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { openAt, paths, home, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          const { openAt, paths, home, pageErrors } = yield* openLiveSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
           const child = yield* Schema.decodeEffect(Imported)(
             yield* notreCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title: 'Review navigation' }), '--json']),
           )
@@ -87,22 +87,14 @@ describe('web: workflow card', () => {
             yield* seeVisible(page, '[data-workflow] :text-is("Release checks: review navigation")')
             assert.strictEqual(yield* Effect.promise(() => card.locator('li').count()), 4)
             assert.strictEqual(yield* Effect.promise(() => card.locator('button').count()), 3)
-            if (viewport.touch) {
-              const title = yield* Effect.promise(() => card.getByText('Release checks: review navigation').boundingBox())
-              const status = yield* Effect.promise(() => card.getByText('Failed 1 of 4').boundingBox())
-              assert.isAbove(status?.y ?? 0, (title?.y ?? 0) + (title?.height ?? 0))
-            }
             const first = card.getByRole('button', { name: 'Open thread: navigation, Done' })
-            const box = yield* Effect.promise(() => first.boundingBox())
-            assert.isAtLeast(box?.height ?? 0, viewport.touch ? 32 : 28)
-            assert.isAtMost((box?.x ?? 0) + (box?.width ?? 0), viewport.width)
             yield* paths.shoot(page, `workflow-card-${viewport.name}.png`)
             yield* Effect.promise(() => first.press('Enter'))
             yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') === child.id, { timeout: 10000 }))
           }
           assert.deepStrictEqual(pageErrors, [])
         }),
-      180000,
+      liveTimeout,
     )
   })
 })

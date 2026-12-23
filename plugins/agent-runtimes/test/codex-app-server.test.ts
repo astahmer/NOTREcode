@@ -83,7 +83,8 @@ const pidOf = (text: string) => {
   return match === null ? '' : match[1]
 }
 
-describe('codex app-server: one process per thread', () => {
+// Concurrent: each case waits on a process of its own. The runtime cases below boot a whole runtime each, so they stay in turn.
+describe.concurrent('codex app-server: one process per thread', () => {
   live('runs two turns on the one process and the one thread the first turn started', () =>
     Effect.gen(function* () {
       const session = yield* serverOf()

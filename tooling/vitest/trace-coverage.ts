@@ -53,6 +53,8 @@ interface ScriptCoverage {
   readonly functions: ReadonlyArray<{ readonly functionName: string; readonly ranges: ReadonlyArray<Range> }>
 }
 
+const parser = await FunctionCarry.loadParser()
+
 const root = fs.realpathSync.native('.')
 const directory = `${root}/node_modules/.vitest/coverage`
 const worker = globalThis.__vitest_worker__
@@ -216,7 +218,7 @@ const mappedOf = (script: ScriptCoverage, file: string): Mapped | null => {
     const key = `${file}\u0000${source.length}\u0000${source}`
     let table = tables.get(key)
     if (table === undefined) {
-      table = FunctionCarry.entityTable(file, source) ?? null
+      table = FunctionCarry.entityTable(parser, file, source) ?? null
       tables.set(key, table)
     }
     // Vite evaluates `'use strict';async (<names>)=>{{<code>`: the wrapper shifts the first line only.

@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
-import { writeRecording } from '@notrecode/cli-plugin/testing/scrub'
-import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * The hand-shaped `runs storage` transcript under `artifacts/runs-storage.txt`: the real CLI on a scratch home,

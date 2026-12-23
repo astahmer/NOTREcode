@@ -189,7 +189,7 @@ const planAndApprove = (kernel: KernelShape, options: { readonly deviceId: strin
         destination: { kind: 'secret-store', alias: options.alias },
       })
       .pipe(withInvocation(owner))
-    yield* kernel.invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest }).pipe(withInvocation(owner))
+    yield* kernel.invoke(accountsProvisionApprove, { receipt: planned.receipt, digest: planned.digest, confirm: true }).pipe(withInvocation(owner))
 
     return planned
   })

@@ -12,6 +12,8 @@ import { TestSelectCore } from '../src/test-select.ts'
  * the shipped `answer`.
  */
 
+const parser = await FunctionCarry.loadParser()
+
 const root = '/checkout'
 
 const before = [
@@ -39,7 +41,7 @@ const helper = 'export const helper = 1\n'
  * `used`), and the other modules it loaded import `importedElsewhere` from it.
  */
 const observed = (text: string, called: ReadonlyArray<string>, importedElsewhere: ReadonlySet<string> = new Set()): FileCoverage => {
-  const table = FunctionCarry.entityTable('src/a.ts', text)
+  const table = FunctionCarry.entityTable(parser, 'src/a.ts', text)
   if (table === undefined) throw new Error('fixture does not parse')
   return {
     file: 'src/a.test.ts',
@@ -163,9 +165,9 @@ describe('function-level carry', () => {
   )
 
   it('a comment or a type-only statement is not part of what a function or the skeleton hashes', () => {
-    const table = FunctionCarry.entityTable('src/a.ts', before)
+    const table = FunctionCarry.entityTable(parser, 'src/a.ts', before)
     // The cut is exact: whitespace around a comment or a type is still text, which only costs a carry, never a miss.
-    const edited = FunctionCarry.entityTable('src/a.ts', `${before.replace('const twice', '/* doubled */const twice')}export type Name = string`)
+    const edited = FunctionCarry.entityTable(parser, 'src/a.ts', `${before.replace('const twice', '/* doubled */const twice')}export type Name = string`)
     if (table === undefined) return expect.fail('fixture does not parse')
     const observation = FunctionCarry.observe(
       table,
@@ -177,8 +179,8 @@ describe('function-level carry', () => {
   })
 
   it('an export is observed when the run of a module that imports it reads it, not when that module only imports it', () => {
-    const exporter = FunctionCarry.entityTable('src/a.ts', 'export const limit = 5\nexport const other = 1\n')
-    const importer = FunctionCarry.entityTable('src/b.ts', "import { limit, other } from './a.ts'\nexport const read = () => limit\n")
+    const exporter = FunctionCarry.entityTable(parser, 'src/a.ts', 'export const limit = 5\nexport const other = 1\n')
+    const importer = FunctionCarry.entityTable(parser, 'src/b.ts', "import { limit, other } from './a.ts'\nexport const read = () => limit\n")
     if (exporter === undefined || importer === undefined) return expect.fail('fixture does not parse')
     const [ofExporter] = FunctionCarry.observeAll(
       [
@@ -189,7 +191,7 @@ describe('function-level carry', () => {
       false,
     )
     expect(Object.keys(ofExporter?.bindings ?? {})).toStrictEqual(['limit'])
-    const lazy = FunctionCarry.entityTable('src/c.ts', "export const load = () => import('./a.ts')\n")
+    const lazy = FunctionCarry.entityTable(parser, 'src/c.ts', "export const load = () => import('./a.ts')\n")
     if (lazy === undefined) return expect.fail('fixture does not parse')
     const [whole] = FunctionCarry.observeAll(
       [
@@ -200,7 +202,7 @@ describe('function-level carry', () => {
       false,
     )
     expect(Object.keys(whole?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
-    const computed = FunctionCarry.entityTable('src/d.ts', 'export const load = (url: string) => import(url)\n')
+    const computed = FunctionCarry.entityTable(parser, 'src/d.ts', 'export const load = (url: string) => import(url)\n')
     if (computed === undefined) return expect.fail('fixture does not parse')
     const twoModules = (loaded: ReadonlyArray<string> | undefined) =>
       FunctionCarry.observeAll(
@@ -228,7 +230,7 @@ describe('function-level carry', () => {
       'export const Pair = [Item, { name: Name }] as const',
       '',
     ].join('\n')
-    const table = FunctionCarry.entityTable('src/a.ts', head)
+    const table = FunctionCarry.entityTable(parser, 'src/a.ts', head)
     if (table === undefined) return expect.fail('fixture does not parse')
     expect([...table.bindings.keys()].filter(name => /^[A-Z]|^(?:decodeItem|load)$/u.test(name))).toStrictEqual([
       'Effect',
@@ -240,17 +242,17 @@ describe('function-level carry', () => {
       'Name',
       'Pair',
     ])
-    const edited = FunctionCarry.entityTable('src/a.ts', head.replace('tags: Schema.Array(Schema.String)', 'tags: Schema.Array(Schema.Number)'))
+    const edited = FunctionCarry.entityTable(parser, 'src/a.ts', head.replace('tags: Schema.Array(Schema.String)', 'tags: Schema.Array(Schema.Number)'))
     expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set()), edited)).toBe(true)
     expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set(['Items'])), edited)).toBe(false)
     // A binding that starts reading another module's export while this one loads selects: in an import cycle that
     // export may not be bound yet. One the recording already read at load carries like any other.
     const linked = `${head}export const Linked = Schema.Struct({ other })\n`
-    const linkedTable = FunctionCarry.entityTable('src/a.ts', linked)
+    const linkedTable = FunctionCarry.entityTable(parser, 'src/a.ts', linked)
     if (linkedTable === undefined) return expect.fail('fixture does not parse')
     expect(linkedTable.bindings.has('Linked')).toBe(true)
     expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set()), linkedTable)).toBe(false)
-    const linkedEdit = FunctionCarry.entityTable('src/a.ts', linked.replace('Struct({ other })', 'Struct({ other, more: Item })'))
+    const linkedEdit = FunctionCarry.entityTable(parser, 'src/a.ts', linked.replace('Struct({ other })', 'Struct({ other, more: Item })'))
     expect(FunctionCarry.observationHolds(FunctionCarry.observe(linkedTable, [], new Set()), linkedEdit)).toBe(true)
     // Each of these runs code that is not a Schema or Effect constructor while the module loads, or reads a name that
     // is not bound yet (or not bound by this module), so it stays part of the skeleton.
@@ -265,11 +267,12 @@ describe('function-level carry', () => {
       ['spread', 'export const spread = Schema.Struct({ ...other })'],
     ]
     for (const [name, line] of runs) {
-      const ran = FunctionCarry.entityTable('src/a.ts', `${head}${line}\n`)
+      const ran = FunctionCarry.entityTable(parser, 'src/a.ts', `${head}${line}\n`)
       expect([name, ran?.bindings.has(name)]).toStrictEqual([name, false])
       expect([name, ran?.skeleton === table.skeleton]).toStrictEqual([name, false])
     }
     const shadowed = FunctionCarry.entityTable(
+      parser,
       'src/a.ts',
       head.replace("import { Effect, Schema } from 'effect'", "import { Effect } from 'effect'\nimport { Schema } from './schema.ts'"),
     )

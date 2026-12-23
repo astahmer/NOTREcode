@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -12,19 +13,23 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * differently, so none is left.
  */
 describe('trust output', () => {
-  live('trust status names the state, the project and the source in one line, with no tabs', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'status'] })
-      assert.isTrue(status.success, status.output)
-      // A project holding no `.notrecode/` is trusted because there is nothing to load, and says so in the reader's words.
-      const first = status.stdout.split('\n')[0]
-      assert.match(first ?? '', /^✓ trusted {2}\S.*\/project · nothing to load$/u, status.stdout)
-      assert.notInclude(status.stdout, '\t')
-      assert.match(status.stdout, /^fingerprint [0-9a-f]{64}$/mu, status.stdout)
-      // The paths the project would load sit in one column, the plugins directory last.
-      assert.include(status.stdout, `plugins ${dirs.project}/.notrecode/plugins (missing)`)
-    }),
+  live(
+    'trust status names the state, the project and the source in one line, with no tabs',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'status'] })
+        assert.isTrue(status.success, status.output)
+        // A project holding no `.notrecode/` is trusted because there is nothing to load, and says so in the reader's words.
+        const first = status.stdout.split('\n')[0]
+        assert.match(first ?? '', /^✓ trusted {2}\S.*\/project · nothing to load$/u, status.stdout)
+        assert.notInclude(status.stdout, '\t')
+        assert.match(status.stdout, /^fingerprint [0-9a-f]{64}$/mu, status.stdout)
+        // The paths the project would load sit in one column, the plugins directory last.
+        assert.include(status.stdout, `plugins ${dirs.project}/.notrecode/plugins (missing)`)
+      }),
+    // The file's first boot pays the plugin graph: 14 to 21 s on a busy host, 31 s with an empty Vitest module cache.
+    60_000,
   )
 
   live(

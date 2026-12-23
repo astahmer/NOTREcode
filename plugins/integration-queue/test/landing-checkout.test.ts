@@ -46,7 +46,7 @@ describe('the consumer checkout', () => {
         const checkout = t.path.join(t.directory, 'jj')
         yield* t.run('jj', ['git', 'clone', '--colocate', t.path.join(t.directory, 'origin.git'), checkout])
         yield* t.run('jj', ['new', 'main@origin'], checkout)
-        const self = makeConsumerCheckout({ checkout })
+        const self = yield* makeConsumerCheckout({ checkout })
         const change = yield* t.run('jj', ['log', '--no-graph', '-r', '@', '-T', 'change_id'], checkout)
         assert.deepStrictEqual(yield* self.behind, Option.none())
 
@@ -74,7 +74,7 @@ describe('the consumer checkout', () => {
         const checkout = t.path.join(t.directory, 'plain')
         yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
         yield* t.run('git', ['-C', checkout, 'checkout', '-q', '--detach'])
-        const self = makeConsumerCheckout({ checkout })
+        const self = yield* makeConsumerCheckout({ checkout })
         const second = yield* t.push('v2\n')
         assert.deepStrictEqual(yield* self.moveTo(Option.getOrThrow(yield* self.behind)), Option.none())
         assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), second)
@@ -100,6 +100,27 @@ describe('the consumer checkout', () => {
     60_000,
   )
   it.live(
+    'compares main with the commit it started from, so a checkout moved by hand still hands over once',
+    () =>
+      Effect.gen(function* () {
+        const t = yield* scratch
+        const checkout = t.path.join(t.directory, 'plain')
+        yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
+        yield* t.run('git', ['-C', checkout, 'checkout', '-q', '--detach'])
+        const self = yield* makeConsumerCheckout({ checkout })
+        const second = yield* t.push('v2\n')
+        yield* t.run('git', ['-C', checkout, 'fetch', '-q', 'origin', 'main'])
+        yield* t.run('git', ['-C', checkout, 'checkout', '-q', '--detach', second])
+
+        const move = yield* self.behind
+        assert.deepStrictEqual(move, Option.some({ from: t.first, to: second }))
+        assert.deepStrictEqual(yield* self.moveTo(Option.getOrThrow(move)), Option.none())
+        assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), second)
+        assert.deepStrictEqual(yield* self.behind, Option.none())
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+  it.live(
     'reads main as ahead only when it changed a file the consumer runs',
     () =>
       Effect.gen(function* () {
@@ -108,7 +129,7 @@ describe('the consumer checkout', () => {
         const checkout = t.path.join(t.directory, 'plain')
         yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
         const from = yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD'])
-        const self = makeConsumerCheckout({ checkout })
+        const self = yield* makeConsumerCheckout({ checkout })
 
         yield* t.push('unrelated\n', 'apps/tui/other.ts')
         assert.deepStrictEqual(yield* self.behind, Option.none())

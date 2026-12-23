@@ -262,7 +262,7 @@ describe('a holder answers its coordinator with a projected billing reading, nev
           // A revoked grant is refused by the holder on its next call.
           const invitation = yield* grant(resource, ['peers.accounts.holderQuota'])
           yield* accept(invitation)
-          yield* holder.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id }).pipe(asOwner)
+          yield* holder.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id, confirm: true }).pipe(asOwner)
           const revoked = yield* Effect.flip(readQuota(resource))
           assert.include(JSON.stringify(revoked), 'revoked')
           assert.lengthOf(endpoint.seen, 0)

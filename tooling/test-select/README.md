@@ -41,13 +41,17 @@ answers the same files.
 
 ## What forces the whole project
 
-| Rule               | Why nothing may be carried                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`        | The file decides which files run or what they load: `vitest.config.ts`, a root `package.json` edit that moves `packageManager` or a Vitest, Vite, TypeScript, tsrs or pnpm dependency (any other manifest edit selects its package's consumers, see below), an added or deleted root `package.json`, a `pnpm-lock.yaml` edit that reaches Vitest, Vite, TypeScript, pnpm or the lockfile's settings (any other edit selects the importers it reaches, see below), `pnpm-workspace.yaml` beyond `catalog:` entries of non-toolchain packages, `tsconfig*.json`, `.node-version`, `tooling/vitest/**`, or a module the record lists as the unit project's config or global-setup input (`vitest.config.ts`'s imports, `tooling/test-leaks/global.ts` and the ones it imports) |
-| `added`            | Without a read trace only: a new file other than a unit test file, and a rename: the target is new to the tree, so it is in no record and no record can name the test file that loads it. A new unit test file runs as unrecorded instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `deleted`          | Without a read trace only: every record that read it is stale, and a deleted file's imports no longer exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `no-record`        | This checkout has no map, so nothing can answer for it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `unrecorded-input` | Without a read trace only: a modified file the record does not name as a module or as a unit test file: the record lists imports, never reads, so a data file a test file opens at run time is an input no import edge can stand in for — not even when another test imports it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Rule               | Why nothing may be carried                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain`        | The file decides which files run or what they load: `vitest.config.ts`, a root `package.json` edit that moves `packageManager` or a Vitest, Vite, TypeScript, tsrs or pnpm dependency (any other manifest edit selects its package's consumers, see below), an added or deleted root `package.json`, a `pnpm-lock.yaml` edit that reaches Vitest, Vite, TypeScript, pnpm or the lockfile's settings (any other edit selects the importers it reaches, see below), `pnpm-workspace.yaml` beyond `catalog:` entries of non-toolchain packages, `tsconfig*.json`, `.node-version`, `tooling/vitest/**`, or a module the record lists as the unit project's config or global-setup input (`vitest.config.ts`'s imports, the modules `tooling/test-leaks/global.ts` imports), except the two below the table |
+| `added`            | Without a read trace only: a new file other than a unit test file, and a rename: the target is new to the tree, so it is in no record and no record can name the test file that loads it. A new unit test file runs as unrecorded instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `deleted`          | Without a read trace only: every record that read it is stale, and a deleted file's imports no longer exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `no-record`        | This checkout has no map, so nothing can answer for it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `unrecorded-input` | Without a read trace only: a modified file the record does not name as a module or as a unit test file: the record lists imports, never reads, so a data file a test file opens at run time is an input no import edge can stand in for — not even when another test imports it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+`tooling/heavy-queue/admit.ts` and `tooling/test-leaks/global.ts` start and end a run; they decide neither which files
+run nor what one loads. With a read trace, an edit to one of them selects the tests in the `test/` folder beside it, its
+importers, whoever read it or listed its folder, and the tree guards. Every other input keeps the whole project.
 
 The first matching rule wins, in that order. A path that is both added and a toolchain file therefore reports
 `toolchain`: the rule that names the file's role is the one a reader needs.
@@ -84,15 +88,26 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
    folder that surely existed at the base (one holding a recorded module, a unit file or a modified path): every one of
    those listings changes. A traced call does not prove its folder existed, since a failed probe is traced too.
 3. **Deleted** selects its readers, probers and the listers of its folder, plus every file whose record loaded it.
-4. **A data path nobody traced** selects the unit files whose source (or a repository module they loaded) spells its
+4. **A path behind a tracked symlink** (`.agents/skills`) selects the files that read, listed or probed it through the
+   link: the trace names the link, the change names the file (`plugins/project-checks/src/tracked-links.ts`). An edit of
+   the link selects everyone who went through it, and a file that left the checkout through one runs for every change.
+5. **A data path nobody traced** selects the unit files whose source (or a repository module they loaded) spells its
    name and finds the tree, and the files that read a sibling or listed its folder on the traced run; the answer names it
    in `fallbacks` (`added: package-fallback`), which the land gate prints. Never its whole workspace package (2026-12-13:
    one allowlist JSON put the 24 unit files of `plugins/project-checks` behind a docs fold).
-5. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
+6. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
    unit file that loaded one of its modules (`added: package-consumers`); the root manifest selects the root package's
    consumers unless it moves the toolchain.
-6. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
+7. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
    the lockfile carries it, and the lockfile rule answers that edit.
+
+8. **A tsconfig edit that moves only `include`, `exclude` or `files`** selects the files that read it and the files that are,
+   or load, a path under a moved entry (`added: tsconfig-scope`): Vite compiles a file its tsconfig does not cover without
+   that config's options, so the entry can change what a test runs. Any other field, a pattern with no fixed start, or no
+   trace runs the whole project.
+
+`tooling/vitest/test/config-inputs.test.ts` lists the modules the unit project's config and global setup load: an edit to
+any of them runs everything, so the config imports `@notrecode/host/heavy-runs`, never the whole package.
 
 A traced child process is invisible to the trace, which is why a data path's own name stays a reader mark beside it.
 With a trace, a reader mark counts only in a source that reads out of the trace's sight (it spawns a process, starts a
@@ -193,6 +208,32 @@ They were tree guards until 2026-12-08, which cost the landed gate their 43 reco
 `web-build-readers`, and every other landing leaves them to main-check's whole unit project after the push. A page source
 no record names is still `unrecorded-input` and runs the whole project, which covers them too.
 
+## After an edit: `node --run t`
+
+```sh
+node --run t                                       # the unit tests your edit affects
+node --run t -- plugins/usage/test/usage-sort.test.ts   # these files or folders
+node --run t -- --base 'fork_point(@ | main@origin)'    # your whole stack instead of the last revision
+```
+
+`t.ts` asks the same selector as everything below, and differs from a landing's run in three ways:
+
+- **It brings the map.** `fleet-map.ts` copies the map main-check keeps on the landers (`~/fleet/test-map`) from the first
+  configured fleet worker that answers, asks again after an hour, and prints which commit it is from and how old it is.
+  `NOTRECODE_TEST_MAP` names another place: a folder, or `<ssh target>:<folder>`. With no map it says why and follows the
+  import graph, which cannot see a file a test reads without importing it.
+- **It leaves the tree guards to the gate**, unless one loads an edited module of its own package, and with them every
+  test the map names only because it read 100 or more source files as text; it prints how many. One whose own file you
+  edited still runs. `node --run tree:check` runs the tree rules.
+- **It runs the closest files up to a cap** (`--budget`, 20 recorded seconds, each file counting 1 s more) and counts the
+  ones it left out.
+
+The last line and the exit code are the verdict, and after an edit the last line always counts the affected files the run
+left to the landing gate, also when it is green. `t: PASS` with exit 0 means every other affected unit file ran. Exit 3 is
+`PARTIAL, NOT A FULL PASS` or `NOTHING RAN`: files over the cap, a system file (named, never run), a selection without the
+map, or no edit. Exit 1 is a red test, 2 bad usage, 75 a place in the heavy queue. `node --run` turns every code but 0 into
+1, so read the last line; `node tooling/test-select/t.ts` keeps them.
+
 ## Usage
 
 ```sh
@@ -201,6 +242,7 @@ node --run test:select -- --json            # the `Selection` as JSON
 node --run test:select -- --run             # run them, and record the map again
 node --run test:select -- --base origin/main
 node --run test:select -- --json --budget 900 --durations results.json   # a landing's run: nearest files first
+node --run test:select -- --json --budget 900 --related --durations results.json   # without what no moved name reaches
 node --run test:select -- --why --hosts shard-hosts.tsv --wall 600 --durations results.json   # bounded by wall time
 node --run test:select -- --help
 notre checks select --base origin/main     # the same answer on every channel, from any folder of the checkout
@@ -212,6 +254,23 @@ source imports a changed module, then the rest, each tier shortest first, until 
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
 transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers.
+
+`--red-before <file>` names the test files an earlier gate refused a line for, one a line: they spend the budget right after
+the tree guards, before the package's own tests. It is an order: a file the change did not select is not added. The lander
+passes it unless `LAND_RED_BEFORE=off`, from the `tests.new` of the gate folders it keeps, which leaves out
+main's own reds and files that passed on a second try. The history is per host: a fresh host has none and uses
+the order without it until its first refusals.
+
+`--related` then takes out the files no name of the change reaches (`plugins/project-checks/src/related.ts`). Most of a
+landing's files loaded the changed module only because they boot the runtime: this follows the statements that moved
+through the statements, imports and re-exports that read them. It judges only a file whose every reason is `imports …`,
+and keeps the file whenever the names cannot answer: a statement that runs at load, a computed `import()`, a module that
+does not parse, a changed `.css` or `.json`, a refused selection. They are listed in `Selected.unrelated`, apart from
+`deferred`, and main-check runs them after the push. The filter runs after the budget cut: the seconds it frees are not
+refilled with deferred files, so the gate gets shorter instead of wider. It also judges the `--red-before` files, so a file
+that was red in an earlier gate can be left out as not related. The lander passes it
+unless `LAND_RELATED=off`, under `node --expose-gc`: without a collection the parser's memory stays until the end
+(1.3 to 1.5 GB on a kernel edit, 0.5 to 0.8 GB with it).
 
 `--hosts <shard-hosts.tsv> --wall <s>` (600 by default, owner 2026-12-13: a gate takes 5–10 minutes) bounds the whole run
 by wall time: the hosts' `max-workers × speed`, at the two thirds of it a gate measured (the sharded whole project ran at
@@ -239,7 +298,8 @@ The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 ```ts
 Selection =
   | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[]
-      why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths } }
+      why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths }
+      unrelated?: { files; seconds } }
   | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
 ```
 

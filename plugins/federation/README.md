@@ -187,7 +187,7 @@ Then, with `notre serve` running on both installations:
 5. VT2, edit here, test there: `federation.spread { workspace, edits, command, workers: [B's, C's] }` is one `runs` run
    with activities `edit`, `test:0`, `test:1`; each test activity ships the edited workspace (text files, bounded 8 MB,
    `node_modules`/`.git`/`.jj`/`dist` skipped) to a shared worker.
-6. `notre shares list`, `notre shares audit`, `notre shares revoke <id>` on the owner. Revocation is checked on every call; an
+6. `notre shares list`, `notre shares audit`, `notre shares revoke <id> --yes` on the owner. Revocation is checked on every call; an
    in-flight run finishes.
 
 ### Runs, approvals and steering of a shared thread

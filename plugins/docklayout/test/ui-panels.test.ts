@@ -162,6 +162,17 @@ describe('layout update', () => {
     ).toEqual([{ threadId: 't1', topic: 'b' }])
   })
 
+  it('reopens a named explorer in its dock even without an instance key', async () => {
+    const { registry, send, current } = await setup()
+    registry.registerKind({ id: 'files', title: 'Files', params: ['threadId', 'path'], instanceKey: 'path' })
+    const params = { threadId: 't1' }
+    send(LayoutMessage.OpenedPanel({ kind: 'files', params, to: { _tag: 'Dock', side: 'right', index: 0 } }))
+    send(LayoutMessage.PinnedTab({ panel: 'p0', pinned: true }))
+    for (let i = 0; i < 2; i++) send(LayoutMessage.OpenedPanel({ kind: 'files', panel: 'p0', params: { ...params, goto: 'file' } }))
+    expect(Object.keys(current().layout.panels)).toEqual(['p0'])
+    expect(current().layout.panels.p0?.params).toEqual({ ...params, goto: 'file' })
+  })
+
   it('keys a kind that declares params by its first param, or the param its instanceKey names', async () => {
     const { registry, send, current } = await setup()
     registry.registerKind({ id: 'per-thread', title: 'Per thread', params: ['threadId'] })

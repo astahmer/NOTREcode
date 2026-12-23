@@ -138,6 +138,17 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'agent.steer' },
 
+  {
+    _tag: 'Tool',
+    operation: 'agent.steer.deliver',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{delivered|yes:the turn stopped its command and reads the message now.}{delivered|no:the turn reads the message when its command ends; `notre agent interrupt` stops the turn sooner.}',
+      ],
+    },
+  },
+
   { _tag: 'Tool', operation: 'agent.interrupt' },
 
   {

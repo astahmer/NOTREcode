@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -73,6 +75,7 @@ describe('notre replay: the CLI player', () => {
 
         // Golden rule 9: the CLI surface keeps a transcript a person can read, regenerated with NOTRECODE_SCREENSHOTS=1.
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'replay-cli',
           command: 'notre replay (bare) / replay play <a file that is not a recording> (one session)',
           text: recorded.join('\n\n'),

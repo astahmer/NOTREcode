@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -89,7 +91,13 @@ describe('notre runs timeline / children and notre pr-steward', () => {
         let text = transcript.join('\n')
         text = text.replaceAll(runId, '<run>').replaceAll(threadId, '<thread>').replaceAll(gh, '<fake-gh>').replaceAll(dirs.root, '<tmp>')
         text = text.replace(/[+]\d+(\.\d)?m?s\b/g, '+<t>').replace(/\b\d+(\.\d)?m?s\b/g, '<d>')
-        yield* recordOutput({ name: 'runs-inspector-session', command: 'notre runs timeline / runs children / pr-steward (one session)', text, replace: [] })
+        yield* recordOutput({
+          directory: 'apps/cli/artifacts',
+          name: 'runs-inspector-session',
+          command: 'notre runs timeline / runs children / pr-steward (one session)',
+          text,
+          replace: [],
+        })
       }),
     // Several one-shot CLI boots, two scripted agent turns and a fake `gh` per poll: 21.3 s measured on a machine with
     // other agents building, over the 20 s this test used to allow.

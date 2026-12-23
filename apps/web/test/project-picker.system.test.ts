@@ -2,6 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { openFolds } from '@notrecode/web-testing/folds'
 import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * t3code's projects (owner round 12, item 15): Add project browses the server's folders by typed path, the folder joins
@@ -38,7 +40,7 @@ describe('web: start a thread in any folder', () => {
           // The server's own project, which holds no ACME.md: a read that finds it ran in the thread's folder.
           const server = path.join(home, 'server-root')
           yield* fs.makeDirectory(server, { recursive: true })
-          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server], env: { HOME: home } })
+          const session = yield* openLiveSession(JSON.stringify(turns), { devArgs: ['--project', server], env: { HOME: home } })
           const page = yield* session.open(desktop)
 
           // A server with a project opens its sidebar on Version control: `?view=threads` names the thread list.
@@ -85,8 +87,7 @@ describe('web: start a thread in any folder', () => {
           assert.include(listed, project, 'threads.list records the thread in the folder')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, a scripted turn with one tool call and two CLI reads.
-      120_000,
+      liveTimeout,
     )
 
     it.effect(

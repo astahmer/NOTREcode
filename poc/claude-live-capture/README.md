@@ -70,4 +70,4 @@ is one patch line older.
 2. Loopback model calls are scripted. Model behaviour, rate limits and quota windows are not represented, except in
    the one real capture.
 3. The harness lives in `poc/` because it needs `node:http` and `node:child_process` (allowlisted in
-   `packages/transport/test/no-node-imports.test.ts`). It is evidence tooling, not product code.
+   `tooling/tree-rules/node-adapters.ts`). It is evidence tooling, not product code.

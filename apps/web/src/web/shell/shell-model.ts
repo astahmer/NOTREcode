@@ -233,6 +233,8 @@ export const ShellModel = Schema.Struct({
   palettePreview: Schema.String,
   /** The command a palette row or a key named before the actions' chunk arrived; the update runs it once the chunk is here. */
   pageRun: Schema.NullOr(PaletteCommand),
+  /** The palette was opened after `pageRun` was asked for, so that command runs behind it. */
+  pageRunBehind: Schema.Boolean,
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,

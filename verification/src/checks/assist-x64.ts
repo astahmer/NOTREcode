@@ -86,7 +86,7 @@ export const assistX64Fallback: Check = {
       const probed = yield* Commands.run({
         command: 'fnm',
         // `process.arch` is the child's, read by the child: no bare built-in import could name the architecture, and
-        // this source reads no `process` global of its own (packages/transport/test/no-node-imports.test.ts).
+        // this source reads no `process` global of its own (tooling/tree-rules/node-adapters.ts).
         args: ['exec', '--arch', 'x64', ...fnm, '--', 'node', '-p', 'process.arch'],
         cwd: context.repoRoot,
         timeoutMs: 60_000,

@@ -205,7 +205,9 @@ describe('federation: a remote fork stays at the owner', () => {
         assert.include(siblingFork.reason, peersThreadFork.id, 'the sibling carries no fork grant')
 
         // Revoking the fork verb stops the next request; the child that already landed stays readable.
-        yield* a.kernel.invoke(capabilitiesRevoke, { resource: sourceResource, capabilityId: forkGrant.capability.capability.id }).pipe(as(alice))
+        yield* a.kernel
+          .invoke(capabilitiesRevoke, { resource: sourceResource, capabilityId: forkGrant.capability.capability.id, confirm: true })
+          .pipe(as(alice))
         const revoked = expectDenied(yield* Effect.flip(b.kernel.invoke(threadsFork, { threadId: sourceResource }).pipe(as(bob))))
         assert.include(revoked.reason, 'revoked')
         assert.deepStrictEqual(textsOf(yield* b.kernel.invoke(messagesList, { thread: fork.id }).pipe(as(bob))), ['one', 'two'])

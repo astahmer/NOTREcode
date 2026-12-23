@@ -5,7 +5,8 @@ import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Record
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { budgeted, TestShards } from '../../plugins/project-checks/src/test-budget.ts'
 import { advise, formatAdvise } from '../../plugins/project-checks/src/test-advise.ts'
-import { type Selection, select, TestSelectCore, TestSelectFailed, traceOf, whyLines } from '../../plugins/project-checks/src/test-select.ts'
+import { Related } from '../../plugins/project-checks/src/related.ts'
+import { recordOf, type Selection, select, TestSelectCore, TestSelectFailed, traceOf, whyLines } from '../../plugins/project-checks/src/test-select.ts'
 
 /**
  * `node --run test:select [--base <rev>] [--json] [--run]`: the `unit` test files a change has to run, answered from
@@ -16,7 +17,7 @@ import { type Selection, select, TestSelectCore, TestSelectFailed, traceOf, whyL
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--durations <results.json>]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--related] [--red-before <file>] [--durations <results.json>]',
   'node tooling/test-select/main.ts --advise [--json] [--durations <results.json>]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
@@ -40,6 +41,10 @@ const usage = [
   '              files and the tree guards run first, then the nearest files until the bound, the rest deferred.',
   '--max-file <s> never run a file whose recorded time is over <s> (default 90); it is deferred and named in `slow`',
   '--file-overhead <s>  what each file costs the budget beyond its recorded time: import, transform, setup (default 0)',
+  '--red-before  a file naming one test file a line, the ones earlier gates refused a line for: `--budget` runs them',
+  '              right after the tree guards; a missing file changes nothing',
+  '--related     leave out the files that load a changed module and read nothing that moved in it, by name through the',
+  '              imports; they are listed as `unrelated`, apart from `deferred`, and their time is not refilled',
   '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
   '--advise      rank the inputs the unit files read by what rerunning them costs when they change, costliest first',
   '              (the read trace beside the record: `tooling/vitest/trace-reads.ts`, written by a recorded run)',
@@ -74,11 +79,13 @@ interface Options {
   wall?: number | undefined
   hosts?: string | undefined
   advise: boolean
+  related: boolean
+  redBefore?: string | undefined
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<string>) {
-  const parsed: Options = { json: false, why: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false }
+  const parsed: Options = { json: false, why: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false, related: false }
   const seconds = (flag: string, value: string | undefined) => {
     const number = Number(value)
     return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
@@ -97,6 +104,11 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
       if (value === undefined) return yield* unknown('--hosts needs a shard hosts file')
       parsed.hosts = value
       index += 1
+    } else if (arg === '--red-before') {
+      const value = args[index + 1]
+      if (value === undefined) return yield* unknown('--red-before needs a file')
+      parsed.redBefore = value
+      index += 1
     } else if (arg === '--durations') {
       const value = args[index + 1]
       if (value === undefined) return yield* unknown('--durations needs a results.json path')
@@ -112,6 +124,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
     else if (arg === '--why') parsed.why = true
     else if (arg === '--run') parsed.run = true
     else if (arg === '--advise') parsed.advise = true
+    else if (arg === '--related') parsed.related = true
     else if (arg === '--help') parsed.help = true
     else return yield* unknown(arg)
   }
@@ -122,24 +135,8 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead and --durations.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead, --related, --red-before and --durations.',
   })
-/** Why the whole project runs, in the user's words, and what to do about it. */
-const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
-  switch (selection.reason) {
-    case 'toolchain':
-      return `${selection.paths.join(', ')} decides which files run, so nothing can be carried.`
-    case 'added':
-      return `${selection.paths.join(', ')} is new: no record can name a test file that loaded it.`
-    case 'deleted':
-      return `${selection.paths.join(', ')} is gone, and every record that read it is stale.`
-    case 'unrecorded-input':
-      return `${selection.paths.join(', ')} is not a module any record names, and a test file may read it without importing it.`
-    case 'no-record':
-      return 'this checkout has no record yet (node_modules/.vitest), so nothing can answer for it.'
-  }
-}
-
 /**
  * What the answer adds beyond the record, in the words the `Selection` uses: a change that touches a contributed command
  * or a generated table selects the files that read it, and the line says so, because those files have no recorded edge
@@ -153,7 +150,7 @@ const added = (selection: Extract<Selection, { _tag: 'Selected' }>) =>
 const summary = (selection: Selection) =>
   selection._tag === 'Full'
     ? [
-        `test-select: the whole unit project runs — ${reason(selection)}`,
+        `test-select: the whole unit project runs — ${TestSelectCore.fullReason(selection)}`,
         selection.reason === 'no-record'
           ? 'Record the map once with `node --run test:record`, or run `node --run test:select --run`.'
           : 'Run the whole project: `node --run test:select --run`.',
@@ -167,7 +164,9 @@ const summary = (selection: Selection) =>
           `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)${added(selection)}`,
           ...(selection.bounded === undefined
             ? []
-            : [`test-select: bounded, not the whole project — ${reason({ _tag: 'Full', reason: selection.bounded.reason, paths: selection.bounded.paths })}`]),
+            : [
+                `test-select: bounded, not the whole project — ${TestSelectCore.fullReason({ _tag: 'Full', reason: selection.bounded.reason, paths: selection.bounded.paths })}`,
+              ]),
           ...(selection.estimate === undefined
             ? []
             : [
@@ -177,6 +176,11 @@ const summary = (selection: Selection) =>
             ? []
             : [
                 `test-select: ${String(selection.deferred.files.length)} more deferred to the full run after the push (${String(selection.deferred.seconds)} recorded s over the ${String(selection.deferred.budgetSeconds)} s budget${selection.deferred.slow.length > 0 ? `; over the per-file cap: ${selection.deferred.slow.join(', ')}` : ''})`,
+              ]),
+          ...(selection.unrelated === undefined
+            ? []
+            : [
+                `test-select: ${String(selection.unrelated.files.length)} not related: they load what moved and read none of it (${String(selection.unrelated.seconds)} recorded s, left to the full run after the push)`,
               ]),
           ...selection.files,
         ].join('\n')
@@ -221,7 +225,8 @@ const program = Effect.gen(function* () {
   const base = flags.base ?? ((yield* Config.String('NOTRECODE_TEST_SELECT_BASE').pipe(Config.withDefault(''))) || undefined)
   const answer = yield* select({ base, directory: root })
   const bound = flags.budget !== undefined || flags.hosts !== undefined
-  const selection = bound ? yield* budget({ answer, flags }) : answer.selection
+  const cut = bound ? yield* budget({ answer, flags }) : answer.selection
+  const selection = flags.related && cut._tag === 'Selected' ? yield* related({ answer, selection: cut, flags }) : cut
   yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
   if (flags.why && !flags.json)
     yield* Console.log(
@@ -259,6 +264,45 @@ const adviseRows = Effect.fn('test-select advise')(function* (input: { readonly 
   return advise({ traces: traces.value, durations })
 })
 
+/** What a file without a recorded time counts. */
+const unknownSeconds = 3
+
+/** The recorded seconds per unit file; empty for a results file that is missing or does not decode. */
+const secondsIn = Effect.fn('test-select durations')(function* (file: string | undefined) {
+  const fs = yield* FileSystem.FileSystem
+  const results = file === undefined ? Option.none() : Option.flatMap(yield* Effect.option(fs.readFileString(file)), Schema.decodeUnknownOption(Results))
+
+  return new Map(
+    Option.match(results, {
+      onNone: () => [],
+      onSome: value => Object.entries(value.projects.unit.files).map(([test, entry]) => [test, entry.duration / 1000] as const),
+    }),
+  )
+})
+
+/** The selection without the files no moved name reaches (`--related`). */
+const related = Effect.fn('test-select related')(function* (input: {
+  readonly answer: Effect.Success<ReturnType<typeof select>>
+  readonly selection: Extract<Selection, { _tag: 'Selected' }>
+  readonly flags: Options
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const { root, base } = input.answer
+  const record = yield* Effect.orElseSucceed(recordOf(root), Option.none)
+  if (Option.isNone(record)) return input.selection
+  const seconds = yield* secondsIn(input.flags.durations)
+  const jj = yield* Effect.orElseSucceed(fs.exists(path.join(root, '.jj')), () => false)
+
+  return yield* Related.withoutUnrelated({
+    root,
+    selection: input.selection,
+    loaded: record.value.files,
+    before: TestSelectCore.textAt({ root, base, jj }),
+    secondsOf: file => seconds.get(file) ?? unknownSeconds,
+  })
+})
+
 /**
  * The selection cut to `--budget` and `--wall`, timed by `--durations`. A results file that is missing or does not decode
  * times every file at 3 s: a budget without times still runs the nearest files first, never the whole selection. A
@@ -286,20 +330,13 @@ const budget = Effect.fn('test-select budget')(function* (input: { readonly answ
           universe => TestShards.boundedFrom({ refused, universe }),
         )
   const hosts = input.flags.hosts === undefined ? [] : TestShards.parseHosts(yield* fs.readFileString(input.flags.hosts).pipe(Effect.orElseSucceed(() => '')))
-  const results =
-    input.flags.durations === undefined
-      ? Option.none()
-      : Option.flatMap(yield* Effect.option(fs.readFileString(input.flags.durations)), Schema.decodeUnknownOption(Results))
-  const seconds = new Map(
-    Option.match(results, {
-      onNone: () => [],
-      onSome: value => Object.entries(value.projects.unit.files).map(([file, entry]) => [file, entry.duration / 1000] as const),
-    }),
-  )
+  const seconds = yield* secondsIn(input.flags.durations)
+  const redBefore = input.flags.redBefore === undefined ? '' : yield* fs.readFileString(input.flags.redBefore).pipe(Effect.orElseSucceed(() => ''))
   return yield* budgeted({
     selection,
+    redBefore: new Set(redBefore.split('\n').filter(file => file !== '')),
     changed: input.answer.changed,
-    durations: { seconds, unknownSeconds: 3 },
+    durations: { seconds, unknownSeconds },
     budgetSeconds: input.flags.budget ?? Infinity,
     wall: Array.isReadonlyArrayEmpty(hosts) ? undefined : { seconds: input.flags.wall ?? 600, hosts },
     maxFileSeconds: input.flags.maxFile,

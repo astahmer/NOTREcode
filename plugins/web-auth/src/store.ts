@@ -2,7 +2,8 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessRequest, AccessRequestRole, WebFailure, WebGuestSession, WebParticipant, WebSession } from './contracts.ts'
-import { deviceOf } from './device.ts'
+import { deviceOf, isPhone } from './device.ts'
+import { makePhonePinStore, phonePinMigration, type PhoneSession } from './phone-pin-store.ts'
 import { guestJoinHostMigration, guestJoinsMigration } from './guest-joins.ts'
 
 /**
@@ -199,6 +200,7 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  phonePinMigration,
 ]
 
 const PasskeyRow = Schema.Struct({
@@ -230,14 +232,17 @@ const SessionRow = Schema.Struct({
   address: Schema.NullOr(Schema.String),
   device_days: Schema.NullOr(Schema.Int),
   host: Schema.NullOr(Schema.String),
+  active_at: Schema.NullOr(Schema.Int),
+  touch: Schema.Int,
 })
 type SessionRow = typeof SessionRow.Type
 
 /**
  * A session as the resolver needs it: the public fields plus the ceiling name its credential carries, if any, and the
- * `Host` it was signed in on (null on a row older than that column).
+ * `Host` it was signed in on (null on a row older than that column), and what the phone lock reads: whether it is a phone
+ * and when a person last used it.
  */
-export type LiveSession = WebSession & { readonly ceiling: string | null; readonly host: string | null }
+export type LiveSession = WebSession & PhoneSession & { readonly ceiling: string | null; readonly host: string | null }
 
 const LoginRow = Schema.Struct({
   device_days: Schema.NullOr(Schema.Int),
@@ -337,6 +342,8 @@ const sessionOf = (row: SessionRow, participant: WebParticipant, deviceDays: num
   paired: row.device_days !== null,
   ceiling: row.ceiling,
   host: row.host,
+  phone: row.touch === 1 || isPhone(row.user_agent),
+  activeAt: row.active_at ?? row.created_at,
 })
 
 /** What one redeemed link or code hands the redeem: the participant, and whether its browser waits for the sharer. */
@@ -357,14 +364,16 @@ export interface Consumed {
 }
 
 export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idleHours: number; readonly deviceDays: number }) => {
-  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days, host')
+  const sessionColumns = sql.literal(
+    'id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days, host, active_at, touch',
+  )
 
   /**
    * The public session of one row (never its ceiling name); `idleAt` is the moment it goes idle unless used again.
    */
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
-      const { ceiling: _ceiling, host: _host, ...shown } = sessionOf(row, participant, lifetimes.deviceDays)
+      const { ceiling: _ceiling, host: _host, phone: _phone, activeAt: _activeAt, ...shown } = sessionOf(row, participant, lifetimes.deviceDays)
       return shown.paired ? shown : { ...shown, idleAt: idleAtOf(shown, lifetimes.idleHours) }
     }).pipe(Effect.mapError(corrupt))
 
@@ -1032,6 +1041,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
       WHERE id IN (SELECT id FROM down) OR (id = ${input.device} AND host = ${input.host})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   return {
+    phonePins: makePhonePinStore(sql),
     removeDevicePasskeys,
     retireOnHost,
     insertPasskeyChallenge,

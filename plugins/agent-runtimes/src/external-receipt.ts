@@ -72,6 +72,8 @@ export const ExternalWarmTurn = Schema.Struct({
   keeperId: Schema.String,
   after: Schema.Int,
   uuids: Schema.Array(Schema.String),
+  /** The account the session lives in, as leased: its keeper's record names it too, until that keeper is gone. */
+  account: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** The turn resumed its CLI session on a new keeper after the first one died unanswered; it does so once. */
   retry: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })

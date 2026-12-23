@@ -88,12 +88,13 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
   // `project: 'opens'` (VP24): a new-thread tab opens on the project the bubbles chose, so its folder chip starts there; a
   // tab of a thread keeps the thread's own project (its `threadId` is set, see the layout's `onScopedProject`).
-  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId', project: 'opens' })
+  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId', project: 'opens', header: 'own' })
   registry.registerKind({
     id: shellKinds.settings,
     title: 'Settings',
     icon: iconMasks.settings,
     category: 'system',
+    header: 'own',
     // One Settings tab: an open focuses it. `copies` still lets a person ask for a second one on purpose (a rail item's
     // ⌘/Ctrl-click, a sidebar's Open in a new tab), each panel keeping its own section list width.
     multiple: false,
@@ -106,6 +107,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     params: ['section'],
     needs: ['section'],
     instanceKey: 'section',
+    // The section's own heading, as in Settings, is the top.
+    header: 'own',
   })
   registry.registerKind({
     id: shellKinds.railOrganize,
@@ -114,6 +117,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     multiple: false,
     paletteLabel: 'Organize rail…',
     opensIn: 'main',
+    header: 'own',
   })
   // The dev-only sync inspector is a normal panel kind, offered by `page.panel.open` and the new-tab launcher. A
   // production build reads `import.meta.env.DEV` as a literal `false`, so neither the kind nor its chunk ships.
@@ -124,6 +128,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
       icon: iconMasks.refresh,
       category: 'system',
       multiple: false,
+      header: 'own',
       // The shell draws it per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
       copies: true,
     })

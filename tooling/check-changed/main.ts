@@ -171,7 +171,7 @@ const program = Effect.gen(function* () {
 
   const manifestText = yield* fs.readFileString(path.join(root, 'package.json')).pipe(Effect.catchTag('PlatformError', () => Effect.succeed('')))
   const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(manifestText).pipe(
-    Effect.catchTag('ParseError', () =>
+    Effect.catchTag('SchemaError', () =>
       fail(
         new CheckFailed({
           message: `\`${path.join(root, 'package.json')}\` declares no \`scripts\` this program can read.`,

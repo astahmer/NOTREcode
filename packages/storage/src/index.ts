@@ -50,6 +50,79 @@ export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
  */
 const ledgerReady = new WeakSet<SqlClient.SqlClient>()
 
+/** One `migrate` call that had something to apply. */
+export interface Migrated {
+  readonly plugin: string
+  readonly migrations: ReadonlyArray<Migration>
+}
+
+/** What the migrations of one client did: the calls in order, and how many rows each step changed (`plugin id rows`). */
+export interface Recording {
+  readonly calls: Array<Migrated>
+  readonly changes: Array<string>
+}
+
+const recordings = new WeakMap<SqlClient.SqlClient, Recording>()
+
+/** From now on, what `migrate` applies on this client is added to the answered recording. */
+export const recordMigrations = (sql: SqlClient.SqlClient): Recording => {
+  const recording: Recording = { calls: [], changes: [] }
+  recordings.set(sql, recording)
+
+  return recording
+}
+
+/** The migrations that made the copy a client's database started from (`database-template.ts`). */
+const copies = new WeakMap<SqlClient.SqlClient, ReadonlyArray<Migrated>>()
+
+export const startedFromCopy = (sql: SqlClient.SqlClient, calls: ReadonlyArray<Migrated>) => {
+  copies.set(sql, calls)
+}
+
+const sameStep = (a: Migration, b: Migration) => a.id === b.id && a.run === b.run && a.batches === b.batches
+
+/** Whether every step of `made` is in `now`, the same step in the same order; `now` may hold newer ones. */
+const stillHolds = (made: ReadonlyArray<Migration>, now: ReadonlyArray<Migration>) => {
+  let next = 0
+  for (const step of now) {
+    const expected = made[next]
+    if (expected !== undefined && sameStep(expected, step)) next += 1
+  }
+
+  return next === made.length
+}
+
+/** A database copied from other migrations than the ones this plugin has now would test the old schema: refuse it. */
+const refuseStaleCopy = (sql: SqlClient.SqlClient, options: Migrated) => {
+  const made = copies.get(sql)?.filter(call => call.plugin === options.plugin) ?? []
+  if (made.length === 0 || made.some(call => stillHolds(call.migrations, options.migrations))) return Effect.void
+
+  return Effect.die(
+    new Error(
+      `The migrated copy this test home started from was made by other migrations of ${options.plugin}. Declare them once at module level, or add the test file to \`migratesItself\` in tooling/vitest/database-template.ts.`,
+    ),
+  )
+}
+
+/** The migration, adding to `recording` how many rows each of its writes changed. */
+const counted = (recording: Recording, plugin: string, migration: Migration): Migration => {
+  const count = (effect: Migration['run']) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const total = Effect.map(sql<{ readonly total: number }>`SELECT total_changes() AS total`, rows => rows[0]?.total ?? 0)
+      const before = yield* total
+      yield* effect
+      recording.changes.push(`${plugin} ${migration.id} ${(yield* total) - before}`)
+    })
+  const { batches } = migration
+
+  return {
+    ...migration,
+    run: count(migration.run),
+    ...(batches === undefined ? {} : { batches: { ...batches, rewrite: rows => count(batches.rewrite(rows)) } }),
+  }
+}
+
 /** A migration write that holds the lock past this is logged: every other writer on the file waited for it. */
 const lockBudgetMillis = 100
 
@@ -160,18 +233,23 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
       ledgerReady.add(sql)
     }
     const recorded = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
+    yield* refuseStaleCopy(sql, options)
     // Everything is already applied, and a transaction could only re-read what this read saw: return without opening one.
     if (options.migrations.every(migration => recorded.has(migration.id))) return []
+    const recording = recordings.get(sql)
     const applied: Array<string> = []
     // Migrations depend on the ones before them, so they run strictly in order.
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
-    for (const migration of options.migrations.filter(each => !recorded.has(each.id))) {
+    for (const pending of options.migrations.filter(each => !recorded.has(each.id))) {
+      const migration = recording === undefined ? pending : counted(recording, options.plugin, pending)
       const ran =
         migration.batches === undefined
           ? yield* locked({ plugin: options.plugin, migration: migration.id }, applyOnce({ plugin: options.plugin, migration }))
           : yield* applyInBatches({ plugin: options.plugin, migration, batches: migration.batches })
       if (ran) applied.push(migration.id)
     }
+
+    recording?.calls.push(options)
 
     return applied
   }).pipe(Effect.withSpan('storage migrate', { attributes: { plugin: options.plugin } }))

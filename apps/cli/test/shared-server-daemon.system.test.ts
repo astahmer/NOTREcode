@@ -7,7 +7,7 @@ import { runtimeInfo, trustGrant } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { serverBind, serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { type ServerSlot, dial, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /** The knobs the daemon reads at start: a short project idle window, and whatever idle window a test needs. */
@@ -76,6 +76,40 @@ describe('notre server run: one daemon, one runtime per project', () => {
         yield* daemon.kill({ killSignal: 'SIGTERM' })
         assert.strictEqual(yield* exitWithin(daemon, '20 seconds'), 0)
         assert.isUndefined(yield* readServer(dirs.home))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    120_000,
+  )
+
+  it.live(
+    'SIGTERM does not wait out the grace of a terminal that just left',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A grace past the exit bound below: a stop that waits it out fails this case, however fast the machine is.
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(600_000), NOTRECODE_SHARED_SERVER_GRACE_MS: '600000' } })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const log = yield* daemonLog(daemon)
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const project = yield* fs.realPath(dirs.project)
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const client = yield* dial(ws(slot.file, project), token)
+            const attached = yield* client
+              .stream(serverSession, { cwd: project, project, env: { PATH: '/usr/bin' }, client: { pid: 1, build: 'test' } })
+              .pipe(Stream.take(1), Stream.runCollect)
+            assert.deepStrictEqual(
+              [...attached].map(event => event._tag),
+              ['Attached'],
+            )
+          }),
+        )
+        // `kill` answers once the process is gone, so the bound goes on it.
+        const stopped = yield* daemon.kill({ killSignal: 'SIGTERM' }).pipe(Effect.timeoutOption('15 seconds'))
+        assert.isTrue(Option.isSome(stopped), 'the daemon was still running 15 s after SIGTERM')
+        assert.strictEqual(yield* exitWithin(daemon, '1 seconds'), 0)
       }).pipe(Effect.scoped, Effect.provide(platform)),
     120_000,
   )

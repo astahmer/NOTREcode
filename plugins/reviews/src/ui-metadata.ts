@@ -57,6 +57,8 @@ export const reviewPanel = {
   params: ['threadId', 'revision'],
   threadLauncher: true,
   description: 'What this thread changed, file by file, with comments.',
+  // The review’s own bar is the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/reviews/ui/review' },
 } satisfies UiContribution
 

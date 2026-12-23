@@ -80,15 +80,15 @@ describe('rail polish', () => {
           yield* paths.shoot(page, 'rail-polish/desktop-02-add-list.png')
           yield* Effect.promise(() => page.mouse.click(900, 500))
           yield* Effect.promise(() => page.locator(list).waitFor({ state: 'hidden', timeout: 10_000 }))
-          // Activity (a plugin view) added from it, then ⌘-dragged onto the main area: a second Activity panel there,
+          // Processes (a plugin view) added from it, then ⌘-dragged onto the main area: a second Processes panel there,
           // the rail icon stays.
           yield* Effect.promise(() => page.locator('[data-wb-rail-add="left"]').click())
-          yield* Effect.promise(() => page.locator(`${list} [data-wb-rail-add-kind="activity"]`).click())
-          yield* seeVisible(page, railItem('Activity'), 10_000)
+          yield* Effect.promise(() => page.locator(`${list} [data-wb-rail-add-kind="processes"]`).click())
+          yield* seeVisible(page, railItem('Processes'), 10_000)
           const main = '[data-wb-center] [data-wb-group] [data-wb-body]'
           yield* drag(
             page,
-            yield* centerOf(page, railItem('Activity')),
+            yield* centerOf(page, railItem('Processes')),
             yield* centerOf(page, main),
             '[data-wb-overlay]',
             Effect.gen(function* () {
@@ -98,12 +98,14 @@ describe('rail polish', () => {
             }),
           )
           yield* Effect.promise(() => page.keyboard.up(modKey))
-          yield* seeVisible(page, '[data-wb-center] [data-wb-tab][data-tip="Activity"]', 10_000)
-          yield* seeVisible(page, railItem('Activity'))
-          assert.strictEqual(yield* count(page, '[data-wb-tab][data-tip="Activity"]'), 2, 'the rail icon and the new panel')
+          yield* seeVisible(page, '[data-wb-center] [data-wb-tab][data-tip="Processes"]', 10_000)
+          yield* seeVisible(page, railItem('Processes'))
+          assert.strictEqual(yield* count(page, '[data-wb-tab][data-tip="Processes"]'), 2, 'the rail icon and the new panel')
           yield* paths.shoot(page, 'rail-polish/desktop-04-copied.png')
 
           // Traces held over Threads' centre folds the two into a folder; a phone's sheet shows it as a section.
+          // Adding a view scrolled the full rail to its end: back to the top, where both icons are on screen.
+          yield* Effect.promise(() => page.locator(railItem('Threads')).scrollIntoViewIfNeeded())
           yield* drag(
             page,
             yield* centerOf(page, railItem('Traces')),
@@ -123,7 +125,8 @@ describe('rail polish', () => {
           yield* seeVisible(page, `${section} [data-wb-rail-row] >> nth=1`)
           const rows = yield* Effect.promise(() =>
             page
-              .locator(`${sheet} [data-wb-rail-row], ${sheet} [data-wb-rail-section-head]`)
+              // The bottom bar holds Threads, so the sheet hides that row: only the rows a finger can reach count.
+              .locator(`:is(${sheet} [data-wb-rail-row], ${sheet} [data-wb-rail-section-head]):visible`)
               .evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
           )
           assert.isAtLeast(Math.min(...rows), 44, '44 px rows on a phone')

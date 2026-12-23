@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, withScript } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -23,6 +24,8 @@ describe.concurrent('W1 wiring', () => {
         const dirs = yield* scratch
         const info = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'runtime.info'] })
         assert.isTrue(info.success, info.output)
+        // The shipped `standard` profile's set, in its order: tunnel and vision stay off, and a solo home leaves the people
+        // plugins (members, presence, invites, comments) off until the first Share.
         assert.deepStrictEqual(parse<{ plugins: { builtin: ReadonlyArray<string> } }>(info.stdout).plugins.builtin, [
           'threads',
           'runs',
@@ -35,6 +38,7 @@ describe.concurrent('W1 wiring', () => {
           'triggers',
           'delegation',
           'goals',
+          'models',
           'decide',
           'plans',
           'handoff',
@@ -45,32 +49,35 @@ describe.concurrent('W1 wiring', () => {
           'guards',
           'reviews',
           'code-viewer',
+          'agent-loop',
+          'replay',
+          'tools',
+          'workspace',
           'workflows',
+          'integration-queue',
           'agent-mail',
           'thread-notify',
-          'vision',
+          'artifacts',
           'workstream',
           'skills',
           'launcher',
           'web-tools',
-          'artifacts',
+          'drafts',
           'backup',
           'doctor',
+          'toolchain',
           'secrets',
           'secret-stores',
-          'drafts',
-          'members',
-          'presence',
           'participants',
           'server-clients',
+          'ui-host',
           'docklayout',
           'webmcp',
-          'tui',
+          'tui-mcp',
           'web',
           'web-app',
           'paired-servers',
           'web-auth',
-          'invites',
           'compositions',
           'agent-plan',
           'self-improve',
@@ -81,30 +88,25 @@ describe.concurrent('W1 wiring', () => {
           'diagrams',
           'fork-sync',
           'annotations',
-          'comments',
+          'cli-repl',
           'keep-awake',
           'side-chat',
           'leftovers',
           'activity',
           'catch-up',
           'themes',
-          'tunnel',
           'disk',
-          'plugin-manager',
-          'models',
-          'tools',
           'instructions',
           'memory',
-          'workspace',
           'checkpoints',
           'processes',
           'processes-supervisor',
           'terminal',
           'code-intel',
-          'agent-loop',
           'watchtower',
           'sessions',
           'ai-accounts',
+          'plugin-manager',
           'config',
         ])
         const agent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['ops', 'run', 'agents.get', '{"id":"default"}'] })
@@ -211,8 +213,16 @@ describe.concurrent('W1 wiring', () => {
           [['Build done', 'unread']],
         )
         assert.include((yield* run(['inbox'])).stdout, 'Build done')
-        assert.match((yield* run(['status'])).stdout, /^ {2}inbox +1 unread · 0 need you · notre inbox$/mu)
-        assert.deepInclude(parse<{ inbox: { unread: number } }>((yield* run(['status', '--json'])).stdout).inbox, { unread: 1 })
+        // A plain notice asks the person nothing: by default (`inbox.badge` `for-you`) the status line leaves it out, and
+        // `everything` counts it.
+        const quiet = yield* run(['status'])
+        assert.isTrue(quiet.success, quiet.output)
+        assert.notMatch(quiet.stdout, /^ {2}inbox /mu)
+        const everything = yield* run(['config', 'set', 'inbox.badge', 'everything'])
+        assert.isTrue(everything.success, everything.output)
+        assert.match((yield* run(['status'])).stdout, /^ {2}inbox 1 unread · notre inbox$/mu)
+        const { statusItems } = parse<{ statusItems: ReadonlyArray<{ id: string; text: string }> }>((yield* run(['status', '--json'])).stdout)
+        assert.strictEqual(statusItems.find(item => item.id === 'inbox.unread')?.text, 'inbox 1 unread · notre inbox')
 
         const neither = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'read'] })
         assert.strictEqual(neither.exitCode, 2)

@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { click, fill, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -86,7 +88,7 @@ describe('Settings > Plugins and the first-run screen', () => {
           // away (the GitHub runner forbids unprivileged user namespaces) it is refused at load, so this installation runs
           // such plugins with the network anyway. The isolation suite holds the denial. A first run has no model: a scripted
           // one connects `harness/model-source`, which leaves no required step and hides the checklist.
-          const { paths, open, pageErrors } = yield* openSession('[]', {
+          const { paths, open, pageErrors } = yield* openLiveSession('[]', {
             env: { NOTRECODE_WEB_ALLOW_UNENFORCED_NETWORK: '1', NOTRECODE_SCRIPTED_MODEL: undefined },
           })
           for (const viewport of viewports) {
@@ -169,6 +171,9 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* settingsTab(page, 'Plugins')
             yield* Effect.promise(() => page.locator('#plugin-list button[aria-label="Greeter details"]').click())
             yield* seeText(page, '#plugin-sheet-title', 'Greeter')
+            // Two fields saved in a row, read again: the second save kept the first one's value.
+            yield* seeAttached(page, '#plugin-config [data-key="greeter.greeting"][data-modified="true"]')
+            yield* seeAttached(page, '#plugin-config [data-key="greeter.loud"][data-modified="true"]')
 
             yield* click(page, 'button', 'Remove plugin')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
@@ -179,34 +184,31 @@ describe('Settings > Plugins and the first-run screen', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite), one Chromium, and two plugin installs; every wait is a DOM signal, so
-      // this deadline only bounds a hung run. Settings › Plugins is the plugin-manager's island since 5fd093522, which Vite
-      // transforms on first open: measured 40–65 s on the fleet (m1, emi), so 60 s cut healthy runs short.
-      120_000,
+      liveTimeout,
     )
 
     it.effect(
       'turning off a plugin others need asks first and undoes; a plugin opens as a panel with generated tabs, its anatomy and diagram',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Plugins')
             // Turning off a plugin others need asks first (JetBrains' dependents dialog), then Undo turns that set back on.
-            yield* Effect.promise(() => page.locator('#plugin-toggle-members').click())
-            yield* seeText(page, '#page-dialog-confirm', 'Turn off members and 1 plugin')
+            yield* Effect.promise(() => page.locator('#plugin-toggle-decide').click())
+            yield* seeText(page, '#page-dialog-confirm', 'Turn off decide and 1 plugin')
             yield* shoot('10-turn-off-dialog')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
-            yield* seeAttached(page, '#plugin-list li[data-plugin="invites"][data-status="disabled"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="plans"][data-status="disabled"]')
             yield* seeAttached(page, '#plugin-undo')
             yield* Effect.promise(() => page.locator('#plugin-follow-ups').scrollIntoViewIfNeeded())
             yield* shoot('11-turned-off')
             yield* Effect.promise(() => page.locator('#plugin-undo').click())
-            yield* seeAttached(page, '#plugin-list li[data-plugin="invites"][data-status="enabled"]')
-            yield* seeAttached(page, '#plugin-list li[data-plugin="members"][data-status="enabled"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="plans"][data-status="enabled"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="decide"][data-status="enabled"]')
             // A plugin opens as a dock panel of its own (VS Code's extension editor), its tabs generated from its anatomy.
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="inbox"] button[aria-label="inbox details"]').click())
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
@@ -217,11 +219,17 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* shoot('06-plugin-panel')
             // Contributions ends on the generated anatomy, and the same graph as a diagram on its toggle.
             yield* Effect.promise(() => page.locator('#plugin-anatomy').scrollIntoViewIfNeeded())
+            // The inbox has over forty pieces, so each group folds to its count until it is opened.
+            yield* Effect.promise(() => page.locator('#plugin-anatomy [data-anatomy-expand="requires"]').click())
             yield* seeText(page, '#plugin-anatomy [data-anatomy-column="needs"]', 'threads')
             yield* shoot('07-anatomy')
             yield* Effect.promise(() => page.locator('#plugin-anatomy-diagram').click())
-            yield* seeAttached(page, '#plugin-anatomy iframe[data-anatomy-mermaid]')
-            yield* Effect.promise(() => page.frameLocator('#plugin-anatomy iframe').locator('svg').waitFor({ timeout: 0 }))
+            yield* seeText(page, '#plugin-anatomy [data-anatomy-mermaid]', 'threads')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#plugin-anatomy [data-anatomy-column]').count()),
+              0,
+              'the diagram takes the place of the columns',
+            )
             yield* shoot('08-anatomy-diagram')
             // A second plugin opens a second panel beside the first (two VS Code extension editors), from Settings again.
             const panelOf = () => new URL(page.url()).searchParams.get('panel')
@@ -231,29 +239,27 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.getByRole('dialog').waitFor())
             yield* settingsTab(page, 'Plugins')
             // The inbox moved to its panel, so Settings reopens on the plugin list, on a phone and a desktop alike.
-            yield* seeAttached(page, '#plugin-list li[data-plugin="members"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="decide"]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#plugin-back').count()), 0, 'no plugin sheet left open')
             yield* shoot('13-reopened-on-list')
-            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="members"] button[aria-label$=" details"]').click())
+            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="decide"] button[aria-label$=" details"]').click())
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
             yield* Effect.promise(() => page.keyboard.press('Escape'))
-            yield* seeAttached(page, '#plugin-panel[data-plugin="members"]')
+            yield* seeAttached(page, '#plugin-panel[data-plugin="decide"]')
             assert.notStrictEqual(panelOf(), first, 'a panel of its own, not the inbox one retargeted')
 
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run (measured
-      // 30–65 s on the fleet with the plugin-manager island transformed on first open).
-      120_000,
+      liveTimeout,
     )
 
     it.effect(
       "a plugin's Versions tab lists its change notes, the unread ones marked",
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const { paths, open, pageErrors } = yield* openLiveSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
@@ -268,9 +274,7 @@ describe('Settings > Plugins and the first-run screen', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run (measured
-      // 30–65 s on the fleet with the plugin-manager island transformed on first open).
-      120_000,
+      liveTimeout,
     )
   })
 })

@@ -8,9 +8,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { layerStaticTokens, serve } from '@notrecode/transport'
 import { Config, Deferred, Effect, FileSystem, Fiber, Option, Path, Schema, Stream } from 'effect'
 import { ServerCalls } from '../src/remote.ts'
-import { type CliResult, runCliIn, type Scratch, scratch, startCli, withScript } from './harness.ts'
+import { type CliResult, runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { firstId, notre, remoteParity } from './parity.ts'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Batch B6b: the five streaming commands (`threads tail`, `runs watch`, `drafts watch`, `ops watch`, `processes logs`).

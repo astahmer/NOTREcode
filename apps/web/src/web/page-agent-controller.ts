@@ -28,7 +28,7 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
     },
     layout: {
       focusedGroup: layout.active,
-      // Which menu is open (`menu:<group>`, `tabs:<group>`, `tabs:phone`) and whether the phone layout is the one showing.
+      // Which menu is open (`menu:<group>`, `tabs:<group>`) and whether the phone layout is the one showing.
       menu: model.panels.menu,
       phone: model.panels.phone,
       maximized: layout.maximized,

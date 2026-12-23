@@ -84,17 +84,19 @@ const firstRequest = (body: Schema.Json) => Schema.decodeUnknownSync(PendingList
 const OwnedLink = Schema.Struct({ link: Schema.String })
 const mintLink = (url: string) => Effect.map(invoke(url, 'web.login', { origin: url }), body => Schema.decodeUnknownSync(OwnedLink)(body).link)
 
-/** The owner's own page: signs in from a link and decides through the notification bell, not the API. */
-const decideFromTheBell = (browser: Browser, url: string, match: string, viewport: (typeof viewports)[number], action: 'Approve' | 'Deny') =>
+/** The owner's own page: signs in from a link and decides in the inbox (the bell; a phone's Inbox tab), not through the API. */
+const decideInTheInbox = (browser: Browser, url: string, match: string, viewport: (typeof viewports)[number], action: 'Approve' | 'Deny') =>
   Effect.gen(function* () {
     const page = yield* open(browser, viewport)
     const link = yield* mintLink(url)
     yield* Effect.promise(() => page.goto(link))
     yield* connected(page)
-    if (viewport.touch) yield* Effect.promise(() => page.locator('#open-sidebar').click())
-    // The bell opens the inbox in place (owner round 11); the decisions live on the full panel it opens in a tab.
-    yield* Effect.promise(() => page.locator('#open-notifications:visible').click({ timeout: 15_000 }))
-    yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click({ timeout: 15_000 }))
+    if (viewport.touch) yield* Effect.promise(() => page.locator('#phone-nav-inbox').click({ timeout: 15_000 }))
+    else {
+      // The bell opens the inbox in place (owner round 11); the decisions live on the full panel it opens in a tab.
+      yield* Effect.promise(() => page.locator('#open-notifications:visible').click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click({ timeout: 15_000 }))
+    }
     // The panel opens on For you, as the bell does; a sign-in request waits under Needs action.
     yield* Effect.promise(() => page.locator('#notification-inbox [data-inbox-view="needs-action"]').click({ timeout: 15_000 }))
     const row = page.locator('#notification-inbox li', { hasText: match })
@@ -134,12 +136,12 @@ const shoot = (page: Page, name: string) =>
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled' }))
   })
 
-const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 20_000 }))
 
 /** One request from the page, and the match code it shows; the owner approves it out-of-band afterward. */
 const askForAccess = (page: Page, name: string, home: string) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => page.locator('#login').waitFor({ timeout: 0 }))
+    yield* Effect.promise(() => page.locator('#login').waitFor({ timeout: 20_000 }))
     yield* Effect.promise(() => page.fill('#login-name', name))
     yield* Effect.promise(() => page.locator('#login-request').click())
     const match = yield* Effect.promise(() => page.locator('#login-waiting [data-access-match]').getAttribute('data-access-match'))
@@ -147,11 +149,11 @@ const askForAccess = (page: Page, name: string, home: string) =>
     // The server runs on a non-default home: the page shows the bare command and says so in words, never the path.
     const command = yield* Effect.promise(() => page.locator('#login-approve-command').textContent())
     assert.strictEqual(command, `notre approve ${match ?? ''}`)
-    yield* Effect.promise(() => page.locator('#login-other-home').waitFor({ state: 'visible', timeout: 0 }))
+    yield* Effect.promise(() => page.locator('#login-other-home').waitFor({ state: 'visible', timeout: 20_000 }))
     const html = yield* Effect.promise(() => page.content())
     assert.notInclude(html, home, 'the unauthenticated page never shows the server home path')
     yield* Effect.promise(() => page.locator('#login-copy-command').click())
-    yield* Effect.promise(() => page.locator('#login-copy-command', { hasText: 'Copied' }).waitFor({ timeout: 0 }))
+    yield* Effect.promise(() => page.locator('#login-copy-command', { hasText: 'Copied' }).waitFor({ timeout: 20_000 }))
     const copied = yield* Effect.promise(() => page.evaluate(() => navigator.clipboard.readText()))
     assert.strictEqual(copied, command, 'the copy button puts the command on the clipboard')
     // An owner on a paired installation approves from their own shell, so the page names that form with the code it shows
@@ -207,7 +209,9 @@ describe('web: requesting access from the sign-in page', () => {
             const page = yield* open(browser, viewport)
             page.on('pageerror', error => pageErrors.push(error.message))
             page.on('console', message => {
-              if (message.type() === 'error') pageErrors.push(message.text())
+              if (message.type() !== 'error') return
+              const { url } = message.location()
+              pageErrors.push(`${viewport.name}: ${message.text()}${URL.canParse(url) ? ` at ${new URL(url).pathname}` : ''}`)
             })
 
             yield* Effect.promise(() => page.goto(serve.url))
@@ -218,19 +222,19 @@ describe('web: requesting access from the sign-in page', () => {
 
             const pending = firstRequest(yield* invoke(serve.url, 'web.accessRequests', {}))
             assert.strictEqual(pending?.matchCode, match, 'the owner sees the code the browser shows')
-            yield* decideFromTheBell(browser, serve.url, match ?? '', viewport, 'Approve')
+            yield* decideInTheInbox(browser, serve.url, match ?? '', viewport, 'Approve')
 
             yield* connected(page)
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
             const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') !== null))
             assert.isTrue(stored, 'the approved session is kept like a redeemed link')
             // QA remote #6: an approved request lands on the thread list, never back on the sign-in screen.
-            yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))
+            yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 20_000 }))
             // This server binds loopback, so the browser is on the serving machine and the first-run card is that
             // owner's own shell work: it is drawn (DECIDED 2026-11-30). A browser on another
             // machine gets the one line naming `notre setup` on the host instead (QA remote #6), which this page never
             // shows — the card's steps stay this machine's, never a remote visitor's.
-            yield* Effect.promise(() => page.locator('#onboarding').first().waitFor({ state: 'visible', timeout: 0 }))
+            yield* Effect.promise(() => page.locator('#onboarding').first().waitFor({ state: 'visible', timeout: 20_000 }))
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-remote-setup]').count()),
               0,
@@ -245,11 +249,13 @@ describe('web: requesting access from the sign-in page', () => {
                 globalThis.sessionStorage.clear()
               }),
             )
+            // The session also lives in an HttpOnly cookie the page renews its storage from.
+            yield* Effect.promise(() => page.context().clearCookies())
             yield* Effect.promise(() => page.reload())
             const second = yield* askForAccess(page, 'Refused visitor', home)
-            yield* decideFromTheBell(browser, serve.url, second ?? '', viewport, 'Deny')
-            yield* Effect.promise(() => page.locator('#login-error', { hasText: 'refused' }).waitFor({ timeout: 0 }))
-            yield* Effect.promise(() => page.locator('#login-code').waitFor({ state: 'visible', timeout: 0 }))
+            yield* decideInTheInbox(browser, serve.url, second ?? '', viewport, 'Deny')
+            yield* Effect.promise(() => page.locator('#login-error', { hasText: 'refused' }).waitFor({ timeout: 20_000 }))
+            yield* Effect.promise(() => page.locator('#login-code').waitFor({ state: 'visible', timeout: 20_000 }))
             const again = yield* Effect.promise(() => page.locator('#login-request').isVisible())
             assert.isTrue(again, 'the page offers to ask again')
             yield* shoot(page, `served-${viewport.name}-access-03-denied.png`)
@@ -263,7 +269,13 @@ describe('web: requesting access from the sign-in page', () => {
             yield* Effect.promise(() => page.close())
           }
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors: no CSP refusal, no unhandled throw')
+          // A signed-out page asks once per load whether its cookie still names a session; the browser logs that answer.
+          const signedOut = (name: string) => `${name}: Failed to load resource: the server responded with a status of 401 (Unauthorized) at /web/resume`
+          assert.deepStrictEqual(
+            pageErrors,
+            viewports.flatMap(({ name }) => [signedOut(name), signedOut(name)]),
+            'no other page error: no CSP refusal, no unhandled throw',
+          )
         }).pipe(Effect.scoped),
       // Builds or waits for the run's shared bundle (the web build plus the CLI bundle, which the separate 180 s build
       // step this file had covered), boots a real `notre serve`, and drives two browsers through two requests each.

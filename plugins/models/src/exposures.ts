@@ -89,4 +89,8 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'models.unserved',
     reason: 'seam: agent-loop and triggers ask it before a turn starts or a wake arms; models.list is the exposed read',
   },
+
+  { _tag: 'Internal', operation: 'models.payers', reason: 'model routing seam: the accounts a route may try, read through models.routes' },
+
+  { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
 ]

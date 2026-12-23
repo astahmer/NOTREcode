@@ -4,6 +4,9 @@ import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.t
 // One row per `notrecode.entries` module a shipped plugin declares, by the name the manifest gives it.
 // oxfmt-ignore
 export const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([
+  ['browser-sidecar', () => import('@notrecode/agent-browser/sidecar')],
   ['keeper', () => import('@notrecode/agent-runtimes/keeper/keeper-main')],
+  ['backup', () => import('@notrecode/backup/backup-main')],
+  ['check-archive', () => import('@notrecode/backup/check-archive-main')],
   ['supervisor', () => import('@notrecode/processes/supervisor/daemon')],
 ])

@@ -6,7 +6,7 @@ import { type KeyIdentity } from '@notrecode/federation/identity'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { Kernel, type KernelShape, KernelHandle, KernelNotReady } from '@notrecode/kernel/kernel-service'
+import { isLoaded, Kernel, type KernelShape, KernelHandle, KernelNotReady } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -319,8 +319,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       const rightsOn = (kernel: KernelShape, thread: string): Effect.Effect<ReadonlyArray<Right>, PortalRefused | PortalStorageFailure> =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          const loaded = yield* kernel.operations
-          if (!loaded.some(operation => operation.id === threadsAccess.id)) {
+          if (!(yield* isLoaded(kernel, threadsAccess.id))) {
             if (ownerHolds(invocation.participant)) return allRights
             return yield* refused(
               'members-off',
@@ -378,8 +377,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'no port to open',
               'Pass the dev server port (`notre portals open <thread> --port 5173`), or name a `process` whose exported port carries the portal.',
             )
-          const loaded = yield* kernel.operations
-          if (!loaded.some(operation => operation.id === processesList.id))
+          if (!(yield* isLoaded(kernel, processesList.id)))
             return yield* refused(
               'invalid',
               `the process ${input.process} cannot be resolved: the processes plugin is not loaded`,
@@ -405,7 +403,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           if (found.worker === undefined) return named[1]
           // A process placed on a fleet worker listens there: the portal carries the host end of a tunnel over the
           // worker's own outbound connection, which the probe below then reaches like any local port.
-          if (!loaded.some(operation => operation.id === fleetTunnel.id))
+          if (!(yield* isLoaded(kernel, fleetTunnel.id)))
             return yield* refused(
               'invalid',
               `the process ${input.process} runs on worker ${found.worker}, and the fleet plugin is not loaded`,
@@ -571,8 +569,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       const requireServingProcess = (what: string, hint: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const loaded = yield* kernel.operations
-          if (!loaded.some(operation => operation.id === 'runtime.info')) return
+          if (!(yield* isLoaded(kernel, 'runtime.info'))) return
           const info = yield* kernel
             .invokeEncoded('runtime.info', {})
             .pipe(
@@ -621,8 +618,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const at = yield* now
           const portal = yield* portalById(input.id, at)
           yield* requireRight(kernel, portal.thread, 'read')
-          const loaded = yield* kernel.operations
-          if (!loaded.some(operation => operation.id === relayStatus.id))
+          if (!(yield* isLoaded(kernel, relayStatus.id)))
             return yield* new PortalRefused({
               reason: 'invalid',
               message: 'another installation cannot reach this one: the relay plugin is not loaded',
@@ -688,8 +684,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               `the portal ${portal.id} expired`,
               'Open a new portal for the restored service; an expired portal cannot be moved.',
             )
-          const loaded = yield* kernel.operations
-          if (!loaded.some(operation => operation.id === processesScratchList.id))
+          if (!(yield* isLoaded(kernel, processesScratchList.id)))
             return yield* refused(
               'invalid',
               'no restore receipt can be checked: the processes plugin is not loaded',

@@ -10,11 +10,13 @@ import {
   runsList,
   runsRecord,
   runsRecover,
+  runsRelease,
   runsRetry,
   runsWatch,
 } from '@notrecode/runs/contracts'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
-import { ExternalReceipt, intentStep, launchStep } from '../external-receipt.ts'
+import { ClaudeSessions } from '../claude-session.ts'
+import { ExternalReceipt, intentStep, launchStep, warmStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
@@ -95,6 +97,35 @@ export const resumeAfterLoss = Effect.fn('lost turn auto resume')(
     ),
 )
 
+/**
+ * Stops the CLI a run past its redrive cap left behind, through its keeper, and says so for the run's failure. The note
+ * carries `delivery uncertain`: the CLI may have worked past what the run recorded, so Retry resumes its session instead
+ * of driving the old run (`resumeUncertain`). None when there is nothing to stop: no keeper, a session another live turn
+ * uses, or a CLI that already ended or answered, whose lines a retry still settles from and whose keeper leaves alone.
+ */
+const releaseCli = Effect.fn('capped turn cli stop')(function* (sources: RuntimeSources, input: { readonly home: string; readonly runId: string }) {
+  const kernel = yield* Kernel
+  const record = yield* kernel.invoke(runsRecord, { runId: input.runId })
+  const warm = Option.flatMap(Option.fromNullishOr(record.entries.findLast(each => each.name === warmStep)), each => ExternalReceipt.readWarm(each.data))
+  const keeperId = Option.match(warm, { onNone: () => input.runId, onSome: each => each.keeperId })
+  if (ClaudeSessions.liveBusy(keeperId, input.runId)) return Option.none<string>()
+  const kept = yield* KeeperClient.find({ home: input.home, runId: keeperId })
+  if (Option.isNone(kept) || kept.value.answering === false) return Option.none<string>()
+  // The keeper of a CLI per turn says no `answering`: its spool holds the end instead.
+  if (Option.isNone(warm) && Option.exists(yield* KeeperClient.readSpool({ home: input.home, runId: keeperId }), each => each.exit !== null))
+    return Option.none<string>()
+  const stopped = yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.option)
+  // A keeper that had started no CLI yet: nothing ran, and Retry starts the turn as new.
+  if (kept.value.childPid === null) return Option.none<string>()
+  const cli = `its ${sources.definition.id} CLI was still open`
+
+  return Option.some(
+    Option.isSome(stopped)
+      ? `${cli} and was stopped (${deliveryUncertain}: it may have done more than this run recorded), and a retry goes on in the same CLI session`
+      : `${cli} and did not confirm that it stopped (${deliveryUncertain}): look for \`notre keeper ${keeperId}\` among the running processes`,
+  )
+})
+
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */
 const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   /**
@@ -169,6 +200,25 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
 
         return output
       }).pipe(Effect.provideService(FileSystem.FileSystem, sources.fileSystem), Effect.provideService(Path.Path, sources.path)),
+  }),
+  contribute(runsRelease).finalize({
+    name: sources.definition.id,
+    map: (output, input) => {
+      const home = sources.keeperHome
+      if (input.kind !== sources.kind || home === null) return Effect.succeed(output)
+
+      return releaseCli(sources, { home, runId: input.runId }).pipe(
+        Effect.provideService(FileSystem.FileSystem, sources.fileSystem),
+        Effect.provideService(Path.Path, sources.path),
+        Effect.catchTag(runErrorTags, error =>
+          Effect.as(
+            Effect.logWarning("a capped turn's CLI could not be looked up, so it was not stopped", { runId: input.runId, error }),
+            Option.none<string>(),
+          ),
+        ),
+        Effect.map(Option.match({ onNone: () => output, onSome: note => ({ notes: [...output.notes, note] }) })),
+      )
+    },
   }),
   contribute(runsRecover).observe({
     name: `${sources.definition.id}-keeper-spools`,

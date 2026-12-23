@@ -221,7 +221,7 @@ describe('federation: a shared thread exports and reads presence on its host', (
         const exported = yield* shared.b.kernel.invoke(threadsExport, { threadId: shared.resource }).pipe(as(shared.bob))
         assert.deepStrictEqual(bodiesOf(exported), ['not for you'])
 
-        yield* shared.a.kernel.invoke(capabilitiesRevoke, { resource: shared.resource, capabilityId: generous.capability.capability.id })
+        yield* shared.a.kernel.invoke(capabilitiesRevoke, { resource: shared.resource, capabilityId: generous.capability.capability.id, confirm: true })
         const revoked = expectDenied(yield* Effect.flip(shared.b.kernel.invoke(threadsExport, { threadId: shared.resource }).pipe(as(shared.bob))))
         assert.include(revoked.reason, 'revoked')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),

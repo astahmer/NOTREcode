@@ -8,7 +8,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Layer, Schema } from 'effect'
 import { blockingReason } from '../src/shared-server/projects.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** The project a call acts on: what the daemon's token and the CLI's local invocation carry. */
 const inProject = (project: string) => withInvocation(human('local', { scope: { project }, correlationId: `test:${project}` }))

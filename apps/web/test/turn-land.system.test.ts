@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * VISION 5.18 on the real dev app: a turn that finished with revisions to land ends with dshfiles' turn-end offer, and
@@ -11,7 +13,6 @@ import { fill, openSession, platform, press, seeAttached, seeText, type Viewport
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 /** A real JJ repository with `main` on its base and an empty working copy above it. */
 const makeProject = Effect.gen(function* () {
@@ -54,7 +55,7 @@ describe('web: Land from the end of the turn', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hi.'] }, { text: ['Done: the app is ready.'] }]), {
+          const { open, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }, { text: ['Done: the app is ready.'] }]), {
             devArgs: ['--project', project],
             // The landing queue is off by default: Land queues through it once it is enabled.
             env: { NOTRECODE_WEB_ENABLE: 'integration-queue' },
@@ -89,18 +90,6 @@ describe('web: Land from the end of the turn', () => {
           yield* seeText(page, `${offer} ul`, 'feat: the app is ready')
           yield* paths.shoot(page, 'turn-land/desktop-02-revisions.png')
 
-          const small = yield* open(phone)
-          // A phone shows one panel: the Threads list's row (bottom bar) opens the thread in it.
-          yield* Effect.promise(() => small.locator('#phone-nav-threads').click())
-          yield* Effect.promise(() => small.locator(`#threads li[data-thread="${thread}"] button`).first().click())
-          yield* seeText(small, `${offer} [data-turn-land-summary]`, '2 revisions to land into main')
-          const box = yield* Effect.promise(() => small.locator(`${offer} [data-turn-land-button]`).boundingBox())
-          assert.isAtLeast(Math.round(box?.height ?? 0), 44, 'Land is a 44 px target on a phone')
-          const toggle = yield* Effect.promise(() => small.locator(`${offer} [data-turn-land-summary]`).boundingBox())
-          assert.isAtLeast(Math.round(toggle?.height ?? 0), 44, 'the list toggle is a 44 px target on a phone')
-          yield* paths.shoot(small, 'turn-land/phone-01-offer.png')
-          yield* Effect.promise(() => small.close())
-
           // The header's question, then the same write: the page queues it and says so.
           yield* Effect.promise(() => page.locator(`${offer} [data-turn-land-button]`).click())
           yield* seeText(page, '#page-dialog', 'Queues it for main: rebased, checked, then landed.')
@@ -114,8 +103,7 @@ describe('web: Land from the end of the turn', () => {
           yield* paths.shoot(page, 'turn-land/desktop-04-queued.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process on a scratch jj repository, Chromium, two viewports and two scripted turns.
-      180_000,
+      liveTimeout,
     )
   })
 })

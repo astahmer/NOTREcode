@@ -12,6 +12,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/annotations": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/decisions": "workspace:*",
     "@notrecode/instructions": "workspace:*",
     "@notrecode/kernel": "workspace:*",

@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { OperationPlan, OperationRow } from '../src/operations-view.ts'
+import type { OperationRow } from '../src/operations-view.ts'
 
 /**
  * The Operations panel's scenes (`plugins/compositions/src/ui/operations.ts`): a registry with nothing in it, the read in
@@ -8,7 +8,7 @@ import type { OperationPlan, OperationRow } from '../src/operations-view.ts'
  * `operations.explain` answers the extended operation's plan, so opening its row draws a real plan.
  */
 
-const row = (id: string, over: Partial<OperationRow> = {}): OperationRow => ({
+const row = (id: string, over: Partial<OperationRow> = {}) => ({
   id,
   kind: 'query',
   description: `${id}`,
@@ -16,10 +16,12 @@ const row = (id: string, over: Partial<OperationRow> = {}): OperationRow => ({
   contributions: 1,
   direct: true,
   unresolved: null,
+  approval: false,
+  seam: false,
   ...over,
 })
 
-const operations: ReadonlyArray<OperationRow> = [
+const operations = [
   row('threads.list', { description: 'Lists the threads of this installation, newest first.', implementedBy: 'threads/store' }),
   row('threads.create', {
     kind: 'mutation',
@@ -41,21 +43,28 @@ const operations: ReadonlyArray<OperationRow> = [
   }),
 ]
 
-const plan: OperationPlan = {
+const plan = {
   operationId: 'threads.create',
   generation: 12,
+  planHash: '5c1e90ab',
   direct: false,
   steps: [
-    { contribution: 'members/admit-agent', plugin: 'members', phase: 'admit', placedBy: ['unordered: verdicts combine as Deny > Ask > Defer > Allow'] },
-    { contribution: 'trace/timing', plugin: 'trace', phase: 'around', placedBy: ['band:outer'] },
-    { contribution: 'threads/store', plugin: 'threads', phase: 'impl', placedBy: ['winner'] },
-    { contribution: 'thread-titles/name-it', plugin: 'thread-titles', phase: 'finalize', placedBy: ['band:default'] },
+    {
+      contribution: 'members/admit-agent',
+      plugin: 'members',
+      phase: 'admit',
+      scope: 'global',
+      placedBy: ['unordered: verdicts combine as Deny > Ask > Defer > Allow'],
+    },
+    { contribution: 'trace/timing', plugin: 'trace', phase: 'around', scope: 'global', placedBy: ['band:outer'] },
+    { contribution: 'threads/store', plugin: 'threads', phase: 'impl', scope: 'global', placedBy: ['winner'] },
+    { contribution: 'thread-titles/name-it', plugin: 'thread-titles', phase: 'finalize', scope: 'global', placedBy: ['band:default'] },
   ],
   impl: { winner: 'threads/store', shadowed: [{ contribution: 'legacy/store', lostBecause: 'lower authority' }] },
   skipped: [{ contribution: 'remote/forward', why: 'scope: remote callers only' }],
 }
 
-const listed = (rows: ReadonlyArray<OperationRow>) => ({ ok: true as const, output: { generation: 12, operations: rows } })
+const listed = (rows: ReadonlyArray<ReturnType<typeof row>>) => ({ ok: true as const, output: { generation: 12, operations: rows } })
 const explained = { operation: 'operations.explain', reply: { ok: true as const, output: plan } }
 
 export default defineScenes({

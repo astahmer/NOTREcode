@@ -11,6 +11,7 @@ import { Console, Clock, Effect, FileSystem, Option, Path, Schema, Stdio } from 
 import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { OwnEntry } from '@notrecode/host'
 import { build } from 'rolldown'
 import { bundleExternals, bunCompileExternals } from '../../tooling/build-externals.ts'
 import { distributionEntriesPlugin, readDistributionEntries, slimDistribution } from '../../tooling/composition/distribution-entries.ts'
@@ -95,6 +96,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   // it spawned compare numbers instead of guessing (plans/03 §2.2). Bun compiles this bundle, so the id is already in it.
   const builtAt = yield* Clock.currentTimeMillis
   const buildId = `${builtAt.toString(36)}-${hex(SecureRandom.randomBytesUnsafe(4))}`
+  const ownEntry = OwnEntry.fileName(buildId)
 
   yield* fs.remove(stage, { recursive: true, force: true })
   yield* fs.makeDirectory(stage, { recursive: true })
@@ -186,12 +188,17 @@ const buildCli = Effect.fn('cli build')(function* () {
         ...(embeddedChild === undefined ? [] : [isolationChildPlugin(embeddedChild)]),
       ],
       logLevel: 'warn',
-      output: { dir: stage, entryFileNames: 'notre.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
+      output: { dir: stage, entryFileNames: ownEntry, format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
 
-  const bundle = yield* fs.stat(path.join(stage, 'notre.mjs'))
-  yield* Console.log(`dist/notre.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
+  // The command's stable name only imports the build's entry. Chunks import what they share with the entry back from it,
+  // so an entry named `notre.mjs` handed a running server's chunks the next build's modules, and booted twice under a copy.
+  const entryFile = path.join(stage, ownEntry)
+  const [shebang] = (yield* fs.readFileString(entryFile)).split('\n', 1)
+  yield* fs.writeFileString(path.join(stage, 'notre.mjs'), `${shebang?.startsWith('#!') === true ? `${shebang}\n` : ''}import './${ownEntry}'\n`)
+  const bundle = yield* fs.stat(entryFile)
+  yield* Console.log(`dist/${ownEntry}\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
   // The release half of the plugin index (plans/work/composition-from-profiles.md §2.2): the chunk each embedded entry
   // landed in and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
@@ -273,7 +280,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       `--target=bun-${target}`,
       '--outfile',
       path.join(stage, name),
-      path.join(stage, 'notre.mjs'),
+      entryFile,
     ]
     return spawner.exitCode(ChildProcess.make('bun', command, { cwd: root, stdout: 'inherit', stderr: 'inherit' })).pipe(
       Effect.mapError(
@@ -321,15 +328,11 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
-        ChildProcess.make(
-          'bun',
-          ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(stage, name), path.join(stage, 'notre.mjs')],
-          {
-            cwd: root,
-            stdout: 'inherit',
-            stderr: 'inherit',
-          },
-        ),
+        ChildProcess.make('bun', ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(stage, name), entryFile], {
+          cwd: root,
+          stdout: 'inherit',
+          stderr: 'inherit',
+        }),
       )
       .pipe(
         Effect.filterOrFail(code => code === 0),

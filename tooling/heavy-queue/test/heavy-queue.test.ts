@@ -19,6 +19,10 @@ describe('what counts as heavy work', () => {
     assert.isFalse(HeavyQueue.isHeavyVitestRun(line('related', 'packages/host/src/heavy-runs.ts')))
   })
 
+  it('is not knip, which reads the config and runs nothing', () => {
+    assert.isFalse(HeavyQueue.isHeavyVitestRun(['node', '/repo/node_modules/knip/bin/knip.js', '--reporter', 'json']))
+  })
+
   it('is heavy for a whole-repository run, which names no file at all', () => {
     assert.isTrue(HeavyQueue.isHeavyVitestRun(line('run')))
     assert.isTrue(HeavyQueue.isHeavyVitestRun(line('run', '--changed')))

@@ -125,19 +125,22 @@ const messagesFixture = (posted: Ref.Ref<ReadonlyArray<{ readonly thread: string
     ]),
   })
 
-/** One scratch world: the fleet's repo with threads `t1`..`t4`, another project with thread `o1`, an empty ledger. */
-const world = Effect.gen(function* () {
+/**
+ * One scratch world: the fleet's repo with the threads a case names, and an empty ledger. `other` adds a second project
+ * with thread `o1`. A thread costs four `jj` runs, so a case names only the ones it lands.
+ */
+const world = Effect.fn('fleet test world')(function* (input: { readonly threads: ReadonlyArray<string>; readonly other?: ReadonlyArray<string> }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-thread-' })
-  const fleetRepo = yield* project({ directory, name: 'fleet', threads: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd'] })
-  const other = yield* project({ directory, name: 'other', threads: ['o1eeeeeeee'] })
+  const fleetRepo = yield* project({ directory, name: 'fleet', threads: input.threads })
+  const other = input.other === undefined ? undefined : yield* project({ directory, name: 'other', threads: input.other })
   const ledger = path.join(directory, 'landq', 'ledger.tsv')
   const queue = path.join(directory, 'landq', 'land-queue.txt')
   yield* fs.makeDirectory(path.dirname(ledger), { recursive: true })
   yield* fs.writeFileString(ledger, '')
   yield* fs.writeFileString(queue, '')
-  const paths = new Map([...fleetRepo.workspaces, ...other.workspaces].map(([thread, workspace]) => [thread, workspace.path]))
+  const paths = new Map([...fleetRepo.workspaces, ...(other?.workspaces ?? [])].map(([thread, workspace]) => [thread, workspace.path]))
   const posted = yield* Ref.make<ReadonlyArray<{ readonly thread: string; readonly text: string }>>([])
   const filename = path.join(directory, 'integrations.db')
   const fleet = { queue, ledger, repo: fleetRepo.repo, settleSeconds: 5 }
@@ -166,7 +169,7 @@ const entryOf = (kernel: KernelShape, thread: string) => Effect.map(kernel.invok
 /** Waits, in real time, until the thread's last entry satisfies `done`: the watch or the timer settles it. */
 const until = (kernel: KernelShape, thread: string, done: (entry: IntegrationEntry | undefined) => boolean) =>
   entryOf(kernel, thread).pipe(
-    Effect.repeat({ until: done, schedule: Schedule.spaced('100 millis') }),
+    Effect.repeat({ until: done, schedule: Schedule.spaced('20 millis') }),
     Effect.timeoutOrElse({ duration: '15 seconds', orElse: () => Effect.die(new Error(`thread ${thread} never settled`)) }),
   )
 
@@ -180,13 +183,14 @@ const statesOf = (rows: ReadonlyArray<ReadonlyArray<string>>, bookmark: string) 
 const messagesOf = (posted: ReadonlyArray<{ readonly thread: string; readonly text: string }>, thread: string, prefix: string) =>
   posted.filter(message => message.thread === thread && message.text.startsWith(prefix)).length
 
-describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
+/** The cases share nothing (each has its own directory, origin, database and ledger) and mostly wait on the ledger's one-second debounce. */
+describe.concurrent('a thread of the fleet repo lands through the fleet (R5a)', () => {
   it.live(
     '(a, g) hands over the tip staged at enqueue and settles each verdict: pushed, refused, cancelled; a host failure is no verdict',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd'] })
         const kernel = yield* w.boot()
         const threads = ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd']
         const entries = yield* Effect.forEach(threads, thread => enqueue(kernel, thread))
@@ -233,7 +237,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(b, c, d) settles once across a restart, a crash before the seq was stored, and a verdict seen twice',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc'] })
         // (b) Enqueued under one server, the verdict arrives while it is down, the next one settles it once.
         const first = yield* Effect.scoped(Effect.flatMap(w.boot(), kernel => enqueue(kernel, 't1aaaaaaaa')))
         assert.strictEqual(first.status, 'running')
@@ -281,7 +285,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(f, i) cancel drops a queued line, answers a gating one honestly, and a requeue reuses t-<thread8> behind the gate',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa'] })
         const kernel = yield* w.boot()
         const queued = yield* enqueue(kernel, 't1aaaaaaaa')
         const dropped = yield* cancel(kernel, queued.id)
@@ -324,7 +328,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa'] })
         const started = path.join(w.directory, 'push-started')
         const go = path.join(w.directory, 'push-go')
         const hook = path.join(w.fleetRepo.origin, 'hooks', 'pre-receive')
@@ -349,7 +353,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(f) a cancel after a crash between the ledger write and the store write cancels the seq the ledger names',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa'] })
         const kernel = yield* w.boot({ paused: true })
         const entry = yield* enqueue(kernel, 't1aaaaaaaa')
         assert.strictEqual(entry.status, 'queued')
@@ -364,7 +368,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(f) a held queue cancels one line without handing over the others',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb'] })
         const kernel = yield* w.boot({ paused: true })
         const first = yield* enqueue(kernel, 't1aaaaaaaa')
         yield* enqueue(kernel, 't2bbbbbbbb')
@@ -386,7 +390,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     'a refusal the consumer excuses reopens the entry, and settles it with the verdict that follows, unless a newer entry exists',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb'] })
         const kernel = yield* w.boot()
         yield* enqueue(kernel, 't1aaaaaaaa')
         const older = yield* enqueue(kernel, 't2bbbbbbbb')
@@ -425,7 +429,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     'a refusal excused while the server is down still reopens and lands after the restart',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa'] })
         yield* Effect.scoped(
           Effect.gen(function* () {
             const kernel = yield* w.boot()
@@ -447,7 +451,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc'] })
         const kernel = yield* w.boot()
         yield* enqueue(kernel, 't1aaaaaaaa')
         yield* enqueue(kernel, 't2bbbbbbbb')
@@ -473,7 +477,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const w = yield* world
+        const w = yield* world({ threads: ['t1aaaaaaaa', 't2bbbbbbbb', 't3cccccccc', 't4dddddddd'] })
         const kernel = yield* w.boot({ paused: true })
         const at = (thread: string) => w.fleetRepo.workspaces.get(thread)?.path ?? ''
 
@@ -527,12 +531,12 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     '(h) a thread of another project keeps the local pump, even with `fleet` set',
     () =>
       Effect.gen(function* () {
-        const w = yield* world
+        const w = yield* world({ threads: [], other: ['o1eeeeeeee'] })
         const kernel = yield* w.boot({ paused: true })
         const entry = yield* enqueue(kernel, 'o1eeeeeeee')
         assert.strictEqual(entry.status, 'queued')
         assert.deepStrictEqual(yield* w.rows, [])
-        const listed = yield* sh('git', ['--git-dir', w.other.origin, 'for-each-ref', '--format=%(refname)'], w.directory)
+        const listed = yield* sh('git', ['--git-dir', w.other?.origin ?? '', 'for-each-ref', '--format=%(refname)'], w.directory)
         assert.strictEqual(listed, '')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

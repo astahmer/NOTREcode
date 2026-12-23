@@ -9,10 +9,10 @@
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/web-testing": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

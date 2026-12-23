@@ -8,7 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/activity": "workspace:*",
-    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/runtime": "workspace:*",

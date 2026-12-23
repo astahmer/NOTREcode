@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const twoPanels = JSON.stringify({
   version: 2,
@@ -66,6 +68,7 @@ describe('notre docklayout', () => {
         assert.isTrue(removed.success, removed.output)
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'docklayout-presets',
           command: 'notre docklayout … (one home: save, list, get, refused save, device layout, ui contributions, remove)',
           text: transcript.join('\n'),

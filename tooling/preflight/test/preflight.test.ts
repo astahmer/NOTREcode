@@ -7,7 +7,7 @@ import { Preflight } from '../main.ts'
 
 /**
  * The preflight must answer as the landing gate would: every red step named at once, and the steps the lander repairs
- * itself (fmt, regen, map, and features beside one of them) never failing it — otherwise it refuses lines the gate lands.
+ * itself (fmt, regen, map, and an operation the map lacks) never failing it — otherwise it refuses lines the gate lands.
  */
 
 const outcome = (name: string, code: number) => ({ name, code, millis: 1000, stdout: '', stderr: '' })
@@ -19,10 +19,36 @@ describe('the preflight verdict', () => {
     expect(verdict.repaired).toEqual([])
   })
 
-  it('leaves fmt, regen and map to the lander, and features beside them', () => {
-    const verdict = Preflight.judge([outcome('typecheck', 0), outcome('regen', 1), outcome('features', 1), outcome('fmt', 1)])
-    expect(verdict.failing).toEqual([])
-    expect(verdict.repaired).toEqual(['regen', 'features', 'fmt'])
+  it('leaves an unformatted file to the lander, and says so', () => {
+    expect(Preflight.report([outcome('fmt', 1), outcome('features', 0)]).at(-1)).toBe('preflight: green; the lander regenerates and commits fmt at landing')
+  })
+
+  const renamed = "broken docklayout/phone: a phone's More sheet is not in plugins/docklayout/test/phone.test.ts"
+  const features = (...findings: ReadonlyArray<string>) => ({
+    ...outcome('features', 1),
+    stdout: findings.map(finding => `✗ ${finding}\n  → the fix\n`).join(''),
+  })
+
+  it('is red on a renamed test title beside an unformatted file, and names the title', () => {
+    const outcomes = [outcome('fmt', 1), outcome('regen', 1), outcome('map', 1), features(renamed)]
+    expect(Preflight.judge(outcomes).failing).toEqual(['features'])
+    expect(Preflight.report(outcomes).slice(-2)).toEqual([
+      `    ${renamed}`,
+      'preflight: red features; fix them all, then run it again; the lander regenerates and commits fmt, regen, map at landing',
+    ])
+  })
+
+  it('excuses only the operation a red map names: the lander writes it into the feature map', () => {
+    const operation = 'broken docklayout/phone: operation docks.open is in no feature-map row'
+    const map = { ...outcome('map', 1), stdout: '✗ unmapped: `docks.open` is registered but the feature map does not list it\n' }
+    expect(Preflight.judge([map, features(operation)]).repaired).toEqual(['map', 'features'])
+    expect(Preflight.judge([map, features(operation, renamed)]).features).toEqual([renamed])
+    expect(Preflight.judge([outcome('map', 1), features(operation)]).failing).toEqual(['features'])
+    expect(Preflight.judge([map, outcome('features', 1)]).failing).toEqual(['features'])
+  })
+
+  it('runs fewer steps at once where a host has less room, and never more than three', () => {
+    expect([[], ['--at-once', '1'], ['--at-once', '6'], ['--at-once', 'x']].map(Preflight.atOnce)).toEqual([3, 1, 3, 3])
   })
 
   it('ends with one line naming the red steps and the repaired ones', () => {

@@ -1,4 +1,4 @@
-import { CompositionImports, type DeclaredImport, type SourceFile } from './imports.ts'
+import { CompositionImports, type DeclaredImport, type ImportingFile } from './imports.ts'
 
 /**
  * What one direct dependency of a package manifest is for, decided from the imports the package writes — never from the
@@ -50,7 +50,7 @@ interface Usage {
 const empty = (): Usage => ({ srcValue: [], srcTypeOnly: [], other: [] })
 
 /** Every import the package writes, once, indexed by the package it names: the sources are parsed one time. */
-const usageByPackage = (options: { readonly src: ReadonlyArray<SourceFile>; readonly other: ReadonlyArray<SourceFile> }): ReadonlyMap<string, Usage> => {
+const usageByPackage = (options: { readonly src: ReadonlyArray<ImportingFile>; readonly other: ReadonlyArray<ImportingFile> }): ReadonlyMap<string, Usage> => {
   const usage = new Map<string, Usage>()
   const add = (entry: DeclaredImport, inSrc: boolean) => {
     const found = usage.get(entry.packageName) ?? empty()
@@ -86,8 +86,8 @@ const describe = (entry: DeclaredImport): string => `${entry.from}:${entry.line}
  */
 export const classifyDependencies = (options: {
   readonly manifest: DependencyManifest
-  readonly src: ReadonlyArray<SourceFile>
-  readonly other: ReadonlyArray<SourceFile>
+  readonly src: ReadonlyArray<ImportingFile>
+  readonly other: ReadonlyArray<ImportingFile>
   /** Specifiers the package's bundle leaves as runtime imports: `bundleExternals`. */
   readonly externals?: ReadonlyArray<string | RegExp>
 }): ReadonlyArray<DependencyClass> => {
@@ -133,7 +133,7 @@ export const dependencyRow = (entry: DependencyClass): ReadonlyArray<string> => 
  * plus every package a generated table of the release names. The tables are the client's whole plugin surface (one loader
  * per command, one per contract module, the entry list), so this set is the install a release needs and nothing more.
  */
-const expectedCliDependencies = (options: { readonly core: ReadonlyArray<string>; readonly tables: ReadonlyArray<SourceFile> }): ReadonlyArray<string> =>
+const expectedCliDependencies = (options: { readonly core: ReadonlyArray<string>; readonly tables: ReadonlyArray<ImportingFile> }): ReadonlyArray<string> =>
   [...new Set([...options.core, ...options.tables.flatMap(table => CompositionImports.of(table).map(entry => entry.packageName))])].sort()
 
 /**

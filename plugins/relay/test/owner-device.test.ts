@@ -116,7 +116,7 @@ describe('an owner device', () => {
           refusedByTransport(yield* Effect.flip(before.invoke(revealSecret, {})))
 
           // The owner names it theirs, from the owner's own credential: devices.list says who and when.
-          const named = yield* kernel.invoke(devicesTrust, { id: listed.id, owner: true }).pipe(withInvocation(owner))
+          const named = yield* kernel.invoke(devicesTrust, { id: listed.id, owner: true, confirm: true }).pipe(withInvocation(owner))
           assert.isTrue(named.owner)
           assert.strictEqual(named.ownerGrantedBy, 'owner')
           assert.isNotNull(named.ownerGrantedAt)
@@ -132,7 +132,7 @@ describe('an owner device', () => {
           assert.strictEqual((yield* asOwner.invoke(revealSecret, {})).value, 'hunter2')
 
           // Withdrawing the standing is one call, and the next handshake is an ordinary paired device again.
-          const withdrawn = yield* kernel.invoke(devicesTrust, { id: listed.id, owner: false }).pipe(withInvocation(owner))
+          const withdrawn = yield* kernel.invoke(devicesTrust, { id: listed.id, owner: false, confirm: true }).pipe(withInvocation(owner))
           assert.isFalse(withdrawn.owner)
           assert.isNull(withdrawn.ownerGrantedAt)
           const revokedStanding = denied(yield* Effect.flip(asOwner.invoke(revealSecret, {})))
@@ -156,21 +156,21 @@ describe('an owner device', () => {
 
           // A non-owner device is refused by the transport before any implementation runs.
           const device = yield* clientOf(credentials)
-          refusedByTransport(yield* Effect.flip(device.invoke(devicesTrust, { id: listed.id, owner: true })))
+          refusedByTransport(yield* Effect.flip(device.invoke(devicesTrust, { id: listed.id, owner: true, confirm: true })))
 
           // Even in-process (where no transport gate runs), the implementation refuses a device naming itself.
           const self = yield* Effect.flip(
             kernel
-              .invoke(devicesTrust, { id: listed.id, owner: true })
+              .invoke(devicesTrust, { id: listed.id, owner: true, confirm: true })
               .pipe(withInvocation({ ...owner, participant: { id: listed.did, kind: 'human' as const } })),
           )
           assert.instanceOf(self, RelayFailure)
           assert.include(self.message, 'cannot name itself')
 
           // The owner names it theirs, and even with that standing the device cannot name itself.
-          yield* kernel.invoke(devicesTrust, { id: listed.id, owner: true }).pipe(withInvocation(owner))
+          yield* kernel.invoke(devicesTrust, { id: listed.id, owner: true, confirm: true }).pipe(withInvocation(owner))
           const asOwner = yield* clientOf(credentials)
-          const again = yield* Effect.flip(asOwner.invoke(devicesTrust, { id: listed.id, owner: true }))
+          const again = yield* Effect.flip(asOwner.invoke(devicesTrust, { id: listed.id, owner: true, confirm: true }))
           assert.instanceOf(again, RelayFailure)
           assert.include(again.message, 'cannot name itself')
         }),
@@ -188,7 +188,7 @@ describe('an owner device', () => {
           const waiting = (yield* kernel.invoke(devicesList, {})).devices[0]
           assert.isDefined(waiting)
           assert.isNull(waiting.confirmedAt)
-          const refusedTrust = yield* Effect.flip(kernel.invoke(devicesTrust, { id: waiting.id, owner: true }).pipe(withInvocation(owner)))
+          const refusedTrust = yield* Effect.flip(kernel.invoke(devicesTrust, { id: waiting.id, owner: true, confirm: true }).pipe(withInvocation(owner)))
           assert.instanceOf(refusedTrust, RelayFailure)
           assert.include(refusedTrust.message, 'waiting for its match code')
         }),

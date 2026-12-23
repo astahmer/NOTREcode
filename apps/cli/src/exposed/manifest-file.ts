@@ -35,26 +35,35 @@ export const ExposedOperation = Schema.Struct({
 })
 export type ExposedOperation = typeof ExposedOperation.Type
 
+/**
+ * Every operation another built-in entry than its own contributes to (a guard, a finalizer, an observer) → those entries,
+ * and `null` for one no plan names without its input; exposed or not. A narrowed boot reads it to know that an operation
+ * it did load may answer differently with an entry it left out (`./watched-kernel.ts`).
+ */
+export const Contributors = Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.String)))
+export type Contributors = typeof Contributors.Type
+
 const Manifest = Schema.Struct({
   /**
    * Bumped when a built-in's exposure changes shape in a dev checkout (its own source is not in the signature): every
    * cached manifest then reads as stale once. 5: `agentPresets.set` takes `preset` as a positional string. 6: the
    * built-in entries a query boots. 7: the web-app access-request family. 8: an exposure claims one-letter aliases
    * (`cli.aliases` strings) and `inbox.list` claims `i`. 9: an exposure's `brief` render (`--brief`). 10: `skills.history` and `skills.diff` declare
-   * positionals. 11: the queue mutations declare their server route (`cli.server`).
+   * positionals. 11: the queue mutations declare their server route (`cli.server`). 12: who contributes to each operation.
    */
-  format: Schema.Literal(11),
+  format: Schema.Literal(12),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
   operations: Schema.Array(ExposedOperation),
+  contributors: Contributors,
 })
 export type Manifest = typeof Manifest.Type
 
 const ManifestJson = Schema.fromJsonString(Manifest)
 
 /** The two fields a refresh compares, decoded without the 271 operations' `Schema.Json` inputs. */
-const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(11), key: Schema.String, generation: Schema.String }))
+const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(12), key: Schema.String, generation: Schema.String }))
 
 /**
  * What decides the exposed set, as `path:mtime:size` entries plus the build that wrote it: a changed config, trust
@@ -208,6 +217,36 @@ const currentBootSets = (bundled: boolean): Effect.Effect<ReadonlyArray<ExposedO
     return manifest.fresh ? manifest.operations : undefined
   }).pipe(Effect.orElseSucceed(() => undefined))
 
+/** The one field a narrowed boot needs beside its set, decoded without the operations' `Schema.Json` inputs. */
+const ManifestContributors = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(12), key: Schema.String, contributors: Contributors }))
+
+/**
+ * Who contributes to each operation of this installation; `None` when no table is current, and then nothing narrows.
+ * `first` is the table the caller's boot set came from, since both may be current and they differ: the snapshot is a
+ * shared home's, so on a solo one it names `members` for `threads.list` where the manifest's set has none, and a set from
+ * one read against the other ran every `notre threads list` twice. A hand-written command takes the snapshot first
+ * (`currentBootSets`), a generated one the manifest (`./manifest.ts#load`).
+ */
+const currentContributors = Effect.fn('current contributors')(function* (options: { readonly bundled: boolean; readonly first: 'snapshot' | 'manifest' }) {
+  const fromSnapshot = Effect.gen(function* () {
+    if (!(yield* snapshotIsTheTable(options.bundled))) return Option.none<Contributors>()
+    const { builtinContributors } = yield* Effect.promise(() => import('./builtin-operations.gen.ts'))
+
+    return Option.some(builtinContributors)
+  })
+  const fromManifest = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const where = yield* locate
+    const manifest = yield* Schema.decodeUnknownEffect(ManifestContributors)(yield* fs.readFileString(where.file))
+
+    return manifest.key === (yield* signature(where)) ? Option.some(manifest.contributors) : Option.none<Contributors>()
+  }).pipe(Effect.orElseSucceed(() => Option.none<Contributors>()))
+  const [first, second] = options.first === 'snapshot' ? [fromSnapshot, fromManifest] : [fromManifest, fromSnapshot]
+  const found = yield* first
+
+  return Option.isSome(found) ? found : yield* second
+})
+
 /**
  * The manifest file as one-shot commands read it, apart from the code that writes it (`./manifest.ts`): a hand-written
  * command that only asks whether a current boot set exists loads this module, never the refresh and write machinery.
@@ -224,4 +263,5 @@ export const manifestFile = {
   snapshotIsTheTable,
   bundledBuild,
   currentBootSets,
+  currentContributors,
 }

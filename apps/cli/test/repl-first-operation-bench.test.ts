@@ -13,7 +13,7 @@ import {
   table,
   workloadOf,
 } from '../bench/repl-first-operation.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { platform } from './shared-server.ts'
 
 /**

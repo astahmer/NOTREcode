@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { serveRelay } from '@notrecode/relay/node'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 
 /**
  * Two real `notre serve` processes, one loopback relay, neither with a public URL: B publishes the `relay://` address
@@ -351,6 +351,7 @@ describe('two real notre serve processes federate through one relay', () => {
         }
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'relay-serve-peer',
           command:
             'two notre serve processes, one loopback relay, no public URL: notre relay status (B) / notre devices pair --peer (B) / notre relay pair (A) / notre share (B) / notre accept (A) / notre threads messages (A)',

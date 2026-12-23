@@ -36,7 +36,7 @@ describe('a web test that fails leaves nothing running', () => {
           const pid = yield* Ref.make(0)
           const failed = yield* Effect.scoped(
             Effect.gen(function* () {
-              const { ready } = yield* devServer('[]')
+              const { ready } = yield* devServer('[]', { server: 'own' })
               yield* Ref.set(pid, ready.pid)
               assert.isTrue(yield* host.isAlive(ready.pid), 'the dev server runs while the test does')
               // What a red test does after its assertions: the body dies, and the scope must still take the child.

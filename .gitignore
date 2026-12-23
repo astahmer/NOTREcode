@@ -20,7 +20,7 @@ docs/reference/config.md
 docs/reference/operations.md
 # The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
 .notrecode/test-workers.json
-.notrecode/test-remote-files
+.notrecode/test-remote-index*
 # Burst precheck receipts prove one executor's commit and are read by the integrator, never landed.
 .notrecode/burst/
 # A preflight stamp proves one workspace's own run: the gate reads it there, and a committed one sits outside every

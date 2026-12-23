@@ -133,7 +133,7 @@ describe('@notrecode/sdk/client browser bundle', () => {
         assert.deepStrictEqual(
           Object.keys(chunk.modules).filter(id => /\/(toJsonSchemaDocument\.js|contract-documents\.ts|sha256\.ts)$/u.test(id)),
           [],
-          'the contract compiler and SHA-256 fallback stay deferred',
+          'the contract compiler and its SHA-256 stay deferred',
         )
         const modules = chunks.flatMap(file => Object.keys(file.modules))
         assert.deepStrictEqual(

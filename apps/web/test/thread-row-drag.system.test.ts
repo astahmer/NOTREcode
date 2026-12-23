@@ -18,7 +18,8 @@ const startThread = (page: Page, title: string, answer: string) =>
   Effect.gen(function* () {
     yield* fill(page, '#message-draft', title)
     yield* press(page, '#message-draft', 'Enter')
-    yield* seeFirst(page, `text=${answer}`)
+    // The turn rail's hidden card holds the answer's text too, and can stand first in the page.
+    yield* waitStep({ page, step: `see ${answer}`, locator: page.getByText(answer).filter({ visible: true }).first() })
   })
 
 const rowOf = (page: Page, title: string) => page.locator('#threads li[data-thread]', { hasText: title }).first()
@@ -76,7 +77,7 @@ describe('thread list rows drag into the layout', () => {
           assert.strictEqual(yield* groupCount(page), 2, 'the drop split the main group')
           const right = page.locator(centerGroup).nth(1)
           yield* waitStep({ page, step: 'see Alpha on the right', locator: right.locator('[data-wb-tab]', { hasText: 'Alpha thread' }) })
-          yield* waitStep({ page, step: 'see Alpha’s timeline on the right', locator: right.getByText('Alpha answer.').first() })
+          yield* waitStep({ page, step: 'see Alpha’s timeline on the right', locator: right.getByText('Alpha answer.').filter({ visible: true }).first() })
           yield* waitStep({
             page,
             step: 'see Beta still on the left',
@@ -96,8 +97,10 @@ describe('thread list rows drag into the layout', () => {
           const phoneRow = rowOf(small, 'Alpha thread')
           yield* waitStep({ page: small, step: 'see the Alpha row on a phone', locator: phoneRow })
           const phoneBox = yield* Effect.promise(async () => (await phoneRow.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 })
-          const switches = () => Effect.promise(() => small.locator('[data-wb-switch]').count())
-          const before = yield* switches()
+          // A phone shows one panel, and opening one shows it: the shown panel is the claim.
+          const shown = () => Effect.promise(() => small.locator('[data-wb-body]').evaluateAll(bodies => bodies.map(body => body.getAttribute('data-wb-body'))))
+          const before = yield* shown()
+          assert.lengthOf(before, 1, 'a phone shows one panel')
           yield* Effect.promise(async () => {
             await small.mouse.move(phoneBox.x + phoneBox.width / 2, phoneBox.y + phoneBox.height / 2)
             await small.mouse.down()
@@ -105,7 +108,7 @@ describe('thread list rows drag into the layout', () => {
           })
           assert.strictEqual(yield* Effect.promise(() => small.locator('[data-wb-ghost]').count()), 0, 'no drag on a phone')
           yield* Effect.promise(() => small.mouse.up())
-          assert.strictEqual(yield* switches(), before, 'a phone opened no panel')
+          assert.deepStrictEqual(yield* shown(), before, 'a phone opened no panel')
           yield* Effect.promise(() => small.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),

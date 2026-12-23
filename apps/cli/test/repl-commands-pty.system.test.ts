@@ -3,7 +3,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { spawnPty } from './pty.ts'
 import { cli, daemonKnobs, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 

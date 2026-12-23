@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it, vi } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 // A cancelled test (--bail, a timeout) is interrupted inside a 2 s hook. Its in-process `notre serve` then finishes the
 // handlers a `--server` call it was answering had started, before the listener closes: 0.3-2.0 s measured on two pinned
@@ -372,6 +374,7 @@ describe('two names for one address are shown as two, and the list says which fl
         assert.notInclude(json.stdout, 'warning')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'servers-duplicate-address',
           command: 'notre servers list # box and box2 were paired at one address, one pasted with a trailing slash',
           text: listed.output,

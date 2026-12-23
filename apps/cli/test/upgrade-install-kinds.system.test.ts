@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -17,8 +18,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * The fake `npm` and `pnpm` on PATH write a marker if anything spawns them, so "runs nothing" is a file that is absent,
  * not a sentence missing from the output.
  */
-
-const root = new URL('../../../', import.meta.url)
 
 /** Runs one command and collects its exit code and both streams. */
 const run = (command: string, args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> }) =>
@@ -46,7 +45,6 @@ describe('notre upgrade --run from a real install layout', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = yield* path.fromFileUrl(root)
           // A system temp directory: no `apps/cli/build.ts` above it, so the bundle is not mistaken for a checkout.
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-kinds-' })
           const home = path.join(scratch, 'home')
@@ -58,11 +56,7 @@ describe('notre upgrade --run from a real install layout', () => {
 
           // One build serves both layouts: the bundle plus its stamp, exactly as a release emits it. `--no-web` keeps the
           // build off the web assets' path: `upgrade --run` reads the install kind, never the UI.
-          const dist = path.join(scratch, 'dist')
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], {
-            cwd: project,
-          })
-          assert.strictEqual(built.exitCode, 0, built.stderr)
+          const dist = yield* cliBundle
 
           // Each installer's layout. The stamp travels with the copy: it records provenance, and it must not change the
           // install kind the bundle detects for itself.

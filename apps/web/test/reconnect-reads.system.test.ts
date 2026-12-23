@@ -13,7 +13,7 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
  * `NOTRECODE_SCREENSHOTS=1` refreshes `apps/web/artifacts/reconnect/*.png`; the `-before` shots are the old client's.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
-/** The reads the thread's islands poll or repeat: the ones that drew a failure row each. */
+/** The reads the thread's islands make as they draw: the ones that drew a failure row each. */
 const islandReads = new Set(['processes.list', 'processes.count', 'delegation.activity', 'triggers.list', 'agent.queue.list', 'inbox.counts'])
 const failureWords = /could not be read|Could not read|was not saved/u
 
@@ -21,7 +21,7 @@ const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [d
 
 /**
  * The page's own socket, proxied. `stalled`: the page's requests reach the server and its answers are held back, so the
- * reads the islands poll with are in flight when the test cuts the socket, as on a server that froze before it dropped.
+ * reads the islands make are in flight when the test cuts the socket, as on a server that froze before it dropped.
  */
 interface Link {
   down: boolean
@@ -87,6 +87,9 @@ const routesSockets = (page: Page) =>
 /** Two frames: the islands have drawn whatever the drop made of their reads. */
 const drawn = (page: Page) => Effect.promise(() => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
 
+/** The answers on screen: the turn rail's hidden hover card repeats the same words. */
+const answers = (page: Page) => Effect.promise(() => page.getByText('Done.').filter({ visible: true }).count())
+
 const failureRows = (page: Page) => Effect.promise(() => page.getByText(failureWords).count())
 
 describe('reads across a dropped connection', () => {
@@ -103,16 +106,18 @@ describe('reads across a dropped connection', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill('Reconnect thread')
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').first().waitFor({ timeout: 30_000 })
+            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
           })
-          const answered = yield* Effect.promise(() => page.getByText('Done.').count())
+          const answered = yield* answers(page)
           yield* paths.shoot(page, 'reconnect/desktop-00-connected.png')
 
-          for (const viewport of [desktop, { ...desktop, name: 'phone', width: 390, height: 844 }]) {
-            yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
-            // The server stops answering, the islands keep polling, then the socket drops with their reads in flight.
+          for (const viewport of [{ ...desktop, name: 'phone', width: 390, height: 844 }, desktop]) {
+            // The server stops answering, then the socket drops with the islands' reads in flight. A quiet thread reads
+            // nothing on a timer: crossing the phone width draws the islands again, and each one reads.
             link.stalled = true
-            const inFlight = yield* nextSent(operation => islandReads.has(operation)).pipe(Effect.timeout('10 seconds'))
+            const asked = yield* Effect.forkChild(nextSent(operation => islandReads.has(operation)).pipe(Effect.timeout('20 seconds')))
+            yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+            const inFlight = yield* Fiber.join(asked)
             link.down = true
             yield* Effect.promise(async () => link.client?.close({ code: 1011, reason: 'the network is down' }))
             link.stalled = false
@@ -122,7 +127,7 @@ describe('reads across a dropped connection', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice').count()), 1, 'one bar for the whole page')
             yield* paths.shoot(page, `reconnect/${viewport.name}-01-reconnecting.png`)
             assert.strictEqual(yield* failureRows(page), 0, 'no island shows the dropped reads as its own failure')
-            assert.strictEqual(yield* Effect.promise(() => page.getByText('Done.').count()), answered, 'the last good screen stays')
+            assert.strictEqual(yield* answers(page), answered, 'the last good screen stays')
 
             link.down = false
             // The transport's own backoff dials again (capped at 5 s): nothing is pressed.

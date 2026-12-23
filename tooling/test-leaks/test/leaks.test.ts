@@ -240,13 +240,38 @@ describe('test-leak scan', () => {
     )
   })
 
-  it('names every leftover directory, why it matters and a recovery that removes exactly those paths', () => {
-    const report = TestLeaks.homeReport([{ path: '/tmp/notrecode-cli-a' }, { path: '/tmp/notrecode-cli-b' }])
-    assert.include(report, '/tmp/notrecode-cli-a')
-    assert.include(report, '/tmp/notrecode-cli-b')
-    assert.include(report, 'rm -rf <path>')
-    assert.include(report, 'never a prefix or a wildcard')
-    assert.include(report, 'only reports')
+  it('needs the harness prefixes only when a process names a home under a temporary root', () => {
+    assert.isTrue(TestLeaks.namesTemporaryHome({ output: '601 node daemon.ts --home /tmp/anything/home', roots }))
+    assert.isTrue(TestLeaks.namesTemporaryHome({ output: '602 node daemon.ts --home="/var/folders/x/T/a b/home"', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '603 node daemon.ts --home /Users/someone/.notrecode', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '604 node daemon.ts --home /tmp-old/x/home', roots }))
+    assert.isFalse(TestLeaks.namesTemporaryHome({ output: '605 node vitest.mjs run /tmp/x', roots }))
+  })
+
+  it.effect('lists a directory under the temporary root once, also when that root is its own real path', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const made = yield* fs.makeTempDirectoryScoped({ prefix: 'listed-once-' })
+      const { entries } = yield* TestLeaks.entries
+      const listed = entries.filter(entry => entry.name === path.basename(made)).map(entry => entry.root)
+
+      assert.isAbove(listed.length, 0)
+      assert.strictEqual(new Set(listed).size, listed.length)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it('names every leftover directory with its test, and a recovery for exactly the ones that stay', () => {
+    const inRoot = { path: '/tmp/mtr-abc/notrecode-cli-a', holds: ['home', 'project'], madeBy: ['apps/cli/test/a.test.ts'] }
+    const outside = { path: '/tmp/notrecode-cli-b', holds: [], madeBy: ['1', '2', '3', '4', '5', '6', '7'] }
+    const report = TestLeaks.homeReport({ homes: [inRoot, outside], removedWith: '/tmp/mtr-abc' })
+    assert.include(report, inRoot.path)
+    assert.include(report, 'holds home, project')
+    assert.include(report, 'made by apps/cli/test/a.test.ts')
+    assert.include(report, 'made by 1, 2, 3, 4, 5 and 2 more')
+    assert.include(report, 'NOTRECODE_TEST_KEEP_TMP=1')
+    assert.match(report, /rm -rf <path>.*never a prefix or a wildcard: \/tmp\/notrecode-cli-b$/mu)
+    assert.notInclude(TestLeaks.homeReport({ homes: [inRoot], removedWith: '/tmp/mtr-abc' }), 'rm -rf')
   })
 
   it('names every pid, the reason and a recovery that stops exactly those pids', () => {

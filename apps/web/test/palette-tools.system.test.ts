@@ -27,15 +27,29 @@ describe('web: every exposed operation is a palette action', () => {
                 .press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'),
             ).pipe(Effect.andThen(seeAttached(page, '#palette-input')))
 
+            /** From the commands: Backspace in the empty field goes back to Everything, then the query's reads answer. */
+            const searchEverything = (query: string) =>
+              Effect.gen(function* () {
+                yield* fill(page, '#palette-input', '')
+                yield* press(page, '#palette-input', 'Backspace')
+                yield* Effect.promise(() => page.locator('#palette-list [data-value^="tool:"]').first().waitFor({ state: 'detached', timeout: 10_000 }))
+                yield* fill(page, '#palette-input', query)
+                yield* Effect.promise(async () => {
+                  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+                  await page.locator('#palette-loading').waitFor({ state: 'detached', timeout: 10_000 })
+                })
+              })
+
             // A turn, so runs.list has a row for its table.
             yield* fill(page, '#message-draft', `Hello (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Done.')
 
             yield* openPalette
-            // Owner round 28 #14: Everything opens no operation form; one row points at `>`, which lists them.
-            yield* fill(page, '#palette-input', 'runs list')
-            yield* seeAttached(page, '#palette-list [data-value="operations"]')
+            // `>` lists the operations; Everything opens no operation form (owner round 28 #14).
+            yield* fill(page, '#palette-input', '> runs list')
+            yield* seeAttached(page, '#palette-list [data-value="tool:runs.list"]')
+            yield* searchEverything('runs list')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-list [data-value^="tool:"]').count()), 0, 'Everything lists no form')
             yield* fill(page, '#palette-input', '> runs list')
             yield* seeAttached(page, '#palette-list [data-value="tool:runs.list"]')
@@ -70,8 +84,7 @@ describe('web: every exposed operation is a palette action', () => {
 
             // Owner round 22 (r22-img2..4): plumbing an agent drives is not an everyday row; `>` still lists it.
             yield* Effect.promise(() => page.locator('#tool-back').click())
-            yield* fill(page, '#palette-input', 'paired terminal')
-            yield* seeAttached(page, '#palette-list')
+            yield* searchEverything('paired terminal')
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('#palette-list [data-value="tool:tui.call"]').count()),
               0,

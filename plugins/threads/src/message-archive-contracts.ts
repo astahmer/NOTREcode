@@ -19,7 +19,7 @@ export const threadsArchiveMessages = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Moves the messages of threads archived more than `olderThanDays` (default 30) ago to verified zstd segments under `archive/threads` beside the database, one per thread, keeping each thread's newest message. Search still finds them; opening or unarchiving the thread restores them. Without `apply: true` it only counts what would move. An in-memory database moves nothing. With the installation default it moves messages only behind a verified backup younger than a day.",
+    "Moves the messages of threads archived more than `olderThanDays` (default 30) ago to verified zstd segments under `archive/threads` beside the database, one per thread, keeping each thread's newest message. Search still finds them; opening or unarchiving the thread restores them. Without `apply: true` it only counts what would move. An in-memory database moves nothing. With the installation default it moves messages only behind a verified backup younger than a day. Runs only when the threads housekeeping is due or the user asked.",
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(
       Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({

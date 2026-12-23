@@ -3,7 +3,8 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Layer, Option, Schema, type Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { runCliIn, scratch, startCli, type Scratch } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre fleet workers` prints the architecture each worker advertised, in its platform cell: `linux arm64` for a worker

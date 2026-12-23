@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Who stopped a turn (watchtower gap 6, Claude Code's `Interrupt` event): a person presses Stop on a turn parked on an
@@ -25,7 +27,7 @@ describe('web: a stopped turn says who stopped it', () => {
       'Stop on a parked turn draws a "Stopped by" notice in the timeline at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          const { open, paths, pageErrors } = yield* openSession(script)
+          const { open, paths, pageErrors } = yield* openLiveSession(script)
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', `Write the note (${viewport.name})`)
@@ -38,8 +40,7 @@ describe('web: a stopped turn says who stopped it', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process (runtime + SQLite + Vite) and Chromium, one parked turn per viewport.
-      120_000,
+      liveTimeout,
     )
   })
 })

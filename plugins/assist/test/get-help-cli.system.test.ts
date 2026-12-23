@@ -6,9 +6,9 @@ import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Duration, Effect, FileSystem, Fiber, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliStream, runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /** Node services plus what a pairing handshake and a loopback relay need: the global WebSocket and the relay's crypto. */
 const relayEnvironment = Layer.mergeAll(NodeServices.layer, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)

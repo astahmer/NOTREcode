@@ -57,6 +57,7 @@ import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, waitNow } from './landing.ts'
 import { makeLedgerMirror } from './landing-ledger-mirror.ts'
+import { makeStoredQueueState } from './landing-queue-state.ts'
 import { startServerConsumer } from './landing-server-consumer.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
@@ -330,7 +331,10 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       // R3a: the ledger mirrored into plugin storage, built only when a fleet is configured: with none, no import runs at
       // boot and no row is read. `ledger.tsv` stays the source of truth; the mirror is a copy the two readers answer from.
       const mirror = settings.fleet === undefined ? undefined : yield* makeLedgerMirror({ ledger: settings.fleet.ledger })
-      const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner, mirror }
+      // R3b-3: with the fleet in plugin storage, the lanes and the local lease book are rows too, their files the export.
+      const queueState =
+        settings.fleet?.state === 'storage' ? yield* makeStoredQueueState({ directory: pathService.dirname(settings.fleet.ledger) }) : undefined
+      const landingDeps: LandingDeps = { fs: fileSystem, path: pathService, fleet: settings.fleet, spawner, mirror, queueState }
       // R5a: one hand-over or verdict read of the fleet's entries at a time, whichever trigger asked.
       const fleetSettle = yield* Semaphore.make(1)
       // Watchers only need the current entries: a slow one loses old changes, never the newest.

@@ -89,7 +89,7 @@ describe('stacked sidebar groups', () => {
           assert.strictEqual(yield* splitAt(page), moved, 'the split came back with the saved layout')
           yield* paths.shoot(page, 'dock-stack/desktop-light-03-splitter-moved.png')
 
-          // A phone keeps its one-panel switcher: the stacked sidebar's two groups are two more of its panels.
+          // A phone shows one panel at a time: the stacked sidebar's two groups are two more of its panels.
           const small = yield* open(phone)
           yield* Effect.promise(() => small.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => small.locator('[data-wb-dock-stack]').count()), 0, 'a phone draws no sidebar')

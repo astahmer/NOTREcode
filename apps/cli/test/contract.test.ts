@@ -9,7 +9,8 @@ import { cliTree } from '../src/cli.ts'
 import { commandGroups, commandTable, visibleCommands } from '../src/command-table.ts'
 import { replacedOperations } from '../src/replaced-operations.ts'
 import { contractsPlugin } from '../src/contracts.ts'
-import { runCliIn, runMainIn, scratch } from './harness.ts'
+import { runCliIn, runMainIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)

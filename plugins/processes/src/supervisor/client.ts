@@ -1,4 +1,4 @@
-import { Host } from '@notrecode/host'
+import { Host, OwnEntry } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, Exit, FileSystem, Path, Record, Schema, Semaphore } from 'effect'
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
@@ -95,7 +95,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
       daemonExists: yield* fs.exists(daemonFile).pipe(Effect.orElseSucceed(() => false)),
       daemonFile,
       execPath: host.execPath,
-      script: host.script,
+      script: yield* OwnEntry.of(host.script),
     })
   const spawnable = entry !== undefined
   const build = yield* Effect.cached(supervisorBuild.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)))

@@ -21,6 +21,14 @@ describe('LanderRedLine', () => {
     assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'system', rc: '137' }), 'vitest exited 137 without naming a failing test (gate-logs/system.log)')
   })
 
+  it('names a type error by its file and message, also inside the one JSON line the cached typecheck prints', () => {
+    const error = "apps/web/src/web/view-tables.ts(17,18): error TS2322: Type 'A' is not assignable to type 'B'."
+    const cached = JSON.stringify({ task: 'typecheck', key: '-', ok: false, millis: 7169, detail: `typecheck: affected: \n\n${error}\n  more` })
+    const served = '{"task":"typecheck @notrecode/acp","ok":false,"detail":"cached"}'
+    assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'typecheck', log: `${served}\n${cached}\n` }), error)
+    assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'typecheck', log: `checking\n${error}\n  more\n` }), error)
+  })
+
   it('names the triage counts once new reds stayed, with the flake shadow beside them', () => {
     assert.strictEqual(
       LanderRedLine.of({

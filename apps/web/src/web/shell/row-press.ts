@@ -53,18 +53,20 @@ const longPressSlop = 10
 
 /** The press a long press turned into is not also a tap: the click (and Android's menu) that follow it are dropped. */
 const swallowRelease = () => {
+  // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: the timer below can end after its page closed.
+  const page = document
   // The browser's own events only: the menu a row draws itself is asked for with a `contextmenu` of the page's own.
   const swallow = (event: Event) => {
     if (!event.isTrusted) return
     event.preventDefault()
     event.stopPropagation()
-    document.removeEventListener(event.type, swallow, { capture: true })
+    page.removeEventListener(event.type, swallow, { capture: true })
   }
-  document.addEventListener('click', swallow, { capture: true })
-  document.addEventListener('contextmenu', swallow, { capture: true })
+  page.addEventListener('click', swallow, { capture: true })
+  page.addEventListener('contextmenu', swallow, { capture: true })
   globalThis.setTimeout(() => {
-    document.removeEventListener('click', swallow, { capture: true })
-    document.removeEventListener('contextmenu', swallow, { capture: true })
+    page.removeEventListener('click', swallow, { capture: true })
+    page.removeEventListener('contextmenu', swallow, { capture: true })
   }, 1_000)
 }
 
@@ -81,18 +83,13 @@ const pointerEvents = Stream.callback<PointerEvent>(queue =>
   ),
 )
 
-/** What a held finger opens a menu on: a phone switcher tab, a rail view or a rail folder (the docklayout's attributes). */
-export type MenuTarget =
-  | { readonly _tag: 'Switch'; readonly panel: string }
-  | { readonly _tag: 'RailTab'; readonly panel: string }
-  | { readonly _tag: 'RailFolder'; readonly folder: string }
+/** What a held finger opens a menu on: a rail view or a rail folder (the docklayout's attributes). */
+export type MenuTarget = { readonly _tag: 'RailTab'; readonly panel: string } | { readonly _tag: 'RailFolder'; readonly folder: string }
 
 const menuTargetAt = (target: EventTarget | null): MenuTarget | undefined => {
   if (!(target instanceof Element)) return undefined
-  const item = target.closest('[data-wb-switch], [data-wb-rail-item]')
+  const item = target.closest('[data-wb-rail-item]')
   if (item === null) return undefined
-  const panel = item.getAttribute('data-wb-switch')
-  if (panel !== null) return { _tag: 'Switch', panel }
   const folder = item.getAttribute('data-wb-rail-folder')
   if (folder !== null) return { _tag: 'RailFolder', folder }
   const railPanel = item.getAttribute('data-wb-rail-item')
@@ -151,7 +148,7 @@ export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
   )
 
 /**
- * A finger resting on a phone switcher tab or a rail item opens the menu its right click opens (Rename, Pin, Close…), as
+ * A finger resting on a rail item opens the menu its right click opens (Rename, Pin, Close…), as
  * iOS's and Android's tab switchers do: iOS Safari never fires `contextmenu` on a long press.
  */
 export const menuLongPress: Stream.Stream<MenuTarget> = heldOn(menuTargetAt).pipe(Stream.map(pressed => pressed.target))
@@ -404,10 +401,10 @@ export const keyboardFlick: Stream.Stream<never> = Stream.callback<never>(() =>
 )
 
 /**
- * A press on a control in the thread (the composer's context ring, model chip and ⋯, a timeline row's toggle) leaves the
- * caret in the draft on a phone, as iOS leaves it: the bottom bar steps aside while the draft has it, so a blur on the
- * press would bring the bar back, lift the composer and the timeline, and land the release on whatever moved under the
- * finger.
+ * A press on a control in the thread view (the composer's context ring, model chip and ⋯, a timeline row's toggle, the
+ * button beside a panel's one-line field) leaves the caret in its field on a phone, as iOS leaves it: the bottom bar
+ * steps aside while the field has it, so a blur on the press would bring the bar back, lift the composer and the
+ * timeline, and land the release on whatever moved under the finger.
  */
 export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
   Effect.acquireRelease(
@@ -416,7 +413,9 @@ export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
         const field = document.activeElement
         if (!(event.target instanceof Element) || !(field instanceof HTMLElement) || document.getElementById('phone-nav') === null) return
         const thread = field.closest('#thread-view')
-        if (thread === null || !field.matches('textarea, [contenteditable]:not([contenteditable="false"])')) return
+        // The fields the bar steps aside for (`phone-nav.ts`).
+        if (thread === null || !field.matches('textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])'))
+          return
         const control = event.target.closest('button')
         if (control !== null && thread.contains(control)) event.preventDefault()
       }

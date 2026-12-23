@@ -21,6 +21,22 @@ export const LanderTriage = {
 
     return { newIds: still, flaky: input.newIds.filter(id => !stillSet.has(id)) }
   },
+  /**
+   * A rerun the deadline stopped: a file it finished is answered as in a whole rerun, a file it did not finish keeps its
+   * reds and is named (`unanswered`).
+   */
+  afterCut: (input: { readonly newIds: ReadonlyArray<string>; readonly ranFiles: ReadonlyArray<string>; readonly redIds: ReadonlyArray<string> }) => {
+    const ran = new Set(input.ranFiles)
+    const red = new Set(input.redIds)
+    const fileOf = (id: string) => id.split(' > ')[0] ?? id
+    const answered = (id: string) => ran.has(fileOf(id))
+
+    return {
+      newIds: input.newIds.filter(id => !answered(id) || red.has(id)),
+      flaky: input.newIds.filter(id => answered(id) && !red.has(id)),
+      unanswered: [...new Set(input.newIds.filter(id => !answered(id)).map(fileOf))],
+    }
+  },
   verdict: (input: {
     readonly gate: string
     readonly failing: ReadonlyArray<string>
@@ -41,6 +57,20 @@ export const LanderTriage = {
     ]
 
     return { pass: true, notes }
+  },
+  /**
+   * Whether the floor's own triage ends the gate while the rest still runs: a new red that failed again alone on two hosts
+   * (the rest runs beside the rerun, so one host's word is not enough) and that no derived repair would clear.
+   */
+  refusesEarly: (input: {
+    readonly newIds: ReadonlyArray<string>
+    readonly untriaged: boolean
+    readonly rerunWhere: string
+    readonly readsGenerated: (file: string) => boolean
+  }) => {
+    const hosts = new Set((input.rerunWhere.split(' (')[0] ?? '').split(',').filter(host => host !== '' && host !== 'none'))
+
+    return !input.untriaged && hosts.size > 1 && input.newIds.some(id => !input.readsGenerated(id.split(' > ')[0] ?? id))
   },
   flakeRows: (input: { readonly time: string; readonly members: ReadonlyArray<string>; readonly flaky: ReadonlyArray<string> }) =>
     input.flaky

@@ -1,14 +1,14 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Ref } from 'effect'
+import { Effect, Option } from 'effect'
 import type { CliFailure } from '../errors.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
-import type { ExposedOperation } from './manifest.ts'
-import { narrowWatch, watchedKernel } from './watched-kernel.ts'
+import type { Contributors, ExposedOperation } from './manifest-file.ts'
+import { narrowWatch, onNarrowed } from './watched-kernel.ts'
 import { settleNarrowed } from './widened.ts'
 
 /**
  * The built-in entries a one-shot call boots, or `None` for every enabled one: what the current manifest recorded for the
- * operation (`builtins`, a query's or a write's). Only in a bundle: from sources a plugin's own edit does not change the
+ * operation (`builtins`). Only in a bundle: from sources a plugin's own edit does not change the
  * manifest key, so the recorded plan could be stale.
  */
 export const narrowedBuiltins = (options: { readonly exposed: ExposedOperation; readonly bundled: boolean }) =>
@@ -25,16 +25,20 @@ export const withNarrowedRuntime = <A>(options: {
   readonly runtime: CliRuntimeOptions
   readonly command: string
   readonly operations: ReadonlyArray<string>
+  readonly contributors: Contributors
   readonly use: (kernel: KernelShape) => Effect.Effect<A, CliFailure, CliEnvironment>
 }): Effect.Effect<A, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
     const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
     const watch = yield* narrowWatch
     const exit = yield* Effect.exit(
-      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(watch.entered, true), options.use(watchedKernel(kernel, watch))), {
-        ...options.runtime,
-        onlyBuiltins: options.only,
-      }),
+      withCliRuntime(
+        ({ kernel }) => onNarrowed({ kernel, watch, operations: options.operations, only: options.only, contributors: options.contributors, use: options.use }),
+        {
+          ...options.runtime,
+          onlyBuiltins: options.only,
+        },
+      ),
     )
     return yield* settleNarrowed({
       exit,

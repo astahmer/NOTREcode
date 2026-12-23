@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { runCliIn, startCli } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * P18/S8: which command lists the threads a server holds, asked the way the quick start tells an operator to ask it.
@@ -150,6 +152,7 @@ describe('which command lists the threads a server holds', () => {
         assert.include(webLoginHelp.stdout, 'Mint a single-use browser login link', '`notre web login` mints a link')
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'host-thread-inventory',
           command: 'notre threads list (the service host, and a paired machine)',
           replace: [

@@ -84,6 +84,9 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // The delegation column's rows (subagents, background jobs): the open thread, and nothing else leaves the session.
   { operations: ['delegation.threadSubagents'], fields: ['threadId'] },
   { operations: ['delegation.threadBackgroundJobs'], fields: ['threadId'] },
+  // The workspace's Changes card and the integration queue's Landing card: the open thread and the card's own filters.
+  { operations: ['workspaces.changes'], fields: ['thread'] },
+  { operations: ['integrations.list'], fields: ['thread', 'status', 'dismissed'] },
   { operations: ['reviews.waiting'], fields: ['threadId'] },
   { operations: ['todos.get'], fields: ['threadId'] },
   { operations: ['questions.board'], fields: ['threadId'] },

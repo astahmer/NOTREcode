@@ -94,12 +94,16 @@ const ArtifactAddress = Schema.String.annotate({
   description: 'The full artifact id, or any unique prefix of at least 8 characters that `notre artifacts list` prints.',
 })
 
-/** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), or text. */
+/** Names one file sent in parts: chosen by the sender, and held for that sender only. */
+const UploadId = Schema.String.check(Schema.isPattern(/^[\w-]{8,64}$/))
+
+/** Exactly one source: a file path on the server, an http(s) URL the server fetches, base64 (or a data: URL), text, or an upload sent in parts. */
 export const ArtifactPutInput = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyString),
   url: Schema.optionalKey(Schema.NonEmptyString),
   base64: Schema.optionalKey(Schema.NonEmptyString),
   text: Schema.optionalKey(Schema.String),
+  upload: Schema.optionalKey(UploadId).annotate({ description: 'The id of a file the same caller just sent with `artifacts.putPart`; not for agents.' }),
   name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
   /** Used when the bytes carry no known signature. */
   mediaType: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.+-]+\/[\w.+-]+$/))),
@@ -125,6 +129,23 @@ export const artifactsPut = defineOperation({
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
+})
+
+export const artifactsPutPart = defineOperation({
+  id: 'artifacts.putPart',
+  kind: 'mutation',
+  exposure: ['default'],
+  // A part sent again after a dropped connection changes nothing.
+  idempotent: true,
+  description:
+    'Send one part of a file too large for one request, in order from byte 0; `artifacts.put { upload }` then stores the whole. The server holds the parts in memory for the caller that sent them, and drops an upload left waiting for two minutes. Runs only when a caller uploads such a file.',
+  input: Schema.Struct({
+    upload: UploadId,
+    offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'The byte this part starts at: how many bytes were sent before it.' }),
+    base64: Schema.NonEmptyString,
+  }),
+  output: Schema.Struct({ upload: UploadId, received: Bytes }),
+  error: ArtifactRejected,
 })
 
 export const artifactsGet = defineOperation({
@@ -168,7 +189,7 @@ export const artifactsMaterialize = defineOperation({
   id: 'artifacts.materialize',
   kind: 'mutation',
   description:
-    'Writes the bytes of one stored artifact into the calling thread workspace under `.notrecode/uploads/<hash>-<name>` (with its own `.gitignore`) and returns the workspace-relative path so shell and file tools reach the same file. The path is resolved by the tools-core workspace resolver. Off by default for model calls (`artifacts.materializeUploads`); an explicit call materializes on demand.',
+    'Writes the bytes of one stored artifact into the calling thread workspace under `.notrecode/uploads/<hash>-<name>` (with its own `.gitignore`) and returns the workspace-relative path so shell and file tools reach the same file. The path is resolved by the tools-core workspace resolver. Runs only when a call names the artifact; `artifacts.materializeUploads` (off by default) also writes the uploads a model call carries.',
   input: Schema.Struct({ artifactId: ArtifactId, name: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({ path: Schema.String, bytes: Bytes }),
   error: Schema.Union([ArtifactNotFound, ArtifactStorageFailure, PathOutsideWorkspace, FsFailure]),
@@ -331,7 +352,7 @@ export const artifactsCopyNamed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. The page runs it to show a picture of a message posted before that copy ran; an agent runs it only when the user asked.",
+    "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. Runs only when the page shows a picture of a message posted before that copy ran, or the user asked.",
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread the message was posted in.' }),
     seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The seq of the message that names the path.' }),
@@ -343,6 +364,7 @@ export const artifactsCopyNamed = defineOperation({
 
 export const operations = [
   artifactsPut,
+  artifactsPutPart,
   artifactsGet,
   artifactsMaterialize,
   artifactsList,

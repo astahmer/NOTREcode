@@ -59,7 +59,7 @@ const timeoutOnlyRerun = ['exec', 'vitest', 'run', '--maxWorkers=1', '--no-file-
  */
 const landGitAlwaysRun = [
   'apps/cli/test/render-parity.test.ts',
-  'packages/transport/test/no-node-imports.test.ts',
+  'tooling/tree-rules/test/tree-rules.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/bundle-budget.test.ts',
   'packages/runtime/test/builtins.test.ts',

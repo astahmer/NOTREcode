@@ -8,6 +8,7 @@ import type { RuntimeServices } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, ModelRef, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
+import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
@@ -126,29 +127,26 @@ const withClaude = (
     ),
   )
 
-/** `@notrecode/ai-accounts` behind the seam: the efforts the CLI's own list says a model takes. */
-const listedEfforts = definePlugin({
-  id: 'test-model-catalog',
-  version: '1',
-  operations: [agentExternalModels],
-  setup: Effect.succeed([
-    contribute(agentExternalModels).impl({
-      name: 'catalog',
-      run: () =>
-        Effect.succeed({
-          state: 'discovered',
-          detail: 'fixture',
-          choices: ['opus', 'claude-opus-5-5'].map(id => ({
-            id,
-            source: 'discovered' as const,
-            accounts: ['claude-1'],
-            available: true,
-            efforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
-          })),
-        }),
-    }),
-  ]),
-})
+/** `@notrecode/ai-accounts` behind the seam: the efforts the CLI's own list says each model takes. */
+const listing = (models: Readonly<Record<string, ReadonlyArray<ReasoningEffort>>>) =>
+  definePlugin({
+    id: 'test-model-catalog',
+    version: '1',
+    operations: [agentExternalModels],
+    setup: Effect.succeed([
+      contribute(agentExternalModels).impl({
+        name: 'catalog',
+        run: () =>
+          Effect.succeed({
+            state: 'discovered',
+            detail: 'fixture',
+            choices: Object.entries(models).map(([id, efforts]) => ({ id, source: 'discovered' as const, accounts: ['login-1'], available: true, efforts })),
+          }),
+      }),
+    ]),
+  })
+
+const toMax = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 /** What the fake CLI echoed as the argv the protocol built, cut out of its answer. */
 const argvOf = (text: string) => {
@@ -207,7 +205,7 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
   )
 
   live(
-    'lowers an effort the model does not take to the highest it does, and passes one through for a model no catalog lists',
+    'lowers an effort the model does not take to the highest it does, and to the highest the CLI takes for a model no catalog lists',
     () =>
       withClaude(
         () =>
@@ -222,9 +220,9 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
               })
             assert.include(yield* argvOn('claude-code/claude-opus-5-5'), '--effort max')
             assert.include(yield* argvOn('claude-code/opus'), '--effort max', 'an alias takes what its model takes')
-            assert.include(yield* argvOn('claude-code/claude-unlisted'), '--effort ultra')
+            assert.include(yield* argvOn('claude-code/claude-unlisted'), '--effort max')
           }),
-        [listedEfforts],
+        [listing({ opus: toMax, 'claude-opus-5-5': toMax })],
       ),
     spawns(3),
   )
@@ -392,5 +390,41 @@ describe.concurrent('the Vibe session a model selects', () => {
         }),
       ),
     spawns(6),
+  )
+
+  live(
+    'opens a fresh session when the reasoning effort changes, resumes it when it does not, and sends none for a model nobody lists levels for',
+    () =>
+      withSession(
+        'vibe',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first')
+            const ask = (thread: string, model: string, reasoningEffort?: ReasoningEffort) =>
+              Effect.gen(function* () {
+                const asked = { threadId: thread, agent: 'vibe', model: `vibe/${model}`, wait: true as const }
+                const run = yield* kernel.invoke(agentRun, reasoningEffort === undefined ? asked : { ...asked, reasoningEffort })
+                assert.strictEqual(run.state, 'completed')
+
+                return textOf(yield* messagesOf(thread))
+              })
+            const next = (text: string) => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
+
+            assert.include(yield* ask(threadId, 'thinker', 'high'), 'resume:none model:thinker thinking:high')
+            yield* next('second')
+            assert.include(yield* ask(threadId, 'thinker', 'high'), 'second resume:vibe-sess-1 model:none thinking:none')
+            yield* next('third')
+            assert.include(yield* ask(threadId, 'thinker', 'off'), 'resume:none model:thinker thinking:off', 'Vibe keeps a session at its level')
+            yield* next('fourth')
+            // Low is not one of its levels, and a request to think never turns thinking off.
+            assert.include(yield* ask(threadId, 'thinker', 'low'), 'resume:none model:thinker thinking:high')
+
+            const unlisted = yield* threadWith('nobody lists this one')
+            assert.include(yield* ask(unlisted, 'unlisted', 'high'), 'resume:none model:unlisted thinking:none')
+          }),
+        { plugins: [listing({ thinker: ['off', 'high'] })] },
+      ),
+    spawns(5),
   )
 })

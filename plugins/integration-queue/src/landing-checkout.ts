@@ -1,3 +1,4 @@
+import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Effect, Option } from 'effect'
 import { backgroundHook } from './landing-detach.ts'
 import { capture } from './landing-host-steps.ts'
@@ -14,7 +15,12 @@ export interface CheckoutMove {
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? ''
 
-export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
+/**
+ * Made once, when the consumer starts: main is compared with the commit the checkout had then, the code this process runs.
+ * Compared with the checkout's commit now, a checkout somebody moved by hand read as up to date, and the consumer kept
+ * its old code (2026-12-23, the first landing with files left for after its push).
+ */
+export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (input: { readonly checkout: string }) {
   const git = (argv: ReadonlyArray<string>) => capture('git', ['-C', input.checkout, ...argv])
   const jj = (argv: ReadonlyArray<string>) => capture('jj', ['-R', input.checkout, ...argv])
   // A jj workspace's commit is @- (its @ is the empty working-copy commit); a plain git checkout's is HEAD.
@@ -25,8 +31,13 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
     return ran.ok ? lastLine(ran.output) : ''
   })
 
+  let running = yield* head
   let runs: Option.Option<{ readonly at: string; readonly paths: ReadonlyArray<string> }> = Option.none()
-  /** What the consumer runs at `at`, as `tooling/land-queue/consumer-runs.ts` there lists it; none when it cannot say. */
+  /**
+   * What the consumer runs, as the checkout's `tooling/land-queue/consumer-runs.ts` lists it; none when it cannot say. A
+   * checkout moved by hand lists its own commit's files. That still finds a change: a file only the older list has left
+   * it because a file in both lists stopped importing it.
+   */
   const runsAt = Effect.fnUntraced(function* (at: string) {
     if (Option.isSome(runs) && runs.value.at === at) return Option.some(runs.value.paths)
     const listed = yield* capture('node', [`${input.checkout}/tooling/land-queue/consumer-runs.ts`])
@@ -42,7 +53,9 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
    * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change.
    */
   const runsChanged = Effect.fnUntraced(function* (move: CheckoutMove) {
-    const fetched = yield* git(['fetch', '-q', 'origin', 'main'])
+    // A fetch writes refs through a lock file: killed mid-write it leaves `packed-refs.lock` behind, which blocks every
+    // write in this repository (`ToCompletion` keeps it running when the caller that asked for it goes away).
+    const fetched = yield* ToCompletion.run(git(['fetch', '-q', 'origin', 'main']))
     const changed = fetched.ok ? yield* git(['diff', '--name-only', move.from, move.to]) : fetched
     const listed = yield* runsAt(move.from)
     if (!changed.ok || Option.isNone(listed)) return true
@@ -51,15 +64,15 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
     return changed.output.split('\n').some(touches)
   })
 
-  /** Where the checkout would move: main@origin, when it differs from the checkout's commit in a file the consumer runs. */
+  /** Where the checkout would move: main@origin, when it differs from the commit this process runs in a file it runs. */
   const behind = Effect.gen(function* () {
-    const from = yield* head
+    if (running === '') running = yield* head
     const remote = yield* git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'])
     const to = remote.ok ? (lastLine(remote.output).split('\t')[0] ?? '') : ''
-    if (from === '' || to === '' || from === to) return Option.none<CheckoutMove>()
-    if (!(yield* runsChanged({ from, to }))) return Option.none<CheckoutMove>()
+    if (running === '' || to === '' || running === to) return Option.none<CheckoutMove>()
+    if (!(yield* runsChanged({ from: running, to }))) return Option.none<CheckoutMove>()
 
-    return Option.some({ from, to })
+    return Option.some({ from: running, to })
   })
 
   /**
@@ -68,26 +81,32 @@ export const makeConsumerCheckout = (input: { readonly checkout: string }) => {
    */
   const moveTo = Effect.fnUntraced(function* (move: CheckoutMove) {
     const viaJj = yield* isJj
-    const fetched = viaJj ? yield* jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : yield* git(['fetch', '-q', 'origin', 'main'])
+    const fetched = yield* ToCompletion.run(viaJj ? jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : git(['fetch', '-q', 'origin', 'main']))
     if (!fetched.ok) return Option.some(`fetch failed: ${lastLine(fetched.output)}`)
-    if (!(yield* git(['merge-base', '--is-ancestor', move.from, move.to])).ok) return Option.some(`${move.from.slice(0, 12)} is not on main: left as it is`)
+    const here = yield* head
+    if (!(yield* git(['merge-base', '--is-ancestor', here, move.to])).ok) return Option.some(`${here.slice(0, 12)} is not on main: left as it is`)
     const clean = viaJj
       ? lastLine((yield* jj(['log', '--no-graph', '-r', '@', '-T', 'empty'])).output) === 'true'
       : (yield* git(['status', '--porcelain', '--untracked-files=no'])).output === ''
     if (!clean) return Option.some('its working copy has changes: left as it is')
     const checkoutAt = (sha: string) => (viaJj ? jj(['rebase', '-r', '@', '-d', sha]) : git(['checkout', '-q', '--detach', sha]))
-    const moved = yield* checkoutAt(move.to)
+    const moved = yield* ToCompletion.run(checkoutAt(move.to))
     if (!moved.ok) return Option.some(`move failed: ${lastLine(moved.output)}`)
-    if ((yield* git(['diff', '--quiet', move.from, move.to, '--', 'pnpm-lock.yaml'])).ok) return Option.none<string>()
-    const installed = yield* capture('pnpm', ['-C', input.checkout, 'install', '--frozen-lockfile'])
-    if (installed.ok) return Option.none<string>()
-    yield* checkoutAt(move.from)
+    const sameLockfile = (yield* git(['diff', '--quiet', move.from, move.to, '--', 'pnpm-lock.yaml'])).ok
+    const installed = sameLockfile ? Option.none() : Option.some(yield* capture('pnpm', ['-C', input.checkout, 'install', '--frozen-lockfile']))
+    if (Option.isNone(installed) || installed.value.ok) {
+      // A consumer whose successor did not live keeps running: it hands over again when main moves again, not every minute.
+      running = move.to
+      return Option.none<string>()
+    }
+    // Moving back writes the working copy: `ToCompletion` keeps it going when the caller that asked for it goes away.
+    yield* ToCompletion.run(checkoutAt(here))
 
-    return Option.some(`pnpm install failed, moved back: ${lastLine(installed.output)}`)
+    return Option.some(`pnpm install failed, moved back: ${lastLine(installed.value.output)}`)
   })
 
   return { behind, moveTo }
-}
+})
 
 /**
  * Starts `$LANDQ_LAUNCHER run` (landq.sh exports it) detached. Through `capture` the spawner ended the launch's process

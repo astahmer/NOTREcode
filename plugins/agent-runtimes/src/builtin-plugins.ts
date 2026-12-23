@@ -31,7 +31,10 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   // person's global instructions or not alike.
   const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
   const stallLimit = config.remoteStallMs === undefined ? {} : { remoteStallMs: config.remoteStallMs }
-  const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
+  const keeperLimit = {
+    ...(config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }),
+    ...(config.keeperLostMs === undefined ? {} : { keeperLostMs: config.keeperLostMs }),
+  }
   // Every runtime launches its CLI at this niceness, and the whole command tree under it inherits it (`LaunchPriority`).
   const priority = { launchPriority: LaunchPriority.chosen(config.processPriority) }
   const turnOptions = {
@@ -51,6 +54,10 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...(config.claudeCacheWarmMinTokens === undefined ? {} : { claudeCacheWarmMinTokens: config.claudeCacheWarmMinTokens }),
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
+  const unansweredLimit = {
+    ...(config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }),
+    ...(config.claudeWakeIdleMs === undefined ? {} : { claudeWakeIdleMs: config.claudeWakeIdleMs }),
+  }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
   const claudeOptions = {
@@ -63,6 +70,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...idleLimit,
     ...cacheWarm,
     ...pinLimit,
+    ...unansweredLimit,
     ...warmCap,
   }
   // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.

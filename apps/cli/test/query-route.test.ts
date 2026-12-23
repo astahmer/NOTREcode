@@ -7,7 +7,7 @@ import { buildKey } from '../src/shared-server/build-id.ts'
 import { envKey } from '../src/shared-server/environment.ts'
 import { queryRoute, recordQueryRoute } from '../src/shared-server/query-target.ts'
 import { slotPaths } from '../src/shared-server/slot.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** The variables `queryRoute` reads, for one scratch home: the home itself and the project the query names. */
 const environment = (options: { readonly home: string; readonly project: string }) =>

@@ -1,6 +1,6 @@
 import { assert, it } from '@effect/vitest'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Schema } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import { contractFingerprint, contractManifest } from '../src/contracts.ts'
 import { sha256Hex } from '../src/sha256.ts'
 
@@ -33,5 +33,16 @@ it.effect('keeps the same JSON documents and wire fingerprint as Schema.toJsonSc
     const fingerprint = digest.slice(0, 16)
     assert.deepStrictEqual((yield* contractManifest([operation])).operations, [{ ...expected, fingerprint }])
     assert.strictEqual(yield* contractFingerprint(operation), fingerprint)
+  }),
+)
+
+// A call waits for its operation's fingerprint before it is sent: one that took another task went out behind whatever
+// the page had queued.
+it.effect("an operation's first fingerprint needs no later task once the compiler is loaded", () =>
+  Effect.gen(function* () {
+    yield* contractFingerprint(operation)
+    const next = defineOperation({ id: 'example.next', kind: 'query', input: Example, output: Schema.String })
+    const answered = Effect.runSyncExit(contractFingerprint(next))
+    assert.isTrue(Exit.isSuccess(answered), 'the fingerprint waited for a later task')
   }),
 )

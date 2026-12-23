@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const CreatedThread = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
@@ -56,6 +58,7 @@ describe('notre orgs / members / threads share', () => {
         yield* notre(['orgs', 'list'])
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'members-session',
           command:
             'notre orgs / members / threads share … (one session: enable, organization, members, custom role, invitation, private thread with a grant, sole-owner refusal)',

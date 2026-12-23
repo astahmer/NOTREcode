@@ -113,6 +113,7 @@ agentReads.provide({
   run: (client, input, options) => views(loaded => loaded.run(client, input, options)),
   steer: (client, input, options) => views(loaded => loaded.steer(client, input, options)),
   interrupt: (client, input) => views(loaded => loaded.interrupt(client, input)),
+  deliver: (client, input) => views(loaded => loaded.deliver(client, input)),
   events: (client, input, options) => Stream.unwrap(Effect.map(agentReadViews, loaded => loaded.events(client, input, options))),
   agents: (client, input) => views(loaded => loaded.agents(client, input)),
   ofThread: (client, input) => views(loaded => loaded.ofThread(client, input)),

@@ -12,7 +12,7 @@ export const runsHandover = defineOperation({
   id: 'runs.handover',
   kind: 'mutation',
   description:
-    "Internal: every run this runtime drives finishes the step it is in, then stops at its next step with its lease released and its state unchanged, so the next server's runs.recover continues it at once. Answers the runs it drove. The draining `notre serve` calls it after handing its port over; never call it otherwise.",
+    "Internal: every run this runtime drives finishes the step it is in, then stops at its next step with its lease released and its state unchanged, so the next server's runs.recover continues it at once. Answers the runs it drove. Runs only when a draining `notre serve` has handed its port over.",
   input: Schema.Struct({}),
   output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
   error: RunError,

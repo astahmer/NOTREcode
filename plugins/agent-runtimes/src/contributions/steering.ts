@@ -1,7 +1,8 @@
-import { AgentLoopFailure, agentRun, agentSteer, NothingToRun, steerParts } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
@@ -74,6 +75,34 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const started = yield* sources.start(nextTurn(threadId, turn.value.model))
 
         return { runId: started.runId, messageSeq: message.seq, messageId: message.id, mode, delivered: 'new-run' as const }
+      }),
+  }),
+  /**
+   * A queued steer taken now (owner 2026-12-22): a warm session's CLI holds the message on its stdin, waiting for the tool
+   * boundary of the command it runs, so an interrupt is all it takes — the CLI answers with what it still holds and starts
+   * that message. Nothing is written twice: the message the CLI already has is the one it reads, and the steer's own
+   * reservations report it delivered and applied. A turn this process does not hold warm reads a message only when it
+   * ends (`delivered: false`), and the loop answers for its own turns.
+   */
+  contribute(agentSteerDeliver).around({
+    name: sources.definition.id,
+    band: 'policy',
+    wrap: next => input =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const detail = yield* kernel
+          .invoke(runsGet, { runId: input.runId })
+          .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
+        if (detail === null || detail.kind !== sources.kind) return yield* next(input)
+        const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
+        if (warm === undefined) return { delivered: false }
+        // A press carries what the page's last event said, and that can be a second old: a message the CLI already reads (or
+        // answered) needs no interrupt, and one this turn never held asks for none either. Writing one there would cut the
+        // command the turn is in now, which is never the command the press waited for.
+        if (!(yield* warm.holds(input.messageId))) return { delivered: true }
+        yield* warm.write(ClaudeSessions.interruptInput(`req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`))
+
+        return { delivered: true }
       }),
   }),
 ]

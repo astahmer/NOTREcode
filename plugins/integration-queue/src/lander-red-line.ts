@@ -27,6 +27,12 @@ const knipCap = (lines: ReadonlyArray<string>) => {
   return finding === '' ? lines[at] : `${lines[at]}; ${finding}`
 }
 
+/**
+ * The first type error, from its file name on. The cached typecheck prints its output inside one JSON line, and 125
+ * columns of that line came before the file (2026-12-23, 3195's TS2322): a longer path lost the error itself.
+ */
+const typeError = (log: string) => /[^\s"]+\(\d+,\d+\): error TS\d+: .*/u.exec(log.replaceAll('\\n', '\n'))?.[0]
+
 const testLine = (input: {
   readonly gate: string
   readonly log: string
@@ -53,6 +59,7 @@ const stepLine = (input: { readonly log: string; readonly m3: string }) => {
   const line = (
     lines.find(text => text.startsWith(' FAIL ')) ??
     knipCap(lines) ??
+    typeError(lines.join('\n')) ??
     lines.find(text => errorLine.test(text) && !notAnError.test(text)) ??
     lines.findLast(text => text.trim() !== '') ??
     ''

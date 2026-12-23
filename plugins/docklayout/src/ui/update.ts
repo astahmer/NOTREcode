@@ -20,42 +20,15 @@ import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 
-/** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
+/** The preset's `phone` condition: below it the layout shows one panel at a time. */
 const phoneQuery = '(max-width: 767px)'
 
-/** The gap a revealed control keeps from its scroller's edge, so it never sits against the cut. */
-const revealInset = 4
-
-/**
- * Scrolls the control into view inside its own scroller, and only as far as it needs: a strip of tabs or a phone's
- * switcher moves, the page and the panel under it never do (`scrollIntoView` would move all three).
- */
-const revealInside = (element: HTMLElement) => {
-  const scroller = scrollableAround(element)
-  if (scroller === undefined) return
-  const bounds = scroller.getBoundingClientRect()
-  const box = element.getBoundingClientRect()
-  const nudge = (before: number, after: number) => (before < revealInset ? before - revealInset : after + revealInset)
-  if (scroller.scrollWidth > scroller.clientWidth) {
-    const over = nudge(box.left - bounds.left, box.right - bounds.right)
-    if (over !== 0) scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollLeft + over, scroller.scrollWidth - scroller.clientWidth))
-  }
-  if (scroller.scrollHeight > scroller.clientHeight) {
-    const over = nudge(box.top - bounds.top, box.bottom - bounds.bottom)
-    if (over !== 0) scroller.scrollTop = Math.max(0, Math.min(scroller.scrollTop + over, scroller.scrollHeight - scroller.clientHeight))
-  }
-}
-
-/** The nearest ancestor of a control that hides part of itself and scrolls: a tab strip, a rail, a switcher. */
-const scrollableAround = (element: HTMLElement): HTMLElement | undefined => {
-  for (let node = element.parentElement; node !== null; node = node.parentElement) {
-    const hides = node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight
-    if (!hides) continue
-    const overflow = getComputedStyle(node)
-    if (/auto|scroll/u.test(overflow.overflowX) || /auto|scroll/u.test(overflow.overflowY)) return node
-  }
-  return undefined
-}
+/** Scrolls a control into view with the chunk that measures it; a chunk that does not load leaves the scroll where it is. */
+const revealInside = (element: HTMLElement) =>
+  Effect.tryPromise(() => import('../reveal.ts')).pipe(
+    Effect.map(reveal => reveal.revealInside(element)),
+    Effect.ignore,
+  )
 
 /**
  * Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. The control is
@@ -72,7 +45,7 @@ export const FocusSelector = Command.make(
       const element = document.querySelector(selector)
       if (element instanceof HTMLElement) {
         element.focus({ preventScroll: true })
-        revealInside(element)
+        yield* revealInside(element)
       }
       if (opened === undefined || !(element instanceof HTMLElement)) return LayoutMessage.FocusedElement()
       const firstField = yield* Effect.promise(() => import('../first-field.ts'))
@@ -84,9 +57,10 @@ export const FocusSelector = Command.make(
 
 /** Brings a control into view without taking the focus: a narrower window moves a strip's edge, not the keyboard. */
 const RevealSelector = Command.make('RevealSelector', { args: { selector: Schema.String } }, ({ selector }) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     const element = document.querySelector(selector)
-    if (element instanceof HTMLElement) revealInside(element)
+    if (element instanceof HTMLElement) yield* revealInside(element)
+
     return LayoutMessage.FocusedElement()
   }),
 )
@@ -289,15 +263,15 @@ const documentOf = (model: { readonly layout: Layout }): LayoutDocument => ({ ve
 const deviceDocumentOf = (model: { readonly layout: Layout; readonly preset: string | null }): LayoutDocument =>
   model.preset === null ? documentOf(model) : { ...documentOf(model), preset: model.preset }
 
-/**
- * The control that shows a panel: a strip's tab, or a phone's switcher item (a phone draws no tabs at all, so focusing
- * the tab there would leave the keyboard where it was).
- */
-const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
+/** What stands for a panel on the page: its tab in a strip or a rail, or its body on a phone, which draws no tabs. */
+const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-body="${panel}"]` : `[data-wb-tab="${panel}"]`)
 
 /** The focus an open runs: the panel's tab, then on a desktop the view's first field once drawn (a phone's keyboard would cover it). */
-const focusOpened = (panel: string, phone: boolean) =>
-  phone ? FocusSelector.make({ selector: tabSelector(panel, phone) }) : FocusSelector.make({ selector: tabSelector(panel, phone), opened: panel })
+const focusOpened = (panel: string, phone: boolean, reopen = false) =>
+  FocusSelector.make({
+    selector: tabSelector(panel, phone),
+    ...(!phone || reopen ? { opened: panel } : {}),
+  })
 
 /**
  * A dock's width resize and its stacked groups' resize ride the splitter gesture under negative paths, so the FSM needs
@@ -848,7 +822,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
     const key = identity(message)
     const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
-    const existing = key === undefined ? docked : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    // A keyless view can still be reopened by id. Keep its dock and focus its search on every open.
+    const named = message.panel === undefined ? undefined : model.layout.panels[message.panel]
+    const reuse = named?.kind === message.kind && identity(named) === undefined && registry.kind(message.kind)?.instanceKey !== undefined
+    const existing = key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key)
     const moved =
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout
@@ -865,14 +842,15 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
       const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
       const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
-      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone)])
+      // A phone draws no tab to focus. An explicit reopen can still focus the search in the visible body.
+      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone, reuse)])
     }
     const into = openTarget(model)
     const aside = message.beside === true && !model.phone && into !== undefined ? into : undefined
     const destination = message.to ?? (aside === undefined ? undefined : { _tag: 'Edge' as const, group: aside, edge: 'right' as const })
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
-    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
+    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : named
     if (message.preview === true && !model.phone) {
       const previewTab = group?.panels.map(id => model.layout.panels[id]).find(panel => panel?.preview === true && panel.pinned !== true)
       if (previewTab?.kind === message.kind)
@@ -1187,6 +1165,14 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (shown !== undefined && shown.length === next.length && shown.every((path, index) => path === next[index])) return step(model)
         return commit(model, { ...model.layout, projects: next })
       },
+      SetApps: ({ apps }) => {
+        const { apps: ordered, ...rest } = model.layout
+        if (apps === null) return ordered === undefined ? step(model) : commit(model, rest)
+        // Each kind once, in the order given: a list that names an app twice would draw it twice.
+        const next = [...new Set(apps)]
+        if (ordered !== undefined && ordered.length === next.length && ordered.every((kind, index) => kind === next[index])) return step(model)
+        return commit(model, { ...model.layout, apps: next })
+      },
       ToggledDock: message =>
         commit(
           { ...model, menu: null },
@@ -1455,8 +1441,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     keyState.closing = model.closing !== null
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
-      // The window's own resize, which the breakpoint query above does not see: a strip narrows while the phone's
-      // panel switcher stays off, and the shown tab has to come back into view. The stream outlives the Model it was
+      // The window's own resize, which the breakpoint query above does not see: a strip narrows while the page
+      // stays wider than a phone, and the shown tab has to come back into view. The stream outlives the Model it was
       // made from, so it reads the breakpoint at each resize: a captured `model.phone` would undo the query's switch.
       Subscription.make(
         'docklayout-resize',

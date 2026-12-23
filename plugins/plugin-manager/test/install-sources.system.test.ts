@@ -18,7 +18,7 @@ import { allowUnenforcedNetwork, session, writeGreeter } from './harness.ts'
  * No registry is involved: `npm pack` packs a directory and a tarball alike.
  */
 
-// The shims a host writes beside a plugin file, as `notre` and the local SDK register them (apps/cli/test/harness.ts
+// The shims a host writes beside a plugin file, as `notre` and the local SDK register them (apps/cli/test/cli-boot.ts
 // does the same): without them a plugin home outside this package resolves no import at all.
 registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 

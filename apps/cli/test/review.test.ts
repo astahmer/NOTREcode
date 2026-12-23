@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * Write a file and stop: the gate holds the turn. Every `notre` command is its own process and reads the script from its
@@ -101,6 +103,7 @@ describe('notre review / notre envelopes', () => {
 
         const runId = /^([0-9a-f-]{36})-r1/.exec(reviewId)?.[1] ?? ''
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'review',
           command: '# one session: a review gate holds a turn; comment a line, request changes, accept the next round; approve an envelope and revoke it',
           text: transcript.join('\n'),

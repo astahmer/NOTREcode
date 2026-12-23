@@ -1,4 +1,4 @@
-import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
   ConfigStore,
   ConfigStoreFailure,
@@ -71,6 +71,7 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
   const path = yield* Path.Path
   // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
   const written = yield* PubSub.unbounded<ConfigTarget>()
+  const editing = yield* Semaphore.make(1)
   /** The directories whose watcher could not install, with why: read at `armed`, reported by the runtime. */
   const unwatched = yield* Ref.make<ReadonlyArray<ConfigUnwatched>>([])
   const dataDir = options.dataDir ?? path.join(options.home, 'data')
@@ -254,6 +255,7 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
         if (yield* fs.exists(file)) yield* fs.remove(file)
         yield* PubSub.publish(written, target)
       }).pipe(Effect.mapError(failure(location(target), 'write'))),
+    exclusive: editing.withPermits(1),
   }
   return store
 })
@@ -263,6 +265,7 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
   const documents = yield* Ref.make(new Map(initial.map(([target, document]) => [keyOf(target), document] as const)))
   // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
   const written = yield* PubSub.unbounded<ConfigTarget>()
+  const editing = yield* Semaphore.make(1)
 
   const store: ConfigStoreShape = {
     location: target => `memory:${keyOf(target)}`,
@@ -287,6 +290,7 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
         Ref.update(documents, map => new Map([...map].filter(([key]) => key !== keyOf(target)))),
         PubSub.publish(written, target),
       ),
+    exclusive: editing.withPermits(1),
   }
   return store
 })

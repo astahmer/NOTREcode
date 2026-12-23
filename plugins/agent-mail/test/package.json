@@ -11,6 +11,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-mail": "workspace:*",
     "@notrecode/budgets": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",

@@ -3,6 +3,7 @@ import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { LayoutStore } from '@notrecode/docklayout'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect, Layer, type Schema } from 'effect'
+import { vi } from 'vitest'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
@@ -89,9 +90,18 @@ export const until = (element: Element, holds: () => boolean) =>
     return Effect.sync(() => observer.disconnect())
   })
 
+/** What a test may hand the root instead of the page's own: its store, which holds an answer no test can wait out. */
+export interface BootOptions extends Partial<ShellRootOptions> {
+  readonly store?: Layer.Layer<LayoutStore> | undefined
+}
+
 /** Boots the root on its own element; `registry` and the shell actions are the page's unless a test passes its own. */
-export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
+export const bootShell = (options: BootOptions = {}) =>
   Effect.gen(function* () {
+    // A panel's body is imported when the panel is drawn, and a test may end before it is in: the import then goes on into
+    // the next file of this worker (`isolate: false`) and fails that file with EnvironmentTeardownError. First in, so it
+    // runs last: once the root is unmounted nothing starts another import.
+    yield* Effect.addFinalizer(() => Effect.promise(() => vi.dynamicImportSettled()))
     // The page names the config plugin's Settings part in the web-plugin seam before the shell mounts, and gives the seam
     // back when the page goes: the module graph is the worker's (`isolate: false`), so a part left behind is the part the
     // next file reads.
@@ -111,7 +121,9 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
       created => Effect.sync(() => created.remove()),
     )
     const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
-      Effect.provide(Layer.mergeAll(memoryStore, Layer.provideMerge(ThemePart.hostLayer, Layer.succeed(KernelClient, KernelClient.of(scene.client))))),
+      Effect.provide(
+        Layer.mergeAll(options.store ?? memoryStore, Layer.provideMerge(ThemePart.hostLayer, Layer.succeed(KernelClient, KernelClient.of(scene.client)))),
+      ),
     )
     // The shell warms its plugin UI's chunks as it connects, without anyone waiting on them: a test that ends first leaves
     // those imports running, and their module requests are asked of an environment that is being torn down (vitest then

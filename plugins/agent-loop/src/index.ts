@@ -9,6 +9,7 @@ export {
   agentRun,
   agentsGet,
   agentSteer,
+  agentSteerDeliver,
   agentsList,
   agentTools,
   contextCompact,

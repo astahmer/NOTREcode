@@ -293,7 +293,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         ...(query.to === undefined ? [] : [sql`at < ${query.to}`]),
         ...(query.participant === undefined ? [] : [sql`participant = ${query.participant}`]),
         ...(query.thread === undefined ? [] : [sql`thread = ${query.thread}`]),
-        ...(query.model === undefined ? [] : [sql`model = ${query.model}`]),
+        ...(query.model === undefined ? [] : [sql`(model = ${query.model} OR ${sql.literal(modelKeySql)} = ${query.model})`]),
         ...(query.provider === undefined ? [] : [sql`provider = ${query.provider}`]),
         ...(query.account === undefined ? [] : [sql`account = ${query.account}`]),
         ...(query.project === undefined ? [] : [sql`project = ${query.project}`]),

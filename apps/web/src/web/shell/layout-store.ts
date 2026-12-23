@@ -1,11 +1,13 @@
 import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
-import { Effect, Layer, Option } from 'effect'
+import { Deferred, Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl } from '../layout-url.ts'
-import { PageUrl } from '../url-state.ts'
+import { PageUrl, type PageUrlState } from '../url-state.ts'
+import type { LayoutDocument } from '@notrecode/runtime-contracts/layout'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { ShellLayout } from './shell-layout.ts'
+import { DrawnLayout } from './drawn-layout.ts'
 
 /** A guest's layout lives in this browser under this prefix, per participant: `@guest` cannot save to the kernel. */
 const guestLayoutKeyPrefix = 'notrecode.layout'
@@ -36,28 +38,52 @@ const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank:
 })
 
 /**
+ * The copy this page may paint before its store answers, on the link it was opened on: a link to another thread wins over
+ * the tab the copy holds, exactly as it does over the stored layout, so opening `?thread=B` never draws A first. `null`
+ * when the browser kept nothing, which is the first visit `base.css` draws its skeleton for.
+ */
+export const drawnAtBoot = (options: {
+  readonly document: LayoutDocument | null
+  readonly url: Pick<PageUrlState, 'thread' | 'panel' | 'view'>
+  readonly reuseBlank: boolean
+}): LayoutDocument | null => (options.document === null ? null : applyThreadUrl(options.document, options.url, { reuseBlank: options.reuseBlank }))
+
+/**
  * An owner's layout lives in the kernel (`docklayout.*`, per device, presets per user), so every channel sees it and a
- * reinstalled browser profile restores its presets. Nothing keeps a copy in this browser: the shared `notrecode.layout`
- * key an older build wrote is retired, neither read nor cleared here.
+ * reinstalled browser profile restores its presets. The shared `notrecode.layout` key an older build wrote is retired,
+ * neither read nor cleared here; what this browser keeps is the copy of what it drew last (`drawn-layout.ts`), which the
+ * first frame paints and no save ever writes back.
  */
 export const layoutStoreLayer = Layer.effect(
   LayoutStore,
   KernelClient.use(client =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
+      // Settled by this store's own load with whether another device wrote the layout since this browser kept its copy: the
+      // one save issued before it waits on that verdict (`DrawnLayout.keep`), so the copy never stands in for the answer.
+      const answered = yield* Deferred.make<boolean>()
       const storage = globalThis.localStorage
       // The connection says who it speaks for: a phone paired through the relay as a guest (D122) builds this store
       // before `entry.ts` adopts its viewer, while the served sign-in sets `viewer` earlier.
       const participant = Option.orElse(viewer.participant, () => Option.some(client.participant.id))
       const guest = Option.exists(participant, id => id.startsWith('guest:'))
+      const device = BrowserDevice.idOf(storage)
       const store = Option.match(
         Option.filter(participant, () => guest),
         {
-          onNone: () => kernelStore({ device: BrowserDevice.idOf(storage), invoke: client.invoke }),
+          onNone: () => kernelStore({ device, invoke: client.invoke }),
           onSome: participant => guestStore(participant, storage),
         },
       )
+      // The copy this page paints before the store answers: this participant's, on this device, read once here, with the
+      // link this page was opened on already applied, and the sidebar edge it drew so the frame holds still.
+      const key = DrawnLayout.keyOf({ participant: Option.getOrElse(participant, () => ''), device })
+      const drawn = drawnAtBoot({ document: DrawnLayout.read(key), url: PageUrl.read(), reuseBlank: guest })
+      DrawnLayout.atBoot.key = key
+      DrawnLayout.atBoot.document = drawn
+      DrawnLayout.paintDockWidth(drawn)
+
       // A guest cannot start a thread: its invitation's thread takes the blank New thread tab.
-      return LayoutStore.of(withThreadUrl(store, { reuseBlank: guest }))
+      return LayoutStore.of(DrawnLayout.keep(withThreadUrl(store, { reuseBlank: guest }), { key, answered, drawn }))
     }),
   ),
 )

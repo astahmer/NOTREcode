@@ -12,6 +12,7 @@ import {
   threadsShare,
   threadsUnshare,
 } from '@notrecode/members/contracts'
+import { ownThreadChanges } from '@notrecode/members/audience-signal'
 import { ProfileAgent, participantsResolve } from '@notrecode/participants/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -284,6 +285,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   Confirmed: { change: ShareChange },
   Cancelled: {},
   Changed: { notice: Schema.String },
+  /** Who the thread reaches changed elsewhere on the page (Keep private above the composer). */
+  AudienceChanged: {},
   /** `intent`: the key a failed invite was sent with, kept so pressing it again acts once (`Intent`). */
   ChangeFailed: { message: Schema.String, intent: Schema.optionalKey(Schema.String) },
 })
@@ -1964,12 +1967,15 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     Confirmed: ($, { change }) => $.evolve({ busy: true }).run(RunShareChange.make({ change })),
     Cancelled: $ => $.evolve({}),
     Changed: ($, { notice }) => $.evolve({ notice }).run(LoadShare.make()),
+    AudienceChanged: $ => $.run(LoadShare.make()),
     ChangeFailed: ($, { message, intent }) => $.evolve({ busy: false, asking: false, error: message, intent: intent ?? $.model.intent }),
   },
   // Who waits at the door, read again while the sheet is open and only then: nothing runs while nobody looks.
   subscriptions: ({ model }) => [
     publishAsked(model.threadId),
     shareAsked(model.threadId),
+    // The padlock is the header's one word that a thread is private, so it follows Keep private at once.
+    Subscription.make('share-audience', ownThreadChanges.pipe(Stream.map(() => ShareMessage.AudienceChanged()))),
     model.open && model.threadId !== '' && mayShare(model.access)
       ? Subscription.make('share-waiting', model.threadId, thread =>
           Stream.tick('3 seconds').pipe(

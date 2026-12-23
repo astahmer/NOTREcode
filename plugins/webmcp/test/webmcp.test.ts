@@ -718,7 +718,7 @@ describe('page actions', () => {
     assert.isString(byName.get('layout.command')?.messages({ command: 'explode' }), 'an unknown command is refused')
     assert.isString(byName.get('layout.close')?.messages({}), 'close needs a panel')
     assert.deepStrictEqual(byName.get('layout.close')?.messages({ panel: 'p1' }), [{ _tag: 'ClosedTab', panel: 'p1' }])
-    assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: 'tabs:phone' }), [{ _tag: 'ToggledMenu', menu: 'tabs:phone' }])
+    assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: 'tabs:g1' }), [{ _tag: 'ToggledMenu', menu: 'tabs:g1' }])
     assert.deepStrictEqual(byName.get('layout.menu')?.messages({ menu: null }), [{ _tag: 'ToggledMenu', menu: null }])
   })
 })

@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from 'effect'
 import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageDashboardRows } from './usage-dashboard.ts'
-import { modelKeyOf } from './usage-model-key.ts'
+import { isModelNamed, modelKeyOf } from './usage-model-key.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -97,7 +97,7 @@ const matches = (entry: UsageEntry, query: UsageQuery) =>
   (query.to === undefined || entry.at < query.to) &&
   (query.participant === undefined || entry.participant === query.participant) &&
   (query.thread === undefined || entry.thread === query.thread) &&
-  (query.model === undefined || entry.model === query.model) &&
+  (query.model === undefined || isModelNamed(entry, query.model)) &&
   (query.provider === undefined || entry.provider === query.provider) &&
   (query.account === undefined || entry.account === query.account) &&
   (query.project === undefined || entry.project === query.project)

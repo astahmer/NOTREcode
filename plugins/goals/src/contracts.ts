@@ -428,7 +428,7 @@ export const goalsSweep = defineOperation({
   id: 'goals.sweep',
   kind: 'mutation',
   description:
-    'Internal: fires the trigger of every stale active goal whose thread runs no turn, so an idle lead wakes. Read-only apart from the goal rounds it starts.',
+    'Internal: fires the trigger of every stale active goal whose thread runs no turn, so an idle lead wakes. Read-only apart from the goal rounds it starts. Runs only when the sweep interval is due.',
   input: Schema.Struct({}),
   output: Schema.Struct({ swept: Count, goalIds: Schema.Array(Schema.String) }),
   error: GoalsError,

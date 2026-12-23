@@ -41,6 +41,7 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+            page: 'vite',
             browserArgs: webmcpBrowser,
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })

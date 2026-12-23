@@ -140,7 +140,7 @@ const lineClause = (input: { readonly untested: ReadonlyArray<string> | null; re
   return `${head}; test lock: ${lock} (${names([...named])})`
 }
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args
@@ -187,4 +187,4 @@ const program = Effect.gen(function* () {
   yield* Console.log(args.includes('--line') ? lineClause(notes) : JSON.stringify(notes))
 })
 
-NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)))
+if (import.meta.main) NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)))

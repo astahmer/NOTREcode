@@ -18,6 +18,8 @@ export const threadListPanel = {
   keywords: 'conversations sessions history sidebar',
   // Lists the threads of the project the page's project scope chooses; its own project picker hides while scope is on.
   project: 'follows',
+  // A sidebar’s list: its search and filters are the top.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/threads/ui/thread-list' },
 } satisfies UiContribution
 

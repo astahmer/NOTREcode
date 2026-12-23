@@ -1447,17 +1447,15 @@ export const makePortableThreadsPlugin = (
         }),
 
         // The same page view on the live stream: a tab that opens on the newest page (and every delta after it) carries no
-        // tool payload body over the bound, so one message is read again when the person opens the call.
+        // tool payload body over the bound, so one message is read again when the person opens the call. `outline` is the
+        // page's second watch, which asks only whether the thread changed.
         contribute(messagesWatch).finalize({
-          name: 'page-view',
-          map: (event, input) =>
-            Effect.succeed(
-              input.view !== 'page'
-                ? event
-                : event._tag === 'Snapshot'
-                  ? { ...event, messages: event.messages.map(message => MessageViews.page(message)) }
-                  : { ...event, message: MessageViews.page(event.message) },
-            ),
+          name: 'watch-view',
+          map: (event, input) => {
+            if (input.view === undefined || input.view === 'full') return Effect.succeed(event)
+            const view = input.view === 'page' ? MessageViews.page : MessageViews.outline
+            return Effect.succeed(event._tag === 'Snapshot' ? { ...event, messages: event.messages.map(view) } : { ...event, message: view(event.message) })
+          },
         }),
         contribute(presenceGet).impl({
           name: 'actor',

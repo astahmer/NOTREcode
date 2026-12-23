@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runMainIn, scratch, type Scratch } from './harness.ts'
+import { runMainIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * One boot per invocation: the runtime a stale manifest needs is the runtime the command runs on. `notre threads list` on a

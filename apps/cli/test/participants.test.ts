@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, Option, Schema } from 'effect'
-import { type CliResult, recordOutput, runCliIn, type Scratch, scratch } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /** A 1×1 PNG: real image bytes whose magic bytes say `image/png`. */
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -61,6 +63,7 @@ describe('participant profiles in the CLI', () => {
         assert.deepStrictEqual(resolved.stdout.trimEnd().split('\n'), ['Alice B · human:local', 'librarian · agent:agent:librarian'])
 
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'participants-session',
           command: 'notre participants get|set|avatar|resolve (one session)',
           text: [

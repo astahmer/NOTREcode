@@ -15,6 +15,9 @@ node tooling/cache/main.ts keygen                           # a new Ed25519 seed
 node tooling/cache/main.ts audit --since 24h                # rerun what the store served today and report a disagreement
 ```
 
+`vitest` prints `{"failing":"<file>"}` on stderr as each red file ends; its JSON report on stdout comes when the whole batch
+ended and its passes are stored.
+
 | Flag                         | Effect                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------- |
 | `--no-read`                  | run everything, still storing passes (the uncached baseline)                            |

@@ -1,8 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import { HeavyQueue } from './tooling/heavy-queue/admit.ts'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
+import { CacheKey } from './tooling/vitest/cache-key.ts'
 import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 import { FullRunGuard } from './tooling/vitest/full-run-guard.ts'
+import { RedFirst } from './tooling/vitest/red-first.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
@@ -20,7 +22,8 @@ const processHookTimeout = 30_000
 /**
  * Every unit and system run ends by checking what it left behind (tooling/test-leaks/global.ts): a child naming a test
  * temporary home this run created, and a temporary home this run created and never removed, both fail the run with their
- * pid or path and the recovery. It reports, never kills or deletes.
+ * pid or path and the recovery. It kills nothing, and removes the run's own
+ * temporary root once that is reported.
  */
 const leakTeardown = './tooling/test-leaks/global.ts'
 
@@ -36,8 +39,12 @@ const shared = {
   // the next test boot on it, so every test starts on the bare page (`tooling/vitest/reset-url.ts`).
   // `NOTRECODE_TRACE_READS=1` (main-check's recording run) also traces what each file reads, lists and probes
   // (`tooling/vitest/trace-reads.ts`), the inputs no import records; every other run loads nothing extra.
+  // `NOTRECODE_YIELD_TO_GATE=<lock>` (the same run) starts no test file while a landing gate holds this host; it goes
+  // first, so nothing of the file has begun when it waits (`tooling/vitest/yield-to-gate.ts`).
   setupFiles: [
+    ...((process.env['NOTRECODE_YIELD_TO_GATE'] ?? '') === '' ? [] : ['./tooling/vitest/yield-to-gate.ts']),
     './tooling/vitest/reset-url.ts',
+    './tooling/vitest/database-template.ts',
     ...(process.env['NOTRECODE_TRACE_READS'] === '1' ? ['./tooling/vitest/trace-reads.ts'] : []),
     ...(process.env['NOTRECODE_TRACE_COVERAGE'] === '1' ? ['./tooling/vitest/trace-coverage.ts'] : []),
   ],
@@ -56,6 +63,8 @@ const shared = {
 const acceptanceRun = `${WallClock.currentTimeMillis()}-${WallClock.randomFloat().toString(36).slice(2)}`
 process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
 
+const redFirst = RedFirst.named(process.env['LAND_RED_FIRST'])
+
 /**
  * Every run of this config also writes host pressure beside each failure (tooling/vitest/load-reporter.ts): one JSON line
  * on stderr per red case with the 1 m load average over the CPUs this process may use, so a case that fails only under
@@ -69,7 +78,7 @@ process.env['NOTRECODE_ACCEPTANCE_RUN'] = acceptanceRun
  */
 const failureLoadReport = process.env['NOTRECODE_TEST_LOAD_REPORT'] === '0' ? [] : [new FailureLoadReporter()]
 
-FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']) })
+await FullRunGuard.assertAllowed({ argv: process.argv, ci: Boolean(process.env['CI']), cwd: process.cwd() })
 
 /**
  * The heavy work this machine hosts is queued before it starts (orchestrator's decision, 2026-12-22; the owner may veto):
@@ -104,6 +113,9 @@ const workers = {
   }),
 }
 
+/** Each project needs it: an inline project does not take the plugins of the root config. */
+const plugins = [CacheKey.plugin()]
+
 export default defineConfig({
   // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
   // `node_modules`, the cache belongs to the workspace that recorded it (a `jj workspace` has its own), and `git clean`
@@ -120,8 +132,11 @@ export default defineConfig({
     experimental: { recordDependencies: true },
     // The default reporter stays the reporter; the load one only adds stderr lines when something fails.
     reporters: ['default', ...failureLoadReport],
+    // Only a gate that names files gets the sequencer: a configured one also overrides `--sequence.shuffle`.
+    ...(redFirst.length > 0 ? { sequence: { sequencer: RedFirst.sequencer(redFirst) } } : {}),
     projects: [
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -145,6 +160,7 @@ export default defineConfig({
         },
       },
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -174,6 +190,7 @@ export default defineConfig({
       // A system test lands here too: it runs with this run's served-bundle home and the leak teardown, like the
       // `system` project, because that is the harness the case needs.
       {
+        plugins,
         test: {
           ...shared,
           ...workers,
@@ -185,6 +202,7 @@ export default defineConfig({
       },
       // End-to-end milestone proofs over built bundles and real processes: `pnpm run test:acceptance`.
       {
+        plugins,
         test: {
           ...shared,
           ...workers,

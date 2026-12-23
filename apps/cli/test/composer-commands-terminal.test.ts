@@ -6,7 +6,8 @@ import { Effect, Schema } from 'effect'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The REPL's `/fork`, `/handoff`, `/rewind`, `/inbox` and `/usage` are no longer the shell's: each is its plugin's

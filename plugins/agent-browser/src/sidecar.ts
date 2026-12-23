@@ -1,14 +1,17 @@
 /* oxlint-disable notrecode/no-module-state -- the Playwright sidecar runs in its own child process, never in a reloaded server */
 /**
  * The Playwright sidecar: one OS process owning one isolated Chromium profile and one page, driven by JSON lines on
- * stdin and answered on stdout. Nothing imports it: the supervisor (src/supervisor.ts) spawns it with the profile
- * directory it made, and it dies with the session's scope.
+ * stdin and answered on stdout. The supervisor (src/supervisor.ts) spawns it with the profile directory it made, and it
+ * dies with the session's scope.
+ *
+ *   node --no-warnings sidecar.ts <profile directory>
+ *   notre __browser-sidecar <profile directory>      (a shipped bundle, re-entering itself)
  *
  * Plain Node and Playwright on purpose — this file runs in a child, before any Effect runtime or kernel exists, which is
  * why it reads `process` directly. It never opens the user's browser profile: the directory is the one it is given.
  */
-import { chromium, type BrowserContext, type Page } from '@playwright/test'
 import { Schema } from 'effect'
+import type { BrowserContext, Page } from 'playwright-core'
 import { type SidecarReply, SidecarRequest } from './protocol.ts'
 
 /** A chatty page cannot grow a snapshot's console or network buffer past this. */
@@ -16,7 +19,8 @@ const BUFFER_CAP = 100
 /** Longest text kept for one console line or accessible name. */
 const TEXT_CAP = 160
 
-const profileDir = process.argv[2]
+/** The last argument in both forms above: a bundle's command line has the hidden command before it. */
+const profileDir = process.argv.slice(2).at(-1)
 const consoleEntries: Array<{ kind: string; text: string }> = []
 const networkEntries: Array<{ url: string; method: string; status: number }> = []
 
@@ -40,8 +44,15 @@ const say = (frame: SidecarReply) => {
 
 const clip = (text: string) => text.replaceAll(/\s+/gu, ' ').trim().slice(0, TEXT_CAP)
 
-const openContext = () => {
-  if (profileDir === undefined) throw new Error('the sidecar needs the profile directory as its first argument')
+/** Loaded when a browser opens: a build leaves the package outside itself, and a missing one is an answer, not a dead child. */
+const loadPlaywright = () =>
+  import('playwright-core').catch(() => {
+    throw new Error('this installation has no playwright-core package beside it, so it cannot open a browser: run `notre upgrade`')
+  })
+
+const openContext = async () => {
+  if (profileDir === undefined) throw new Error('the sidecar needs the profile directory as its last argument')
+  const { chromium } = await loadPlaywright()
   return chromium.launchPersistentContext(profileDir, {
     headless: true,
     viewport: { width: 1280, height: 800 },
@@ -181,19 +192,25 @@ const accept = (line: string) => {
   })
 }
 
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', chunk => {
-  buffer += chunk
-  let at = buffer.indexOf('\n')
-  while (at >= 0) {
-    const line = buffer.slice(0, at).trim()
-    buffer = buffer.slice(at + 1)
-    if (line.length > 0) accept(line)
-    at = buffer.indexOf('\n')
-  }
-})
+/** Serves the requests on stdin until they end. Exported, so a bundle re-enters it as `notre __browser-sidecar`. */
+export const runSidecar = () => {
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    let at = buffer.indexOf('\n')
+    while (at >= 0) {
+      const line = buffer.slice(0, at).trim()
+      buffer = buffer.slice(at + 1)
+      if (line.length > 0) accept(line)
+      at = buffer.indexOf('\n')
+    }
+  })
 
-// The parent is gone (a closed scope, a crash): take the browser down with it instead of orphaning Chromium.
-process.stdin.on('end', () => {
-  void close().finally(() => process.exit(0))
-})
+  // The parent is gone (a closed scope, a crash): take the browser down with it instead of orphaning Chromium.
+  process.stdin.on('end', () => {
+    void close().finally(() => process.exit(0))
+  })
+}
+
+// A source checkout runs this file; a bundle loads it as an entry and calls `runSidecar` itself.
+if (process.argv[1]?.endsWith('sidecar.ts') === true) runSidecar()

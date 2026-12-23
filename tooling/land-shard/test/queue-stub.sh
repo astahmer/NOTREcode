@@ -60,6 +60,14 @@ if [ "$1" = exec ] && [ "$2" = vitest ] && [ "$3" = list ]; then
 fi
 files=(); for a in "$@"; do case $a in *.test.ts) files+=("$a") ;; esac; done
 echo "$host ${files[*]}" >>"$FAKE_ROOT/calls"
+# Case 6: the queue host's floor ends once another host ran a batch, and that batch gives this host time to start too early.
+if [ -n "${FAKE_FLOOR:-}" ]; then
+  if [ "$host" = local ]; then [ -e "$FAKE_FLOOR" ] || : >"$FAKE_ROOT/local-early"
+  else
+    for _ in $(seq 1 40); do [ -e "$FAKE_FLOOR" ] || [ -e "$FAKE_ROOT/local-early" ] && break; sleep 0.05; done
+    echo 0 >"$FAKE_FLOOR"
+  fi
+fi
 : >"$FAKE_ROOT/ran-$host"
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 red=0
@@ -77,28 +85,28 @@ run() { : >"$S/calls"; node "$SU" "$S/tree" "$1" 2>"$1.err"; echo $? >"$1.rc"; }
 # 1. Green fleet: every file once, the longest chunk named first, one log section per host.
 out=$S/run1; run "$out"
 check "green: exit 0" '[ "$(cat "$out.rc")" = 0 ]'
-check "every file ran exactly once" '[ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" = 0 ]'
-check "all six files ran" '[ "$(runs | sort -u | wc -l)" = 6 ]'
-check "the plan packed 6 chunks of ~10s (each 9s file alone, a alone)" '[ "$(ls "$out/queue"/chunk-*.files | wc -l)" = 6 ]'
+check "every file ran exactly once" '[ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" -eq 0 ]'
+check "all six files ran" '[ "$(runs | sort -u | wc -l)" -eq 6 ]'
+check "the plan packed 6 chunks of ~10s (each 9s file alone, a alone)" '[ "$(ls "$out/queue"/chunk-*.files | wc -l)" -eq 6 ]'
 check "the longest file's chunk is named first" '[ "$(cat "$out/queue/chunk-0000.files")" = "a.test.ts" ]'
 check "the answer log has one section per host that ran" '[ "$(grep -c "^=== shard" "$out/tests.log")" -ge 2 ]'
 check "the note names the queue, the ends and their spread" 'grep -q "queue 6 chunks" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
-check "every chunk is marked done" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" = 6 ]'
+check "every chunk is marked done" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
 
 # 2. A red file leaves the run at 1 and its FAIL line is in the merged log.
 printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
 check "red: exit 1" '[ "$(cat "$out.rc")" = 1 ]'
 check "the red file is in the merged log" 'grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
-check "every chunk still completed" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" = 6 ]'
+check "every chunk still completed" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
 : >"$S/rules"
 
 # 3. A host whose run dies leaves no summary: it stops claiming, another host runs its chunks, the run is green. Every
 # other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
-touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
+rm -f "$S/ran-emi"; touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
 check "dead run: exit 0 once another host ran the chunks" '[ "$(cat "$out.rc")" = 0 ]'
 check "the killed batch is named in the log" 'grep -q "=== batch 1 emi (did not complete)" "$out/emi.log"'
 check "a file the killed host ran went once more, on another host" '[ "$(sort "$S/calls" | awk "{print \$2}" | sort | uniq -d | wc -l)" -ge 1 ]'
-check "every chunk finished" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" = 6 ]'
+check "every chunk finished" '[ "$(ls "$out/queue"/chunk-*.done | wc -l)" -eq 6 ]'
 
 # 4. The lander's selected list is queued the same way; an empty list runs nothing.
 printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/calls"
@@ -107,6 +115,11 @@ check "selected: exit 0 and only its two files ran" '[ "$rc4" = 0 ] && [ "$(runs
 : >"$S/empty.files"
 SHARD_FILES=$S/empty.files node "$SU" "$S/tree" "$S/run5" 2>/dev/null; rc5=$?
 check "empty selection: exit 0 and nothing to run" '[ "$rc5" = 0 ] && grep -q "nothing to run" "$S/run5/shards.note"'
+
+# 6. SHARD_LOCAL_AFTER: the gate's floor still runs on this host, so the other hosts start and this one waits for its answer.
+out=$S/run6; export FAKE_FLOOR=$S/floor.rc SHARD_LOCAL_AFTER=$S/floor.rc; run "$out"; unset FAKE_FLOOR SHARD_LOCAL_AFTER
+check "floor running: another host ran a batch, this one claimed nothing before the floor's answer" 'grep -qv "^local " "$S/calls" && [ ! -e "$S/local-early" ]'
+check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 6 ]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

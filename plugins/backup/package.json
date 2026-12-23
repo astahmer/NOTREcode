@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/backup-contracts.ts",
+    "./backup-main": "./src/backup-main.ts",
+    "./check-archive-main": "./src/check-archive-main.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/backup": "./src/ui/backup.ts"
   },
@@ -19,12 +21,17 @@
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "backup",
+    "entries": {
+      "backup": "./backup-main",
+      "check-archive": "./check-archive-main"
+    },
     "cliGroups": [
       {
         "path": [

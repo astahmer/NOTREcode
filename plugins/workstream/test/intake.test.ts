@@ -59,11 +59,12 @@ const jjRead = (root: string, args: ReadonlyArray<string>) =>
 /**
  * Every case drives real `jj`: the fixture builds a scratch repository (a git init, a commit, two bookmark moves) and the
  * case reads it back with `jj file show` and `jj log`, each a process of its own. That is 2-5 s on an idle host, so the
- * file names its own budget: a subprocess has no clock a test could fake.
+ * file names its own budget: a subprocess has no clock a test could fake. Each case has its own repository, database and
+ * remote, so the cases wait on their processes side by side.
  */
 vi.setConfig({ testTimeout: 30_000 })
 
-describe('workstream intake', () => {
+describe.concurrent('workstream intake', () => {
   it.effect('writes one binding’s proposals into the work file as one notre-sync revision', () =>
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
@@ -112,12 +113,16 @@ describe('workstream intake', () => {
         assert.isDefined(files, 'the plan was created')
         yield* remote.edit(files.remoteId, { title: 'First tracker title' })
         yield* sync(false)
+        const revisions = jjRead(scratch.root, ['log', '--no-graph', '-r', '::@-', '-T', 'commit_id ++ "\\n"'])
         yield* kernel.invoke(workstreamIntake, { root: scratch.root })
+        const afterFirst = yield* revisions
         yield* remote.edit(files.remoteId, { title: 'Second tracker title' })
         yield* sync(false)
         const second = yield* kernel.invoke(workstreamIntake, { root: scratch.root })
         assert.strictEqual(second.amended, true, 'the open window is amended, not duplicated')
         assert.deepStrictEqual(second.files, ['plans/work/files.md'])
+        // Every author counts: a second revision would be written as the person, not as the sync.
+        assert.lengthOf((yield* revisions).split('\n'), afterFirst.split('\n').length, 'no revision was added')
         const log = yield* jjRead(scratch.root, ['log', '--no-graph', '-r', 'author("sync@notrecode.local")', '-T', 'commit_id'])
         assert.lengthOf(log.trim().split('\n').filter(Boolean), 1, 'still one notre-sync revision')
         const text = yield* jjRead(scratch.root, ['file', 'show', 'root-file:plans/work/files.md'])

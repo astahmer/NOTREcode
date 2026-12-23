@@ -111,6 +111,24 @@ describe('MCP over Streamable HTTP', () => {
     ).pipe(Effect.provide(services())),
   )
 
+  it.live('without the mcp plugin the endpoint still starts and lists nothing, and enabling the plugin brings its tools', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // The notes plugin contributes to `tools.exposed`, which the mcp plugin defines: it joins with it.
+        const kernel = yield* makeKernel([])
+        const server = yield* serving(kernel)
+        const session = (yield* server.post(initialize, undefined)).session
+        yield* server.post(initialized, session)
+        const before = JSON.parse((yield* server.post(listTools(2), session)).body)
+        assert.deepStrictEqual(before.result?.tools ?? [], [], JSON.stringify(before))
+
+        yield* kernel.reload([mcpPlugin({ defaultExposures: false }), notesPlugin])
+
+        assert.deepStrictEqual(namesOf((yield* server.post(listTools(3), session)).body), ['notes.add', 'notes.list'])
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it.live('a request without the session id is refused, so a session is what carries the catalog', () =>
     Effect.scoped(
       Effect.gen(function* () {

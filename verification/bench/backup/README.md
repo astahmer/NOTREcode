@@ -6,6 +6,7 @@ costs — time and peak RSS — and whether the archive restores byte for byte.
 
 ```sh
 node verification/bench/backup/run.ts                          # generate, back up, restore, compare (one process)
+node verification/bench/backup/compression.ts --mb 200         # what each gzip level costs, on a database that size
 node verification/bench/backup/run.ts --phase backup           # one phase, its own process and peak
 node verification/bench/backup/run.ts --mb 500 --root /tmp/notre-backup-bench
 ```
@@ -53,3 +54,28 @@ byte: the source is live with a WAL and `VACUUM INTO` compacts it, so the two fi
 - **No timing assertion.** This measures a hand-run scenario; the archive's correctness is what
   [plugins/backup/test/backup.test.ts](../../../plugins/backup/test/backup.test.ts) proves, on small homes, in the
   suite.
+
+## The archive's gzip level
+
+`compression.ts` writes a SQLite database of `--mb` megabytes of the text a run journal holds, then archives that file
+as one entry through `BackupArchive.write` at each level of deflate, and reads every archive back through
+`BackupArchive.open` to compare its SHA-256 with the source's: a level that does not round-trip is a failing run.
+
+Measured on a 12-core Linux host (load 4.1, Node 24.21.0, a 219 MB database), `node measure.mjs` in
+`.tmp/backup-loop/2026-12-22/`:
+
+| Codec                       | Archive     | Time         | Ratio    | What it decides                                               |
+| --------------------------- | ----------- | ------------ | -------- | ------------------------------------------------------------- |
+| gzip level 1                | 54.9 MB     | 1 752 ms     | 4.19     | fastest, but 47 % more bytes than the default                 |
+| **gzip level 3 (shipped)**  | **41.7 MB** | **2 320 ms** | **5.51** | 2.9× faster than the default for 12 % more bytes              |
+| gzip level 6 (zlib default) | 37.2 MB     | 6 784 ms     | 6.18     | what the archive paid before the level existed                |
+| gzip level 9                | 37.1 MB     | 7 795 ms     | 6.19     | no smaller than 6, and slower                                 |
+| zstd (not shipped)          | 36.4 MB     | 760 ms       | 6.32     | 8.9× faster and smaller, but a different container            |
+| brotli q5 (not shipped)     | 34.9 MB     | 5 137 ms     | 6.58     | needs `node:zlib` on both sides and reads nowhere in a worker |
+
+Two findings decide the code. The Web `CompressionStream` **ignores `level`**: `{ level: 1 }`, `{ level: 6 }` and
+`{ level: 9 }` wrote the same 37 198 527 bytes, in the same 6.4 s, which is zlib level 6. zstd would be both faster and
+smaller, but it is a different container (`cold-segments.ts` already uses it for segments, where nothing outside
+notrecode reads the file), while every backup archive has to stay readable by `DecompressionStream('gzip')`,
+`gunzip` and `tar -tzf`. So the level comes from zlib where a platform has it (Node, Bun) and the Web encoder keeps its
+own default elsewhere, in the same gzip container: `plugins/backup/src/compression.ts`.

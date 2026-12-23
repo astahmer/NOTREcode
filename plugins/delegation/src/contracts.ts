@@ -395,6 +395,7 @@ export const delegationThreadSubagents = defineOperation({
 export const delegationSubagentsWatch = defineOperation({
   id: 'delegation.subagentsWatch',
   kind: 'subscription',
+  exposure: ['ui'],
   description:
     "Several threads' subagents, live: each thread's answer as `delegation.threadSubagents` gives it, then that thread's answer again whenever it changes. One subscription for a whole thread list, so a page never reads or watches thread by thread. Read-only.",
   input: Schema.Struct({
@@ -467,7 +468,7 @@ export const delegationResolve = defineOperation({
   id: 'delegation.resolve',
   kind: 'mutation',
   description:
-    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own.',
+    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own. Runs only when the lead or the user decided to drop that work.',
   input: Schema.Struct({
     childThreadId: Schema.String,
     note: Schema.NonEmptyString.annotate({ description: 'Why it needs nothing more, e.g. "superseded by thread <id>" or "owner dropped it".' }),

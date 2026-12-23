@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { checkout } from '@notrecode/cli-testing/checkout'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Three scripted turns: read the file, edit it, answer. The edit parks the run on the tool approval until `--yes`. */

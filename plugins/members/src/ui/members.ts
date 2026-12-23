@@ -295,7 +295,7 @@ export class RevokeInvitation extends Command.Service<RevokeInvitation>()('membe
 
       return ({ id }: { readonly id: string }) =>
         client
-          .invoke(membersUninvite, { id })
+          .invoke(membersUninvite, { id, confirm: true })
           .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
     }),
   )
@@ -329,7 +329,7 @@ export class RemoveProject extends Command.Service<RemoveProject>()('members-isl
 
       return ({ org, project }: { readonly org: string; readonly project: string }) =>
         client
-          .invoke(orgsProjectsRemove, { org, project })
+          .invoke(orgsProjectsRemove, { org, project, confirm: true })
           .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
     }),
   )
@@ -380,7 +380,7 @@ export class RemoveRule extends Command.Service<RemoveRule>()('members-island/Re
 
       return ({ org, project }: { readonly org: string; readonly project: string }) =>
         client
-          .invoke(orgsRulesRemove, { org, project })
+          .invoke(orgsRulesRemove, { org, project, confirm: true })
           .pipe(Effect.match({ onSuccess: () => MembersMessage.RulesChanged(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
     }),
   )
@@ -419,7 +419,7 @@ export class RemoveRole extends Command.Service<RemoveRole>()('members-island/Re
       const client = yield* KernelClient
 
       return ({ org, name }: { readonly org: string; readonly name: string }) =>
-        client.invoke(orgsRolesRemove, { org, name }).pipe(
+        client.invoke(orgsRolesRemove, { org, name, confirm: true }).pipe(
           Effect.match({
             onSuccess: () => MembersMessage.RoleRemoved({ name }),
             onFailure: error => MembersMessage.Failed({ message: describeError(error) }),

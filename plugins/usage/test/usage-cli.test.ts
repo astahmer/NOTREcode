@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { Effect, type Scope } from 'effect'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -66,6 +66,9 @@ describe('notre usage', () => {
         assert.match(byProvider.stdout, /^scripted\t/mu)
         const byModel = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'model'] })
         assert.match(byModel.stdout, /^default\t/mu)
+        // The name that report prints is a name the filter takes.
+        const named = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'model', '--model', 'default'] })
+        assert.strictEqual(named.stdout, byModel.stdout)
         const byProject = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'project'] })
         assert.include(byProject.stdout, dirs.project)
         // Filtering on a project that recorded nothing answers the empty line, never somebody else's rows.

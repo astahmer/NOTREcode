@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { builtCli, fill, platform, pressKey, seeAttached, seeText, type Viewport, writeScreenshotReported } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The Deliverables panel on the real dev app, at 1280 and 390 px: the stored files, newest first, drawn by a
@@ -30,8 +32,6 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-const cli = `${import.meta.dirname}/../../cli/src/main.ts`
-
 /** A note long enough to scroll, with the line the reader scrolls to kept in the middle of it. */
 const noteText = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}: a plain sentence, no markdown.`).join('\n')
 
@@ -45,6 +45,7 @@ const picture = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8B
 const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     const [code, stdout, stderr] = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -139,7 +140,7 @@ describe('web: the Deliverables panel', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openSession('[]')
+          const { open, pageErrors, home } = yield* openLiveSession('[]')
           const project = path.join(home, '..', 'project')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* seed({ home, project })
@@ -171,15 +172,12 @@ describe('web: the Deliverables panel', () => {
             )
             yield* closeLightbox(page)
 
-            // The page draws in a sandboxed frame, with its own script running on an opaque origin.
+            // The page draws in a sandboxed frame; that its script runs there is card-boxes.system.test.ts's claim.
             yield* openRow(page, 'plan.html')
             yield* seeAttached(page, '[data-deliverables-frame]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('sandbox')), 'allow-scripts')
             // The source is the frame's document, never a node of the page.
             assert.include((yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('srcdoc'))) ?? '', 'Release plan')
-            const drawn = page.frameLocator('[data-deliverables-frame]').locator('#drawn')
-            yield* Effect.promise(() => drawn.waitFor({ timeout: 5_000 }))
-            assert.strictEqual(yield* Effect.promise(() => drawn.innerText()), 'drawn by the page', 'the frame ran its own script, sandboxed')
             yield* shot(page, `deliverables-${viewport.name}-02-page.png`)
             yield* closeLightbox(page)
 
@@ -200,8 +198,7 @@ describe('web: the Deliverables panel', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, five CLI calls on a cold home, and two viewports.
-      180_000,
+      liveTimeout,
     )
   })
 })

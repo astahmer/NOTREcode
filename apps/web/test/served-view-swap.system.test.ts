@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Locator, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ViewManifests } from '../src/view-manifest.ts'
-import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notrecode/web-testing'
+import { buildWeb, builtCli, platform, runNotre, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 
 /**
  * A page open on `notre serve` when a new web build is served (`notre-update` then `notre serve --restart`): a build whose shell
@@ -11,13 +11,13 @@ import { buildWeb, platform, runNotre, setupLeft, startOwnedServe } from '@notre
  * owner 2026-12-20); with that setting off, or a changed chunk views share, or a view that cannot load, it swaps nothing
  * and offers the reload ("Reload to continue": the build came from a restarted server).
  *
- * The page's build is a real `vite build` of this tree (`src/build.ts --out-dir`), served from source with
- * `NOTRECODE_WEB_DIST`. The next build is that one with only the thread list's chunk changed — new content under a new
- * content-hashed name, its table entry and the manifest rewritten — which is what a build of a tree whose only edit is the
- * thread list looks like to a page (`src/view-manifest.ts`), without a second five-minute build.
+ * The page's build is a real `vite build` of this tree (`src/build.ts --out-dir`), served with
+ * `NOTRECODE_WEB_DIST` by a CLI built without a UI. The next build is that one with only the thread list's chunk changed
+ * — new content under a new content-hashed name, its table entry and the manifest rewritten — which is what a build of a
+ * tree whose only edit is the thread list looks like to a page (`src/view-manifest.ts`), without a second five-minute
+ * build.
  */
 
-const cliEntry = `${import.meta.dirname}/../../cli/src/main.ts`
 const threadList = '@notrecode/threads/ui/thread-list'
 
 const Manifest = Schema.fromJsonString(
@@ -180,7 +180,7 @@ const startOn = (options: {
       options.reloadOnUpdate === false ? { plugins: { builtin: { web: { config: { setupOpens: 'never', reloadOnUpdate: false } } } } } : setupLeft({})
     yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config, null, 2)}\n`)
     const env = { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served }
-    const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env, args: ['--no-hot'] })
+    const serve = yield* startOwnedServe({ bundle: yield* builtCli, home, cwd: project, env, args: ['--no-hot'] })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
     if (options.seedThreads !== undefined) {
       const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
@@ -230,7 +230,7 @@ const swapTo = (options: Effect.Success<ReturnType<typeof startOn>> & { readonly
     yield* fs.copy(options.next, options.served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
     const restarted = yield* runNotre({
-      bundle: cliEntry,
+      bundle: yield* builtCli,
       home: options.home,
       cwd: options.project,
       args: ['serve', '--restart', '--no-hot', '--json'],
@@ -350,7 +350,7 @@ describe('web: a new build swaps the views it can, in place', () => {
           )
           assert.deepStrictEqual(adopted, [], 'neither view table of the new build was loaded, so no view moved to it')
         }).pipe(Effect.scoped),
-      // One `vite build` of the web app, two starts from source, four restarts and one browser.
+      // One `vite build` of the web app, two starts, four restarts and one browser.
       780_000,
     )
   })

@@ -21,7 +21,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>, stdin?: 
 
 /**
  * A scratch repository: three tracked files, a `.env` the repository ignores, and a `node_modules` directory. Its tracked
- * list is what `git ls-files` answers, the same question `tooling/test-remote/main.ts` asks `jj` for a workspace.
+ * list is what `git ls-files` answers, the same question `tooling/test-remote/inventory.ts` asks `jj` for a workspace.
  */
 const scratchRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

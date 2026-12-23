@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { composerValue, openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { composerValue, platform, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Several New thread tabs at once, each its own draft (task 4, 2026-11-25): opening "New thread" while one is open made a
@@ -31,7 +33,7 @@ describe('several new thread tabs', () => {
       'opens independent New thread tabs and creates a thread from one of them',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* openLiveSession(script)
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           yield* openNewThreadTab(page)
@@ -49,7 +51,7 @@ describe('several new thread tabs', () => {
 
           // Send from the second: its tab becomes the thread, the first is still a new thread with its draft.
           yield* Effect.promise(() => page.locator(composerIn(second)).press('Enter'))
-          yield* Effect.promise(() => page.getByText('Second tab answer.').first().waitFor({ timeout: 0 }))
+          yield* Effect.promise(() => page.getByText('Second tab answer.').filter({ visible: true }).first().waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${second}"]`, { hasText: 'Draft two' }).waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${first}"]`).click())
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(composerIn(first)))), 'Draft one')
@@ -58,8 +60,7 @@ describe('several new thread tabs', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process, Chromium and one scripted turn.
-      60_000,
+      liveTimeout,
     )
   })
 })

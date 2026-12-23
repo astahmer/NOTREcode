@@ -539,7 +539,7 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
     draining: options.draining,
     projects: list,
     drain: options.drain,
-    grace: Duration.millis(options.graceMs),
+    afterGrace: end => Effect.asVoid(Effect.forkIn(Effect.delay(end, Duration.millis(options.graceMs)), daemonScope)),
     reload: input =>
       inDaemon(reload(input.project, { now: input.now })).pipe(Effect.mapError(error => new SharedServerRefused({ message: error.message, hint: error.hint }))),
     unload: project => inDaemon(unload(project)).pipe(Effect.mapError(error => new SharedServerRefused({ message: error.message, hint: error.hint }))),

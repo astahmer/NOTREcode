@@ -5,7 +5,7 @@ import { Audit, type Finding } from './rules.ts'
 /**
  * `pnpm run audit:self-test`: every rule fires on a known-bad source and stays quiet on its corrected twin, so a rule
  * that can no longer fail is caught. Sources are built in memory: a fixture file with a real `node:` import, a `process`
- * read or a credential-shaped literal would trip the repository's own lint and no-node-imports test.
+ * read or a credential-shaped literal would trip the repository's own lint and node-imports rule.
  */
 
 class SelfTestFailed extends Schema.TaggedError<SelfTestFailed>()('SelfTestFailed', { message: Schema.String, hint: Schema.String }) {}

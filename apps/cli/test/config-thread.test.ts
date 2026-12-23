@@ -13,7 +13,7 @@ import { approvalsGetMode, fsWrite } from '@notrecode/tools-core/contracts'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
 import { cliRuntimeLayer } from '../src/profile.ts'
-import { scratch } from './harness.ts'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 const agentIn = (thread: string, project: string) => agent('agent:default', { scope: { project, thread }, correlationId: `test:${thread}` })
 

@@ -5,7 +5,7 @@ import { runCli } from '../src/cli.ts'
 import { cliErrors } from '../src/errors.ts'
 import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
 import { bufferedOutput, stdioOutput } from '../src/output.ts'
-import { scratch, type Scratch } from './harness.ts'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * The exposed-operation manifest costs a stat signature, a file read and every listed operation planned into commands

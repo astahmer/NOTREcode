@@ -73,19 +73,29 @@ const probe = (page: Page, root: string): Effect.Effect<Findings> =>
         }
         const small = drawn
           .filter(element => {
-            const box = element.getBoundingClientRect()
+            // A press anywhere on a checkbox's or radio's label is a press on it: the label's box is the target.
+            const pressed = element.matches('input[type="checkbox"], input[type="radio"]') ? (element.closest('label') ?? element) : element
+            const box = pressed.getBoundingClientRect()
             return Math.round(box.width) < target || Math.round(box.height) < target
           })
           .map(label)
-        const ringed = (element: HTMLElement) => {
+        const outlined = (element: Element) => {
           const style = getComputedStyle(element)
-          const outline = style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
-          return outline || style.boxShadow !== 'none'
+          return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
+        }
+        const ringed = (element: HTMLElement) => outlined(element) || getComputedStyle(element).boxShadow !== 'none'
+        const containers = (element: Element): ReadonlyArray<Element> => {
+          const parent = element.parentElement
+          return parent === null || !scope.contains(parent) ? [] : [parent, ...containers(parent)]
         }
         const noRing = drawn
           .filter(element => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+            // A card whose title covers it draws the ring itself while the title has the keys (Discover's cards): an outline a
+            // container has only during that focus is the target's ring. One it always has says nothing about focus.
+            const plain = containers(element).filter(container => !outlined(container))
             element.focus()
-            return document.activeElement === element && !ringed(element)
+            return document.activeElement === element && !ringed(element) && !plain.some(outlined)
           })
           .map(label)
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -113,7 +123,7 @@ const phonePage = (browser: Browser) =>
 
 describe('the 390 px layout probe', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
-    it.effect('flags a 30 px button, a page wider than the phone and a target with no focus ring, and passes a sound one', () =>
+    it.effect('flags a 30 px button, a page wider than the phone and a target with no focus ring, and passes a sound one and a card that draws the ring', () =>
       Effect.gen(function* () {
         const browser = yield* launchBrowser()
         const page = yield* phonePage(browser)
@@ -123,19 +133,24 @@ describe('the 390 px layout probe', () => {
             <main id="bad">
               <button id="tiny" style="width:30px;height:30px">x</button>
               <button id="flat" style="width:48px;height:48px;outline:none;box-shadow:none">ok</button>
+              <div style="outline:1px solid red"><button id="framed" style="width:48px;height:48px;outline:none;box-shadow:none">ok</button></div>
               <div style="width:${phoneWidth + 120}px;height:4px"></div>
             </main>`),
         )
         const bad = yield* probe(page, '#bad')
         assert.deepStrictEqual(bad.small, ['button#tiny "x"'])
         assert.include(bad.noRing, 'button#flat "ok"')
+        assert.include(bad.noRing, 'button#framed "ok"', 'an outline the container always has is no focus ring')
         assert.isAtLeast(bad.overflow, 120)
 
         yield* Effect.promise(() =>
           page.setContent(`
             <meta name="viewport" content="width=device-width">
-            <style>button:focus-visible { outline: 2px solid blue }</style>
-            <main id="good"><button id="sound" style="width:48px;height:48px">ok</button></main>`),
+            <style>button:focus-visible { outline: 2px solid blue } li:has(:focus-visible[data-title]) { outline: 2px solid blue }</style>
+            <main id="good">
+              <button id="sound" style="width:48px;height:48px">ok</button>
+              <ul><li><button id="card" data-title style="width:48px;height:48px;outline:none">ok</button></li></ul>
+            </main>`),
         )
         assert.deepStrictEqual(yield* probe(page, '#good'), { small: [], overflow: 0, noRing: [] })
       }).pipe(Effect.scoped),

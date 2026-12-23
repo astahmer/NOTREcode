@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { serveRelay } from '@notrecode/relay/node'
-import { type CliStream, runCliIn, startCli } from '@notrecode/cli-plugin/testing'
-import { scratch, type Scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliStream, runCliIn, startCli } from '@notrecode/cli-testing'
+import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 
 /**

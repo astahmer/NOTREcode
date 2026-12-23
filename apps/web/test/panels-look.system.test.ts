@@ -1,70 +1,58 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, type Viewport } from '@notrecode/web-testing'
+import { desktop, notreCli, openSession, pageCaller, paletteRow, phone, platform, pressKey, seeAttached, seeVisible } from '@notrecode/web-testing'
 
 /**
- * One look for every panel (owner round 9: "revisit them all and unify the UX/UI"): every view the new tab's launcher
- * offers opens from it and draws the shared panel page — its header (`data-panel-header`) at the top, inset from the
- * pane's edge. `NOTRECODE_SCREENSHOTS=1` keeps one desktop screenshot per view under `artifacts/panels-look/`, and a phone
- * one for the views the owner named.
+ * A view opens from the new tab's launcher: one a plugin adds and one the shell draws, on a desktop and on a phone. That
+ * every view draws the shared header is `panels-look.effect.test.ts`, which mounts each of them without a browser; this
+ * file proves its list misses no kind the page is served.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` also turns every plugin on, opens every view the launcher then offers and keeps one desktop
+ * screenshot of each under `artifacts/panels-look/`, and a phone one of the views the owner's round-9 screenshots showed.
  */
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
-const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+const screenshots = globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1'
+const phoneKinds = ['access-requests', 'server-clients.clients', 'compositions', 'processes', 'prompts']
 
-/** The views the owner's round-9 screenshots showed, kept as phone screenshots too. */
-const phoneKinds = ['access-requests', 'activity', 'server-clients.clients', 'compositions', 'processes', 'prompts']
+/** The repository's `tsconfig` has no `vite/client` types, so the one Vitest feature this test reads declares itself. */
+declare global {
+  interface ImportMeta {
+    readonly glob: (pattern: string) => Record<string, () => Promise<object>>
+  }
+}
 
-/**
- * Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail;
- * the backlog's board: Linear's board, columns under a capture toolbar).
- */
-const ownSurface = new Set(['thread', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts', 'agents', 'backlog.board', 'rail-organize'])
+const Contributions = Schema.Array(Schema.Struct({ _tag: Schema.String, id: Schema.optionalKey(Schema.String) }))
+const decodeContributions = Schema.decodeUnknownEffect(Contributions)
+const panelKinds = (entries: typeof Contributions.Type) => entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.id !== undefined ? [entry.id] : []))
 
-const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
+const Plugins = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String })))
 
-/** The plugins a fresh installation leaves off: the session turns every one on, so the launcher lists every view. */
-const pluginsOffByDefault = Effect.gen(function* () {
+/** The plugins a fresh installation leaves off, and `federation`, which the Team view needs: on, the launcher lists every view. */
+const everyPlugin = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-look-' })
-  const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
+  const listed = yield* Schema.decodeUnknownEffect(Plugins)(yield* notreCli(home, ['plugins', 'list', '--json']))
+  const off = listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 
-  return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
+  return { NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(',') }
 })
 
-const attachedWithin = (page: Page, selector: string, timeout: number) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .waitFor({ state: 'attached', timeout })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
+const view = (kind: string) => `[data-launcher-view="${kind}"]:visible`
 
-const openLauncher = (page: Page) =>
-  Effect.gen(function* () {
-    const selector = '#palette-list [data-value="action:panel.open:launcher"]'
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!(yield* attachedWithin(page, '#palette-input', 5_000))) {
-        yield* pressKey(page, `${modKey}+k`)
-        continue
-      }
-      yield* fill(page, '#palette-input', 'Open New tab')
-      if (yield* attachedWithin(page, selector, 20_000)) break
-    }
-    yield* Effect.promise(() => page.locator(selector).first().click())
-    yield* Effect.promise(() => page.locator('[data-launcher-view]:visible').first().waitFor({ state: 'visible', timeout: 60_000 }))
-  })
+const openLauncher = Effect.fn('launcher open')(function* (page: Page) {
+  yield* paletteRow({ page, query: 'Open New tab', value: 'action:panel.open:launcher' })
+  yield* seeVisible(page, view('processes'), 20_000)
+})
 
-/** The view drew past its first read: nothing on screen still says it is busy. */
+const pick = Effect.fn('launcher view pick')(function* (page: Page, kind: string) {
+  yield* openLauncher(page)
+  yield* Effect.promise(() => page.locator(view(kind)).first().click())
+})
+
+/** For a screenshot only: nothing on screen still says it is busy, or 15 seconds passed and the picture shows it busy. */
 const settled = (page: Page) =>
   Effect.promise(() =>
     page
-      // Only what is on screen: a background tab or a hidden skeleton left busy must not cost each view the full wait.
       .waitForFunction(() => [...document.querySelectorAll('[data-wb-loading], [aria-busy="true"]')].every(node => !node.checkVisibility()), undefined, {
         timeout: 15_000,
       })
@@ -74,68 +62,51 @@ const settled = (page: Page) =>
       ),
   )
 
-/** The open view's panel headers: in the page, or in the sandboxed frame a plugin draws its view in. */
-const headersIn = (page: Page) =>
-  Effect.promise(async () => {
-    const inPage = await page.locator('[data-panel-header]:visible').count()
-    if (inPage > 0) return inPage
-    const frame = page.locator('[data-wb-center] iframe:visible').first()
-    if ((await frame.count()) === 0) return 0
-    return frame
-      .contentFrame()
-      .locator('[data-panel-header]')
-      .first()
-      .waitFor({ state: 'attached', timeout: 10_000 })
-      .then(
-        () => 1,
-        () => 0,
-      )
-  })
-
-const openView = (options: { readonly page: Page; readonly kind: string }) =>
-  Effect.gen(function* () {
-    yield* openLauncher(options.page)
-    yield* Effect.promise(() => options.page.locator(`[data-launcher-view="${options.kind}"]:visible`).first().click())
-    yield* attachedWithin(options.page, '[data-wb-center] [data-panel-header]', 3_000)
-    yield* settled(options.page)
-  })
-
 describe('panels look', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'every view the launcher offers opens under one panel header',
+      'a plugin’s view and the shell’s own open from the launcher, on a desktop and on a phone',
       () =>
         Effect.gen(function* () {
-          const off = yield* pluginsOffByDefault
-          // `federation` is installation config rather than a built-in: the Team view needs it.
-          const { paths, open } = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(',') } })
-          const page = yield* open(desktop)
-          yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* openLauncher(page)
-          yield* paths.shoot(page, 'panels-look/launcher-after-desktop.png')
-          const kinds = yield* Effect.promise(() =>
-            page.locator('[data-launcher-view]:visible').evaluateAll(buttons => buttons.map(button => button.getAttribute('data-launcher-view') ?? '')),
-          )
-          assert.isAbove(kinds.length, 10)
-          yield* pressKey(page, 'Escape')
-          const missing: Array<string> = []
-          for (const kind of kinds.filter(candidate => !ownSurface.has(candidate))) {
-            yield* openView({ page, kind })
-            yield* paths.shoot(page, `panels-look/${kind}-after-desktop.png`)
-            if ((yield* headersIn(page)) === 0) missing.push(kind)
-          }
-          assert.deepStrictEqual(missing, [], 'every view draws the shared panel header')
-          const small = yield* open(phone)
-          yield* seeAttached(small, '#connection[data-status="connected"]')
-          yield* openLauncher(small)
-          yield* paths.shoot(small, 'panels-look/launcher-after-phone.png')
-          yield* pressKey(small, 'Escape')
-          for (const kind of phoneKinds.filter(candidate => kinds.includes(candidate))) {
-            yield* openView({ page: small, kind })
-            yield* paths.shoot(small, `panels-look/${kind}-after-phone.png`)
+          const { paths, open } = yield* openSession('[]', { env: screenshots ? yield* everyPlugin : {} })
+
+          for (const viewport of [desktop, phone]) {
+            const page = yield* open(viewport)
+            yield* seeAttached(page, '#connection[data-status="connected"]')
+            yield* openLauncher(page)
+            yield* paths.shoot(page, `panels-look/launcher-after-${viewport.name}.png`)
+            yield* Effect.promise(() => page.locator(view('processes')).first().click())
+            yield* seeVisible(page, '#processes-panel [data-panel-header]', 20_000)
+            yield* pick(page, 'settings')
+            yield* seeVisible(page, '[data-settings-panel]', 20_000)
+
+            if (viewport === desktop) {
+              const call = yield* pageCaller(page)
+              const served = panelKinds(yield* decodeContributions((yield* call('ui.contributions', {})).body))
+              const modules = yield* Effect.promise(() => Promise.all(Object.values(import.meta.glob('/plugins/*/src/ui-metadata.ts')).map(load => load())))
+              const checked = new Set(modules.flatMap(module => Object.values(module).flat()).map(entry => entry?.id))
+              assert.isAbove(served.length, 10)
+              assert.deepStrictEqual(
+                served.filter(kind => !checked.has(kind)),
+                [],
+                'panels-look.effect.test.ts checks every kind the page is served',
+              )
+            }
+            if (!screenshots) continue
+            yield* openLauncher(page)
+            const offered = yield* Effect.promise(() =>
+              page.locator('[data-launcher-view]:visible').evaluateAll(buttons => buttons.map(button => button.getAttribute('data-launcher-view') ?? '')),
+            )
+            yield* pressKey(page, 'Escape')
+            for (const kind of viewport === desktop ? offered : phoneKinds.filter(each => offered.includes(each))) {
+              yield* pick(page, kind)
+              yield* settled(page)
+              yield* paths.shoot(page, `panels-look/${kind}-after-${viewport.name}.png`)
+            }
           }
         }).pipe(Effect.scoped),
-      600_000,
+      // Two page loads and four views; a run that keeps the screenshots opens some seventy.
+      screenshots ? 600_000 : 120_000,
     )
   })
 })

@@ -470,13 +470,13 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const share of live)
             yield* kernel
-              .invokeEncoded('capabilities.revoke', { resource: share.resource, capabilityId: share.capabilityId })
+              .invokeEncoded('capabilities.revoke', { resource: share.resource, capabilityId: share.capabilityId, confirm: true })
               .pipe(
                 Effect.mapError(() =>
                   failure(
                     'invalid',
                     `the capability behind the share of ${share.resource} with ${share.grantee} could not be revoked`,
-                    'Retry; if it keeps failing, revoke it by hand with `notre shares revoke <id>`, then share again.',
+                    'Retry; if it keeps failing, revoke it by hand with `notre shares revoke <id> --yes`, then share again.',
                   ),
                 ),
               )

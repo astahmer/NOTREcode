@@ -14,8 +14,8 @@ import { selectLintable } from '../lint-changed/main.ts'
  * narrowing this misses is caught there.
  */
 
-/** The lint-all step names, in its order. */
-const lintSteps = ['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'plans', 'commands'] as const
+/** The lint-all step names, in its order (gate-steps.test.ts holds this list and land-git.sh's to lint-all's own). */
+const lintSteps = ['oxlint', 'cycles', 'unused', 'boundaries', 'toolchain-pin', 'dependency-pins', 'plans', 'commands'] as const
 type LintStep = (typeof lintSteps)[number]
 
 const toolchain: ReadonlySet<string> = new Set([
@@ -26,6 +26,18 @@ const toolchain: ReadonlySet<string> = new Set([
   'tsconfig.json',
   'tsconfig.base.json',
 ])
+
+/** The toolchain paths whose text says whether oxlint itself moved. The others (node, a tsconfig) always count as moved. */
+const oxlintVersionFiles = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'] as const
+
+/**
+ * Whether a toolchain change moves the linter, so that an untouched file can turn red. The rules live in the repository
+ * (`tooling/antislop/` imports no package) and oxlint's version stands on every line that names it, so a manifest or
+ * lockfile diff with no such line leaves the verdict of the untouched files as it was. `diff` is the `git diff` of
+ * `oxlintVersionFiles`.
+ */
+const oxlintMoved = (input: { readonly changed: ReadonlyArray<string>; readonly diff: string }) =>
+  input.changed.some(file => toolchain.has(file) && !oxlintVersionFiles.some(each => each === file)) || /^[+-].*oxlint/mu.test(input.diff)
 
 const codeExtension = /\.(?:[cm]?[jt]sx?|jsonc?)$/u
 const manifest = (file: string) => file === 'package.json' || file.endsWith('/package.json')
@@ -55,6 +67,7 @@ const lintReaders = {
   boundaries: file =>
     manifest(file) || (under(file, 'plugins/', 'packages/', 'apps/') && codeExtension.test(file)) || under(file, 'tooling/plugin-boundaries/'),
   'toolchain-pin': file => manifest(file) || file === '.node-version' || under(file, 'tooling/toolchain-pin/'),
+  'dependency-pins': file => manifest(file) || file === 'pnpm-workspace.yaml' || under(file, 'tooling/dependency-pins/', 'tooling/workspace-cycles/'),
   plans: file => under(file, 'plans/', 'tooling/plans-check/') || rootMarkdown(file),
   commands: file => under(file, 'apps/cli/', 'tooling/cli-commands/'),
 } satisfies Record<Exclude<LintStep, 'oxlint'>, (file: string) => boolean>
@@ -82,18 +95,32 @@ const everything: GateStepPlan = { steps: staticSteps, lintSteps, oxlintFiles: u
 
 /**
  * The plan for one batch. `changed` is every path the batch changes against main; `deleted` the ones it removes (a
- * removed file can break a link or an import elsewhere, so the whole-tree lint steps see it).
+ * removed file can break a link or an import elsewhere, so the whole-tree lint steps see it). A toolchain change runs
+ * everything; a caller that read `oxlintMoved` as false still gets oxlint on the changed files only.
  */
-const plan = (input: { readonly changed: ReadonlyArray<string>; readonly deleted: ReadonlyArray<string> }): GateStepPlan => {
+const plan = (input: {
+  readonly changed: ReadonlyArray<string>
+  readonly deleted: ReadonlyArray<string>
+  readonly oxlintMoved?: boolean | undefined
+}): GateStepPlan => {
   const changed = input.changed.filter(file => file !== '')
-  if (changed.length === 0 || changed.some(file => toolchain.has(file))) return everything
   const deleted = new Set(input.deleted.filter(file => file !== ''))
+  const wholeOxlint = changed.some(file => file === '.oxlintrc.json' || under(file, 'tooling/antislop/'))
+  const lintable = selectLintable(changed.filter(file => !deleted.has(file)))
+  if (changed.length === 0) return everything
+  if (changed.some(file => toolchain.has(file))) {
+    if (wholeOxlint || input.oxlintMoved !== false) return everything
+    return {
+      ...everything,
+      lintSteps: lintSteps.filter(step => step !== 'oxlint' || lintable.length > 0),
+      oxlintFiles: lintable,
+      why: [`oxlint on ${String(lintable.length)} changed file(s): the toolchain change leaves oxlint as it was`],
+    }
+  }
   const declared = Gates.gateList({ regen: true, budgetRange: { base: '', tip: '' } }).filter(gate => staticSteps.some(step => step === gate.name))
   const reachedBy = (paths: ReadonlyArray<string>) => Gates.selectGates({ changedPaths: paths, declared }).invalidated.map(gate => gate.name)
   const reached = new Set(reachedBy(changed).filter(step => reachedBy(changed.filter(file => stepReads({ step, file, deleted }))).includes(step)))
   // The lint gate's declared paths leave out `plans/`, which its plans step reads: a lint runs when one of its steps does.
-  const wholeOxlint = changed.some(file => file === '.oxlintrc.json' || under(file, 'tooling/antislop/'))
-  const lintable = selectLintable(changed.filter(file => !deleted.has(file)))
   const oxlint = wholeOxlint || lintable.length > 0
   const running = lintSteps.filter(step => (step === 'oxlint' ? oxlint : deleted.size > 0 || changed.some(lintReaders[step])))
   const steps = staticSteps.filter(step => (step === 'lint' ? running.length > 0 : reached.has(step)))
@@ -110,4 +137,4 @@ const plan = (input: { readonly changed: ReadonlyArray<string>; readonly deleted
   return { steps, lintSteps: running, oxlintFiles: wholeOxlint ? undefined : lintable, systemAlways, why }
 }
 
-export const GateSteps = { lintSteps, staticSteps, plan }
+export const GateSteps = { lintSteps, staticSteps, toolchain, oxlintVersionFiles, oxlintMoved, plan }

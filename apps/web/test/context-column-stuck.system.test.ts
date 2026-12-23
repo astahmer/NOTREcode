@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * The context column never loads for good (owner 2026-12-14: the right column stayed three skeleton bars beside a running
@@ -37,7 +39,7 @@ describe('web: the context column never loads forever', () => {
       'a read that never answers shows why with Retry, and Retry loads the column',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['First answer.'] }]))
+          const { open, pageErrors, paths } = yield* openLiveSession(JSON.stringify([{ text: ['First answer.'] }]))
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'First question')
           yield* press(page, '#message-draft', 'Enter')
@@ -58,8 +60,7 @@ describe('web: the context column never loads forever', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="context-failed"]').count()), 0)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium, a reload, and the column's 15 s read budget run out once.
-      120_000,
+      liveTimeout,
     )
   })
 })

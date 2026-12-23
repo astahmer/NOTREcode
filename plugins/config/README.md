@@ -240,11 +240,11 @@ refusal: a plugin that cannot be rebuilt is reported, never silently half-applie
 [`packages/runtime/profiles/standard.json`](../../packages/runtime/profiles/standard.json) is the profile a release ships
 (`standard`): the base layer under every installation, user profile and project, and the record whose order a boot
 follows. It is mostly minimal — the daily core (threads, runs, the inbox and OS notifications, the web app and its
-panels, plans, reviews, skills, artifacts, backup, doctor, the backlog and project checks) — and it keeps off what needs
-an account, another machine or a second person: `members`, `presence`, `server-clients`, `invites`, `tunnel`, `vision`,
-the fleet and the landing queue, `swarm`, `evals`, the chat bridges, relay, Tailscale and the secret-sharing plugins. Any
-of them comes back with `notre plugins enable <id>`, which writes the installation's own layer over the default. A
-repository that wants a shared base commits `.notrecode/profiles/<name>.json`; its accounts never live there (the runtime
+panels, plans, reviews, skills, artifacts, backup, doctor, the landing queue) — and it keeps off what needs an account,
+another machine or a second person: `presence`, `tunnel`, `vision`, the fleet, `swarm`, `evals`, the chat bridges, relay,
+Tailscale and the secret-sharing plugins. The `backlog` and `project-checks` are off too. Any of them comes back with
+`notre plugins enable <id>`, which writes the installation's own layer over the default. `members`, `invites` and
+`comments` turn on with the first Share. A repository that wants a shared base commits `.notrecode/profiles/<name>.json`; its accounts never live there (the runtime
 refuses a committed profile that carries one) and each person layers their same-named home profile over it. This
 repository commits none: `minimal`, `full` and the shipped `standard` are the profiles an installation starts from.
 
@@ -293,10 +293,10 @@ cycles; create/use/diff/remove (an agent refused a profile carrying an approval 
 project import with accounts refused); a `local` boot switching built-ins and skipping an id it does not ship; a safe boot
 ignoring the profile and the project document; `config.resolve` naming `profile` as the source; a profile file edited on
 disk applying through the watcher. Breaking the suggested-approvals rule or the unknown-id tolerance fails the matching
-test. `apps/cli/test/profiles.test.ts` records
+test. `plugins/config/test/profiles.test.ts` records
 the CLI session and validates a committed profile against the CLI's built-in Schemas.
 
-Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `apps/cli/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
+Also: `plugins/config/test/config.test.ts` (recorded session), `apps/cli/test/config-thread.test.ts` (thread values reach the approvals guard, the agent loop's model and code mode's tool mode, other threads unchanged; code mode enabled live), `plugins/config/test/config-live.system.test.ts` (a real `notre serve` applies `notre config set` from another process; records `config-live.txt`), `apps/web/test/config.system.test.ts` (desktop and phone, screenshots above).
 
 ## Open
 

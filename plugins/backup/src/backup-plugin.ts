@@ -9,6 +9,8 @@ import type { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
 import { backupOperations, installationBackup, installationRecentBackup, installationRestore, installationRestorePreview } from './backup-contracts.ts'
 import { backupSection } from './ui-metadata.ts'
+// Type only: the archive module loads on the first call, so a boot pays for the contracts only.
+import type { GateOptions } from './backup.ts'
 
 const restoreLine = '{action}\t{path}'
 
@@ -76,6 +78,8 @@ export interface BackupOptions {
   readonly sqlite: string
   /** Whether `mcp` is active: `tools.exposed` is that plugin's operation, so marking without it would target nothing. */
   readonly expose: boolean
+  /** `plugins.builtin.backup.config` (`settings.ts`): the archive's level and the gate's pacing, unset by default. */
+  readonly gate?: GateOptions | undefined
 }
 
 /**
@@ -92,10 +96,15 @@ export const backupPlugin = (options: BackupOptions) =>
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
 
       const current = { home: options.home, sqlite: options.sqlite }
-      // The runtime provides a spawner; a bare kernel (tests) checks archives in process instead.
+      // The runtime provides a spawner; a bare kernel (tests) checks archives in process instead. `script` is how a shipped
+      // bundle starts its children: it re-enters itself, because no `backup-main.ts` sits beside its chunks (`child-command.ts`).
       const host = yield* Host
       const spawner = Option.getOrUndefined(
-        Option.map(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner), service => ({ service, execPath: host.execPath })),
+        Option.map(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner), service => ({
+          service,
+          execPath: host.execPath,
+          script: host.script,
+        })),
       )
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(
@@ -109,7 +118,7 @@ export const backupPlugin = (options: BackupOptions) =>
           Effect.provideContext(services),
         )
       const take = (maxAgeMillis: number) =>
-        archive(backup => backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, spawner }))
+        archive(backup => backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, spawner, gate: options.gate }))
       // One gate backup per process: a pass that asks while another's backup runs waits for it instead of racing it.
       // The backup runs in the plugin's scope, so a caller interrupted mid-wait leaves it to finish for the others.
       const scope = yield* Effect.scope

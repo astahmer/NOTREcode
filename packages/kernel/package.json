@@ -13,6 +13,7 @@
     "./checkout": "./src/checkout.ts",
     "./clause": "./src/clause.ts",
     "./codecs": "./src/codecs.ts",
+    "./command-to-completion": "./src/command-to-completion.ts",
     "./contribution": "./src/contribution.ts",
     "./delegation": "./src/delegation.ts",
     "./errors": "./src/errors.ts",

@@ -61,8 +61,8 @@ describe('compute renderings', () => {
         assert.include(session, '! provisioning run compute-provision-gpu-1 (notre runs timeline compute-provision-gpu-1)')
         assert.include(session, 'released gpu-1 on local: released')
         assert.include(session, 'reason: released on request')
-        assert.match(session, /local\s+yes\s+\$1\.00/)
-        assert.include(session, 'cost $0.00 at $1.00/h')
+        assert.match(session, /local\s+yes\s+\$0\.10/)
+        assert.include(session, 'cost $0.00 at $0.10/h')
         yield* record(`${session}\n`)
       }).pipe(Effect.scoped, Effect.provide(platformLayer)),
     // 4 s: one real WebSocket worker joins; the kernel boots runs, compute and sqlite.

@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn } from '@notrecode/cli-plugin/testing'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * `notre workstream board` and `notre workstream asks list` draw the answer, not their JSON (owner 2026-12-08): what the

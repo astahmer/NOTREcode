@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { layerNode } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -312,5 +312,71 @@ describe('runVitest', () => {
         }),
       ).pipe(Effect.provide(layer)),
     120_000,
+  )
+
+  it.effect(
+    'names a red file on stderr while the rest of the batch still runs',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const repo = yield* fixture({ lane: `import { expect, test } from 'vitest'\n\ntest('red', () => expect(1).toBe(2))\n`, notes: 'one\n' })
+          // Green only once the line about the red file was read here, so a line printed after the batch turns it red too.
+          yield* repo.write(
+            'waits.test.ts',
+            `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Schedule } from 'effect'
+import { test } from 'vitest'
+
+test('ends after the red file was named', () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.access('.cache/named').pipe(Effect.retry(Schedule.spaced('20 millis')))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ), 20_000)
+`,
+          )
+          yield* repo.write(
+            'vitest.config.ts',
+            `import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({\n  cacheDir: '.cache/vitest',\n  test: { maxWorkers: 2, projects: [{ test: { name: 'unit', include: ['*.test.ts'] } }] },\n})\n`,
+          )
+          // A child, because a red file prints its FAIL lines: in this process they would land in this suite's own log.
+          yield* repo.write(
+            'run.ts',
+            `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, Layer } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
+import { FetchHttpClient } from 'effect/http'
+import { layerNode } from '${checkout}/packages/host/src/index.ts'
+import { runVitest } from '${checkout}/tooling/cache/cache.ts'
+
+const layer = Layer.mergeAll(NodeServices.layer, layerNode, FetchHttpClient.layer, Digest.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))
+const context = { cwd: import.meta.dirname, stores: [], trust: 'any', trusted: { keys: [] }, signer: undefined, environment: {}, read: true }
+const outcome = await Effect.runPromise(runVitest({ context, projects: ['unit'], filters: [], cacheable: ['unit'] }).pipe(Effect.provide(layer)))
+await Effect.runPromise(Console.log('\\n' + JSON.stringify({ ran: outcome.ran, failed: outcome.failed })))
+`,
+          )
+          const child = yield* spawner.spawn(ChildProcess.make('node', ['run.ts'], { cwd: repo.root, stdin: 'ignore' }))
+          const [named, stdout] = yield* Effect.all(
+            [
+              Stream.decodeText(child.stderr).pipe(
+                Stream.splitLines,
+                Stream.filter(line => line.startsWith('{"failing"')),
+                Stream.tap(() =>
+                  fs.makeDirectory(`${repo.root}/.cache`, { recursive: true }).pipe(Effect.andThen(fs.writeFileString(`${repo.root}/.cache/named`, ''))),
+                ),
+                Stream.runCollect,
+              ),
+              Stream.mkString(Stream.decodeText(child.stdout)),
+            ],
+            { concurrency: 'unbounded' },
+          )
+          assert.deepStrictEqual([...named], ['{"failing":"lane.test.ts"}'])
+          assert.deepStrictEqual(JSON.parse(stdout.trim().split('\n').at(-1) ?? ''), { ran: 2, failed: ['lane.test.ts'] })
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
   )
 })

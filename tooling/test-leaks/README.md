@@ -7,7 +7,7 @@ of leak is named instead of accumulating.
 
 ## What it does
 
-1. `setup` snapshots the live pids and the harness-prefixed directories under the temporary roots before the first test
+1. `setup` snapshots the live pids and every name under the temporary roots before the first test
    runs (`global.ts`).
 2. `teardown` reads `ps -A -ww -o pid= -o command=` and keeps the processes whose `--home` names a temporary home this
    repo's test harnesses made. A process that appeared during the run and names one is a leak whether that home was
@@ -19,16 +19,40 @@ of leak is named instead of accumulating.
    names that are older than a minute — a parallel run's home is young and has its own processes, so the check never
    blames someone else's work.
 4. It fails the run with every pid and path, why it matters, and the exact recovery: `ps -p <pid> -o command=` then
-   `kill <pid>` for the pids you started, and `rm -rf <path>` for each named directory. It never signals or deletes
-   anything itself (executor rule 10), and it fails closed when `ps`, a temp root or a harness source cannot be read.
+   `kill <pid>` for the pids you started. For each directory it names what it holds and the test files that make one,
+   those this run ran first. It never signals a process, deletes nothing but the run's own root, and fails closed when
+   `ps`, a temp root or a harness source cannot be read.
+5. It removes the run's own temporary root (below), however the run ended.
 
-The prefixes come from the harness sources at teardown time (`prefix: '…-'` in `*/test/**/*.ts` and
-`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. Only a prefix ending with `-`
+The prefixes come from the harness sources (`prefix: '…-'` in `*/test/**/*.ts` and `verification/src/**/*.ts`), read once at
+teardown and only when a path outlived the run or a process names a temporary home: reading them takes 0.3 s on an idle
+machine and 1 to 3 s on a busy one, and a run that left nothing does not need them. The first listing reads no source and
+finishes before the first test: when it waited for them in the background, a home leaked in a run's first moments counted as
+older than the run, and passed. A new test harness is covered without maintaining a list. Only a prefix ending with `-`
 counts: `mkdtemp` appends its six random characters with no separator, so a prefix without that boundary would claim
 unrelated directories (`prefix: 'm'` on a palette scope made every `/tmp/m…` directory this run's leftover), and the
 other `prefix:` keys in a test are other settings. A pid present before the run
 belongs to another session on the same machine: the check reports what this run leaked, not other runs' leftovers, and
 names those as a warning instead.
+
+## The run's temporary root
+
+`setup` points TMPDIR at a fresh `mtr-…` directory (`run-root.ts`), so everything the run's tests and their children put in
+a temporary directory is in one place. It goes with the run:
+
+- **Green or red**: the last teardown reports what leaked, then removes the root with all it holds. Set
+  `NOTRECODE_TEST_KEEP_TMP=1` to keep it and read what a test left.
+- **Stopped** (SIGTERM, SIGINT, SIGHUP): the root is removed first, for 1.5 s at most, and the signal then ends the run.
+- **Killed**: nothing can run, so the root stays. `.run-owner` in it holds the owner's pid and pid namespace, and the next
+  run that starts in the same temporary directory removes it once that process is gone and the file is an hour old. A root
+  in use, one from a sandbox with pids of its own and one without an owner file are never touched.
+
+Much of what a root holds is no test home, so the report does not name it: the profile and artifacts of a browser that ends
+with its worker, the libraries Bun unpacks, Node's compile cache. When only an empty root was removed, those kept nearly
+every root of a browser run: 384 of them held 4.4 GB of a host's memory disk (2026-12-23).
+
+The compile cache is not shared between runs. Only a run that starts a tool which turns it on has one, a warm one saves 30
+to 60 ms per start of vite's command, and a shared one would need its own pruning.
 
 ## Where it runs
 
@@ -39,7 +63,8 @@ decision.
 ## Testing it
 
 The pure parsing and classification live under `TestLeaks` (`leaks.ts`) and are covered by
-`test/leaks.test.ts` (`leakedOf` with a run-created home, `temporaryHomes`, `homeReport`, `leakReport`). To prove the
+`test/leaks.test.ts` (`leakedOf` with a run-created home, `temporaryHomes`, `homeReport`, `leakReport`). `test/run-root-removal.system.test.ts`
+starts real runs that end green, red, stopped and killed, and looks at what is left. To prove the
 teardown itself fails, add a throwaway test that spawns a detached child with `--home <a temp home you then delete>` (see
 the probe described in the commit that added this check), run `pnpm exec vitest run --project unit <that test>`, and
 confirm the run exits 1 naming the pid. A second throwaway test that creates a `notrecode-cli-…` directory, sleeps past the

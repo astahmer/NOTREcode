@@ -5,13 +5,14 @@ import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { Effect, Schema, Stream } from 'effect'
 
 /**
- * How tall the composer's field may grow, as the person dragged its top edge (owner 2026-12-17: a long prompt hid the
- * conversation and nothing made the field shorter). The drag sets the field's ceiling, not its height: a short draft
- * stays short, a long one stops there and scrolls inside. Kept per browser, as the context column's width is, and
- * applied to every composer of the page through one CSS variable. Double-click (or Home) goes back to the default.
+ * How tall the composer's field is, as the person dragged its top edge (owner 2026-12-17: a long prompt hid the
+ * conversation and nothing made the field shorter). The drag sets the field's height, as VS Code's panel sash does: a
+ * longer draft scrolls inside it. A ceiling alone left a short draft where it was, so the handle seemed dead, and a
+ * drag down on it kept a one-line ceiling. Kept per browser, as the context column's width is, and applied to every
+ * composer of the page through one CSS variable. Double-click (or Home) goes back to the field that grows with its draft.
  */
 
-/** The custom property the field's `maxHeight` reads; unset, the field keeps its default ceiling. */
+/** The custom property the field's `minHeight` and `maxHeight` read; unset, the field grows with its draft. */
 const composerHeightVariable = '--notre-composer-height'
 
 const store = deviceStore('notrecode.composer.height', Schema.NullOr(Schema.Number), null)

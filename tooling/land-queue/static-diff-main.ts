@@ -180,7 +180,7 @@ const baseOf = Effect.fn('static-diff base set')(function* (args: Args) {
   return { base: StaticDiff.baseFromScan({ scan: StaticDiff.scanOf(args.step, text.value, { root: args.root }) }), below: '' }
 })
 
-const program = Effect.gen(function* () {
+export const program = Effect.gen(function* () {
   if (process.argv.slice(2).includes('--help')) {
     yield* Console.log(usage)
     return
@@ -209,11 +209,6 @@ const program = Effect.gen(function* () {
   if (decision.decision === 'refuse') return yield* new Refused({ message: `static-diff ${args.step}: refuse — ${decision.why}` })
 
   return yield* new Unknown({ message: `static-diff ${args.step}: unknown — ${decision.why}; keep today's behaviour: ${decision.fallback}` })
-})
+}).pipe(Effect.catchTag('UsageError', error => Console.error(error.message).pipe(Effect.andThen(Effect.fail(error)))))
 
-if (import.meta.main)
-  program.pipe(
-    Effect.catchTag('UsageError', error => Console.error(error.message).pipe(Effect.andThen(Effect.fail(error)))),
-    Effect.provide(NodeServices.layer),
-    NodeRuntime.runMain,
-  )
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

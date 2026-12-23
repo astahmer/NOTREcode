@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { bundleCopy, cliBundle } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -22,21 +23,15 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const ProcessRow = Schema.fromJsonString(Schema.Struct({ name: Schema.String, status: Schema.String, terminal: Schema.optional(Schema.Boolean) }))
 const Failure = Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false), error: Schema.Struct({ message: Schema.String, hint: Schema.String }) }))
 
-/** Builds the bundle into `dist` and returns a `notre` runner on a scratch home beside it. */
-const buildBundle = (scratch: string) =>
+/** A `notre` runner over a copy of the run's bundle under `parent`, on a scratch home beside it. */
+const bundleUnder = (parent: string) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const project = yield* path.fromFileUrl(root)
-    const dist = path.join(scratch, 'dist')
-    const home = path.join(scratch, 'home')
-    yield* fs.makeDirectory(home, { recursive: true })
-    const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
-
-    assert.strictEqual(built.exitCode, 0, built.stderr)
+    const { dist, home } = yield* bundleCopy({ bundle: yield* cliBundle, parent })
     // `pnpm exec` puts `node_modules/.pnpm/node_modules` on NODE_PATH, where every hoisted platform package resolves;
     // an installed `notre` runs without it, so the child must too or the test passes where the owner's terminal fails.
     const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NODE_PATH: '' }
+
     return (args: ReadonlyArray<string>) => run('node', [path.join(dist, 'notre.mjs'), ...args], { cwd: home, env })
   })
 
@@ -51,13 +46,10 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
           // Inside apps/cli like `apps/cli/dist`, so the bundle resolves its runtime packages from the same node_modules.
-          const scratchParent = path.join(project, 'apps/cli/.tmp')
-          yield* fs.makeDirectory(scratchParent, { recursive: true })
-          const node = yield* buildBundle(yield* fs.makeTempDirectoryScoped({ directory: scratchParent, prefix: 'bundle-pty-' }))
+          const node = yield* bundleUnder(path.join(project, 'apps/cli/.tmp'))
 
           yield* Effect.ensuring(
             Effect.gen(function* () {
@@ -72,7 +64,7 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
           )
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
-    // One rolldown build plus three Node processes; the start waits for the supervisor to spawn the pty.
+    // One rolldown build, shared by the run, plus three Node processes; the start waits for the supervisor to spawn the pty.
     60_000,
   )
 
@@ -83,7 +75,7 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           // Outside the checkout, nothing on the resolution path holds @lydell/node-pty.
-          const node = yield* buildBundle(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-pty-' }))
+          const node = yield* bundleUnder(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-pty-' }))
           yield* Effect.ensuring(
             Effect.gen(function* () {
               const version = yield* node(ownProcess)

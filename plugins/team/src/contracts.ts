@@ -247,7 +247,7 @@ export const teamPick = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Remembers the team the caller works in, for the Team panel and `/team`: a team id, its name, or its number in `team.list` order (1 is the first). Changes nothing other people see.',
+    'Remembers the team the caller works in, for the Team panel and `/team`: a team id, its name, or its number in `team.list` order (1 is the first). Changes nothing other people see. Runs only when the user picks a team or joins one.',
   input: Schema.Struct({
     team: Schema.NonEmptyString.annotate({ description: 'A team id, a team name, or its 1-based number in `team.list` order.' }),
   }),

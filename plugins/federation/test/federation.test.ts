@@ -122,7 +122,7 @@ describe.concurrent('federation: independent installations share one thread thro
       assert.strictEqual(otherParticipant._tag, 'OperationDenied')
       assert.include(otherParticipant._tag === 'OperationDenied' ? otherParticipant.reason : '', 'no capability')
 
-      yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id })
+      yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id, confirm: true })
       const denied = yield* Effect.flip(b.kernel.invoke(messagesSend, { thread: resource, parts: [text('after revoke')] }).pipe(as(bob)))
       assert.strictEqual(denied._tag, 'OperationDenied')
       if (denied._tag !== 'OperationDenied') return
@@ -199,7 +199,7 @@ describe.concurrent('federation: independent installations share one thread thro
       yield* b.kernel.invoke(messagesSend, { thread: resource, parts: [text('before move')] }).pipe(as(bob))
       yield* a.kernel.invoke(hostingExport, { resource, to: { installation: c.did, url: c.url }, confirm: true })
 
-      yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id })
+      yield* a.kernel.invoke(capabilitiesRevoke, { resource, capabilityId: invitation.capability.capability.id, confirm: true })
       const denied = yield* Effect.flip(b.kernel.invoke(messagesSend, { thread: resource, parts: [text('after revoke')] }).pipe(as(bob)))
       assert.strictEqual(denied._tag, 'OperationDenied')
       if (denied._tag !== 'OperationDenied') return

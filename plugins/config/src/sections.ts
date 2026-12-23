@@ -1,4 +1,4 @@
-import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { isLoaded, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Record, Schema } from 'effect'
 import {
   type CompositionsSection,
@@ -334,8 +334,7 @@ const planSections = Effect.fn('config import sections')(function* (options: {
 const fromKernel = <E extends { readonly message: string }>(current: Effect.Effect<KernelShape, E>): SectionKernel => ({
   served: operation =>
     current.pipe(
-      Effect.flatMap(kernel => kernel.operations),
-      Effect.map(operations => operations.some(each => each.id === operation)),
+      Effect.flatMap(kernel => isLoaded(kernel, operation)),
       Effect.orElseSucceed(() => false),
     ),
   invoke: (operation, input) =>

@@ -115,7 +115,7 @@ describe('federation: a shared lineage stays inside the held graph', () => {
         yield* share({ from: a, as: alice, to: b, grantee: bob.id, resource: focusResource, operations: ['messages.list'] })
         yield* share({ from: a, as: alice, to: b, grantee: bob.id, resource: childResource, operations: ['messages.list'] })
         const revoked = yield* share({ from: a, as: alice, to: b, grantee: bob.id, resource: siblingResource, operations: ['messages.list'] })
-        yield* a.kernel.invoke(capabilitiesRevoke, { resource: siblingResource, capabilityId: revoked.capability.capability.id }).pipe(as(alice))
+        yield* a.kernel.invoke(capabilitiesRevoke, { resource: siblingResource, capabilityId: revoked.capability.capability.id, confirm: true }).pipe(as(alice))
 
         const tree = yield* b.kernel.invoke(threadsTree, { threadId: focusResource }).pipe(as(bob))
         assert.strictEqual(tree.focusId, focusResource, 'the focus is named by the resource id the caller reads')

@@ -44,7 +44,7 @@ describe('web styles', () => {
           assert.match(sheet, /@media \(max-width: 767px\)/)
           assert.notMatch(sheet, /\.(?:thread-row|tool-head|composer|sidebar)\b/, 'no hand-written component classes')
           // Hover tints only where a pointer hovers (plans/17 WB6): a tap fires `:hover` on a phone and the tint stuck. The
-          // recipes are held to the same rules without a build by test/stylesheet-rules.test.ts, a tree guard that gates.
+          // recipes are held to the same rules without a build by the tree rule `hover-rules` (tooling/tree-rules).
           assert.include(sheet, '@media (hover: hover)')
           assert.deepStrictEqual(outsideHoverMedia(sheet).match(/[^{}]*:hover[^{}]*\{/gu) ?? [], [], 'a :hover rule outside @media (hover: hover)')
           // A pseudo-element cannot be hovered: `_hover: { '&::after': … }` composes to `::after:is(:hover, [data-hover])`,

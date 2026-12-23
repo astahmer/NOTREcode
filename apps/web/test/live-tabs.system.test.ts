@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { centerGroup, composerValue, openSession, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { centerGroup, composerValue, platform, pressKey, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Every thread tab is a live thread view with its own state: two tabs side by side on two threads, one parked on an
@@ -44,7 +46,7 @@ describe('live thread tabs', () => {
       'two thread tabs run, stream and keep drafts independently',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(viewports.flatMap(() => turns)))
+          const { paths, open, pageErrors } = yield* openLiveSession(JSON.stringify(viewports.flatMap(() => turns)))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
@@ -99,8 +101,7 @@ describe('live thread tabs', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and Chromium, two pages with three scripted turns each.
-      90_000,
+      liveTimeout,
     )
   })
 })

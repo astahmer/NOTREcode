@@ -311,7 +311,7 @@ describe('accounts.provision.approve', () => {
     Effect.gen(function* () {
       const { kernel } = yield* provisionKernel([laptop], { provider: 'mistral' })
       const refused = yield* refusal(
-        kernel.invoke(accountsProvisionApprove, { receipt: 'prv_0000000000000000', digest: 'a'.repeat(64) }).pipe(withInvocation(alice)),
+        kernel.invoke(accountsProvisionApprove, { receipt: 'prv_0000000000000000', digest: 'a'.repeat(64), confirm: true }).pipe(withInvocation(alice)),
       )
       assert.strictEqual(refused.reason, 'not-owner')
     }),
@@ -321,7 +321,7 @@ describe('accounts.provision.approve', () => {
     Effect.gen(function* () {
       const { kernel } = yield* provisionKernel([laptop], { provider: 'mistral' })
       const refused = yield* refusal(
-        kernel.invoke(accountsProvisionApprove, { receipt: 'prv_0000000000000000', digest: 'a'.repeat(64) }).pipe(withInvocation(agent)),
+        kernel.invoke(accountsProvisionApprove, { receipt: 'prv_0000000000000000', digest: 'a'.repeat(64), confirm: true }).pipe(withInvocation(agent)),
       )
       assert.strictEqual(refused.reason, 'agent-refused')
     }),
@@ -333,7 +333,9 @@ describe('accounts.provision.approve', () => {
       const receipt = yield* kernel
         .invoke(accountsProvisionPlan, { account: 'api-1', target: { kind: 'device', deviceId: laptop.id }, ...copyOfMistral })
         .pipe(withInvocation(owner))
-      const refused = yield* refusal(kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: 'b'.repeat(64) }).pipe(withInvocation(owner)))
+      const refused = yield* refusal(
+        kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: 'b'.repeat(64), confirm: true }).pipe(withInvocation(owner)),
+      )
       assert.strictEqual(refused.reason, 'not-approved')
       assert.match(refused.message, /names digest/u)
       const still = yield* kernel.invoke(accountsProvisionList, {}).pipe(withInvocation(owner))
@@ -350,7 +352,9 @@ describe('accounts.provision.approve', () => {
       const receipt = yield* kernel
         .invoke(accountsProvisionPlan, { account: 'api-1', target: { kind: 'device', deviceId: laptop.id }, ...copyOfMistral })
         .pipe(withInvocation(owner))
-      const approved = yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest }).pipe(withInvocation(owner))
+      const approved = yield* kernel
+        .invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest, confirm: true })
+        .pipe(withInvocation(owner))
       assert.strictEqual(approved.state, 'approved')
       assert.strictEqual(approved.approvedBy, 'local')
       assert.strictEqual(typeof approved.approvedAt, 'number')
@@ -372,7 +376,7 @@ describe('without a transport nothing leaves the machine', () => {
       const receipt = yield* kernel
         .invoke(accountsProvisionPlan, { account: 'api-1', target: { kind: 'device', deviceId: laptop.id }, ...copyOfMistral })
         .pipe(withInvocation(owner))
-      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest }).pipe(withInvocation(owner))
+      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest, confirm: true }).pipe(withInvocation(owner))
       const refused = yield* refusal(kernel.invoke(accountsProvisionSend, { receipt: receipt.receipt }).pipe(withInvocation(owner)))
       assert.strictEqual(refused.reason, 'transport')
       assert.match(refused.message, /nothing left this machine/u)
@@ -390,7 +394,7 @@ describe('without a transport nothing leaves the machine', () => {
       const receipt = yield* kernel
         .invoke(accountsProvisionPlan, { account: 'api-1', target: { kind: 'device', deviceId: laptop.id }, ...copyOfMistral })
         .pipe(withInvocation(owner))
-      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest }).pipe(withInvocation(owner))
+      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest, confirm: true }).pipe(withInvocation(owner))
       const refused = yield* refusal(kernel.invoke(accountsProvisionSend, { receipt: receipt.receipt }).pipe(withInvocation(alice)))
       assert.strictEqual(refused.reason, 'not-owner')
     }),
@@ -454,7 +458,7 @@ describe('accounts.provision.revoke', () => {
       const receipt = yield* kernel
         .invoke(accountsProvisionPlan, { account: 'api-1', target: { kind: 'device', deviceId: laptop.id }, ...copyOfMistral })
         .pipe(withInvocation(owner))
-      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest }).pipe(withInvocation(owner))
+      yield* kernel.invoke(accountsProvisionApprove, { receipt: receipt.receipt, digest: receipt.digest, confirm: true }).pipe(withInvocation(owner))
       const withdrawn = yield* kernel
         .invoke(accountsProvisionRevoke, { receipt: receipt.receipt, confirm: true, reason: 'wrong machine' })
         .pipe(withInvocation(owner))

@@ -2,12 +2,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { listOption, notreCli, openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { openLiveSession } from './fixtures/live-app.ts'
+import { listOption, notreCli, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
 
 /**
  * The thread list keeps a subagent's thread under its parent (the parent's chevron and count; a settled parent starts folded),
- * groups the ones whose parent is not on the list (\"Parent thread …\") and the threads nothing was sent in (\"Empty
- * drafts\"), each with Archive all; the View menu's Project submenu offers No project.
+ * groups the ones whose parent is not on the list ("Parent thread …") and the threads nothing was sent in ("Empty
+ * drafts"), each with Archive all; the View menu's Project submenu offers No project.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -25,7 +27,7 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const projectDir = yield* fs.makeTempDirectoryScoped({ prefix: 'children-project-' })
-          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          const { open, home, paths, pageErrors } = yield* openLiveSession('[]')
           const page = yield* open(desktop)
           const server = (yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))) ?? ''
           const token = (yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))) ?? ''
@@ -75,10 +77,13 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
 
           // The orphan and the draft each have a folded group with its count.
           yield* seeText(page, `[data-extra-group="parent:${gone.id}"]`, `Parent thread ${gone.id.slice(0, 8)}`)
+          // The list learns that nothing was sent in a thread when it reads its page.
+          yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-extra-group="drafts"]', 'Empty drafts1')
           yield* Effect.promise(() => page.locator('[data-extra-group="drafts"] button[aria-expanded]').click())
           yield* seeText(page, '[data-extra-group="drafts"]', 'Never sent')
           // Earlier draws two rows: the subagent, the orphan and the draft are drawn elsewhere.
+          yield* seeText(page, '[data-section="earlier"]', 'Lead thread')
           assert.strictEqual((yield* rows(page, '[data-section="earlier"] [data-thread]:not([data-child-of])')).length, 2)
           yield* paths.shoot(page, 'thread-list/children-desktop.png')
 
@@ -94,8 +99,7 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           assert.include(page.url(), 'project=none')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium.
-      90_000,
+      liveTimeout,
     )
   })
 })

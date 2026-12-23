@@ -42,14 +42,21 @@ const schemaConstructors = [
   'Schema.suspend',
 ]
 
-const repositoryRoot = new URL('../../..', import.meta.url).pathname
+/** A file path, not a URL path: on Windows a URL's pathname is `/C:/…`, which no file API opens. */
+const repositoryRoot = decodeURIComponent(new URL('../../..', import.meta.url).pathname).replace(/^\/(?=[A-Za-z]:)/u, '')
 
 /**
  * Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. A plugin's boot
  * page and the shell pieces it lends live under `src/web/` (`PageRoutes`, 0de5362b): folded the same way, or their css()
  * calls ship the runtime.
  */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/(?:ui|web)\//]
+// `[\\/]`: a path on Windows can come with either separator.
+const scannedSources = [
+  /[\\/]apps[\\/]web[\\/]src[\\/]/,
+  /[\\/]packages[\\/](?:design|web-plugin)[\\/]src[\\/]/,
+  /[\\/]plugins[\\/]docklayout[\\/]src[\\/]/,
+  /[\\/]plugins[\\/][^\\/]+[\\/]src[\\/](?:ui|web)[\\/]/,
+]
 
 /** The stylesheet's sources: a scan of the files that call css(), not the page's module graph. */
 export class StylesheetSources {

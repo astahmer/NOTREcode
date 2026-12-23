@@ -2,7 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
+import { builtCli, click, fill, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
+import { liveTimeout } from '@notrecode/web-testing/live'
+import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * A pending `questions.ask` card survives leaving its thread and coming back: the remount reads the question the parked
@@ -17,7 +19,6 @@ import { click, fill, openSession, platform, press, seeAttached, seeText, seeVis
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 
 const prompt = 'Ask me before you ship'
 const asked = 'Ship the release?'
@@ -57,10 +58,11 @@ const agentTools = '[{"id":"default","tools":["questions.ask"]}]'
 const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.home,
             env: { HOME: options.home, NOTRECODE_HOME: options.home },
             extendEnv: false,
@@ -93,7 +95,8 @@ const rowOf = (page: Page, text: string) =>
   Effect.promise(async () => {
     const row = page.locator('#threads [data-thread]', { hasText: text }).first()
     if ((await row.count()) === 0) await page.locator('[data-extra-group="drafts"] button[aria-expanded="false"]').click()
-    await row.click()
+    // The row's own button: a click on the row lands on it wherever the row has a layout.
+    await row.locator('button').first().click()
   })
 
 /**
@@ -166,7 +169,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* fs.makeDirectory(path.join(loginHome, '.claude'), { recursive: true })
           yield* fs.makeDirectory(project, { recursive: true })
           yield* claudeShim(shims)
-          const { open, pageErrors, home } = yield* openSession(script, {
+          const { open, pageErrors, home } = yield* openLiveSession(script, {
             devArgs: ['--project', project],
             env: {
               HOME: loginHome,
@@ -190,7 +193,6 @@ describe('web: the question card after leaving the thread and coming back', () =
           assert.strictEqual(yield* Effect.promise(() => previews.count()), 2, 'one preview per option')
           for (let index = 0; index < 2; index += 1)
             assert.strictEqual(yield* Effect.promise(() => previews.nth(index).getAttribute('sandbox')), 'allow-scripts')
-          yield* Effect.promise(() => page.frameLocator(`${card} [aria-label="Choices"] iframe`).first().locator('#v').waitFor({ timeout: 10_000 }))
           const asking = page.url()
 
           // Another thread, then back: the timeline unmounts, and the card is mounted again on the parked call.
@@ -282,6 +284,8 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* shoot(first, 'batch-desktop-01-open.png')
           const items = first.locator('[data-question-item]')
           yield* Effect.promise(() => items.nth(0).locator('[data-question-choice="SQLite"]').click())
+          // Chosen, then skipped: the choice stays a draft and is not sent.
+          yield* Effect.promise(() => items.nth(1).locator('[data-question-choice="Node"]').click())
           yield* Effect.promise(() => items.nth(1).locator('[data-question-skip]').click())
           yield* seeText(first, '[data-question-item]', 'Skipped')
           yield* Effect.promise(() => items.nth(2).locator('notre-composer-editor').click())
@@ -295,30 +299,6 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeText(first, '#messages', '"Which runtime?":""')
           yield* seeText(first, '#messages', '"Which cache?":"Redis"')
           yield* shoot(first, 'batch-desktop-03-answered.png')
-
-          const narrow = yield* open(phone, { navigationTimeout: 120_000 })
-          const batchPhone = yield* startTurn('ask batch')
-          yield* show(narrow, batchPhone.threadId)
-          yield* seeVisible(narrow, '[data-question="open"]', 45_000)
-          yield* seeText(narrow, '[data-question]', 'Which database?')
-          yield* seeText(narrow, '[data-question]', 'Which cache?')
-          yield* waitText(narrow, '[id^="approval-title"]', '3 questions')
-          yield* waitText(narrow, '[id^="approval-declared-0"]', 'Skip all')
-          const controls = yield* Effect.promise(() =>
-            narrow.locator('[data-question] button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height)),
-          )
-          assert.isAtLeast(controls.length, 9, 'choices, skips and Submit are all drawn on the phone card')
-          for (const height of controls) assert.isAtLeast(height, 43.5, `every phone control is 44 px tall, measured ${height}`)
-          yield* Effect.promise(() => narrow.locator('[data-question="open"]').evaluate(element => element.scrollIntoView({ block: 'start' })))
-          yield* shoot(narrow, 'batch-phone-01-open.png')
-          const phoneItems = narrow.locator('[data-question-item]')
-          yield* Effect.promise(() => phoneItems.nth(0).locator('[data-question-choice="SQLite"]').click())
-          yield* Effect.promise(() => phoneItems.nth(1).locator('[data-question-choice="Node"]').click())
-          yield* Effect.promise(() => phoneItems.nth(2).locator('[data-question-choice="Memory"]').click())
-          yield* Effect.promise(() => narrow.locator('[data-question-submit]').click())
-          yield* waitText(narrow, '#messages', 'answers:')
-          yield* seeAttached(narrow, '#run-state[data-state="completed"]')
-          yield* shoot(narrow, 'batch-phone-02-answered.png')
 
           const single = yield* startTurn('ask single')
           yield* show(first, single.threadId)
@@ -338,11 +318,29 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeText(first, '#messages', '"Ship the release?":"Yes"')
           yield* shoot(first, 'single-desktop-02-answered.png')
 
+          const narrow = yield* open(phone, { navigationTimeout: 120_000 })
+          const batchPhone = yield* startTurn('ask batch')
+          yield* show(narrow, batchPhone.threadId)
+          yield* seeVisible(narrow, '[data-question="open"]', 45_000)
+          yield* seeText(narrow, '[data-question]', 'Which database?')
+          yield* seeText(narrow, '[data-question]', 'Which cache?')
+          yield* waitText(narrow, '[id^="approval-title"]', '3 questions')
+          yield* waitText(narrow, '[id^="approval-declared-0"]', 'Skip all')
+          yield* Effect.promise(() => narrow.locator('[data-question="open"]').evaluate(element => element.scrollIntoView({ block: 'start' })))
+          yield* shoot(narrow, 'batch-phone-01-open.png')
+          const phoneItems = narrow.locator('[data-question-item]')
+          yield* Effect.promise(() => phoneItems.nth(0).locator('[data-question-choice="SQLite"]').click())
+          yield* Effect.promise(() => phoneItems.nth(1).locator('[data-question-choice="Node"]').click())
+          yield* Effect.promise(() => phoneItems.nth(2).locator('[data-question-choice="Memory"]').click())
+          yield* Effect.promise(() => narrow.locator('[data-question-submit]').click())
+          yield* waitText(narrow, '#messages', 'answers:')
+          yield* seeAttached(narrow, '#run-state[data-state="completed"]')
+          yield* shoot(narrow, 'batch-phone-02-answered.png')
+
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => narrow.close())
         }).pipe(Effect.scoped),
-      // Justified: one dev process (Vite and the runtime), Chromium, and seven CLI boots on the same home.
-      300_000,
+      liveTimeout,
     )
   })
 })

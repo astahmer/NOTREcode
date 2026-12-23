@@ -10,7 +10,9 @@ import { Effect, FileSystem, Layer, Option, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { ClaudeCliPolicy, cliModel } from '../src/protocols.ts'
-import { scratch, session, spawns } from './harness.ts'
+import { firstBootInSetup, scratch, session, spawns } from './harness.ts'
+
+firstBootInSetup()
 
 const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
   const parsed = protocol.parseLine(JSON.stringify(line))
@@ -442,6 +444,8 @@ describe('codex exec --json', () => {
     assert.strictEqual(args[at - 1], '-c')
     assert.isBelow(at, args.indexOf('resume'))
     assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }).join(' '), 'model_reasoning_effort')
+    // Codex calls no thinking `none`.
+    assert.include(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, effort: 'off' }), 'model_reasoning_effort="none"')
   })
 
   it('does not post agent messages from item.started twice', () => {

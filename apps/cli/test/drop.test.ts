@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 /** Drop is a built-in that ships off: every case turns it on in a fresh home, the way a person does once. */
 const enabled = (directory: string) => runCliIn({ home: directory, project: directory, args: ['plugins', 'enable', 'drop'] })

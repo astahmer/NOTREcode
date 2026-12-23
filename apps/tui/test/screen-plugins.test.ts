@@ -43,7 +43,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /** Selecting a row is what an action reads: walk to `id` by the keys the screen offers. */
 const moveTo =
-  (frames: { readonly latest: Effect.Effect<Seen | null>; readonly live: Effect.Effect<void> }, press: (key: string) => Effect.Effect<void>) =>
+  (frames: { readonly latest: Effect.Effect<Seen | null> }, press: (key: string) => Effect.Effect<void>) =>
   (id: string): Effect.Effect<ReturnType<typeof screenOf>> =>
     Effect.gen(function* () {
       // The catalog is the list, and it grows (a distribution ships around 130 plugins today): the walk is bounded by the
@@ -100,6 +100,7 @@ describe('the plugins screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
+        yield* frames.booted
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         yield* term.type('/plugins')
@@ -192,6 +193,7 @@ describe('the plugins screen', () => {
           Effect.provideService(Terminal.Terminal, term.terminal),
           Effect.forkScoped,
         )
+        yield* frames.booted
         yield* frameMatching(frames, seen => settled(seen) && seen.model.selected === null, 'the ready runtime')
 
         yield* term.type('/plugins')

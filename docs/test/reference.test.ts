@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream, type Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import type { Registry, Setting } from '../src/collect.ts'
+import { exposedOf, type Registry, type Setting } from '../src/collect.ts'
 import { ReferencePages } from '../src/reference.ts'
 import { Site } from '../src/site.ts'
 import { type PathKind, type SitePage, Starlight } from '../src/starlight.ts'
@@ -98,6 +98,16 @@ const registry: Registry = {
 const withExposed: Registry = { ...registry, exposed: { tools: registry.all.tools.filter(tool => tool.operation !== 'notes.compact'), resources: [] } }
 
 describe('reference pages', () => {
+  it('exposed tools: only the operations marked as a tool, never an internal one, a resource read or an unmarked one', () => {
+    const marked = exposedOf({ exposures: registry.exposures, all: registry.all })
+    assert.deepStrictEqual(
+      marked.tools.map(tool => tool.operation),
+      ['notes.list'],
+    )
+    const resourceOnly = exposedOf({ exposures: registry.exposures.filter(entry => entry._tag !== 'Tool'), all: registry.all })
+    assert.deepStrictEqual(resourceOnly.tools, [])
+  })
+
   it('operations: classification, destructive flag, CLI path, render kind, input flags and schema links come from the registry', () => {
     const page = ReferencePages.operations(withExposed)
     // No aggregate count: a line every stack rewrote is a conflict every stack had to resolve by hand.

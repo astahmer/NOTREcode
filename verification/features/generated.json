@@ -397,8 +397,8 @@
     "acp/permission-prompts": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/runs.approve.txt",
-          "apps/cli/artifacts/generated/runs.reject.txt"
+          "plugins/acp/artifacts/generated/runs.approve.txt",
+          "plugins/acp/artifacts/generated/runs.reject.txt"
         ],
         "from": [
           "op:runs.approve",
@@ -409,7 +409,7 @@
     "acp/prompt-turns": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "plugins/acp/artifacts/generated/messages.send.txt"
         ],
         "from": [
           "op:messages.send"
@@ -419,7 +419,7 @@
     "activity/timeline": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/activity.list.txt"
+          "plugins/activity/artifacts/generated/activity.list.txt"
         ],
         "from": [
           "op:activity.list"
@@ -429,12 +429,12 @@
     "agent-loop/ask-the-user": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/questions.ask.txt",
-          "apps/cli/artifacts/generated/questions.answer.txt",
-          "apps/cli/artifacts/generated/questions.proposeAnswer.txt",
-          "apps/cli/artifacts/generated/questions.withdraw.txt",
-          "apps/cli/artifacts/generated/questions.get.txt",
-          "apps/cli/artifacts/generated/questions.list.txt"
+          "plugins/agent-loop/artifacts/generated/questions.ask.txt",
+          "plugins/agent-loop/artifacts/generated/questions.answer.txt",
+          "plugins/agent-loop/artifacts/generated/questions.proposeAnswer.txt",
+          "plugins/agent-loop/artifacts/generated/questions.withdraw.txt",
+          "plugins/agent-loop/artifacts/generated/questions.get.txt",
+          "plugins/agent-loop/artifacts/generated/questions.list.txt"
         ],
         "from": [
           "op:questions.ask",
@@ -449,8 +449,8 @@
     "agent-loop/context-and-compaction": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agent.context.txt",
-          "apps/cli/artifacts/generated/context.compact.txt"
+          "plugins/agent-loop/artifacts/generated/agent.context.txt",
+          "plugins/agent-loop/artifacts/generated/context.compact.txt"
         ],
         "from": [
           "op:agent.context",
@@ -461,8 +461,8 @@
     "agent-loop/plan-mode": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agent.mode.txt",
-          "apps/cli/artifacts/generated/agent.plan.approve.txt"
+          "plugins/agent-loop/artifacts/generated/agent.mode.txt",
+          "plugins/agent-loop/artifacts/generated/agent.plan.approve.txt"
         ],
         "from": [
           "op:agent.mode",
@@ -473,7 +473,7 @@
     "agent-loop/steering": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agent.steer.txt"
+          "plugins/agent-loop/artifacts/generated/agent.steer.txt"
         ],
         "from": [
           "op:agent.steer"
@@ -483,8 +483,8 @@
     "agent-loop/turn-summary": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/turns.summary.txt",
-          "apps/cli/artifacts/generated/turns.timing.txt"
+          "plugins/agent-loop/artifacts/generated/turns.summary.txt",
+          "plugins/agent-loop/artifacts/generated/turns.timing.txt"
         ],
         "from": [
           "op:turns.summary",
@@ -495,10 +495,10 @@
     "agent-mail/delivery": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agents.send.txt",
-          "apps/cli/artifacts/generated/agents.mail.txt",
-          "apps/cli/artifacts/generated/agents.read.txt",
-          "apps/cli/artifacts/generated/agents.get.txt"
+          "plugins/agent-mail/artifacts/generated/agents.send.txt",
+          "plugins/agent-mail/artifacts/generated/agents.mail.txt",
+          "plugins/agent-mail/artifacts/generated/agents.read.txt",
+          "plugins/agent-mail/artifacts/generated/agents.get.txt"
         ],
         "from": [
           "op:agents.send",
@@ -520,8 +520,8 @@
     "agent-plan/plan": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/todos.write.txt",
-          "apps/cli/artifacts/generated/todos.get.txt"
+          "plugins/agent-plan/artifacts/generated/todos.write.txt",
+          "plugins/agent-plan/artifacts/generated/todos.get.txt"
         ],
         "from": [
           "op:todos.write",
@@ -532,13 +532,13 @@
     "agent-presets/presets-as-data": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agentPresets.create.txt",
-          "apps/cli/artifacts/generated/agentPresets.list.txt",
-          "apps/cli/artifacts/generated/agentPresets.remove.txt",
-          "apps/cli/artifacts/generated/agentPresets.resolve.txt",
-          "apps/cli/artifacts/generated/agentPresets.set.txt",
-          "apps/cli/artifacts/generated/agentPresets.show.txt",
-          "apps/cli/artifacts/generated/agentPresets.update.txt"
+          "plugins/agent-presets/artifacts/generated/agentPresets.create.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.list.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.remove.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.resolve.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.set.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.show.txt",
+          "plugins/agent-presets/artifacts/generated/agentPresets.update.txt"
         ],
         "from": [
           "op:agentPresets.create",
@@ -554,7 +554,7 @@
     "agent-toolkit/describe": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/toolkit.describe.txt"
+          "plugins/agent-toolkit/artifacts/generated/toolkit.describe.txt"
         ],
         "from": [
           "op:toolkit.describe"
@@ -575,10 +575,10 @@
     "agents/directory": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agents.save.txt",
-          "apps/cli/artifacts/generated/agents.enable.txt",
-          "apps/cli/artifacts/generated/agents.remove.txt",
-          "apps/cli/artifacts/generated/agents.events.txt"
+          "plugins/agents/artifacts/generated/agents.save.txt",
+          "plugins/agents/artifacts/generated/agents.enable.txt",
+          "plugins/agents/artifacts/generated/agents.remove.txt",
+          "plugins/agents/artifacts/generated/agents.events.txt"
         ],
         "from": [
           "op:agents.save",
@@ -600,7 +600,7 @@
     "agents/start-thread": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agents.threads.txt"
+          "plugins/agents/artifacts/generated/agents.threads.txt"
         ],
         "from": [
           "op:agents.threads"
@@ -619,8 +619,8 @@
     "agents/templates": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agents.templates.txt",
-          "apps/cli/artifacts/generated/agents.save.txt"
+          "plugins/agents/artifacts/generated/agents.templates.txt",
+          "plugins/agents/artifacts/generated/agents.save.txt"
         ],
         "from": [
           "op:agents.templates",
@@ -645,12 +645,12 @@
     "ai-accounts/add-account": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/accounts.add.txt",
-          "apps/cli/artifacts/generated/accounts.login.txt",
-          "apps/cli/artifacts/generated/accounts.enable.txt",
-          "apps/cli/artifacts/generated/accounts.remove.txt",
-          "apps/cli/artifacts/generated/secrets.set.txt",
-          "apps/cli/artifacts/generated/models.providers.txt"
+          "plugins/ai-accounts/artifacts/generated/accounts.add.txt",
+          "plugins/ai-accounts/artifacts/generated/accounts.login.txt",
+          "plugins/ai-accounts/artifacts/generated/accounts.enable.txt",
+          "plugins/ai-accounts/artifacts/generated/accounts.remove.txt",
+          "plugins/ai-accounts/artifacts/generated/secrets.set.txt",
+          "plugins/ai-accounts/artifacts/generated/models.providers.txt"
         ],
         "from": [
           "op:accounts.add",
@@ -705,7 +705,7 @@
     "ai-accounts/import-from-dsh": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/accounts.importFrom.txt"
+          "plugins/ai-accounts/artifacts/generated/accounts.importFrom.txt"
         ],
         "from": [
           "op:accounts.importFrom"
@@ -780,8 +780,8 @@
     "annotations/discuss": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/annotations.discuss.txt",
-          "apps/cli/artifacts/generated/annotations.list.txt"
+          "plugins/annotations/artifacts/generated/annotations.discuss.txt",
+          "plugins/annotations/artifacts/generated/annotations.list.txt"
         ],
         "from": [
           "op:annotations.discuss",
@@ -801,10 +801,10 @@
     "annotations/drafts": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/annotations.add.txt",
-          "apps/cli/artifacts/generated/annotations.update.txt",
-          "apps/cli/artifacts/generated/annotations.remove.txt",
-          "apps/cli/artifacts/generated/annotations.list.txt"
+          "plugins/annotations/artifacts/generated/annotations.add.txt",
+          "plugins/annotations/artifacts/generated/annotations.update.txt",
+          "plugins/annotations/artifacts/generated/annotations.remove.txt",
+          "plugins/annotations/artifacts/generated/annotations.list.txt"
         ],
         "from": [
           "op:annotations.add",
@@ -826,8 +826,8 @@
     "annotations/send": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt",
-          "apps/cli/artifacts/generated/annotations.send.txt"
+          "plugins/acp/artifacts/generated/messages.send.txt",
+          "plugins/annotations/artifacts/generated/annotations.send.txt"
         ],
         "from": [
           "op:messages.send",
@@ -861,11 +861,11 @@
     "artifacts/store": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/artifacts.put.txt",
-          "apps/cli/artifacts/generated/artifacts.get.txt",
-          "apps/cli/artifacts/generated/artifacts.list.txt",
-          "apps/cli/artifacts/generated/artifacts.remove.txt",
-          "apps/cli/artifacts/generated/artifacts.release.txt"
+          "plugins/artifacts/artifacts/generated/artifacts.put.txt",
+          "plugins/artifacts/artifacts/generated/artifacts.get.txt",
+          "plugins/artifacts/artifacts/generated/artifacts.list.txt",
+          "plugins/artifacts/artifacts/generated/artifacts.remove.txt",
+          "plugins/artifacts/artifacts/generated/artifacts.release.txt"
         ],
         "from": [
           "op:artifacts.put",
@@ -891,7 +891,7 @@
     "checkpoints/diff": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/checkpoints.diff.txt"
+          "plugins/checkpoints/artifacts/generated/checkpoints.diff.txt"
         ],
         "from": [
           "op:checkpoints.diff"
@@ -901,17 +901,19 @@
     "cli-chat/chat-turn": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "plugins/acp/artifacts/generated/messages.send.txt",
+          "plugins/acp/artifacts/generated/runs.approve.txt"
         ],
         "from": [
-          "op:messages.send"
+          "op:messages.send",
+          "op:runs.approve"
         ]
       }
     },
     "cli-headless/headless-turn": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "plugins/acp/artifacts/generated/messages.send.txt"
         ],
         "from": [
           "op:messages.send"
@@ -921,8 +923,8 @@
     "cli-repl/model-routes": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/models.list.txt",
-          "apps/cli/artifacts/generated/messages.list.txt"
+          "plugins/cli-repl/artifacts/generated/models.list.txt",
+          "plugins/cli-repl/artifacts/generated/messages.list.txt"
         ],
         "from": [
           "op:models.list",
@@ -933,7 +935,7 @@
     "cli-repl/resume-picker": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.list.txt"
+          "plugins/cli-repl/artifacts/generated/messages.list.txt"
         ],
         "from": [
           "op:messages.list"
@@ -943,9 +945,9 @@
     "compositions/arrange": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/operations.configure.txt",
-          "apps/cli/artifacts/generated/operations.options.txt",
-          "apps/cli/artifacts/generated/compositions.blocks.txt"
+          "plugins/compositions/artifacts/generated/operations.configure.txt",
+          "plugins/compositions/artifacts/generated/operations.options.txt",
+          "plugins/compositions/artifacts/generated/compositions.blocks.txt"
         ],
         "from": [
           "op:operations.configure",
@@ -966,10 +968,10 @@
     "compositions/history-and-rollback": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/compositions.history.txt",
-          "apps/cli/artifacts/generated/compositions.diff.txt",
-          "apps/cli/artifacts/generated/compositions.rollback.txt",
-          "apps/cli/artifacts/generated/compositions.get.txt"
+          "plugins/compositions/artifacts/generated/compositions.history.txt",
+          "plugins/compositions/artifacts/generated/compositions.diff.txt",
+          "plugins/compositions/artifacts/generated/compositions.rollback.txt",
+          "plugins/compositions/artifacts/generated/compositions.get.txt"
         ],
         "from": [
           "op:compositions.history",
@@ -993,11 +995,11 @@
     "compositions/proposals": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/compositions.propose.txt",
-          "apps/cli/artifacts/generated/compositions.proposals.txt",
-          "apps/cli/artifacts/generated/compositions.approve.txt",
-          "apps/cli/artifacts/generated/compositions.reject.txt",
-          "apps/cli/artifacts/generated/compositions.resolve.txt"
+          "plugins/compositions/artifacts/generated/compositions.propose.txt",
+          "plugins/compositions/artifacts/generated/compositions.proposals.txt",
+          "plugins/compositions/artifacts/generated/compositions.approve.txt",
+          "plugins/compositions/artifacts/generated/compositions.reject.txt",
+          "plugins/compositions/artifacts/generated/compositions.resolve.txt"
         ],
         "from": [
           "op:compositions.propose",
@@ -1011,8 +1013,8 @@
     "compositions/validation": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/compositions.propose.txt",
-          "apps/cli/artifacts/generated/compositions.resolve.txt"
+          "plugins/compositions/artifacts/generated/compositions.propose.txt",
+          "plugins/compositions/artifacts/generated/compositions.resolve.txt"
         ],
         "from": [
           "op:compositions.propose",
@@ -1057,9 +1059,9 @@
     "config/live-writes": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/config.set.txt",
-          "apps/cli/artifacts/generated/config.unset.txt",
-          "apps/cli/artifacts/generated/config.resolve.txt"
+          "plugins/config/artifacts/generated/config.set.txt",
+          "plugins/config/artifacts/generated/config.unset.txt",
+          "plugins/config/artifacts/generated/config.resolve.txt"
         ],
         "from": [
           "op:config.set",
@@ -1071,14 +1073,14 @@
     "config/profiles": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/profiles.create.txt",
-          "apps/cli/artifacts/generated/profiles.get.txt",
-          "apps/cli/artifacts/generated/profiles.list.txt",
-          "apps/cli/artifacts/generated/profiles.remove.txt",
-          "apps/cli/artifacts/generated/profiles.use.txt",
-          "apps/cli/artifacts/generated/profiles.diff.txt",
-          "apps/cli/artifacts/generated/profiles.export.txt",
-          "apps/cli/artifacts/generated/profiles.import.txt"
+          "plugins/config/artifacts/generated/profiles.create.txt",
+          "plugins/config/artifacts/generated/profiles.get.txt",
+          "plugins/config/artifacts/generated/profiles.list.txt",
+          "plugins/config/artifacts/generated/profiles.remove.txt",
+          "plugins/config/artifacts/generated/profiles.use.txt",
+          "plugins/config/artifacts/generated/profiles.diff.txt",
+          "plugins/config/artifacts/generated/profiles.export.txt",
+          "plugins/config/artifacts/generated/profiles.import.txt"
         ],
         "from": [
           "op:profiles.create",
@@ -1129,8 +1131,8 @@
     "config/share-and-import": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/config.export.txt",
-          "apps/cli/artifacts/generated/config.import.txt"
+          "plugins/config/artifacts/generated/config.export.txt",
+          "plugins/config/artifacts/generated/config.import.txt"
         ],
         "from": [
           "op:config.export",
@@ -1156,8 +1158,8 @@
     "delegation/fan-out": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/agent.delegate.txt",
-          "apps/cli/artifacts/generated/agent.children.txt"
+          "plugins/delegation/artifacts/generated/agent.delegate.txt",
+          "plugins/delegation/artifacts/generated/agent.children.txt"
         ],
         "from": [
           "op:agent.delegate",
@@ -1168,7 +1170,7 @@
     "delegation/running-rows": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/delegation.running.txt"
+          "plugins/delegation/artifacts/generated/delegation.running.txt"
         ],
         "from": [
           "op:delegation.running"
@@ -1178,7 +1180,7 @@
     "delegation/turn-rows": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/delegation.turnChildren.txt"
+          "plugins/delegation/artifacts/generated/delegation.turnChildren.txt"
         ],
         "from": [
           "op:delegation.turnChildren"
@@ -1199,8 +1201,8 @@
     "disk/reclaim": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/disk.preview.txt",
-          "apps/cli/artifacts/generated/disk.reclaim.txt"
+          "plugins/disk/artifacts/generated/disk.preview.txt",
+          "plugins/disk/artifacts/generated/disk.reclaim.txt"
         ],
         "from": [
           "op:disk.preview",
@@ -1211,9 +1213,9 @@
     "disk/usage": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/disk.usage.txt",
-          "apps/cli/artifacts/generated/disk.scan.txt",
-          "apps/cli/artifacts/generated/disk.headroom.txt"
+          "plugins/disk/artifacts/generated/disk.usage.txt",
+          "plugins/disk/artifacts/generated/disk.scan.txt",
+          "plugins/disk/artifacts/generated/disk.headroom.txt"
         ],
         "from": [
           "op:disk.usage",
@@ -1225,11 +1227,11 @@
     "drafts/shared-drafts": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/drafts.create.txt",
-          "apps/cli/artifacts/generated/drafts.get.txt",
-          "apps/cli/artifacts/generated/drafts.list.txt",
-          "apps/cli/artifacts/generated/drafts.update.txt",
-          "apps/cli/artifacts/generated/drafts.remove.txt"
+          "plugins/drafts/artifacts/generated/drafts.create.txt",
+          "plugins/drafts/artifacts/generated/drafts.get.txt",
+          "plugins/drafts/artifacts/generated/drafts.list.txt",
+          "plugins/drafts/artifacts/generated/drafts.update.txt",
+          "plugins/drafts/artifacts/generated/drafts.remove.txt"
         ],
         "from": [
           "op:drafts.create",
@@ -1266,9 +1268,9 @@
     "goals/continuation": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/goals.create.txt",
-          "apps/cli/artifacts/generated/goals.get.txt",
-          "apps/cli/artifacts/generated/goals.list.txt"
+          "plugins/goals/artifacts/generated/goals.create.txt",
+          "plugins/goals/artifacts/generated/goals.get.txt",
+          "plugins/goals/artifacts/generated/goals.list.txt"
         ],
         "from": [
           "op:goals.create",
@@ -1280,9 +1282,9 @@
     "goals/rounds-and-extension": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/goals.extend.txt",
-          "apps/cli/artifacts/generated/goals.update.txt",
-          "apps/cli/artifacts/generated/goals.list.txt"
+          "plugins/goals/artifacts/generated/goals.extend.txt",
+          "plugins/goals/artifacts/generated/goals.update.txt",
+          "plugins/goals/artifacts/generated/goals.list.txt"
         ],
         "from": [
           "op:goals.extend",
@@ -1294,7 +1296,7 @@
     "handoff/continue": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.handoff.txt"
+          "plugins/handoff/artifacts/generated/threads.handoff.txt"
         ],
         "from": [
           "op:threads.handoff"
@@ -1304,9 +1306,9 @@
     "handoff/summarize": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.handoff.txt",
-          "apps/cli/artifacts/generated/handoff.brief.txt",
-          "apps/cli/artifacts/generated/handoff.list.txt"
+          "plugins/handoff/artifacts/generated/threads.handoff.txt",
+          "plugins/handoff/artifacts/generated/handoff.brief.txt",
+          "plugins/handoff/artifacts/generated/handoff.list.txt"
         ],
         "from": [
           "op:threads.handoff",
@@ -1318,9 +1320,9 @@
     "inbox/attention-inbox": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/inbox.list.txt",
-          "apps/cli/artifacts/generated/inbox.counts.txt",
-          "apps/cli/artifacts/generated/notifications.send.txt"
+          "plugins/inbox/artifacts/generated/inbox.list.txt",
+          "plugins/inbox/artifacts/generated/inbox.counts.txt",
+          "plugins/inbox/artifacts/generated/notifications.send.txt"
         ],
         "from": [
           "op:inbox.list",
@@ -1352,7 +1354,7 @@
     "inbox/notification-actions": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/inbox.act.txt"
+          "plugins/inbox/artifacts/generated/inbox.act.txt"
         ],
         "from": [
           "op:inbox.act"
@@ -1393,7 +1395,7 @@
     "invites/audit": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.audit.txt"
+          "plugins/invites/artifacts/generated/invites.audit.txt"
         ],
         "from": [
           "op:invites.audit"
@@ -1403,7 +1405,7 @@
     "invites/invite": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.create.txt"
+          "plugins/invites/artifacts/generated/invites.create.txt"
         ],
         "from": [
           "op:invites.create"
@@ -1413,7 +1415,7 @@
     "invites/joined": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.list.txt"
+          "plugins/invites/artifacts/generated/invites.list.txt"
         ],
         "from": [
           "op:invites.list"
@@ -1423,8 +1425,8 @@
     "invites/kept-links": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.link.txt",
-          "apps/cli/artifacts/generated/invites.reset.txt"
+          "plugins/invites/artifacts/generated/invites.link.txt",
+          "plugins/invites/artifacts/generated/invites.reset.txt"
         ],
         "from": [
           "op:invites.link",
@@ -1435,7 +1437,7 @@
     "invites/remove-guest": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.removeGuest.txt"
+          "plugins/invites/artifacts/generated/invites.removeGuest.txt"
         ],
         "from": [
           "op:invites.removeGuest"
@@ -1445,7 +1447,7 @@
     "invites/revoke": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/invites.revoke.txt"
+          "plugins/invites/artifacts/generated/invites.revoke.txt"
         ],
         "from": [
           "op:invites.revoke"
@@ -1521,7 +1523,7 @@
     "leftovers/preview": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/leftovers.list.txt"
+          "plugins/leftovers/artifacts/generated/leftovers.list.txt"
         ],
         "from": [
           "op:leftovers.list"
@@ -1531,7 +1533,7 @@
     "leftovers/remove": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/leftovers.remove.txt"
+          "plugins/leftovers/artifacts/generated/leftovers.remove.txt"
         ],
         "from": [
           "op:leftovers.remove"
@@ -1552,12 +1554,12 @@
     "mcp/exposed-tools": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/tools.list.txt",
-          "apps/cli/artifacts/generated/tools.ids.txt",
-          "apps/cli/artifacts/generated/tools.search.txt",
-          "apps/cli/artifacts/generated/tools.describe.txt",
-          "apps/cli/artifacts/generated/tools.call.txt",
-          "apps/cli/artifacts/generated/tools.surface.txt"
+          "plugins/mcp/artifacts/generated/tools.list.txt",
+          "plugins/mcp/artifacts/generated/tools.ids.txt",
+          "plugins/mcp/artifacts/generated/tools.search.txt",
+          "plugins/mcp/artifacts/generated/tools.describe.txt",
+          "plugins/mcp/artifacts/generated/tools.call.txt",
+          "plugins/mcp/artifacts/generated/tools.surface.txt"
         ],
         "from": [
           "op:tools.list",
@@ -1572,9 +1574,9 @@
     "members/hiring": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/orgs.hiring.get.txt",
-          "apps/cli/artifacts/generated/orgs.hiring.set.txt",
-          "apps/cli/artifacts/generated/members.hire.txt"
+          "plugins/members/artifacts/generated/orgs.hiring.get.txt",
+          "plugins/members/artifacts/generated/orgs.hiring.set.txt",
+          "plugins/members/artifacts/generated/members.hire.txt"
         ],
         "from": [
           "op:orgs.hiring.get",
@@ -1586,12 +1588,12 @@
     "members/invitations": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/members.invite.txt",
-          "apps/cli/artifacts/generated/members.invitations.txt",
-          "apps/cli/artifacts/generated/members.uninvite.txt",
-          "apps/cli/artifacts/generated/members.accept.txt",
-          "apps/cli/artifacts/generated/members.me.txt",
-          "apps/cli/artifacts/generated/members.candidates.txt"
+          "plugins/members/artifacts/generated/members.invite.txt",
+          "plugins/members/artifacts/generated/members.invitations.txt",
+          "plugins/members/artifacts/generated/members.uninvite.txt",
+          "plugins/members/artifacts/generated/members.accept.txt",
+          "plugins/members/artifacts/generated/members.me.txt",
+          "plugins/members/artifacts/generated/members.candidates.txt"
         ],
         "from": [
           "op:members.invite",
@@ -1606,15 +1608,15 @@
     "members/organizations": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/orgs.create.txt",
-          "apps/cli/artifacts/generated/orgs.get.txt",
-          "apps/cli/artifacts/generated/orgs.list.txt",
-          "apps/cli/artifacts/generated/orgs.remove.txt",
-          "apps/cli/artifacts/generated/orgs.projects.add.txt",
-          "apps/cli/artifacts/generated/orgs.projects.remove.txt",
-          "apps/cli/artifacts/generated/orgs.roles.list.txt",
-          "apps/cli/artifacts/generated/orgs.roles.set.txt",
-          "apps/cli/artifacts/generated/orgs.roles.remove.txt"
+          "plugins/members/artifacts/generated/orgs.create.txt",
+          "plugins/members/artifacts/generated/orgs.get.txt",
+          "plugins/members/artifacts/generated/orgs.list.txt",
+          "plugins/members/artifacts/generated/orgs.remove.txt",
+          "plugins/members/artifacts/generated/orgs.projects.add.txt",
+          "plugins/members/artifacts/generated/orgs.projects.remove.txt",
+          "plugins/members/artifacts/generated/orgs.roles.list.txt",
+          "plugins/members/artifacts/generated/orgs.roles.set.txt",
+          "plugins/members/artifacts/generated/orgs.roles.remove.txt"
         ],
         "from": [
           "op:orgs.create",
@@ -1638,17 +1640,28 @@
         ]
       }
     },
+    "members/project-rules": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-members-desktop.webp",
+          "apps/web/artifacts/generated/settings-members-phone.webp"
+        ],
+        "from": [
+          "settings:members"
+        ]
+      }
+    },
     "members/roles-and-threads": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/members.list.txt",
-          "apps/cli/artifacts/generated/members.add.txt",
-          "apps/cli/artifacts/generated/members.update.txt",
-          "apps/cli/artifacts/generated/members.remove.txt",
-          "apps/cli/artifacts/generated/members.me.txt",
-          "apps/cli/artifacts/generated/threads.access.txt",
-          "apps/cli/artifacts/generated/threads.share.txt",
-          "apps/cli/artifacts/generated/threads.unshare.txt"
+          "plugins/members/artifacts/generated/members.list.txt",
+          "plugins/members/artifacts/generated/members.add.txt",
+          "plugins/members/artifacts/generated/members.update.txt",
+          "plugins/members/artifacts/generated/members.remove.txt",
+          "plugins/members/artifacts/generated/members.me.txt",
+          "plugins/members/artifacts/generated/threads.access.txt",
+          "plugins/members/artifacts/generated/threads.share.txt",
+          "plugins/members/artifacts/generated/threads.unshare.txt"
         ],
         "from": [
           "op:members.list",
@@ -1709,9 +1722,9 @@
     "models/catalog": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/models.list.txt",
-          "apps/cli/artifacts/generated/models.limits.txt",
-          "apps/cli/artifacts/generated/models.recommend.txt"
+          "plugins/cli-repl/artifacts/generated/models.list.txt",
+          "plugins/models/artifacts/generated/models.limits.txt",
+          "plugins/models/artifacts/generated/models.recommend.txt"
         ],
         "from": [
           "op:models.list",
@@ -1740,39 +1753,11 @@
         ]
       }
     },
-    "observability/usage": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/usage.report.txt",
-          "apps/cli/artifacts/generated/usage.requests.txt",
-          "apps/cli/artifacts/generated/usage.dashboard.txt"
-        ],
-        "from": [
-          "op:usage.report",
-          "op:usage.requests",
-          "op:usage.dashboard"
-        ]
-      }
-    },
-    "paired-servers/add-machine": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/servers.check.txt",
-          "apps/cli/artifacts/generated/servers.add.txt",
-          "apps/cli/artifacts/generated/servers.suggest.txt"
-        ],
-        "from": [
-          "op:servers.check",
-          "op:servers.add",
-          "op:servers.suggest"
-        ]
-      }
-    },
     "participants/avatars": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/participants.avatar.txt",
-          "apps/cli/artifacts/generated/participants.list.txt"
+          "plugins/participants/artifacts/generated/participants.avatar.txt",
+          "plugins/participants/artifacts/generated/participants.list.txt"
         ],
         "from": [
           "op:participants.avatar",
@@ -1783,9 +1768,9 @@
     "participants/edit": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/participants.set.txt",
-          "apps/cli/artifacts/generated/participants.setFor.txt",
-          "apps/cli/artifacts/generated/participants.nickname.txt"
+          "plugins/participants/artifacts/generated/participants.set.txt",
+          "plugins/participants/artifacts/generated/participants.setFor.txt",
+          "plugins/participants/artifacts/generated/participants.nickname.txt"
         ],
         "from": [
           "op:participants.set",
@@ -1797,8 +1782,8 @@
     "participants/names": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/participants.get.txt",
-          "apps/cli/artifacts/generated/participants.resolve.txt"
+          "plugins/participants/artifacts/generated/participants.get.txt",
+          "plugins/participants/artifacts/generated/participants.resolve.txt"
         ],
         "from": [
           "op:participants.get",
@@ -1809,9 +1794,9 @@
     "plans/a-gate-says-why": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plans.start.txt",
-          "apps/cli/artifacts/generated/plans.approve.txt",
-          "apps/cli/artifacts/generated/plans.reject.txt"
+          "plugins/plans/artifacts/generated/plans.start.txt",
+          "plugins/plans/artifacts/generated/plans.approve.txt",
+          "plugins/plans/artifacts/generated/plans.reject.txt"
         ],
         "from": [
           "op:plans.start",
@@ -1823,7 +1808,7 @@
     "plans/draft-from-todos": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plans.fromTodos.txt"
+          "plugins/plans/artifacts/generated/plans.fromTodos.txt"
         ],
         "from": [
           "op:plans.fromTodos"
@@ -1833,7 +1818,7 @@
     "plans/promote-todos": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plans.start.txt"
+          "plugins/plans/artifacts/generated/plans.start.txt"
         ],
         "from": [
           "op:plans.start"
@@ -1843,9 +1828,9 @@
     "plans/steps-with-conditions": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plans.start.txt",
-          "apps/cli/artifacts/generated/plans.get.txt",
-          "apps/cli/artifacts/generated/plans.list.txt"
+          "plugins/plans/artifacts/generated/plans.start.txt",
+          "plugins/plans/artifacts/generated/plans.get.txt",
+          "plugins/plans/artifacts/generated/plans.list.txt"
         ],
         "from": [
           "op:plans.start",
@@ -1857,10 +1842,10 @@
     "plans/stop-and-resume": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plans.pause.txt",
-          "apps/cli/artifacts/generated/plans.resume.txt",
-          "apps/cli/artifacts/generated/plans.extend.txt",
-          "apps/cli/artifacts/generated/plans.cancel.txt"
+          "plugins/plans/artifacts/generated/plans.pause.txt",
+          "plugins/plans/artifacts/generated/plans.resume.txt",
+          "plugins/plans/artifacts/generated/plans.extend.txt",
+          "plugins/plans/artifacts/generated/plans.cancel.txt"
         ],
         "from": [
           "op:plans.pause",
@@ -1873,9 +1858,9 @@
     "plugin-manager/anatomy-and-impact": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plugins.anatomy.txt",
-          "apps/cli/artifacts/generated/plugins.disable.txt",
-          "apps/cli/artifacts/generated/plugins.impact.txt"
+          "plugins/plugin-manager/artifacts/generated/plugins.anatomy.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.disable.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.impact.txt"
         ],
         "from": [
           "op:plugins.anatomy",
@@ -1908,9 +1893,9 @@
     "plugin-manager/configure-and-toggle": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plugins.configure.txt",
-          "apps/cli/artifacts/generated/plugins.enable.txt",
-          "apps/cli/artifacts/generated/plugins.disable.txt"
+          "plugins/plugin-manager/artifacts/generated/plugins.configure.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.enable.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.disable.txt"
         ],
         "from": [
           "op:plugins.configure",
@@ -1943,8 +1928,8 @@
     "plugin-manager/create-and-conform": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plugins.create.txt",
-          "apps/cli/artifacts/generated/plugins.conformance.txt"
+          "plugins/plugin-manager/artifacts/generated/plugins.create.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.conformance.txt"
         ],
         "from": [
           "op:plugins.create",
@@ -1955,13 +1940,13 @@
     "plugin-manager/install-and-update": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plugins.install.txt",
-          "apps/cli/artifacts/generated/plugins.sync.txt",
-          "apps/cli/artifacts/generated/plugins.update.txt",
-          "apps/cli/artifacts/generated/plugins.remove.txt",
-          "apps/cli/artifacts/generated/plugins.list.txt",
-          "apps/cli/artifacts/generated/plugins.info.txt",
-          "apps/cli/artifacts/generated/plugins.permissions.txt"
+          "plugins/plugin-manager/artifacts/generated/plugins.install.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.sync.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.update.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.remove.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.list.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.info.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.permissions.txt"
         ],
         "from": [
           "op:plugins.install",
@@ -2021,8 +2006,8 @@
     "plugin-manager/onboarding": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/onboarding.status.txt",
-          "apps/cli/artifacts/generated/onboarding.skip.txt"
+          "plugins/plugin-manager/artifacts/generated/onboarding.status.txt",
+          "plugins/plugin-manager/artifacts/generated/onboarding.skip.txt"
         ],
         "from": [
           "op:onboarding.status",
@@ -2054,12 +2039,12 @@
     "plugin-manager/packs": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/packs.list.txt",
-          "apps/cli/artifacts/generated/packs.preview.txt",
-          "apps/cli/artifacts/generated/packs.install.txt",
-          "apps/cli/artifacts/generated/packs.remove.txt",
-          "apps/cli/artifacts/generated/packs.update.txt",
-          "apps/cli/artifacts/generated/packs.export.txt"
+          "plugins/plugin-manager/artifacts/generated/packs.list.txt",
+          "plugins/plugin-manager/artifacts/generated/packs.preview.txt",
+          "plugins/plugin-manager/artifacts/generated/packs.install.txt",
+          "plugins/plugin-manager/artifacts/generated/packs.remove.txt",
+          "plugins/plugin-manager/artifacts/generated/packs.update.txt",
+          "plugins/plugin-manager/artifacts/generated/packs.export.txt"
         ],
         "from": [
           "op:packs.list",
@@ -2095,9 +2080,9 @@
     "plugin-manager/permissions-and-isolation": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/plugins.permissions.txt",
-          "apps/cli/artifacts/generated/plugins.isolation.txt",
-          "apps/cli/artifacts/generated/plugins.allowNetwork.txt"
+          "plugins/plugin-manager/artifacts/generated/plugins.permissions.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.isolation.txt",
+          "plugins/plugin-manager/artifacts/generated/plugins.allowNetwork.txt"
         ],
         "from": [
           "op:plugins.permissions",
@@ -2232,10 +2217,10 @@
     "reviews/changes": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/reviews.accept.txt",
-          "apps/cli/artifacts/generated/reviews.reject.txt",
-          "apps/cli/artifacts/generated/reviews.requestChanges.txt",
-          "apps/cli/artifacts/generated/reviews.changes.txt"
+          "plugins/reviews/artifacts/generated/reviews.accept.txt",
+          "plugins/reviews/artifacts/generated/reviews.reject.txt",
+          "plugins/reviews/artifacts/generated/reviews.requestChanges.txt",
+          "plugins/reviews/artifacts/generated/reviews.changes.txt"
         ],
         "from": [
           "op:reviews.accept",
@@ -2248,10 +2233,10 @@
     "reviews/review-gates": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/reviews.get.txt",
-          "apps/cli/artifacts/generated/reviews.list.txt",
-          "apps/cli/artifacts/generated/reviews.submit.txt",
-          "apps/cli/artifacts/generated/reviews.mode.txt"
+          "plugins/reviews/artifacts/generated/reviews.get.txt",
+          "plugins/reviews/artifacts/generated/reviews.list.txt",
+          "plugins/reviews/artifacts/generated/reviews.submit.txt",
+          "plugins/reviews/artifacts/generated/reviews.mode.txt"
         ],
         "from": [
           "op:reviews.get",
@@ -2287,10 +2272,10 @@
     "runs/replay-and-fork": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/runs.replay.txt",
-          "apps/cli/artifacts/generated/runs.fork.txt",
-          "apps/cli/artifacts/generated/runs.record.txt",
-          "apps/cli/artifacts/generated/runs.diffRecords.txt"
+          "plugins/runs/artifacts/generated/runs.replay.txt",
+          "plugins/runs/artifacts/generated/runs.fork.txt",
+          "plugins/runs/artifacts/generated/runs.record.txt",
+          "plugins/runs/artifacts/generated/runs.diffRecords.txt"
         ],
         "from": [
           "op:runs.replay",
@@ -2303,8 +2288,8 @@
     "runs/storage-and-prune": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/runs.storage.txt",
-          "apps/cli/artifacts/generated/runs.prune.txt"
+          "plugins/runs/artifacts/generated/runs.storage.txt",
+          "plugins/runs/artifacts/generated/runs.prune.txt"
         ],
         "from": [
           "op:runs.storage",
@@ -2315,8 +2300,8 @@
     "runs/timeline": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/runs.timeline.txt",
-          "apps/cli/artifacts/generated/runs.kinds.txt"
+          "plugins/runs/artifacts/generated/runs.timeline.txt",
+          "plugins/runs/artifacts/generated/runs.kinds.txt"
         ],
         "from": [
           "op:runs.timeline",
@@ -2327,9 +2312,9 @@
     "self-improve/proposals": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/improve.proposals.txt",
-          "apps/cli/artifacts/generated/improve.review.txt",
-          "apps/cli/artifacts/generated/improve.dismiss.txt"
+          "plugins/self-improve/artifacts/generated/improve.proposals.txt",
+          "plugins/self-improve/artifacts/generated/improve.review.txt",
+          "plugins/self-improve/artifacts/generated/improve.dismiss.txt"
         ],
         "from": [
           "op:improve.proposals",
@@ -2350,8 +2335,8 @@
     "self-improve/retro": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/improve.retro.txt",
-          "apps/cli/artifacts/generated/improve.retros.txt"
+          "plugins/self-improve/artifacts/generated/improve.retro.txt",
+          "plugins/self-improve/artifacts/generated/improve.retros.txt"
         ],
         "from": [
           "op:improve.retro",
@@ -2362,8 +2347,8 @@
     "self-improve/signals": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/improve.record.txt",
-          "apps/cli/artifacts/generated/improve.signals.txt"
+          "plugins/self-improve/artifacts/generated/improve.record.txt",
+          "plugins/self-improve/artifacts/generated/improve.signals.txt"
         ],
         "from": [
           "op:improve.record",
@@ -2374,7 +2359,7 @@
     "server-clients/history": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/server.history.txt"
+          "plugins/server-clients/artifacts/generated/server.history.txt"
         ],
         "from": [
           "op:server.history"
@@ -2384,7 +2369,7 @@
     "server-clients/live": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/server.clients.txt"
+          "plugins/server-clients/artifacts/generated/server.clients.txt"
         ],
         "from": [
           "op:server.clients"
@@ -2405,8 +2390,8 @@
     "sessions/import": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/sessions.import.txt",
-          "apps/cli/artifacts/generated/sessions.importRecent.txt"
+          "plugins/sessions/artifacts/generated/sessions.import.txt",
+          "plugins/sessions/artifacts/generated/sessions.importRecent.txt"
         ],
         "from": [
           "op:sessions.import",
@@ -2426,11 +2411,11 @@
     "sessions/search": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/sessions.sources.txt",
-          "apps/cli/artifacts/generated/sessions.enable.txt",
-          "apps/cli/artifacts/generated/sessions.index.txt",
-          "apps/cli/artifacts/generated/sessions.search.txt",
-          "apps/cli/artifacts/generated/sessions.show.txt"
+          "plugins/sessions/artifacts/generated/sessions.sources.txt",
+          "plugins/sessions/artifacts/generated/sessions.enable.txt",
+          "plugins/sessions/artifacts/generated/sessions.index.txt",
+          "plugins/sessions/artifacts/generated/sessions.search.txt",
+          "plugins/sessions/artifacts/generated/sessions.show.txt"
         ],
         "from": [
           "op:sessions.sources",
@@ -2465,9 +2450,9 @@
     "side-chat/side-chat": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.side.open.txt",
-          "apps/cli/artifacts/generated/threads.side.ask.txt",
-          "apps/cli/artifacts/generated/threads.side.promote.txt"
+          "plugins/side-chat/artifacts/generated/threads.side.open.txt",
+          "plugins/side-chat/artifacts/generated/threads.side.ask.txt",
+          "plugins/side-chat/artifacts/generated/threads.side.promote.txt"
         ],
         "from": [
           "op:threads.side.open",
@@ -2509,14 +2494,25 @@
     "skills/on-demand": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/skills.list.txt",
-          "apps/cli/artifacts/generated/skills.get.txt"
+          "plugins/skills/artifacts/generated/skills.list.txt",
+          "plugins/skills/artifacts/generated/skills.get.txt"
         ],
         "from": [
           "op:skills.list",
           "op:skills.get"
         ]
       },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-skills-desktop.webp",
+          "apps/web/artifacts/generated/panel-skills-phone.webp"
+        ],
+        "from": [
+          "panel:skills"
+        ]
+      }
+    },
+    "skills/read-in-drawer": {
       "web": {
         "files": [
           "apps/web/artifacts/generated/panel-skills-desktop.webp",
@@ -2553,12 +2549,12 @@
     "threads/archive-and-purge": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.archive.txt",
-          "apps/cli/artifacts/generated/threads.unarchive.txt",
-          "apps/cli/artifacts/generated/threads.purgeable.txt",
-          "apps/cli/artifacts/generated/threads.purge.txt",
-          "apps/cli/artifacts/generated/threads.housekeeping.txt",
-          "apps/cli/artifacts/generated/threads.archiveHolds.txt"
+          "plugins/threads/artifacts/generated/threads.archive.txt",
+          "plugins/threads/artifacts/generated/threads.unarchive.txt",
+          "plugins/threads/artifacts/generated/threads.purgeable.txt",
+          "plugins/threads/artifacts/generated/threads.purge.txt",
+          "plugins/threads/artifacts/generated/threads.housekeeping.txt",
+          "plugins/threads/artifacts/generated/threads.archiveHolds.txt"
         ],
         "from": [
           "op:threads.archive",
@@ -2573,9 +2569,9 @@
     "threads/branches": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.fork.txt",
-          "apps/cli/artifacts/generated/threads.tree.txt",
-          "apps/cli/artifacts/generated/threads.diff.txt"
+          "plugins/threads/artifacts/generated/threads.fork.txt",
+          "plugins/threads/artifacts/generated/threads.tree.txt",
+          "plugins/threads/artifacts/generated/threads.diff.txt"
         ],
         "from": [
           "op:threads.fork",
@@ -2607,8 +2603,8 @@
     "threads/export-import": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.export.txt",
-          "apps/cli/artifacts/generated/threads.import.txt"
+          "plugins/threads/artifacts/generated/threads.export.txt",
+          "plugins/threads/artifacts/generated/threads.import.txt"
         ],
         "from": [
           "op:threads.export",
@@ -2630,8 +2626,8 @@
     "threads/messages": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt",
-          "apps/cli/artifacts/generated/messages.list.txt"
+          "plugins/acp/artifacts/generated/messages.send.txt",
+          "plugins/cli-repl/artifacts/generated/messages.list.txt"
         ],
         "from": [
           "op:messages.send",
@@ -2651,7 +2647,7 @@
     "threads/model": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.model.txt"
+          "plugins/threads/artifacts/generated/threads.model.txt"
         ],
         "from": [
           "op:threads.model"
@@ -2681,10 +2677,10 @@
     "threads/projects": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/projects.list.txt",
-          "apps/cli/artifacts/generated/projects.add.txt",
-          "apps/cli/artifacts/generated/projects.remove.txt",
-          "apps/cli/artifacts/generated/projects.browse.txt"
+          "plugins/threads/artifacts/generated/projects.list.txt",
+          "plugins/threads/artifacts/generated/projects.add.txt",
+          "plugins/threads/artifacts/generated/projects.remove.txt",
+          "plugins/threads/artifacts/generated/projects.browse.txt"
         ],
         "from": [
           "op:projects.list",
@@ -2706,7 +2702,7 @@
     "threads/replay": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.replay.txt"
+          "plugins/threads/artifacts/generated/threads.replay.txt"
         ],
         "from": [
           "op:threads.replay"
@@ -2725,7 +2721,7 @@
     "threads/search": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/threads.search.txt"
+          "plugins/threads/artifacts/generated/threads.search.txt"
         ],
         "from": [
           "op:threads.search"
@@ -2744,14 +2740,14 @@
     "triggers/sources": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/triggers.create.txt",
-          "apps/cli/artifacts/generated/triggers.get.txt",
-          "apps/cli/artifacts/generated/triggers.list.txt",
-          "apps/cli/artifacts/generated/triggers.update.txt",
-          "apps/cli/artifacts/generated/triggers.enable.txt",
-          "apps/cli/artifacts/generated/triggers.disable.txt",
-          "apps/cli/artifacts/generated/triggers.sources.txt",
-          "apps/cli/artifacts/generated/triggers.remove.txt"
+          "plugins/triggers/artifacts/generated/triggers.create.txt",
+          "plugins/triggers/artifacts/generated/triggers.get.txt",
+          "plugins/triggers/artifacts/generated/triggers.list.txt",
+          "plugins/triggers/artifacts/generated/triggers.update.txt",
+          "plugins/triggers/artifacts/generated/triggers.enable.txt",
+          "plugins/triggers/artifacts/generated/triggers.disable.txt",
+          "plugins/triggers/artifacts/generated/triggers.sources.txt",
+          "plugins/triggers/artifacts/generated/triggers.remove.txt"
         ],
         "from": [
           "op:triggers.create",
@@ -2768,9 +2764,9 @@
     "triggers/wake-me": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/wake.me.txt",
-          "apps/cli/artifacts/generated/triggers.list.txt",
-          "apps/cli/artifacts/generated/triggers.disable.txt"
+          "plugins/triggers/artifacts/generated/wake.me.txt",
+          "plugins/triggers/artifacts/generated/triggers.list.txt",
+          "plugins/triggers/artifacts/generated/triggers.disable.txt"
         ],
         "from": [
           "op:wake.me",
@@ -2782,8 +2778,8 @@
     "tui/actions": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/tui.tools.txt",
-          "apps/cli/artifacts/generated/tui.call.txt"
+          "plugins/tui/artifacts/generated/tui.tools.txt",
+          "plugins/tui/artifacts/generated/tui.call.txt"
         ],
         "from": [
           "op:tui.tools",
@@ -2794,8 +2790,8 @@
     "watchtower/scan": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/watchtower.scan.txt",
-          "apps/cli/artifacts/generated/watchtower.sources.txt"
+          "plugins/watchtower/artifacts/generated/watchtower.scan.txt",
+          "plugins/watchtower/artifacts/generated/watchtower.sources.txt"
         ],
         "from": [
           "op:watchtower.scan",
@@ -2806,9 +2802,9 @@
     "web-auth/ask-access": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/web.accessRequests.txt",
-          "apps/cli/artifacts/generated/web.approveAccess.txt",
-          "apps/cli/artifacts/generated/web.denyAccess.txt"
+          "plugins/web-auth/artifacts/generated/web.accessRequests.txt",
+          "plugins/web-auth/artifacts/generated/web.approveAccess.txt",
+          "plugins/web-auth/artifacts/generated/web.denyAccess.txt"
         ],
         "from": [
           "op:web.accessRequests",
@@ -2918,7 +2914,7 @@
     "web-auth/session-extend": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/web.extend.txt"
+          "plugins/web-auth/artifacts/generated/web.extend.txt"
         ],
         "from": [
           "op:web.extend"
@@ -2966,8 +2962,8 @@
     "web-tools/fetch": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/web.fetch.txt",
-          "apps/cli/artifacts/generated/web.providers.txt"
+          "plugins/web-tools/artifacts/generated/web.fetch.txt",
+          "plugins/web-tools/artifacts/generated/web.providers.txt"
         ],
         "from": [
           "op:web.fetch",
@@ -2978,7 +2974,7 @@
     "web-tools/search": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/web.search.txt"
+          "plugins/web-tools/artifacts/generated/web.search.txt"
         ],
         "from": [
           "op:web.search"
@@ -2988,7 +2984,7 @@
     "web-tools/ssrf-guard": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/web.fetch.txt"
+          "plugins/web-tools/artifacts/generated/web.fetch.txt"
         ],
         "from": [
           "op:web.fetch"
@@ -2998,8 +2994,8 @@
     "webmcp/from-a-shell": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/page.tools.txt",
-          "apps/cli/artifacts/generated/page.call.txt"
+          "plugins/webmcp/artifacts/generated/page.tools.txt",
+          "plugins/webmcp/artifacts/generated/page.call.txt"
         ],
         "from": [
           "op:page.tools",
@@ -3021,8 +3017,8 @@
     "webmcp/page-tools": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/page.tools.txt",
-          "apps/cli/artifacts/generated/page.call.txt"
+          "plugins/webmcp/artifacts/generated/page.tools.txt",
+          "plugins/webmcp/artifacts/generated/page.call.txt"
         ],
         "from": [
           "op:page.tools",
@@ -3033,9 +3029,9 @@
     "webmcp/pairing": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/webmcp.pairings.txt",
-          "apps/cli/artifacts/generated/page.tools.txt",
-          "apps/cli/artifacts/generated/page.call.txt"
+          "plugins/webmcp/artifacts/generated/webmcp.pairings.txt",
+          "plugins/webmcp/artifacts/generated/page.tools.txt",
+          "plugins/webmcp/artifacts/generated/page.call.txt"
         ],
         "from": [
           "op:webmcp.pairings",
@@ -3078,8 +3074,8 @@
     "workspace/clone-repository": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/projects.clone.txt",
-          "apps/cli/artifacts/generated/projects.cloneProgress.txt"
+          "plugins/workspace/artifacts/generated/projects.clone.txt",
+          "plugins/workspace/artifacts/generated/projects.cloneProgress.txt"
         ],
         "from": [
           "op:projects.clone",
@@ -3099,12 +3095,10 @@
     "workspace/integrate": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/workspaces.snapshot.txt",
-          "apps/cli/artifacts/generated/workspaces.integrate.txt"
+          "plugins/workspace/artifacts/generated/workspaces.snapshot.txt"
         ],
         "from": [
-          "op:workspaces.snapshot",
-          "op:workspaces.integrate"
+          "op:workspaces.snapshot"
         ]
       },
       "web": {
@@ -3131,9 +3125,9 @@
     "workspace/start-where": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/workspaces.startOptions.txt",
-          "apps/cli/artifacts/generated/workspaces.startDefault.txt",
-          "apps/cli/artifacts/generated/workspaces.startThread.txt"
+          "plugins/workspace/artifacts/generated/workspaces.startOptions.txt",
+          "plugins/workspace/artifacts/generated/workspaces.startDefault.txt",
+          "plugins/workspace/artifacts/generated/workspaces.startThread.txt"
         ],
         "from": [
           "op:workspaces.startOptions",
@@ -3165,9 +3159,9 @@
     "workspace/workspace": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/workspaces.create.txt",
-          "apps/cli/artifacts/generated/workspaces.get.txt",
-          "apps/cli/artifacts/generated/workspaces.list.txt"
+          "plugins/workspace/artifacts/generated/workspaces.create.txt",
+          "plugins/workspace/artifacts/generated/workspaces.get.txt",
+          "plugins/workspace/artifacts/generated/workspaces.list.txt"
         ],
         "from": [
           "op:workspaces.create",

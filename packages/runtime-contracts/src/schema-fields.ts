@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { fieldForms, type Forms } from '@notrecode/runtime-contracts/field-forms'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { confirmFormat, confirmNames, optInFormat } from '@notrecode/kernel/operation'
 
@@ -29,6 +30,11 @@ export interface FieldSpec {
    * items accept beside their objects. Absent when the items accept none.
    */
   readonly words?: ReadonlyArray<string>
+  /**
+   * What a `string` flag that is fixed words beside patterns takes (`project`, or text starting `role:`), so a reader can
+   * refuse a mistyped word by naming the allowed ones. Absent when a pattern names no fixed start: its Schema decides alone.
+   */
+  readonly forms?: Forms
 }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
@@ -68,7 +74,7 @@ const withoutNull = (root: JsonObject, node: JsonObject): JsonObject => {
   return node
 }
 
-type Scalar = Pick<FieldSpec, 'type' | 'choices'>
+type Scalar = Pick<FieldSpec, 'type' | 'choices' | 'forms'>
 
 /** The string constants an array's items accept beside other shapes (`"@me"` beside a creator's object). */
 const wordsOf = (root: JsonObject, node: JsonObject): ReadonlyArray<string> => {
@@ -83,17 +89,25 @@ const wordsOf = (root: JsonObject, node: JsonObject): ReadonlyArray<string> => {
   })
 }
 
-/** A string enum (or a union of string constants) is a choice; a lone `true` is a boolean (the confirm is read in `fieldsAt`). */
+/**
+ * A string enum (or a union of string constants) is a choice, and one beside free text (`project | role:<id>`) is a string
+ * its Schema checks; a lone `true` is a boolean (the confirm is read in `fieldsAt`).
+ */
 const scalarOf = (root: JsonObject, raw: JsonObject): Scalar | undefined => {
   const node = withoutNull(root, resolve(root, raw))
   const branches = asList(node['anyOf'] ?? node['oneOf']).flatMap(branch => {
     const object = asObject(branch)
-    return object === undefined ? [] : [resolve(root, object)]
+    const target = object === undefined ? undefined : resolve(root, object)
+    return target === undefined || target['type'] === 'null' ? [] : [target]
   })
   if (branches.length > 0) {
     const constants = branches.flatMap(branch => (typeof branch['const'] === 'string' ? [branch['const']] : asStrings(branch['enum'])))
-    const allStrings = branches.every(branch => typeof branch['const'] === 'string' || (branch['type'] === 'string' && Array.isArray(branch['enum'])))
-    return allStrings && constants.length > 0 ? { type: 'choice', choices: constants } : undefined
+    const fixed = (branch: JsonObject) => typeof branch['const'] === 'string' || (branch['type'] === 'string' && Array.isArray(branch['enum']))
+    if (branches.every(fixed)) return constants.length > 0 ? { type: 'choice', choices: constants } : undefined
+    if (!branches.every(branch => fixed(branch) || branch['type'] === 'string')) return undefined
+    const starts = branches.filter(branch => !fixed(branch)).map(branch => fieldForms.startOf(text(branch['pattern']) ?? ''))
+    const known = starts.filter(start => start !== undefined)
+    return { type: 'string', choices: [], ...(constants.length > 0 && known.length === starts.length ? { forms: { words: constants, starts: known } } : {}) }
   }
   const choices = asStrings(node['enum'])
   if (node['type'] === 'string') return choices.length > 0 ? { type: 'choice', choices } : { type: 'string', choices: [] }
@@ -113,14 +127,15 @@ const bounds = (node: JsonObject): string => {
   return ''
 }
 
-const describe = (node: JsonObject) => `${text(node['description']) ?? ''}${bounds(node)}`.trim()
+const describe = (node: JsonObject, forms?: FieldSpec['forms']) =>
+  `${text(node['description']) ?? ''}${bounds(node)}${forms === undefined ? '' : ` (${fieldForms.text(forms)})`}`.trim()
 
 /**
  * An array a reader repeats gives one value per flag. A positional takes the words after the command, so it says what it
  * takes and no more: "repeat the flag" is false where there is no flag.
  */
-const repeatedDescription = (kind: 'flag' | 'argument', node: JsonObject) =>
-  kind === 'argument' ? describe(node) : `${describe(node)} Repeat the flag for each value.`.trim()
+const repeatedDescription = (kind: 'flag' | 'argument', node: JsonObject, forms: FieldSpec['forms']) =>
+  kind === 'argument' ? describe(node, forms) : `${describe(node, forms)} Repeat the flag for each value.`.trim()
 
 const isTrueOnly = (root: JsonObject, node: JsonObject) => {
   const resolved = resolve(root, node)
@@ -159,12 +174,12 @@ const fieldsAt = (options: {
       : [{ ...base, type: 'boolean', repeated: false, choices: [], description: describe(node) }]
   }
   const scalar = scalarOf(options.root, node)
-  if (scalar !== undefined) return [{ ...base, ...scalar, repeated: false, description: describe(node) }]
+  if (scalar !== undefined) return [{ ...base, ...scalar, repeated: false, description: describe(node, scalar.forms) }]
   if (node['type'] === 'array') {
     const items = asObject(node['items'])
     const item = items === undefined ? undefined : scalarOf(options.root, items)
     if (item !== undefined && item.type !== 'boolean' && node['prefixItems'] === undefined)
-      return [{ ...base, ...item, repeated: true, description: repeatedDescription(options.kind, node) }]
+      return [{ ...base, ...item, repeated: true, description: repeatedDescription(options.kind, node, item.forms) }]
   }
   const properties = asObject(node['properties'])
   if (node['type'] === 'object' && properties !== undefined && options.depth > 0 && Object.keys(properties).length > 0) {

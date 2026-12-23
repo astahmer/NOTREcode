@@ -76,7 +76,7 @@ Refresh one family:
 NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/artifacts.test.ts
 NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/tool-context.system.test.ts
 NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/page-cli.system.test.ts
-NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/cli/test/config.test.ts
+NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run plugins/config/test/config-cli.test.ts
 ```
 
 `render-parity/` is separate: its files are baselines recorded from commands before they became generated commands,

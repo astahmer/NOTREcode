@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch, withScript } from './harness.ts'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { scratch, type Scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { notre, remoteParity } from './parity.ts'
-import { writeRecording } from './scrub.ts'
+import { writeRecording } from '@notrecode/cli-testing/scrub'
 
 /**
  * Batch B6a: the commands that stay hand-written and take `--remote` (`status`, `ops run`, `tool` and the six thread

@@ -28,8 +28,9 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * Beside it, it writes the active tab's project (`data-scoped-tab-project`), which it reads back on a remount for the ring.
  *
  * Juggling (VP9, VP10): focusing a tab moves the bubble to that tab's project (a thread tab's through `threads.get`, kept
- * per thread; a new-thread tab's folder), and a tab with no project leaves it. A bubble press only changes the project
- * the side views show, never a tab; the active tab's project then keeps a ring in its colour until a press on it or the
+ * per thread; a new-thread tab's folder), and a tab with no project leaves it. A bubble press changes the project
+ * the side views show and, on the rail, shows the Threads view (owner, 2026-12-22), never a tab; in the phone's drawer it
+ * closes the sheet instead (VP23). The active tab's project then keeps a ring in its colour until a press on it or the
  * next tab change realigns.
  *
  * A bubble dragged onto another moves its project there, before or after by the half it lands on, with the rail's accent
@@ -70,7 +71,7 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   ResolvedThread: { threadId: Schema.String, project: Schema.NullOr(Schema.String) },
   /** `threads.get` could not read the thread: the bubble stays where it is. */
   ResolveFailed: { threadId: Schema.String },
-  /** A bubble press: `''` is All. Only the side views follow it; no tab changes. */
+  /** A bubble press: `''` is All. The side views follow it and the rail shows Threads; no tab changes. */
   ClickedBubble: { project: Schema.String },
   /** The page's scoped project changed (another bubbles island wrote it, `null`: the shell cleared it). */
   ScopeChanged: { project: Schema.NullOr(Schema.String) },
@@ -118,6 +119,12 @@ const imageInputId = (placement: string) => `project-image-input-${placement}`
 
 /** The drag's data type: a bubble carries its project's path, and only the project bubbles take it. */
 export const projectDrag = 'application/x-notrecode-project'
+
+/**
+ * The view a bubble press on the rail brings forward (owner, 2026-12-22): the threads plugin's list, which serves
+ * `projects.list` the bubbles require, so it is registered whenever they draw.
+ */
+const threadsKind = 'threads'
 
 /** `projects.list` in the rail's order. */
 export class LoadProjects extends Command.Service<LoadProjects>()('bubblify/LoadProjects', { args: {}, success: ProjectBubblesMessage, mode: 'switch' }) {
@@ -479,14 +486,14 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       return $.model.pending === threadId ? align(next, project) : next
     },
     ResolveFailed: ($, { threadId }) => ($.model.pending === threadId ? $.evolve({ pending: '' }) : $.evolve({})),
-    // In the phone's More sheet (`compact: false`) the choice is the sheet's whole job: it closes on the press, so the person
-    // sees the filtered page (VP23). The long press's menu (`OpenedMenu`) is no choice and leaves it open.
+    // On the rail a press shows Threads too (owner, 2026-12-22), the lit bubble pressed again included; in the phone's
+    // More sheet (`compact: false`) the choice is the sheet's whole job: it closes on the press, opens no panel, so the
+    // person sees the filtered page (VP23). The long press's menu (`OpenedMenu`) is no choice and leaves it open.
     ClickedBubble: ($, { project }) => {
-      const close = IslandEvents.RunCommand({ command: 'menu.close', input: {} })
       const inSheet = $.model.compact === false
-      if (project === $.model.scoped) return inSheet ? $.evolve({}).emit(close) : $.evolve({})
-      const next = $.evolve({ scoped: project }).run(written({ ...$.model, scoped: project }))
-      return inSheet ? next.emit(close) : next
+      const shown = inSheet ? IslandEvents.RunCommand({ command: 'menu.close', input: {} }) : IslandEvents.OpenPanel({ kind: threadsKind, params: {} })
+      const next = project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project }).run(written({ ...$.model, scoped: project }))
+      return next.emit(shown)
     },
     // Another part wrote the scope (the other placement's bubbles): follow it without writing it again. The shell clearing it (`null`)
     // is the layout turning scope off, which `ShownLayout` handles.

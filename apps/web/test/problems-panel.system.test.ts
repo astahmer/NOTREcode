@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, press, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-testing'
+import { builtCli, fill, openSession, platform, press, pressKey, seeVisible, text, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Problems panel on the real dev app, at 1280 and 390 px: a thread writes two files, one with an error and one with a
@@ -45,17 +45,17 @@ const script = JSON.stringify([
   { match: prompt, text: ['Both files are written.'] },
 ])
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 const fakeLsp = `${import.meta.dirname}/../../../plugins/code-intel/test/fixtures/fake-lsp.mjs`
 
 /** One `notre` command on the session's home: the same installation the browser drives. */
 const notre = (options: { readonly home: string; readonly args: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(globalThis.process.execPath, [cli, ...options.args], {
             cwd: options.home,
             env: { HOME: options.home, NOTRECODE_HOME: options.home },
             extendEnv: false,

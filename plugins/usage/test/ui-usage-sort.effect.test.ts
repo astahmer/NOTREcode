@@ -129,7 +129,8 @@ const account = (id: string, name: string, usedPercent: number): QuotaAccount =>
   state: 'known',
   plan: 'max',
   checkedAt: now,
-  windows: [{ id: `${id}-session`, label: 'Session', usedPercent, resetsAt: now + day }],
+  // Every account of one kind reports its windows under the same ids.
+  windows: [{ id: 'five_hour', label: 'Session', usedPercent, resetsAt: now + day }],
 })
 
 const quotaLoaded = () => UsageMessage.LoadedQuota({ accounts: [account('z', 'Zed', 95), account('a', 'Alpha', 10), account('b', 'Beta', 60)] })

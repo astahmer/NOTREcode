@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { cliBundle } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-
-const root = new URL('../../../', import.meta.url)
 
 /** One row of `plugins list --json`, as much of it as this test reads. */
 const PluginRow = Schema.Struct({ id: Schema.String, kind: Schema.String, status: Schema.String })
@@ -29,16 +28,8 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const project = yield* path.fromFileUrl(root)
         const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-minimal-' })
-        const dist = path.join(scratch, 'dist')
-        const built = yield* runChild({
-          command: process.execPath,
-          args: [path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist],
-          cwd: project,
-          env: {},
-        })
-        assert.strictEqual(built.exitCode, 0, built.stderr)
+        const dist = yield* cliBundle
 
         // A home of its own, and a directory that is no repository: no jj and no git may be needed to answer a turn.
         const home = path.join(scratch, 'home')

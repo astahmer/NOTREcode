@@ -41,6 +41,8 @@ describe('the terminal pairing', () => {
           const frames = yield* makeFrames
           yield* runTui({ connection, color: 'none', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
+          // The first start loads the whole runtime: a frame's window opens once it connected.
+          yield* frames.booted
           const paired = yield* frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           const lease = paired.model.pairing
           if (lease === null) return yield* Effect.die('the terminal paired a lease it did not show')
@@ -98,6 +100,8 @@ describe('an agent driving the paired terminal', () => {
           const frames = yield* makeFrames
           yield* runTui({ connection, color: 'none', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
 
+          // The first start loads the whole runtime: a frame's window opens once it connected.
+          yield* frames.booted
           const paired = yield* frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           const lease = paired.model.pairing
           if (lease === null) return yield* Effect.die('the terminal paired no lease')

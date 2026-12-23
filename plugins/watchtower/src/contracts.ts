@@ -277,6 +277,8 @@ export const watchtowerScan = defineOperation({
 export const watchtowerFeaturemap = defineOperation({
   id: 'watchtower.featuremap',
   kind: 'query',
+  // Our column is read from the operations that are registered: a plugin left out would read as a feature we lack.
+  callsOthersById: true,
   description:
     'The current feature map: features × projects with yes/partial/no/unknown and evidence, plus an `ours` column read from NOTREcode’s live operation registry and its plugin READMEs. Curated statuses win; extractor disagreements are flagged in `review`. Read-only.',
   input: Schema.Struct({ group: Schema.optionalKey(FeatureGroup) }),
@@ -297,6 +299,8 @@ export const watchtowerReport = defineOperation({
 export const watchtowerDiff = defineOperation({
   id: 'watchtower.diff',
   kind: 'query',
+  // Our column is read from the operations that are registered: a plugin left out would read as a feature we lack.
+  callsOthersById: true,
   description:
     'What changed since the last recorded report: commits and detected features per project since the report’s scan, and feature-map status changes. Read-only.',
   input: Schema.Struct({}),

@@ -25,7 +25,10 @@ describe('the launcher', () => {
       s.type(Locator.attr('data-launcher-search'), 'version')
       s.expect(Locator.attr('data-launcher-views', '1')).toExist()
       s.click(Locator.attr('data-launcher-view', 'vcs-history'))
-      s.emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: {}, replace: true }))
+      s.emitted(
+        IslandEvents.PressedSource({ kind: 'vcs-history', params: {}, title: 'Version control', x: 0, y: 0 }),
+        IslandEvents.OpenPanel({ kind: 'vcs-history', params: {}, replace: true }),
+      )
     }),
   )
 
@@ -100,6 +103,18 @@ describe('the launcher', () => {
       )
       s.fire(Locator.attr('data-launcher-view', 'usage'), 'click', { ...pointer, shift: true }).emitted(
         IslandEvents.OpenPanel({ kind: 'usage', params: {}, beside: true }),
+      )
+    }),
+  )
+
+  it.effect('a mouse press on a view hands it to the layout as a panel to drag; a finger’s press stays a scroll or a tap', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
+      s.resolve(LoadViews, LauncherMessage.Loaded({ views })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, x: 10, y: 20 }
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'pointerdown', { ...pointer, pointerType: 'touch' }).expectIgnored()
+      s.fire(Locator.attr('data-launcher-view', 'usage'), 'pointerdown', { ...pointer, pointerType: 'mouse' }).emitted(
+        IslandEvents.PressedSource({ kind: 'usage', params: {}, title: 'Usage', x: 10, y: 20 }),
       )
     }),
   )

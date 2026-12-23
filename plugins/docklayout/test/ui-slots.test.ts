@@ -6,7 +6,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
-import { Effect, Schema } from 'effect'
+import { Deferred, Effect, Schema } from 'effect'
 import { type Body, createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { appeared, emptyDocument, labelBody, layoutHost, mounted } from './ui-host.ts'
 
@@ -120,6 +120,23 @@ describe('slot item when', () => {
       yield* Effect.promise(() => registry.load(standIn))
       ;(yield* scene(new Set(['threads.list']), [shown, standIn])).expect(item(1)).toExist().expect(item(2)).toExist()
       pageOperations.provide(null)
+    }),
+  )
+
+  // The thread's ⋯ (2026-12-23): a chip whose code came after the menu opened pushed every entry down under the pointer.
+  it.effect('asks for the code of an item only the menu draws while the bar shows, and draws nothing for it', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      const asked = yield* Deferred.make<void>()
+      const body = () => {
+        Deferred.doneUnsafe(asked, Effect.void)
+        return Promise.resolve(labelBody('1'))
+      }
+      registry.registerSlotItem({ slot: 'plugin.row', id: 'item-1', placement: 'menu', body })
+      const slot = { name: 'plugin.row', input: {}, fold: { wide: 5, phone: 0, part: 'shown' as const } }
+      const element = yield* mounted({ registry, defaultDocument: emptyDocument }, undefined, { slot })
+      yield* Deferred.await(asked)
+      assert.isNull(element.querySelector('[data-wb-slot-item="item-1"]'), 'the bar draws nothing for it')
     }),
   )
 

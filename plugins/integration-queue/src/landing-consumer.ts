@@ -1,6 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from './landing-checkout.ts'
 import { LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import { LaneBoard, type Lanes, makeFileQueueState } from './landing-queue-state.ts'
 
 /**
  * The consumer (integration-queue-step2 S9b), decision for decision as `landq.sh run`: the consumer lease (one owner, a
@@ -26,7 +27,11 @@ type GateMode = 'selected' | 'alone'
 
 export interface ConsumerPorts {
   /** `next_batch_filtered`: the batch text, `alone <why>` / `selected` then `<seq>:<branch>` lines; empty for none. */
-  readonly next: (lander: Option.Option<string>, exclude: Option.Option<{ readonly file: string; readonly host: string }>) => Effect.Effect<string>
+  readonly next: (
+    lander: Option.Option<string>,
+    /** `files`: the shared list itself, when it was kept in memory instead of `file` (`fleet.state: storage`). */
+    exclude: Option.Option<{ readonly file: string; readonly host: string; readonly files?: ReadonlyArray<string> | undefined }>,
+  ) => Effect.Effect<string>
   /** `queued_lines`: the queued lines in order, held excuses aside, as `<seq>:<branch>`. */
   readonly queued: Effect.Effect<ReadonlyArray<string>>
   /**
@@ -74,6 +79,8 @@ interface ConsumerSettings {
   readonly directory: string
   readonly ledger: Ledger
   readonly ports: ConsumerPorts
+  /** Where the lanes are kept (R3b-3): the `lane<n>` files when absent, plugin storage with the files as export otherwise. */
+  readonly board?: Lanes | undefined
   readonly landers: ReadonlyArray<string>
   readonly lanes: number
   readonly laneMinPending: number
@@ -179,6 +186,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const file = (name: string) => path.join(input.directory, name)
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
   const read = (name: string) => fs.readFileString(file(name)).pipe(Effect.orElseSucceed(() => ''))
+  const board = input.board ?? LaneBoard.of(yield* makeFileQueueState({ directory: input.directory }), { lanes: input.lanes, stored: false })
 
   // A held line (main red on what it touches) is still pending: the consumer stays up to wake it when main recovers.
   const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued' || row.state === 'held').length)
@@ -192,7 +200,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
    * gate is gone; a lander that did not answer keeps the gate (requeue only on the lander's word).
    */
   const orphanOf = Effect.fnUntraced(function* (lane: number) {
-    const [lander = '', , items = ''] = (yield* read(`lane${String(lane)}`)).trim().split('\t')
+    const [lander = '', , items = ''] = (yield* board.read(lane)).trim().split('\t')
     if (lander === '' || lander === 'idle') return Option.none<Orphan & { readonly state: string }>()
     const [token = '', lockLander = '', , at = ''] = (yield* read(`push.lane${String(lane)}.lock`)).trim().split('\t')
     const startedAt = Number(at)
@@ -219,6 +227,9 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     // Another taker finished first: its lease is the one to respect.
     const now = (yield* read('consumer.lock/owner')).trim()
     if (now !== owner) return Option.some(now)
+    // The owner is dead and its lock still keeps every other consumer out, so no one else writes a lane until this taker
+    // re-makes the lock: the lanes it last wrote are reconciled before its orphans are read from them.
+    yield* board.reconcile
     const gone = owner.split(' ').slice(0, 2).join(' ')
     const found = Array.getSomes(yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), orphanOf))
     yield* ports.stopOwner(
@@ -236,7 +247,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     const adopted = new Set(found.map(orphan => orphan.lane))
     yield* Effect.forEach(
       Array.filter(Array.range(1, Math.max(input.lanes, 1)), n => !adopted.has(n)),
-      n => write(`lane${String(n)}`, 'idle\n'),
+      n => board.write(n, 'idle\n'),
       { discard: true },
     )
     yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
@@ -269,6 +280,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     )
     if (made) {
       yield* claim
+      yield* board.reconcile
       return Option.none<string>()
     }
     const owner = (yield* read('consumer.lock/owner')).trim()
@@ -314,6 +326,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     yield* fs.makeDirectory(lock).pipe(Effect.ignore)
     yield* write('consumer.lock/owner', `${input.pid} ${input.hostname} ${String(yield* seconds)} ${kind}\n`)
     yield* write('consumer.lock/heartbeat', `${String(yield* seconds)}\n`)
+    yield* board.reconcile
     yield* ports.log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} consumer.lock was missing: pid ${input.pid} re-took its lease`)
 
     return 'own' as const
@@ -372,7 +385,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     const done = yield* Ref.make(false)
     yield* ports.syncTo(lander)
     yield* Effect.forkDetach(ports.lane(lane, lander, mode, lines).pipe(Effect.ensuring(Ref.set(done, true))))
-    yield* write(`lane${String(lane)}`, `${lander}\t${String(yield* seconds)}\t${ConsumerRules.items(lines).join(' ')}\n`)
+    yield* board.write(lane, `${lander}\t${String(yield* seconds)}\t${ConsumerRules.items(lines).join(' ')}\n`)
 
     return { lander, lines, driftOk, done } satisfies RunningLane
   })
@@ -414,7 +427,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         const running = lanes[n]
         if (running === undefined || !(yield* Ref.get(running.done))) continue
         lanes[n] = undefined
-        yield* write(`lane${String(n)}`, 'idle\n')
+        yield* board.write(n, 'idle\n')
       }
       if (Option.isSome(input.selfUpdate) && lanes[1] === undefined) {
         const self = input.selfUpdate.value
@@ -499,8 +512,9 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           }
           const shared = Option.getOrElse(held.files, () => [])
           if (Option.isSome(held.files) && !Array.isReadonlyArrayEmpty(shared)) {
-            yield* write('lanes.files', `${shared.join('\n')}\n`)
-            const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.some({ file: file('lanes.files'), host })))
+            if (!board.stored) yield* write('lanes.files', `${shared.join('\n')}\n`)
+            const exclude = { file: file('lanes.files'), host, files: board.stored ? shared : undefined }
+            const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.some(exclude)))
             yield* noteShared({ host, shared: shared.join('\n'), taken: [...lines, ...batch.lines], lanes: running.map(entry => entry.n) })
             if (!Array.isReadonlyArrayEmpty(batch.lines)) {
               const lane = free.value

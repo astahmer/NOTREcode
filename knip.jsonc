@@ -27,6 +27,8 @@
         "tooling/composition/test/boot-set-probe.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
+        // The enqueue runs it on a host by path (`LANDQ_PREFLIGHT_COMMAND`).
+        "tooling/preflight/line.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
         "tooling/burst/main.ts",
         // `node tooling/codemods/web-testing-imports.ts [--write]` moved the web test harness's imports onto its package once;
@@ -45,6 +47,8 @@
         "tooling/vitest/trace-reads.ts",
         // Likewise `tooling/vitest/trace-coverage.ts`, loaded only when NOTRECODE_TRACE_COVERAGE=1.
         "tooling/vitest/trace-coverage.ts",
+        // Likewise `tooling/vitest/yield-to-gate.ts`, loaded only when NOTRECODE_YIELD_TO_GATE names the gate's lock.
+        "tooling/vitest/yield-to-gate.ts",
         // `node tooling/land-queue/gates-main.ts record|stats|backfill` runs from the lander and landq.sh by path.
         "tooling/land-queue/gates-main.ts",
         // `node tooling/land-queue/verdict-notes.ts` is `land-git.sh`'s verdict helper (the verdict's untested and test
@@ -57,6 +61,10 @@
         "tooling/land-queue/system-plan-main.ts",
         // `node tooling/land-queue/gate-steps-main.ts` is the gate's static step selection: land-git.sh runs it by path.
         "tooling/land-queue/gate-steps-main.ts",
+        // tooling/test-remote/host.sh names `detached-reporter.ts` as Vitest's reporter by path, on the host that runs the files.
+        "tooling/test-remote/detached-reporter.ts",
+        // `tooling/test-remote/test/detached-stub.sh` starts `detached-driver.ts` by path, one client process for a part.
+        "tooling/test-remote/test/detached-driver.ts",
         // `node tooling/land-line/resolve.ts <path>` is the landing helper landq.sh stage runs by path; no module imports it.
         "tooling/land-line/resolve.ts",
         // `node tooling/land-line/set-budgets.ts` is the budget step landq.sh stage and the fleet lander run by path.
@@ -82,6 +90,10 @@
         // `node tooling/land-queue/static-steps.ts` runs the six static steps on main-check's tree; main-check launches it
         // by path from its worktree, and it imports the shared land-shard runner and config.
         "tooling/land-queue/static-steps.ts",
+        // `floor-early-stub.sh` runs the real budget and `--related` filter over a fixed selection through this script, by path.
+        "tooling/land-queue/test/select-stub.ts",
+        // `warm-lander.sh` starts it for the stubs that run a whole fake gate: the lander CLI's calls in one process, by path.
+        "tooling/land-queue/test/warm-lander.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
         // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.
@@ -220,14 +232,14 @@
     },
     "apps/cli": {
       // `node apps/cli/build.ts` bundles `notre`; bench/*.ts are its startup and table benchmarks.
-      // `test/cli-boot.ts` is loaded by path on the first CLI test boot (`@notrecode/cli-plugin/testing`): the app
+      // `test/cli-boot.ts` is loaded by path on the first CLI test boot (`@notrecode/cli-testing`): the app
       // registers the harness's boot there, and no module imports it, which keeps the package free of a dependency on
       // the app.
       // `test/fixtures/*.ts` are processes tests spawn (a server's stop, for the exit grace).
       "entry": ["build.ts", "bench/*.ts", "test/cli-boot.ts", "test/fixtures/*.ts"],
       // Bundle externals (tooling/build-externals.ts): the bundle in apps/cli/dist imports them at run time, and only
       // apps/cli/node_modules puts their platform packages within reach of that import.
-      "ignoreDependencies": ["@lydell/node-pty", "oxc-parser"],
+      "ignoreDependencies": ["@lydell/node-pty", "oxc-parser", "playwright-core"],
     },
     "apps/tui": {
       // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `notre` command.
@@ -250,6 +262,9 @@
         // `test/web-boot.ts` is loaded by path on the first `@notrecode/web-plugin/testing` import: the app registers the
         // browser harness's boot there, and nothing imports it, which keeps the plugin package free of a dependency on the app.
         "test/web-boot.ts",
+        // `packages/web-testing` launches both by path: the page a test run shares, and the server a test worker keeps.
+        "src/page-build.ts",
+        "src/dev-sessions.ts",
         "sandbox/main.ts",
         "sandbox/viewer.ts",
       ],
@@ -297,6 +312,11 @@
     // The Alchemy CLI imports the stack module's default export (`alchemy deploy alchemy.run.ts`); nothing else does.
     "apps/chat-bridge-worker/alchemy.run.ts": ["exports"],
     "apps/landing-store-worker/alchemy.run.ts": ["exports"],
+    // Vitest imports a reporter's default export from the path `--reporter` names (tooling/test-remote/host.sh).
+    "tooling/test-remote/detached-reporter.ts": ["exports"],
+    // `tooling/land-queue/test/warm-lander.ts` imports the `program` of the command file a stub's gate named, by path.
+    "plugins/integration-queue/src/lander-main.ts": ["exports"],
+    "tooling/land-queue/{orphan-sweep,setup-lander,static-diff-main,verdict-notes}.ts": ["exports"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     // Vendored upstream source (koipond, dshfiles' scene and pond stage), kept as upstream wrote it so an update stays a
     // diff against upstream: its own exports the themes' adapters do not call are upstream's API, not dead code here.

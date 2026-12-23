@@ -10,7 +10,9 @@ import { SqlClient } from 'effect/sql'
 import { makeParticipantsPlugin, participantsSet } from '../../../plugins/participants/src/index.ts'
 import { callerOf } from '../src/caller.ts'
 import { messageText } from '@notrecode/threads/cli/message-text'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 import { remoteParity } from './parity.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -233,6 +235,7 @@ describe('threads show author lines', () => {
         assert.include(shown.output, 'Ada Lovelace (human:local)')
         // Recorded because the plugin is loaded here only: it is the evidence a named author line exists.
         yield* recordOutput({
+          directory: 'apps/cli/artifacts',
           name: 'threads-show-names',
           command: 'notre threads show <thread>',
           text: shown.output,

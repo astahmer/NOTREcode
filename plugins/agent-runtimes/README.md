@@ -38,6 +38,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | ------------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent.run`                    | `impl`                                               | Matched on the runtime's agent id, strength `normal`. Starts (or joins) one `agent.external.<id>` run on the thread's pending messages.                 |
 | `runs.body`                    | `impl`                                               | The `agent.external.<id>` run body: one journaled process activity, then a cancellation boundary.                                                       |
+| `runs.release`                 | `finalize`                                           | A run past its redrive cap: stops the CLI it left with an unfinished turn through its keeper, and says so in the failure.                               |
 | `runs.kinds`                   | `finalize`                                           | Registers `agent.external.<id>`, one kind per agent, so several runtimes load side by side.                                                             |
 | `agents.list`                  | `finalize`                                           | Adds the external agent (empty tool list: the CLI runs its own tools).                                                                                  |
 | `agents.get`                   | `around`                                             | Serves the external agent; delegates other ids to the native loop.                                                                                      |
@@ -82,6 +83,12 @@ Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (ext
 `model` (usage label when the CLI reports none, shown by `agents.list`), `resume` (default true; false always starts a new
 CLI session). `resume` is the per-runtime switch; to start one new session without changing the runtime, pass
 `freshSession: true` to `agent.run`.
+
+A turn's reasoning effort reaches each CLI as it names one: Claude Code and Antigravity `--effort`, Codex
+`model_reasoning_effort`, OpenCode the model's variant (`--model opencode-go/kimi-k3#max`), Vibe `--thinking` (Vibe 3.2),
+which it takes on a new session only, so a changed level opens one. A level the model does not take runs at the nearest it
+does, by the levels `agent.external.models` lists for it, else by the protocol's own `efforts`: none for a Vibe or OpenCode
+model nobody lists levels for.
 
 Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscription's browser login, which drops
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
@@ -159,6 +166,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    `external-launch` row, so a run without one provably ran no CLI), then numbers every stdout line from 1 and keeps
    them: a server that gave up waiting for its keeper (`keeperAttachTimeoutMs`, default 2 min, for a loaded host) never
    launches it, and that keeper exits without running the CLI instead of answering nobody.
+   A keeper that exits before it listens fails the turn at once, with the reason its exit code names.
 2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
    the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.
    Each message a keeper line posts is keyed by run, line and position (its correlation id, as the native loop's
@@ -166,10 +174,13 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
 3. Turn-end delivery: the keeper appends every line, acknowledgement and the CLI's end to
    `<home>/agent-runtimes/keepers/<run>.spool.jsonl` before any server sees them. The CLI's end does not finish the
    keeper: the turn stores its receipt first, then tells the keeper `Done` (`KeeperClient.finish`), which removes the
-   spool and exits. A server that dies before that leaves the keeper running, and a keeper that then gives up (or dies)
-   leaves its spool: the next drive re-attaches to the keeper or settles the turn from the spool, applying only the
-   unacknowledged lines. A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`,
-   a boot sweep removes the spools of runs that already settled.
+   spool and exits. A server that dies before that leaves the keeper running, and a keeper that then gives up (or
+   dies) leaves its spool: the next drive re-attaches to the keeper or settles the turn from the spool, applying only
+   the unacknowledged lines. A dead session's spool may serve several turns (the one it was answering, and the wakes
+   of its background tasks): the last of them to settle removes it. A turn whose keeper dies under it notices within
+   `keeperLostMs` (default 5 s), also while it waits on a person, stops what is left of the CLI and withdraws the ask.
+   A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`, a boot sweep removes
+   the spools of runs that already settled.
 4. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
    CLI, and the drain stops waiting for them, so the old server exits at once. The successor's `runs.recover` drives
    the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
@@ -214,7 +225,18 @@ Its keeper is named by the thread, the account and the CLI's arguments (a resume
 signature is another generation. A turn writes each pending message as its own stream-json line named by the message
 id, and settles at the `result` whose `user_message_uuids` lists them all. The keeper stops the session once nobody
 used it for `claudeIdleMs` (default 10 min), never while a background task runs unless that lasts past
-`claudeBackgroundPinMs` (default 30 min); the next turn then starts a claude that resumes the session.
+`claudeBackgroundPinMs` (default 30 min); the next turn then starts a claude that resumes the session. A claude that
+waits for an answer (a permission, a question) with nobody attached for `claudeUnansweredMs` (default 15 min) is stopped
+too, since only a server can answer it and none comes back while this plugin is off; one that still works is left to
+finish. The keeper's end log names the reason, `unanswered`.
+A claude that ends by itself before the result line of its turn (a crash, an out-of-memory kill) is resumed once by the
+same run, on the same account: the new claude gets the messages it had not answered, or is asked to go on when its
+session already holds them. A second such end fails the run, and one somebody asked for (Stop, Kill) is never resumed.
+The run of a background task's report waits for the turn claude started, however long a tool stays silent; when claude
+starts none, it completes with no answer after `claudeWakeIdleMs` (default 10 min).
+Before the session is resumed, the keeper ends the commands the dead claude left running, and the new claude is told that
+its last tool call may already have run. A steer still on its way goes to the new claude, with its pictures. The run fails
+instead of resuming when warm sessions were turned off meanwhile, and the run of a report gives way to a newer message.
 `maxWarmIdleSessions` bounds only idle sessions (default one per 2 GB of memory, at most 16): over it, the least
 recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as

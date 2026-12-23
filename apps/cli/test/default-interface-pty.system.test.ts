@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Path } from 'effect'
-import { runCliIn, scratch, withScript } from './harness.ts'
+import { runCliIn } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 import { spawnPty } from './pty.ts'
-import { platform } from './shared-server.ts'
+import { platform, stopDaemonOnClose } from './shared-server.ts'
 
 /**
  * A bare `notre` on a real terminal follows `cli.defaultInterface` (EX3, `plans/17-verification-debt.md`): with the
@@ -22,6 +23,7 @@ describe('bare notre follows cli.defaultInterface', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* stopDaemonOnClose(dirs)
         const path = yield* Path.Path
         const project = dirs.project
         const environment = {

@@ -6,9 +6,9 @@ import { relayServe } from '@notrecode/relay/contracts'
 import { serveRelay } from '@notrecode/relay/node'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { type CliResult, runCliIn } from '@notrecode/cli-plugin/testing'
-import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
-import { scratch } from '@notrecode/cli-plugin/testing/scratch'
+import { type CliResult, runCliIn } from '@notrecode/cli-testing'
+import { recordOutput } from '@notrecode/cli-testing/recording'
+import { scratch } from '@notrecode/cli-testing/scratch'
 
 describe('notre devices pair --peer, notre relay pair', () => {
   it.live(

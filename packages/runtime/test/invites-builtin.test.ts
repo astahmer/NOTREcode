@@ -36,7 +36,7 @@ describe('the invites built-in', () => {
   })
 
   it.live(
-    'loads on a shared home, registers every operation and writes no table at setup',
+    'loads on a shared home, registers every operation and writes nothing at setup',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -51,8 +51,9 @@ describe('the invites built-in', () => {
             for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.audit'])
               assert.isTrue(Option.isSome(yield* Effect.option(kernel.operation(operation))), `${operation} is registered`)
             const sql = yield* SqlClient.SqlClient
+            // The rows, not their tables: a home that starts from the shared migrated copy may already have the empty tables.
             const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('invites', 'invite_events')`
-            assert.deepStrictEqual(tables, [], 'nothing migrates or runs at setup: the tables appear with the first invitation')
+            for (const { name } of tables) assert.deepStrictEqual(yield* sql`SELECT * FROM ${sql(name)}`, [], `setup writes no row to ${name}`)
           }),
         })
       }).pipe(Effect.provide(platform)),

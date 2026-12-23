@@ -61,7 +61,9 @@ const RequiredFields = Schema.Struct({ required: Schema.optionalKey(Schema.Array
 const requiresInput = (schema: Schema.Json) =>
   Option.match(Schema.decodeUnknownOption(RequiredFields)(schema), { onNone: () => false, onSome: decoded => (decoded.required ?? []).length > 0 })
 
-const recordingFile = (operation: string) => `apps/cli/artifacts/generated/${operation}.txt`
+/** A recording lives with the first plugin whose owed feature names its operation. */
+const recordingFile = (options: { readonly plugin: string; readonly operation: string }) =>
+  `plugins/${options.plugin}/artifacts/generated/${options.operation}.txt`
 
 const captureName = (target: UiTarget) => `${target.kind}-${target.id.replaceAll(/[^a-z0-9-]+/giu, '-').toLowerCase()}`
 
@@ -137,7 +139,12 @@ const plan = (options: {
           const declared = options.inputs.invoke[operation]?.args
           const safe =
             placed.generated && row.kind === 'query' && row.readOnly && !requiresInput(row.inputSchema) && options.inputs.skip[operation] === undefined
-          recordings.set(operation, { operation, path: placed.path, invoke: declared ?? (safe ? [] : undefined), file: recordingFile(operation) })
+          recordings.set(operation, {
+            operation,
+            path: placed.path,
+            invoke: declared ?? (safe ? [] : undefined),
+            file: recordingFile({ plugin: catalog.plugin, operation }),
+          })
         }
       if (owed(feature, 'web')) webPlugins.add(catalog.plugin)
       if (owed(feature, 'tui')) {

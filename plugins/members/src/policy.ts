@@ -133,6 +133,7 @@ export const defaultOperationRights = {
   'threads.create': 'queue',
   'agent.run': 'steer',
   'agent.steer': 'steer',
+  'agent.steer.deliver': 'steer',
   'agent.interrupt': 'steer',
   'agent.mode': 'steer',
   'agent.delegate': 'steer',

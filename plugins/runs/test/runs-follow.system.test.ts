@@ -2,8 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { checkout } from '@notrecode/cli-plugin/testing/checkout'
-import { scrub, writeRecording } from '@notrecode/cli-plugin/testing/scrub'
+import { checkout } from '@notrecode/cli-testing/checkout'
+import { scrub, writeRecording } from '@notrecode/cli-testing/scrub'
+import { builtCli } from '@notrecode/cli-testing/served'
 
 interface Spawned {
   readonly stdout: string
@@ -13,17 +14,18 @@ interface Spawned {
 
 /**
  * `notre` as a real process. What `runs follow` adds is only worth anything across the process boundary — one process
- * follows a run another process started and a third approves — so this file spawns the CLI from source, like
- * `headless.system.test.ts`, instead of calling `runCli` in-process.
+ * follows a run another process started and a third approves — so this file spawns the built CLI instead of
+ * calling `runCli` in-process.
  */
 const notre = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const { root: project, cliMain } = yield* checkout
+    const { root: project } = yield* checkout
+    const cli = yield* builtCli
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const child = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, [cliMain, ...options.args], {
+          ChildProcess.make(process.execPath, [cli, ...options.args], {
             cwd: project,
             env: options.env,
             extendEnv: true,
@@ -51,9 +53,10 @@ interface Running {
 const start = (options: { readonly args: ReadonlyArray<string>; readonly env: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const { root: project, cliMain } = yield* checkout
+    const { root: project } = yield* checkout
+    const cli = yield* builtCli
     const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [cliMain, ...options.args], {
+      ChildProcess.make(process.execPath, [cli, ...options.args], {
         cwd: project,
         env: options.env,
         extendEnv: true,

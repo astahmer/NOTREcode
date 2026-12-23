@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
+import { runCliIn, runMainIn, startCli } from '@notrecode/cli-testing'
+import { scratch, withScript } from '@notrecode/cli-testing/scratch'
 
 /**
  * A word after `notre` is not a command (owner decision 2026-12-01): `notre "<prompt>"` started a turn, so a command an agent

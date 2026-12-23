@@ -14,6 +14,8 @@ export const agentsPanel = {
   // A name from the page's outline set (`@notrecode/web-plugin/icons`).
   icon: 'bot',
   multiple: true,
+  // A list beside its detail, whose name is the heading.
+  header: 'own',
   source: { _tag: 'Island', module: '@notrecode/agents/ui/agents' },
 } satisfies UiContribution
 
