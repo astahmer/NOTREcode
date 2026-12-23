@@ -184,6 +184,20 @@
           "kind": "unit",
           "file": "plugins/drafts/test/kept-merge.test.ts",
           "test": "edits in different places are both applied"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/drafts/test/kept-draft.system.test.ts",
+          "test": "text typed on the desktop is in the phone’s composer, an edit there comes back, and a send empties both"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/drafts/artifacts/kept-draft.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/drafts/artifacts/kept-draft-desktop-02-joined.webp",
+          "phone": "plugins/drafts/artifacts/kept-draft-phone-01-opened.webp"
         }
       ]
     },

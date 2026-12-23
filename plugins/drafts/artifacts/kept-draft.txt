@@ -1,0 +1,15 @@
+$ notre drafts keep thread-abc --text 'Freeze at 18:00' --base 0 --write laptop-1
+kept: yes · change 1
+Freeze at 18:00
+
+$ notre drafts kept thread-abc
+change 1
+Freeze at 18:00
+
+$ notre drafts keep thread-abc --text 'Freeze tomorrow' --base 0 --write phone-1
+kept: no, it changed since · change 1
+Freeze at 18:00
+
+$ notre drafts kept thread-abc
+change 1
+Freeze at 18:00
