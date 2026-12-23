@@ -22,15 +22,25 @@ echo >"$T/a/x.test.ts"
 git init -q -b main "$T/a" && git -C "$T/a" commit -q --allow-empty -m one && git -C "$T/a" commit -q --allow-empty -m 'two' \
   && git -C "$T/a" update-ref refs/remotes/origin/main HEAD~1 || exit 1
 
-# same <name> <folder> <arg>...: both ways, side by side; the time a logged error starts with is not compared.
+# same <name> <folder> <arg>...: the call both ways. The warm answers come one after the other, as a stub asks; the fresh
+# starts they are compared with run beside them, four at a time. The time a logged error starts with is not compared.
+calls=() fresh=() codes=""
+settle() { [ "${#fresh[@]}" = 0 ] || wait "${fresh[@]}"; fresh=(); }
 same() {
-  local name=$1 dir=$2 way; shift 2
-  (cd "$dir" && WARM_LANDER_PORT="" && (warm_lander "$FILE" "$@") >"$T/real.out" 2>"$T/real.err"; echo $? >"$T/real.rc") &
-  (cd "$dir" && (warm_lander "$FILE" "$@") >"$T/warm.out" 2>"$T/warm.err"; echo $? >"$T/warm.rc")
-  wait $!
-  codes="${codes:-} $(cat "$T/warm.rc")"
-  for way in real warm; do cat "$T/$way.out" "$T/$way.err" | sed -E 's/^\[[0-9:.]+\]//; s/\(#[0-9]+\)//; /^ +at /d' >"$T/$way.said"; done
-  check "$name" 'cmp "$T/real.rc" "$T/warm.rc" && cmp "$T/real.said" "$T/warm.said" && { [ -s "$T/warm.said" ] || [ "$(cat "$T/warm.rc")" = 1 ]; }'
+  local dir=$2 at=$T/same.${#calls[@]}; calls+=("$1"); shift 2
+  [ "${#fresh[@]}" -lt 4 ] || settle
+  (cd "$dir" && WARM_LANDER_PORT="" && (warm_lander "$FILE" "$@") >"$at.real.out" 2>"$at.real.err"; echo $? >"$at.real.rc") & fresh+=($!)
+  (cd "$dir" && (warm_lander "$FILE" "$@") >"$at.warm.out" 2>"$at.warm.err"; echo $? >"$at.warm.rc")
+  codes="$codes $(cat "$at.warm.rc")" warm_out=$at.warm.out
+}
+compare() {
+  local at way n
+  settle
+  for n in "${!calls[@]}"; do
+    at=$T/same.$n
+    for way in real warm; do cat "$at.$way.out" "$at.$way.err" | sed -E 's/^\[[0-9:.]+\]//; s/\(#[0-9]+\)//; /^ +at /d' >"$at.$way.said"; done
+    check "${calls[$n]}" 'cmp "$at.real.rc" "$at.warm.rc" && cmp "$at.real.said" "$at.warm.said" && { [ -s "$at.warm.said" ] || [ "$(cat "$at.warm.rc")" = 1 ]; }'
+  done
 }
 FILE=$LANDER
 same "a call prints what a fresh start prints" "$T/a" failing-ids log
@@ -41,19 +51,21 @@ same "no argument at all" "$T/a"
 base=$(git -C "$T/a" rev-parse HEAD~1)
 tip=$(git -C "$T/a" rev-parse HEAD)
 LAND_WORK_ITEMS="l-x=warm0001" same "an environment only this call has" "$T/a" carry-change-ids "$base" "$tip" l-x
-check "that environment reached it, and is gone for the next call" 'git -C "$T/a" log -1 --format=%B "$(cat "$T/warm.out")" | grep -qx "Work-Item: warm0001" && [ "$(cd "$T/a" && (warm_lander "$LANDER" carry-change-ids "$base" "$tip" l-x))" = "$tip" ]'
+check "that environment reached it, and is gone for the next call" 'git -C "$T/a" log -1 --format=%B "$(cat "$warm_out")" | grep -qx "Work-Item: warm0001" && [ "$(cd "$T/a" && (warm_lander "$LANDER" carry-change-ids "$base" "$tip" l-x))" = "$tip" ]'
+FILE=$QUEUE/orphan-sweep.ts
+same "a command that only sets its exit code: 2" "$T/a" --ps-file "$T/none.ps" --root "$T/a"
 FILE=$QUEUE/verdict-notes.ts
+# It succeeds, so a code left over from the call before would show.
 same "the verdict's notes of a stack" "$T/a" --base "$base" --reads "$T/none.json" --json
 same "a defect is logged and exits as one" "$T/a" --json
 FILE=$QUEUE/static-diff-main.ts
 printf 'plans/a.md: not formatted\n' >"$T/a/fmt.log"
 same "a step it cannot read whole is unknown: exit 3" "$T/a" --step fmt --output fmt.log --base "$base" --state "$T/none"
 same "a wrong flag is a usage error: exit 2" "$T/a" --nothing
-FILE=$QUEUE/orphan-sweep.ts
-same "a command that only sets its exit code: 2" "$T/a" --ps-file "$T/none.ps" --root "$T/a"
 FILE=$QUEUE/setup-lander.ts
 same "a lander's settings with one missing: exit 64" "$T/a" --config "$T/conf/lander.conf" --clone "$T/a"
-check "each exit code is the command's own" '[ "$codes" = " 0 0 1 64 64 0 0 1 3 2 2 64" ]'
+compare
+check "each exit code is the command's own" '[ "$codes" = " 0 0 1 64 64 0 2 0 1 3 2 64" ]'
 check "every call was answered by the warm process" '[ "$(ls "$T/lander" | grep -c "\.out$")" = 13 ]'
 
 # A call under `timeout` that never ends: its git holds the pipe this reads, until the program it runs for ends it.

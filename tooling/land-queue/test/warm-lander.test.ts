@@ -19,7 +19,7 @@ describe('warm lander', () => {
         assert.strictEqual(Number(code), 0, `${stdout}\n${stderr}`)
         assert.match(stdout, /pass=18 fail=0/u)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Fourteen Node starts, one after the other: 4 s on an idle Mac, ten times that on a loaded host.
+    // Fourteen Node starts, four at a time: 3 s on an idle host, ten times that on a loaded one.
     60_000,
   )
 })
