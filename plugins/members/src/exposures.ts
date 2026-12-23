@@ -27,6 +27,7 @@ import {
   threadsAccess,
   threadsApprovalsSet,
   threadsKeepPrivate,
+  threadsRuleShared,
   threadsManagers,
   threadsShare,
   threadsUnshare,
@@ -257,6 +258,19 @@ export const exposures = exposeTools({
       },
     },
     { _tag: 'Tool', operation: threadsAccess.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
+    {
+      _tag: 'Tool',
+      operation: threadsRuleShared.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        columns: [
+          { label: 'thread', value: '{thread}' },
+          { label: 'shared with', value: '{teams|join:, }' },
+        ],
+        empty: 'no thread is shared by a project rule',
+      },
+    },
     { _tag: 'Tool', operation: threadsShare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsUnshare.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },
     { _tag: 'Tool', operation: threadsApprovalsSet.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: access } },

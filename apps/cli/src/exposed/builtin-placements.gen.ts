@@ -76,7 +76,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"portals","enabled":false,"conditional":false,"people":false,"operations":["portals.*"]},
   {"id":"drafts","enabled":true,"conditional":false,"people":false,"operations":["drafts.*"]},
   {"id":"spaces","enabled":false,"conditional":false,"people":false,"operations":["spaces.*"]},
-  {"id":"members","enabled":true,"conditional":false,"people":true,"operations":["orgs.*","members.*","threads.access","threads.share","threads.unshare"]},
+  {"id":"members","enabled":true,"conditional":false,"people":true,"operations":["orgs.*","members.*","threads.access","threads.ruleShared","threads.share","threads.unshare"]},
   {"id":"team","enabled":false,"conditional":false,"people":true,"operations":["team.*"]},
   {"id":"chat-bridge","enabled":false,"conditional":false,"people":false,"operations":["chatBridge.*"]},
   {"id":"chat-discord","enabled":false,"conditional":false,"people":false,"operations":[]},

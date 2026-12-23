@@ -50,6 +50,6 @@ export const rowAudience = {
   slot: 'thread.row.badges',
   id: 'members.row-audience',
   title: 'Shared by a project rule',
-  requires: ['threads.access'],
+  requires: ['threads.ruleShared'],
   source: { _tag: 'Island', module: '@notrecode/members/ui/row-audience' },
 } satisfies UiContribution

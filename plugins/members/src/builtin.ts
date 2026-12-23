@@ -36,7 +36,7 @@ export const membersBuiltin = {
     requires: { plugins: ['threads'] },
     // Its guards read a page's scope from `spaces.scopeOf` when spaces is on.
     after: ['spaces'],
-    capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
+    capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.ruleShared', 'threads.share', 'threads.unshare'] },
   },
   load: async (config: MembersOptions) => {
     const [{ makeMembersPlugin }, { operations }] = await Promise.all([import('./plugin.ts'), import('./contracts.ts')])
