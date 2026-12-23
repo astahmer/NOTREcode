@@ -27,7 +27,7 @@ import { questionContributions } from '../src/questions.ts'
 import { answerRow, QuestionsMessage, readBoard } from '../src/ui/questions.ts'
 
 /**
- * S1b of plans/work/web-sync-engine.md: a pressed answer shows at once in every view that reads the question, the
+ * apps/web/README.md "How the page syncs": a pressed answer shows at once in every view that reads the question, the
  * Questions panel's board and the thread's question card (its call's `questions.batch` and the thread's waiting form,
  * `questions.pending`), before `questions.answer` replies; a refused answer puts every view back. A real kernel behind a
  * real socket server and client: the server holds each answer until the test lets it through.

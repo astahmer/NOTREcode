@@ -6,7 +6,7 @@ import { TrafficBudget } from '../src/traffic/budget.ts'
 import { recordTraffic } from '../src/traffic/capture.ts'
 
 /**
- * The S0 baseline gate (`plans/work/web-sync-engine.md`): a scratch instance is recorded the way
+ * The baseline gate (verification/bench/web-traffic): a scratch instance is recorded the way
  * `verification/bench/web-traffic/budgets.json` names it, and every row of `judge.ts`'s verdict must be in budget, so a
  * new poll or a fatter catalog fails the suite instead of waiting for someone to diff two recordings by hand.
  */

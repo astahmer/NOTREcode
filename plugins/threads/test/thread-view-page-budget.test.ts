@@ -16,7 +16,7 @@ import { threadsPlugin } from '../src/index.ts'
 import { openThread, Recording, type ThreadViewModel, ThreadViewMessage, ThreadViewPart } from '../src/ui/thread-view-part.ts'
 
 /**
- * S5 of plans/work/web-sync-engine.md, "compact projection": tool payload bodies above a byte bound are dropped from the
+ * apps/web/README.md "How the page syncs": tool payload bodies above a byte bound are dropped from the
  * page and fetched when the person opens the call. A cold open of a thread whose newest page holds 8 tool results of
  * 24 kB each carried 232.6 kB on the scratch recording, against a 150 kB budget for the page answer.
  *

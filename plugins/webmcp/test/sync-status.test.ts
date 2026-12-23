@@ -20,7 +20,7 @@ import { makeWebMcpPlugin } from '../src/plugin.ts'
 import { pageAgent } from '../src/web/page-agent.ts'
 
 /**
- * S7 (`plans/work/web-sync-engine.md`): `notre sync status` asks the paired tab, through `page.call` and its
+ * apps/web/README.md "How the page syncs": `notre sync status` asks the paired tab, through `page.call` and its
  * `page.syncStatus` tool, for the keys its transport holds. A scripted page holds three; the answer lists exactly those.
  */
 

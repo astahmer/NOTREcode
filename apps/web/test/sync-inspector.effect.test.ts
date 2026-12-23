@@ -15,7 +15,7 @@ import { Deferred, Effect, Schema, Stream } from 'effect'
 import { ReadSync, SyncInspectorMessage, SyncInspectorNoDeps } from '../src/web/views/sync-inspector.ts'
 
 /**
- * S7 (`plans/work/web-sync-engine.md`): the dev sync inspector lists the keys its own page's transport holds. Two pages on
+ * apps/web/README.md "How the page syncs": the dev sync inspector lists the keys its own page's transport holds. Two pages on
  * one server hold different reads, and each inspector shows its page's keys and subscriber counts, filtered on its own.
  */
 

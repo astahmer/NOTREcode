@@ -120,6 +120,40 @@ The shell keeps the retired `poc/web-hmr` spike's meta-tag injection, `optimizeD
 22. **User feedback 2026-11-25** (items 1, 2, 3, 7, 10). Usage and Traces are panels; Settings only links to them (2026-12-17), so the duplicate `h.submodel` slotId crash of opening Settings beside a Usage tab cannot recur. On a phone every open panel is a row with a 44 px close on the More sheet (`test/phone-nav.system.test.ts`). The empty page's checklist shrinks and scrolls so the composer stays on the first screen, and only one onboarding step is open at a time, done steps listed as rows (`test/first-view.system.test.ts`, 1440×900, 1280×720, 390). The Board launcher shows only while the backlog plugin is on (`plugins.list`, read again each generation; `test/backlog.system.test.ts` turns it on in Settings › Plugins).
 23. **Agents drive the page through WebMCP** (plugins/webmcp, decision "WebMCP" in plans/09). While the `webmcp` built-in is on and the browser has `document.modelContext` (or opted into the MCP-B polyfill), one keep-alive subscription (`page-agent` in `shell/shell-subscriptions.ts`) loads `@notrecode/webmcp/web/page-agent` over `page-agent-host.ts` (lazy), which registers every exposed operation (`tools.list`) and every page action (`page-actions.ts`, plus docklayout's `layoutActions`) as tools, plus `page.state`. A page action sends the same shell Messages a click sends; an operation goes through `invokeById` with correlation id `webmcp:<tool>:<n>`. Tests drive the app through these tools with `@notrecode/webmcp/driver` (`test/webmcp.system.test.ts`; `test/workbench.system.test.ts` opens its panels that way).
 
+## How the page syncs
+
+The page holds one copy of what the server sent, asks only for what changed, and shows a person's write at the press.
+There is no client database and no second cache in a view: the store is the transport client's, one per connection
+(`packages/transport/src/client.ts`), and the server stays the authority.
+
+1. **One answer per key.** A key is the operation plus its input with the object keys sorted. Identical reads share the
+   request in flight; `maxAge` answers from the store while the answer is younger, and `keep` until a write drops it. An
+   operation declares the reads its write makes stale (`invalidates: ['questions.*']`); a write that declares nothing
+   drops every kept answer, so a new operation is safe before it is narrowed.
+2. **One request per live feed.** Views that follow the same stream share it. A `linger` keeps it open between two mounts,
+   and `follow` lets readers of one resuming feed join at different points: one marked `late` joins the running request,
+   whatever its cursor.
+3. **A write shows at once, everywhere.** `optimistic` holds a guess over a keyed read while its write is in flight: a
+   server answer goes under it, success drops it and reads again, a refusal takes it back. Views drawn from the
+   `threads.watch` feed (the lists, the tab titles) draw the same kind of guess from `ThreadGuesses`
+   (`packages/web-plugin/src/thread-guesses.ts`): rename, archive, pin, mark read.
+4. **Catalogs answer "not modified".** A catalog read sends the version it holds; redacted answers stay in Cache Storage
+   `notrecode-answers-v1` per person and server, so a reload reads unchanged catalogs from the device.
+5. **Lists resume.** `threads.watch` sends a cursor `<generation>:<revision>`, one counter per scope and never one for the
+   server. A reconnect sends it back as `since` and gets what changed; past 1,024 retained changes, or after the access
+   rules of a member changed, the answer is `Gone` and that scope alone is listed again.
+6. **Threads open by delta.** A tab that comes back keeps its page and asks `messages.watch` for what followed; a tool
+   payload over 2 kB is read when its row is opened. A covered tab follows no `agent.events` and reads on from its cursor
+   when it is shown (`plugins/threads/src/ui/resumed-events.ts`).
+7. **Gauges and counts are pushed**, only while a visible view shows them: `threads.countsWatch`, `keepAwake.watch`,
+   `budgets.watch`, `host.status` and the open Host panel's readings. A new poll needs a reason next to it.
+8. **An unsent draft follows its person** ([plugins/drafts](../../plugins/drafts/README.md#the-kept-draft)).
+
+To see what a page holds: the Sync inspector panel (dev builds) or `notre sync status`, one row per live key. To see what
+it costs: [verification/bench/web-traffic](../../verification/bench/web-traffic/README.md), whose budgets a CI test
+judges. `analytics.operations` splits each operation's calls by channel and names who made them, from which work. Why this and
+not an engine, a leader tab or a prefetch: [plans/09](../../plans/09-decisions.md), "Web page sync".
+
 ## Design
 
 Quiet chrome, content first, after Claude, Codex, t3code and the dshfiles chat:

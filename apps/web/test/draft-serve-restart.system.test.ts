@@ -4,7 +4,7 @@ import { Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { composerValue, platform, servedBundle, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 
 /**
- * Owner 2026-12-18 (plans/work/web-sync-engine.md S1c): after a serve restart and a reload the composer lost its last line,
+ * Owner 2026-12-18 (apps/web/README.md "How the page syncs"): after a serve restart and a reload the composer lost its last line,
  * and the `@Image` in the text no longer named the attached picture. A scratch serve is stopped by its own pid and started
  * again on the same port, so the page keeps its origin; the words typed on each side of the restart, the picture pasted
  * after it and its `@ImageN` all come back after the reload, once each, and nothing reached the thread.

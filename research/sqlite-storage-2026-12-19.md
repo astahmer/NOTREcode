@@ -41,7 +41,7 @@ entry), **recall** (not checked).
 | Page-level lazy replica | Graft (alpha) | docs | no JS binding | none | skip |
 | FUSE / Raft replication | LiteFS, rqlite | stars + recall | FUSE/Linux only; rqlite is a server | none | skip |
 | Row changesets | SQLite session extension in `node:sqlite` | measured + docs | absent in `bun:sqlite`, likely in DO; row diffs, no intent, net changes, no virtual tables | none | skip for shipping; optional Node test oracle |
-| Client sync engines | LiveStore, Electric, PowerSync, Zero | stars | own a server or a schema; already rejected for the web client (`plans/work/web-sync-engine.md`) | none | skip |
+| Client sync engines | LiveStore, Electric, PowerSync, Zero | stars | own a server or a schema; already rejected for the web client (plans/09 "Web page sync") | none | skip |
 | Drafts | Yjs / Loro | stars + recall | only for concurrent text | none | when concurrent drafts ship |
 | Postgres-class | Postgres, PGlite | owner rule | heavy; PGlite single connection | deferred | out |
 
