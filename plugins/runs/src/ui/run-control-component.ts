@@ -12,6 +12,7 @@ import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { ApprovalQuestions, approvalButtons } from '@notrecode/runtime-contracts/approval-buttons'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { type PreviewLine, ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { pageSlots, pageToolViews } from '@notrecode/web-plugin/page-sources'
 import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notrecode/web-plugin/run-control'
@@ -667,8 +668,20 @@ export const RunControl = RunControlDef.make({
           h.code.attr('id', id('approval-args')).class(styles.args).children('[redacted:arguments]'),
           h.p.attr('id', id('approval-args-hidden')).class(styles.reason).children('Arguments hidden — you can’t approve this'),
         ]
-      if (reading.lines.length === 0) return []
+      const cut = facts.call?.cut
+      const rest =
+        cut === undefined
+          ? []
+          : [
+              h.p
+                .attr('id', id('approval-rest'))
+                .attr('role', 'status')
+                .class(styles.reason)
+                .children(`Only part of this call is shown: ${TextKit.bytes(cut)} more is being read.`),
+            ]
+      if (reading.lines.length === 0) return rest
       return [
+        ...rest,
         h.div
           .attr('id', id('approval-preview'))
           .class(styles.preview)

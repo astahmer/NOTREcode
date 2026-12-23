@@ -1034,7 +1034,7 @@ describe('the bounded first page', () => {
       asked.commands.map(command => command.name),
       ['LoadEarlier'],
     )
-    assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41, opened: model.opened })
+    assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41, opened: model.opened, carries: 'folded' })
     assert.strictEqual(asked.model.shown, timelinePage, 'nothing is drawn until the page arrives')
     // With no page cursor left, the button only widens the window over the rows already loaded.
     const exhausted = send(openedOnPage(null), { _tag: 'ShowedEarlier' })
@@ -1074,7 +1074,7 @@ describe('the bounded first page', () => {
       ['LoadEarlier'],
       'still above it: one more page',
     )
-    assert.deepStrictEqual(argsOf(first.commands[0]), { threadId: 't1', cursor: 21, opened: model.opened })
+    assert.deepStrictEqual(argsOf(first.commands[0]), { threadId: 't1', cursor: 21, opened: model.opened, carries: 'folded' })
     const found = send(first.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 21, messages: page(1, 20), next: null })
     assert.deepStrictEqual(
       found.commands.map(command => command.name),
@@ -1136,7 +1136,7 @@ describe('the bounded first page', () => {
     // The reopened view asks for itself, and its own answer lands: the older page prepends once, by id.
     const opened = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page(121), cursor: 200, earlier: 121 })).model
     const fresh = send(opened, { _tag: 'ShowedEarlier' })
-    assert.deepStrictEqual(argsOf(fresh.commands[0]), { threadId: 't1', cursor: 121, opened: opened.opened })
+    assert.deepStrictEqual(argsOf(fresh.commands[0]), { threadId: 't1', cursor: 121, opened: opened.opened, carries: 'folded' })
     const joined = send(opened, { _tag: 'ReceivedEarlier', threadId: 't1', opened: opened.opened, cursor: 121, messages: page(41), next: 41 })
     const seqs = joined.model.messages.map(item => item.seq)
     assert.deepStrictEqual(
@@ -1476,7 +1476,11 @@ describe('find in thread', () => {
       opened.commands.map(command => command.name),
       ['LoadEarlier'],
     )
-    assert.deepStrictEqual(argsOf(opened.commands[0]), { threadId: 't1', cursor: 41, opened: long.opened })
+    assert.deepStrictEqual(
+      argsOf(opened.commands[0]),
+      { threadId: 't1', cursor: 41, opened: long.opened, carries: 'texts' },
+      'with every word people and agents wrote',
+    )
 
     const middle = send(opened.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: long.opened, cursor: 41, messages: page(21, 20), next: 21 })
     assert.deepStrictEqual(

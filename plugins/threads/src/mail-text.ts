@@ -31,7 +31,26 @@ const parse = (text: string): MailText | null => {
 /** Two mails one card can stand for: one sender, one body (an agent answering N queued mails with the same words). */
 const repeats = (left: MailText, right: MailText) => left.from === right.from && left.body === right.body
 
+/** Past this many lines a mail's card shows its first ones, and "Show all N lines". */
+const fold = 12
+
+/**
+ * A mail with only the first `fold` lines of its body, its head and its last line kept so it still parses as the same
+ * mail, and how many lines the whole body has. Null for a text that is no mail, or one short enough to be drawn whole.
+ */
+const folded = (text: string): { readonly text: string; readonly lines: number } | null => {
+  const mail = parse(text)
+  if (mail === null) return null
+  const lines = mail.body.split('\n')
+  if (lines.length <= fold) return null
+  // A relayed reply ends with its body; a mail's body follows its head and a blank line.
+  const start = mail.id === null ? text.length - mail.body.length : text.indexOf('\n\n') + 2
+  return { text: `${text.slice(0, start)}${lines.slice(0, fold).join('\n')}${text.slice(start + mail.body.length)}`, lines: lines.length }
+}
+
 export class MailTexts {
+  static readonly fold = fold
+  static readonly folded = folded
   static readonly parse = parse
   static readonly repeats = repeats
 }
