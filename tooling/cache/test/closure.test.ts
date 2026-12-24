@@ -9,7 +9,7 @@ import { linksOf, manifestsIn } from '../closure.ts'
 import { installedIn } from '../installed.ts'
 import { readTree } from '../inputs.ts'
 import { listedBy, listingOf } from '../listing.ts'
-import { unitKey, unitsOf } from '../packages.ts'
+import { typecheckToolchain, unitKey, unitsOf } from '../packages.ts'
 import { Passes } from '../passes.ts'
 
 /**
@@ -480,5 +480,86 @@ describe('a path git does not track', () => {
         assert.deepStrictEqual(yield* all, [noFile, noProbe, noFolder], 'a clean checkout again')
       }),
     ).pipe(Effect.provide(layer)),
+  )
+})
+
+describe('the tooling part of a typecheck key', () => {
+  const toolingOf = (root: string) => Effect.flatMap(readTree(root), tree => typecheckToolchain({ root, tree, toolchain: ['node test'] }))
+
+  /** A typecheck tool in the fixture: its entry imports the checker count, and the file that splits the units imports nothing. */
+  const withTool = Effect.gen(function* () {
+    const repo = yield* repository
+    yield* repo.write('tooling/typecheck/main.ts', "import { count } from './limits.ts'\nconsole.log(count)\n")
+    yield* repo.write('tooling/typecheck/limits.ts', 'export const count = 4\n')
+    yield* repo.write('tooling/typecheck/README.md', 'one\n')
+    yield* repo.write('tooling/typecheck/test/limits.test.ts', 'export const one = 1\n')
+    yield* repo.write('tooling/cache/packages.ts', "export const args = ['--no-state']\n")
+    yield* repo.write('tooling/cache/trusted-keys.json', '[]')
+    yield* repo.write('tooling/gate-cache/late.ts', 'export const late = 1\n')
+
+    return repo
+  })
+
+  it.effect('moves with a file that decides a typecheck, and with no README, test or trusted key', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* withTool
+        const before = yield* toolingOf(repo.root)
+        yield* repo.write('tooling/typecheck/README.md', 'two\n')
+        yield* repo.write('tooling/typecheck/test/limits.test.ts', 'export const one = 2\n')
+        yield* repo.write('tooling/cache/trusted-keys.json', '["a key"]')
+        yield* repo.write('tooling/gate-cache/late.ts', 'export const late = 2\n')
+        assert.deepStrictEqual(yield* toolingOf(repo.root), before)
+
+        yield* repo.write('tooling/typecheck/limits.ts', 'export const count = 5\n')
+        const counted = yield* toolingOf(repo.root)
+        assert.notDeepEqual(counted, before, 'the checker count changed')
+        yield* repo.write('tooling/cache/packages.ts', "export const args = ['--no-state', '--strict']\n")
+        const argued = yield* toolingOf(repo.root)
+        assert.notDeepEqual(argued, counted, 'the unit split and the checker arguments changed')
+        yield* repo.write('tsconfig.json', JSON.stringify({ include: ['packages/*/src', 'tooling'], compilerOptions: { strict: false } }))
+        assert.notDeepEqual(yield* toolingOf(repo.root), argued, 'a compiler option changed')
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+
+  it.effect('takes a file in from the change that imports it, however it is imported', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* withTool
+        for (const line of ["import '../gate-cache/late.ts'", "export * from '../gate-cache/late.ts'", "const late = await import('../gate-cache/late.ts')"]) {
+          yield* repo.write('tooling/typecheck/limits.ts', `${line}\nexport const count = 4\n`)
+          yield* repo.write('tooling/gate-cache/late.ts', 'export const late = 1\n')
+          const before = yield* toolingOf(repo.root)
+          yield* repo.write('tooling/gate-cache/late.ts', 'export const late = 2\n')
+          assert.notDeepEqual(yield* toolingOf(repo.root), before, line)
+        }
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+
+  it.effect('holds the whole tooling folders once an import cannot be read from the text', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* withTool
+        yield* repo.write('tooling/typecheck/limits.ts', 'const name = process.argv[2]\nexport const count = await import(name)\n')
+        const before = yield* toolingOf(repo.root)
+        yield* repo.write('tooling/gate-cache/late.ts', 'export const late = 2\n')
+        assert.notDeepEqual(yield* toolingOf(repo.root), before)
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+
+  it.effect('reads this repository: the checker and what it imports, and no computed import among them', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const names = ['tooling/typecheck/main.ts', 'tooling/typecheck/README.md', 'tooling/cache/packages.ts', 'tooling/cache/trusted-keys.json']
+      const lines = yield* typecheckToolchain({ root, tree: new Map(names.map(name => [name, 'here'])), toolchain: [] })
+      const files = lines.map(line => line.split(' ')[0])
+      for (const file of ['tooling/typecheck/main.ts', 'tooling/typecheck/limits.ts', 'tooling/cache/packages.ts', 'tooling/workspace-cycles/cycles.ts'])
+        assert.include(files, file)
+      for (const file of ['tooling/typecheck/README.md', 'tooling/cache/trusted-keys.json']) assert.notInclude(files, file)
+    }).pipe(Effect.provide(layer)),
   )
 })

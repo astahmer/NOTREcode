@@ -65,7 +65,10 @@ ended and its passes are stored.
    sources did not move is skipped, and the units that moved run through one `tsrs` call over their include directories
    (`run typecheck`, `tooling/cache/packages.ts`). The `outside` unit covers every tsconfig include directory no package
    owns (`tooling/`, `docs/`, `deploy/*.ts`, the root configs) and hashes the packages its sources import, so a plugin's
-   change rechecks the tooling that uses it and nothing else. Its passes are stored 16 at a time, in this machine's store
+   change rechecks the tooling that uses it and nothing else. Every key also holds the files that decide a typecheck: the
+   root configs, `tooling/typecheck/main.ts`, `tooling/cache/packages.ts` and what they import, read from their sources, so
+   a README, a test or a trusted key there reruns nothing. How a pass is stored (`cache.ts`, `store.ts`) is not among them:
+   a fix there that makes old passes wrong raises the version in `unitKey`. Its passes are stored 16 at a time, in this machine's store
    first; the uploads to one endpoint get 15 s together, and the report's detail names the passes one did not take. That
    is a note, never a red: another host checks those units again.
 6. Only passes are stored, and only when the inputs did not change while the task ran, no test was retried, every
