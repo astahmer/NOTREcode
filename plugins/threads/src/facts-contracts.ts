@@ -17,6 +17,8 @@ export const ThreadWake = Schema.Struct({
   on: Schema.String,
   /** When a clock fires it, epoch milliseconds; `null` for a wake on an event. */
   at: Schema.NullOr(Schema.Number),
+  /** Why the wake it armed will never come (`the run it waited for ended without waking it`): only a message starts the thread again. Absent while one can come. */
+  dead: Schema.optionalKey(Schema.String),
 })
 export type ThreadWake = typeof ThreadWake.Type
 

@@ -28,6 +28,7 @@ const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed:
   if (placed.waitingOn === 'quota') return 'Its quota to reset'
   if (placed.waitingOn !== '') return `Your answer: ${placed.waitingOn}`
   if (placed.inLine) return 'Its turn in line'
+  if (placed.wake?.dead !== undefined) return `${placed.wake.on} (${placed.wake.dead})`
   if (placed.wake !== null) return placed.wake.at === null ? placed.wake.on : `Wakes ${TextKit.until({ now: input.now, at: placed.wake.at })}`
   return placed.backgroundJobs > 1 ? `${placed.backgroundJobs} background jobs` : backgroundWords
 }
