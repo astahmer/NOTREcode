@@ -175,6 +175,19 @@ describe('the status bar account chips', () => {
 
   // Owner 2026-12-19, :7340: accounts.list took 15 to 40 s while a quota reading moved every few seconds, and each change
   // restarted the read, so 24 of 27 reads were cancelled before they answered.
+  it.effect('story: the thread focused at the mount is not read twice, another one focused before the bar followed it is', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.send(AccountStatusMessage.Followed({ thread: '' })).expectNone()
+      s.send(AccountStatusMessage.Followed({ thread: 'thread-2' }))
+        .expectHas(LoadAccounts.make({ edits: 0 }))
+        .resolve(LoadAccounts, loaded([chip()]))
+    }),
+  )
+
   it.effect('story: a change while the chips are being read waits for that answer, then reads once more', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(AccountStatusNoDeps, {})

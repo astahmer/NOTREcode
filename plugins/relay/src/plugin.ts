@@ -596,10 +596,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             const resolveOperations = Effect.map(kernel.operations, current => {
               loaded = current
             })
+            const resolvedAt = yield* kernel.generation
             yield* resolveOperations
             yield* resolveTools
             yield* kernel.generations.pipe(
-              Stream.drop(1),
+              // A plugin reload while the first two were read is a later generation than theirs.
+              Stream.dropWhile(generation => generation.id === resolvedAt.id),
               Stream.runForEach(() => Effect.andThen(resolveOperations, resolveTools)),
               Effect.forkScoped,
             )

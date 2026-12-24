@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Queue } from 'effect'
+import { Effect, Option, Queue, Schedule } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
@@ -123,6 +123,27 @@ describe('MCP server', () => {
         yield* kernel.reload(plugins)
         assert.strictEqual(yield* listed(first), before)
         assert.strictEqual(yield* listed(yield* connect(kernel)), before)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a plugin loaded while the server read its first tool list is listed too', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const plugins = [mcpPlugin({ defaultExposures: false }), notesPlugin]
+        const kernel = yield* makeKernel(plugins)
+        const reload = yield* Effect.cached(kernel.reload([...plugins, extraPlugin]))
+        const client = yield* connect({
+          ...kernel,
+          // The first list is answered by the generation before the reload, as a slow start reads it.
+          invoke: (operation, input, options) => {
+            const answer = kernel.invoke(operation, input, options)
+            return operation.id === toolsList.id ? Effect.tap(answer, () => Effect.orDie(reload)) : answer
+          },
+        })
+        const names = Effect.map(client.listTools(), listed => listed.tools.map(tool => tool.name))
+        const listed = yield* names.pipe(Effect.repeat({ until: found => found.includes('notes.count'), schedule: Schedule.spaced('20 millis') }))
+        assert.include(listed, 'notes.add')
       }),
     ).pipe(Effect.provide(services())),
   )

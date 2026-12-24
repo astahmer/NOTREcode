@@ -475,6 +475,8 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       return on === $.model.layoutOn ? next : next.run(written(next.model))
     },
     Focused: ($, { thread, draft }) => {
+      // The mount already asks for this thread's project: the first value repeats it unless the focus moved meanwhile.
+      if (thread !== '' && thread === $.model.pending) return $
       if (thread === '') return align($, draft === '' ? null : draft)
       const known = $.model.known[thread]
       if (known !== undefined) return align($, known)

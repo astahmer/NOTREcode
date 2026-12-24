@@ -15,11 +15,12 @@ import {
   scopedTabProjectAttribute,
   layoutProjectsAttribute,
 } from '@notrecode/web-plugin/page-focus'
+import { pageScope } from '@notrecode/web-plugin/scoped-project'
 import { css } from '@notrecode/design/css'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-picker'
-import { Effect } from 'effect'
+import { Effect, Option, Stream } from 'effect'
 import { bubblifyBuiltin } from '../src/builtin.ts'
 import { bubblifyPlugin } from '../src/index.ts'
 import {
@@ -218,6 +219,23 @@ describe('the project bubbles', () => {
       // A thread read once is not read again: its project is kept (a thread never changes project).
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: 't1', draft: '' }))
       s.expectHas(WriteScope.make({ project: lib.path, tab: lib.path })).resolve(WriteScope, Component.noop)
+      s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
+    }),
+  )
+
+  it.effect('a tab focused between the mount and its subscription moves the bubble; the one the mount read is not asked again', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true, thread: 't1' })
+      s.resolve(WriteScope, Component.noop)
+      const now = () => pageScope.focusChanges.pipe(Stream.runHead, Effect.map(Option.getOrThrow))
+      assert.deepStrictEqual(yield* now(), { thread: 't1', draft: '' })
+      s.subscription('focus', ProjectBubblesMessage.Focused(yield* now()))
+      s.expectExact(ResolveThread.make({ threadId: 't1' }))
+      root().setAttribute(focusedThreadAttribute, 't2')
+      s.subscription('focus', ProjectBubblesMessage.Focused(yield* now()))
+      s.expectExact(ResolveThread.make({ threadId: 't2' }))
+      s.resolve(ResolveThread, ProjectBubblesMessage.ResolvedThread({ threadId: 't2', project: lib.path }))
+      s.resolve(WriteScope, Component.noop)
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
     }),
   )

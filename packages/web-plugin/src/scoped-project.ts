@@ -122,12 +122,12 @@ const shownLayout = (): ShownLayout => ({ on: layoutOn(), projects: layoutProjec
 
 /**
  * What the bubblify plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
- * and the focused tab. `focusChanges` leaves the value at subscription out (a mount reads it with `focusedTab`).
+ * and the focused tab. `focusChanges` starts with the value at subscription, which a mount's own read may have missed.
  */
 export const pageScope = {
   layoutOn,
   focusedTab,
-  focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`).pipe(Stream.drop(1)),
+  focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`),
   /** The active tab's project the bubbles last wrote (`undefined`: none): a remounted bubbles island keeps its ring. */
   tab,
   setTab,

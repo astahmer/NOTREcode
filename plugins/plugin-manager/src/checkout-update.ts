@@ -875,10 +875,12 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       Effect.map(git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']), output => {
         const common = output.trim()
         const topLevel = new Set(['HEAD', 'FETCH_HEAD', 'packed-refs'])
-        return Stream.merge(
+        // A ref that moved before the watchers were on wrote nothing they saw: one count once they are.
+        return Stream.mergeAll({ concurrency: 'unbounded' })([
           fs.watch(path.join(common, 'refs'), { recursive: true }),
           fs.watch(common).pipe(Stream.filter(event => topLevel.has(path.basename(event.path)))),
-        )
+          Stream.make(undefined),
+        ])
       }),
     ).pipe(
       Stream.catchCause(cause =>

@@ -136,20 +136,23 @@ const settle = Duration.millis(100)
 const again: Stream.Stream<void> = Stream.merge(saved, pageShown).pipe(Stream.debounce(settle))
 
 /**
- * Each time the server says one of `people` changed their profile (D108). The subscription's own first event is not a
- * change (the watch has read already), and a server that cannot serve it (an older one, the participants plugin off)
- * leaves the page signals alone: this stream then ends without a word.
+ * Once the server listens for `people`, then each time it says one of them changed their profile (D108): a read made on
+ * the first signal misses no change after it. `refused` stands in on a server that cannot serve it (an older one, the
+ * participants plugin off).
  */
-const changedThere = (client: Client, people: ReadonlyArray<string>): Stream.Stream<void> => {
+const signalled = (client: Client, people: ReadonlyArray<string>, refused: Stream.Stream<void>): Stream.Stream<void> => {
   const ids = [...new Set(people)].slice(0, maxIds)
   return ids.length === 0
     ? Stream.empty
     : client.stream(encodedOperation('participants.watch', 'subscription'), { ids }).pipe(
-        Stream.drop(1),
         Stream.as(undefined),
-        Stream.catchCause(() => Stream.empty),
+        Stream.catchCause(() => refused),
+        Stream.orElseIfEmpty(() => refused),
       )
 }
+
+/** Each change alone, for a surface that made its own read: the signal that the server listens is left out. */
+const changedThere = (client: Client, people: ReadonlyArray<string>) => signalled(client, people, Stream.empty).pipe(Stream.drop(1))
 
 /** `read`, with profiles that cannot be read answering no picture, so every face stays the one drawn before. */
 const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>> =>
@@ -221,14 +224,13 @@ export class ProfilePictures {
               const installation = deps[index + 1]
               if (typeof id === 'string') pairs.push({ id, installation: typeof installation === 'string' ? installation : null })
             }
-            return Stream.concat(
-              Stream.make(undefined),
-              Stream.merge(
-                again,
-                changedThere(
-                  client,
-                  pairs.map(person => person.id),
-                ),
+            return Stream.merge(
+              again,
+              signalled(
+                client,
+                pairs.map(person => person.id),
+                // Not served here: one read, then the page signals alone.
+                Stream.make(undefined),
               ),
             ).pipe(
               Stream.mapEffect(() => Effect.option(read(client, pairs))),

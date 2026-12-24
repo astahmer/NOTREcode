@@ -9,7 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
-import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { FocusedThread, focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
@@ -131,6 +131,8 @@ const Message = UiSchema.TaggedEnum({
   },
   Failed: {},
   Refreshed: {},
+  /** The thread the page has focused, now and each time it changes: another one than the last is read. */
+  Followed: { thread: Schema.String },
   /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
   WorkingChanged: {},
   LoadedWorking: { working: Schema.Array(Schema.Struct({ account: Schema.String, count: Schema.Number })) },
@@ -1023,6 +1025,8 @@ const Model = Schema.Struct({
   refreshing: Schema.Boolean,
   /** A chips read in flight (`reading`), and whether a change since asks for one more once it answers (`again`). */
   listing: Schema.Literals(['idle', 'reading', 'again']),
+  /** The thread the page had focused at the last read. */
+  followed: Schema.String,
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
@@ -1210,6 +1214,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       provider: 'all',
       refreshing: false,
       listing: 'reading',
+      followed: focusedThread.current(),
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
@@ -1271,6 +1276,12 @@ export const AccountStatusNoDeps = StatusDef.make({
     // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
     Refreshed: $ =>
       $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
+    Followed: ($, { thread }) => {
+      if (thread === $.model.followed) return $
+      return $.model.listing === 'idle'
+        ? $.evolve({ followed: thread, listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits }))
+        : $.evolve({ followed: thread, listing: 'again' })
+    },
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     WorkingChanged: $ => $.run(LoadWorking.make()),
@@ -1304,7 +1315,10 @@ export const AccountStatusNoDeps = StatusDef.make({
     Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
     Subscription.make('shown', pageShown.pipe(ticked)),
-    Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
+    Subscription.make(
+      'focused',
+      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes.pipe(Stream.map(thread => Message.Followed({ thread })))))),
+    ),
     // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
     // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.
     Subscription.make(

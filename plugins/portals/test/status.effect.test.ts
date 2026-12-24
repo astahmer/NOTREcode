@@ -85,7 +85,7 @@ describe('the portals status chip', () => {
       const s = yield* HtmlScene.make(PortalsStatusNoDeps, {})
       s.resolve(LoadPortals, PortalsStatusMessage.Failed({ denied: true }))
       s.expect(hidden).toExist()
-      s.subscription('focused', PortalsStatusMessage.Refreshed())
+      s.subscription('focused', PortalsStatusMessage.Followed({ thread: 't2' }))
       s.expectNone()
     }),
   )
@@ -121,7 +121,10 @@ describe('the portals status chip', () => {
       s.resolve(LoadPortals, PortalsStatusMessage.Loaded({ thread: 't1', portals: [web], now }))
       s.childEmit(Popover, 'portals-list', pressed)
       s.expect(list).toExist()
-      s.subscription('focused', PortalsStatusMessage.Refreshed())
+      // The thread the mount already read, said again when the chip starts following: no second read.
+      s.subscription('focused', PortalsStatusMessage.Followed({ thread: '' }))
+      s.expectNone()
+      s.subscription('focused', PortalsStatusMessage.Followed({ thread: 't2' }))
       s.resolve(LoadPortals, PortalsStatusMessage.Loaded({ thread: 't2', portals: [{ ...api, thread: 't2' }], now }))
       s.expect(chip).toHaveText('1 portal')
       s.expect(list).toBeAbsent()

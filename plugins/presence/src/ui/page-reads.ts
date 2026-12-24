@@ -12,7 +12,10 @@ const page = () => (typeof globalThis.document === 'undefined' ? undefined : glo
 /** Who the page follows now: a participant id or `run:<id>`, `''` for nobody. */
 const followingNow = (): string => page()?.documentElement.getAttribute(followingAttribute) ?? ''
 
-/** Each later change of who the page follows; the observer is on before the first read, so no change is lost. */
+/**
+ * Who the page follows now, then each change. The value at subscription comes too, since it may have changed after a
+ * mount's own read (`followingNow`); a reader ignores a value equal to its own.
+ */
 const followingChanges = Stream.callback<string>(queue =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -25,7 +28,7 @@ const followingChanges = Stream.callback<string>(queue =>
     }),
     observer => Effect.sync(() => observer.disconnect()),
   ),
-).pipe(Stream.changes, Stream.drop(1))
+).pipe(Stream.changes)
 
 /**
  * Where this tab is: the topmost message whose bottom passed the scroller's top, or the replay's playhead. Read once per

@@ -489,6 +489,7 @@ export const registrations = (options: McpServeOptions) =>
         )
       }).pipe(Effect.withSpan('mcp catalog sync'))
 
+      const listedAt = yield* options.kernel.generation
       // The endpoint is one route of a server that also serves the web app: without the plugin that defines `tools.list`
       // it lists nothing until a generation brings it. A client that spawned `notre mcp serve` gets the error and its hint.
       yield* options.authenticate === undefined
@@ -500,7 +501,8 @@ export const registrations = (options: McpServeOptions) =>
             ),
           )
       yield* options.kernel.generations.pipe(
-        Stream.drop(1),
+        // A plugin reload while the first list was read is a later generation than the one it was read from.
+        Stream.dropWhile(generation => generation.id === listedAt.id),
         Stream.runForEach(() =>
           sync.pipe(Effect.catchCause(cause => Effect.logWarning('the MCP tool list could not follow a plugin reload', Cause.pretty(cause)))),
         ),

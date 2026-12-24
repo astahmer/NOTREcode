@@ -179,7 +179,7 @@ describe('ProfilePictures.faces', () => {
   )
 
   // M41 (D108): another person's new picture shows at once on every open surface. The server tells the page each time
-  // a person it shows changes their profile; the subscription's own first event is the read the watch already made.
+  // a person it shows changes their profile; the subscription's own first event says it listens, and the first read waits for it.
   it.effect('watch reads again each time participants.watch says a person it shows changed, and asks only for those people', () =>
     Effect.gen(function* () {
       let hash: string | null = 'stream-1'
@@ -194,12 +194,13 @@ describe('ProfilePictures.faces', () => {
         Effect.forkChild,
       )
       const resolves = () => resolvesIn(asked)
-      yield* until(() => resolves() >= 1)
-      yield* Queue.offer(changes, { changed: [] })
-      // Ready once the watch has taken the subscription's first event off the stream.
-      yield* Effect.yieldNow.pipe(Effect.andThen(Queue.size(changes)), Effect.repeat({ until: size => size === 0 }))
+      yield* until(() => watched.length >= 1)
       yield* TestClock.adjust('1 minute')
-      assert.strictEqual(resolves(), 1, 'the subscription’s first event is not a change')
+      assert.strictEqual(resolves(), 0, 'a read before the server listens could miss a change made in between')
+      yield* Queue.offer(changes, { changed: [] })
+      yield* until(() => resolves() >= 1)
+      yield* TestClock.adjust('1 minute')
+      assert.strictEqual(resolves(), 1, 'one read once the server listens')
       assert.deepStrictEqual(watched, [{ ids: ['sam'] }])
       hash = 'stream-2'
       yield* Queue.offer(changes, { changed: ['sam'] })

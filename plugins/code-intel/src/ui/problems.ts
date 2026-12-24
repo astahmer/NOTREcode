@@ -8,7 +8,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { FocusedThread, focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
@@ -280,6 +280,8 @@ const styles = {
 }
 
 const ProblemsModel = Schema.Struct({
+  /** The thread the page had focused at the last read. */
+  followed: Schema.String,
   /** The thread whose change set was read; `''` when no thread is in view. */
   threadId: Schema.String,
   /** The thread is the panel's own param; else the panel follows the page's focused thread. */
@@ -456,6 +458,7 @@ const bodyView = ProblemsDef.fragment((h, model: ProblemsModel) => {
 export const ProblemsNoDeps = ProblemsDef.make({
   init: $ =>
     $.set({
+      followed: focusedThread.current(),
       threadId: '',
       pinned: false,
       files: [],
@@ -494,7 +497,9 @@ export const ProblemsNoDeps = ProblemsDef.make({
     Checked: ($, { diagnostics, checked, unchecked, truncated }) =>
       $.evolve({ diagnostics: [...diagnostics], checked: [...checked], unchecked: [...unchecked], truncated, error: '', busy: false }),
     FollowedThread: ($, { threadId }) =>
-      $.model.pinned || threadId === $.model.threadId ? $ : $.evolve({ busy: true, error: '' }).run(ListFiles.make({ threadId, follow: true })),
+      $.model.pinned || threadId === $.model.followed
+        ? $
+        : $.evolve({ followed: threadId, busy: true, error: '' }).run(ListFiles.make({ threadId, follow: true })),
     ClickedRefresh: $ =>
       $.evolve({ busy: true, error: '' }).run(ListFiles.make({ threadId: $.model.threadId, follow: !$.model.pinned && $.model.threadId !== '' })),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(problemsUrl.save({ q: value })),
@@ -584,7 +589,7 @@ export const ProblemsNoDeps = ProblemsDef.make({
   subscriptions: () => [
     Subscription.make(
       'problemsFocusedThread',
-      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(threadId => ProblemsMessage.FollowedThread({ threadId }))))),
+      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes.pipe(Stream.map(threadId => ProblemsMessage.FollowedThread({ threadId })))))),
     ),
     Subscription.make('problemsUrl', problemsUrl.changes.pipe(Stream.map(values => ProblemsMessage.ReadUrl(values)))),
   ],

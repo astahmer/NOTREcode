@@ -176,6 +176,10 @@ describe('the watching chip', () => {
     s.expect(Locator.attr('data-follow', 'run:r1')).toHaveAttribute('aria-label', 'Follow notrecode · on mac-1 · you · waiting for approval')
     s.click(Locator.attr('data-follow', 'bea'))
     s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: 'bea', name: 'Bea Rivers', color: 'green' } }))
+    // Nobody, as the mount read it and its first heartbeat told: nothing more to tell.
+    const told = s.pending.length
+    s.subscription('following', WatchingMessage.FollowingChanged({ participant: '' }))
+    assert.lengthOf(s.pending, told)
     s.subscription('following', WatchingMessage.FollowingChanged({ participant: 'bea' }))
     s.expectHas(Announce.make({ session, following: 'bea' }))
     s.expect(Locator.attr('data-watcher', 'bea')).toHaveAttribute('data-followed', 'true')

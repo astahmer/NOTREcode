@@ -619,6 +619,25 @@ describe('Update notrecode: the checkout it runs from', () => {
     30_000,
   )
 
+  it.live(
+    'a branch that moves before the watchers are on is still one installation.watch event',
+    () =>
+      Effect.gen(function* () {
+        const { checkout } = yield* fixture([])
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* git(checkout, 'commit', '--quiet', '--allow-empty', '-m', 'feat: landed meanwhile')
+        const next = yield* git(checkout, 'rev-parse', 'HEAD')
+        yield* git(checkout, 'reset', '--quiet', '--soft', 'HEAD~1')
+        // The branch moves after the first count and just before either watcher starts, so no file event tells of it.
+        const moved = fs.writeFileString(path.join(checkout, '.git', 'refs', 'heads', 'main'), next)
+        const late = FileSystem.FileSystem.of({ ...fs, watch: () => Stream.unwrap(Effect.as(moved, Stream.never)) })
+        const update = yield* make(checkout).pipe(Effect.provideService(FileSystem.FileSystem, late))
+        assert.lengthOf(yield* update.changes.pipe(Stream.take(1), Stream.runCollect), 1)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   /** Every shape a checkout's remote takes, and the two that name no GitHub page. */
   it.effect('derives the repository page from the remote a checkout follows, and nothing off GitHub', () =>
     Effect.sync(() => {

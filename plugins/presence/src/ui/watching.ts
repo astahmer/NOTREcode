@@ -789,10 +789,12 @@ export const WatchingNoDeps = WatchingDef.make({
       return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
     // A hidden tab left the thread: it announces nothing until it is shown again.
-    FollowingChanged: ($, { participant }) =>
-      $.model.hidden
-        ? $.evolve({ following: participant })
-        : $.evolve({ following: participant }).run(Announce.make({ session: $.model.session, following: participant })),
+    FollowingChanged: ($, { participant }) => {
+      // The first value repeats the mount's own read, which its first heartbeat already tells.
+      if (participant === $.model.following) return $
+      const followed = $.evolve({ following: participant })
+      return $.model.hidden ? followed : followed.run(Announce.make({ session: $.model.session, following: participant }))
+    },
     WidthChanged: ($, { narrow }) => $.evolve({ narrow, open: false }),
     // One presenter per thread: a Present while someone else presents asks first ("Take over from Sam?").
     PressedPresent: ($, { on }) => {

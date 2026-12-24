@@ -25,14 +25,10 @@ const changes = Stream.callback<string>(queue =>
 ).pipe(Stream.changes)
 
 /**
- * `switches(toMessage)`: each later focus as a message, the value at subscription left out (a mount reads it with
- * `current`). What a view mounted for the page, such as a status bar item, follows instead of an input naming the thread.
+ * What a view mounted for the page, such as a status bar item, follows instead of an input naming the thread. A mount
+ * reads `current`, then ignores a value of `changes` equal to it: the focus may move between its read and its subscription.
  */
-export const focusedThread = {
-  current,
-  changes,
-  switches: <A>(toMessage: (thread: string) => A): Stream.Stream<A> => changes.pipe(Stream.drop(1), Stream.map(toMessage)),
-}
+export const focusedThread = { current, changes }
 
 export class FocusedThread extends Context.Service<FocusedThread, typeof focusedThread>()('notrecode/web/FocusedThread') {
   /** The page's focused thread, for a component that follows it: provided with its other Commands. */

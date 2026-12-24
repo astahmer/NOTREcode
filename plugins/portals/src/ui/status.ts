@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { FocusedThread, focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { Clock, Effect, Layer, Predicate, Schema, Stream } from 'effect'
 import { PortalListed, portalsClose, portalsList, portalsTicket } from '../contracts.ts'
 import { openTab, timeLeft } from './portal-rows.ts'
@@ -30,7 +30,9 @@ export const PortalsStatusMessage = UiSchema.TaggedEnum({
   Loaded: { thread: Schema.String, portals: Schema.Array(PortalListed), now: Schema.Number },
   /** `denied`: this page may not read the list, so the chip hides and stops asking. */
   Failed: { denied: Schema.Boolean },
-  /** The page focused another thread, or the poll came round: read again. */
+  /** The thread the page has focused, now and each time it changes: another one than the last is read. */
+  Followed: { thread: Schema.String },
+  /** The poll came round: read again. */
   Refreshed: {},
   /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
   ListOpened: {},
@@ -186,6 +188,8 @@ const styles = {
 }
 
 const PortalsStatusModel = Schema.Struct({
+  /** The thread the page had focused at the last read. */
+  followed: Schema.String,
   /** The thread the last read was for; `''` before the first read and while the page focuses none. */
   thread: Schema.String,
   /** Only the portals still open. */
@@ -210,7 +214,7 @@ const countOf = (count: number): string => (count === 1 ? '1 portal' : `${count}
 const detailOf = (row: PortalListed, now: number): string =>
   [row.port === undefined ? undefined : `127.0.0.1:${row.port}`, timeLeft(row, now)].filter(Predicate.isNotUndefined).join(' · ')
 
-const initial: PortalsStatusModel = { thread: '', portals: [], now: 0, denied: false, open: false, asking: null, notice: '' }
+const initial: PortalsStatusModel = { followed: '', thread: '', portals: [], now: 0, denied: false, open: false, asking: null, notice: '' }
 
 const rowActions = PortalsStatusDef.fragment((h, model: PortalsStatusModel, row: PortalListed) =>
   model.asking === row.id
@@ -273,7 +277,7 @@ const listView = PortalsStatusDef.fragment((h, model: PortalsStatusModel) =>
 )
 
 export const PortalsStatusNoDeps = PortalsStatusDef.make({
-  init: $ => $.set(initial).run(LoadPortals.make()),
+  init: $ => $.set({ ...initial, followed: focusedThread.current() }).run(LoadPortals.make()),
   update: {
     Loaded: ($, { thread, portals, now }) => {
       const followed = thread !== $.model.thread
@@ -287,7 +291,12 @@ export const PortalsStatusNoDeps = PortalsStatusDef.make({
         notice: followed ? '' : $.model.notice,
       })
     },
-    Failed: ($, { denied }) => (denied ? $.set({ ...initial, thread: $.model.thread, denied: true }) : $.evolve({ portals: [] })),
+    Failed: ($, { denied }) => (denied ? $.set({ ...initial, followed: $.model.followed, thread: $.model.thread, denied: true }) : $.evolve({ portals: [] })),
+    Followed: ($, { thread }) => {
+      if (thread === $.model.followed) return $
+      const followed = $.evolve({ followed: thread })
+      return $.model.denied ? followed : followed.run(LoadPortals.make())
+    },
     Refreshed: $ => ($.model.denied ? $ : $.run(LoadPortals.make())),
     ListOpened: $ => $.evolve({ open: true, asking: null, notice: '' }),
     ListClosed: $ => $.evolve({ open: false, asking: null, notice: '' }),
@@ -301,7 +310,10 @@ export const PortalsStatusNoDeps = PortalsStatusDef.make({
     Noticed: ($, { notice }) => $.evolve({ asking: null, notice }),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => PortalsStatusMessage.Refreshed()))))),
+    Subscription.make(
+      'focused',
+      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes.pipe(Stream.map(thread => PortalsStatusMessage.Followed({ thread })))))),
+    ),
     // A denied read stops the poll: retrying cannot help a page that may not read the list.
     !model.denied &&
       Subscription.make(
