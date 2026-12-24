@@ -27,7 +27,7 @@ const withCatalogRows = <R>(name: string, rows: ReadonlyArray<Exposure>, plugin:
 export const tracingBuiltin = {
   id: 'tracing',
   description:
-    'One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.',
+    'One span per operation call, kept in a local trace store (traces.list, traces.get, traces.stops, runs.inspect) and optionally exported to an OpenTelemetry collector.',
   enabledByDefault: false,
   config: TracingSettings,
   manifest: {
@@ -48,6 +48,14 @@ export const tracingBuiltin = {
               ...(config.store?.maxAgeHours === undefined ? {} : { maxAgeMillis: config.store.maxAgeHours * 3_600_000 }),
               ...(config.store?.maxQueue === undefined ? {} : { maxQueue: config.store.maxQueue }),
               ...(config.store?.writeIntervalMillis === undefined ? {} : { writeIntervalMillis: config.store.writeIntervalMillis }),
+            },
+          }),
+      ...(config.stops?.enabled === false
+        ? {}
+        : {
+            stops: {
+              ...(config.stops?.minMillis === undefined ? {} : { minMillis: config.stops.minMillis }),
+              ...(config.stops?.maxStops === undefined ? {} : { maxStops: config.stops.maxStops }),
             },
           }),
       ...(config.otlp === undefined

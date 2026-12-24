@@ -60,6 +60,38 @@
       ]
     },
     {
+      "id": "stops",
+      "title": "When the server answered nobody, and why",
+      "summary": "traces.stops lists each stretch of 250 ms or more in which the server's one thread was held, with the machine's load and the operations and database statements that held it, timed without their waiting; the totals say how much of each minute that was, which work took most and how much had no name. It is kept for the last 20,000 stops, so it outlives the trace store.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["traces.stops"],
+      "settings": ["tracing.stops"],
+      "evidence": {
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/tracing/artifacts/traces-stops.txt"] }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/stops.test.ts",
+          "test": "names the work that held the thread, not the work that waited for it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/stops.test.ts",
+          "test": "names a database statement by its text and its sender, never its values"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tracing/test/stops.test.ts",
+          "test": "keeps a stop in the database, the oldest going first"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/tracing/artifacts/traces-stops.txt"
+        }
+      ]
+    },
+    {
       "id": "run-inspector",
       "title": "One view of a run: journal, spans, verdicts and spend",
       "summary": "runs.inspect joins what a run did with the traces its calls produced, the guard verdicts recorded under those traces' correlation ids and the usage of its thread, and names any peer that is not loaded in missing instead of failing. A run nobody traced still answers, saying what is missing, and the web inspector draws the timeline, the span waterfall and the verdicts together.",
@@ -90,7 +122,7 @@
     {
       "id": "analytics",
       "title": "Which operation is slow, and which one fails",
-      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service\u2026) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional period (last 24h, or since and until), narrowed to one plugin or one operation and cut to a limit (default 20). Each row also names its top callers (the participant and the work it called from), the errors its calls ended with, its total time and its slowest call, kept 14 days; sort ranks by calls, failures, time or slowest, and the 5 slowest calls come with their caller, time and thread. It also counts the declared operations no call reached in the window (idle, prune candidates; listed when asked) and says since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe \u203a Usage \u203a Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
+      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service…) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional period (last 24h, or since and until), narrowed to one plugin or one operation and cut to a limit (default 20). Each row also names its top callers (the participant and the work it called from), the errors its calls ended with, its total time and its slowest call, kept 14 days; sort ranks by calls, failures, time or slowest, and the 5 slowest calls come with their caller, time and thread. It also counts the declared operations no call reached in the window (idle, prune candidates; listed when asked) and says since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe › Usage › Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["analytics.operations"],
       "settings": ["tracing.enabled", "tracing.store"],
@@ -167,7 +199,7 @@
     {
       "id": "skill-loads",
       "title": "Which skill is loaded most, and by whom",
-      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe \u203a Usage \u203a Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
+      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe › Usage › Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["analytics.skills"],
       "settings": ["tracing.enabled", "tracing.store"],

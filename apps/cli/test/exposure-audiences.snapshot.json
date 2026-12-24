@@ -775,6 +775,7 @@
     "toolchain.upgrade",
     "traces.get",
     "traces.list",
+    "traces.stops",
     "triggers.create",
     "triggers.fire",
     "triggers.remove",

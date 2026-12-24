@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Clock, Effect, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { runCliIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch, withScript } from '@notrecode/cli-testing/scratch'
@@ -116,6 +118,54 @@ describe('traces, run inspector and health on the CLI', () => {
         })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     // Seven in-process CLI invocations, each booting the runtime on a fresh SQLite home.
+    30_000,
+  )
+
+  it.live(
+    '`notre traces stops` lists when the server answered nobody, longest first, and names the work that held it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The command's own work must not add a stop of its own on a slow machine.
+        const config = { stops: { minMillis: 60_000 } }
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true, config } } } }))
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+        const quiet = yield* notre('traces', 'stops')
+        assert.isTrue(quiet.success, quiet.output)
+        assert.include(quiet.stdout, 'no stop of the server in this window')
+
+        const now = yield* Clock.currentTimeMillis
+        const stop = (at: number, ms: number, load: number, work: ReadonlyArray<{ name: string; caller: string | null; ms: number }>) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, work) VALUES (${at}, ${ms}, ${load}, ${1}, ${JSON.stringify(work)})`
+          })
+        yield* Effect.all([
+          stop(now - 120_000, 400, 6.5, []),
+          stop(now - 60_000, 2_600, 21.4, [
+            { name: 'SELECT body FROM messages WHERE thread = ?', caller: 'op threads.turns', ms: 2_300 },
+            { name: 'op ui.contributions', caller: null, ms: 200 },
+          ]),
+        ]).pipe(Effect.provide(SqliteClient.layer({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })))
+
+        const listed = yield* notre('traces', 'stops')
+        assert.isTrue(listed.success, listed.output)
+        assert.match(listed.stdout, /2600 +21\.4 +2300 +SELECT body FROM messages[^\n]*\n[^\n]* 400 +6\.5 +- +no name/u)
+        assert.include(listed.stdout, '2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns')
+        assert.include(listed.output, '2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name')
+
+        yield* recordOutput({
+          directory: 'plugins/tracing/artifacts',
+          name: 'traces-stops',
+          command: 'notre traces stops   # after two stops of the server',
+          text: listed.output,
+          replace: [[dirs.root, '<tmp>']],
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // Two in-process CLI invocations, each booting the runtime on a fresh SQLite home.
     30_000,
   )
 })

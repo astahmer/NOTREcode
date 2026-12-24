@@ -32,6 +32,22 @@ export const TracingSettings = Schema.Struct({
       }),
     }),
   ).annotate({ description: 'The local SQLite trace store behind `traces.list`, `traces.get` and `runs.inspect`. On whenever tracing is.' }),
+  /** When the server's one thread was held, and by what, behind `traces.stops`. On whenever the store is. */
+  stops: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Record each time the server answered nobody, with what it was running. Default true.',
+      }),
+      /** Shorter stops are not kept. Default 250. */
+      minMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
+        description: 'Shorter stops are not kept. Default 250.',
+      }),
+      /** Stops kept at most, newest first. Default 20000. */
+      maxStops: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 1_000_000 }))).annotate({
+        description: 'Stops kept at most, newest first. Default 20000.',
+      }),
+    }),
+  ).annotate({ description: 'When the server answered nobody, and what it was running then (`notre traces stops`). On whenever the store is.' }),
   /** Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set. */
   otlp: Schema.optionalKey(
     Schema.Struct({

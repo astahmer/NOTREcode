@@ -1,0 +1,9 @@
+$ notre traces stops   # after two stops of the server
+BEGAN                        MS  LOAD  WORK MS  LONGEST WORK
+<time>                     2600  21.4  2300     SELECT body FROM messages WHERE …
+<time>                      400   6.5  -        no name
+
+what held the server
+       2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns
+        200 ms  1 stop(s)  op ui.contributions
+2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name

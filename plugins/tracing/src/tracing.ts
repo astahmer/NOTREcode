@@ -4,6 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { CurrentPin } from '@notrecode/kernel/pin'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Context, Effect, Option, Schema, Stream, Tracer } from 'effect'
+import { Statement } from 'effect/sql'
 import { jsonByteSize } from './json-size.ts'
 
 /** A type alias, not an interface, so it stays assignable to Effect's `Record<string, unknown>` span attributes. */
@@ -73,8 +74,10 @@ const annotateOutputBytes = <Answer>(answer: Answer) =>
  * The `around` contribution: with `tracer`, spans go to it (and nested work too); without, to the caller's `Tracer`.
  * `skip` names operations whose calls are not traced at all: reading the trace store must not write to it, or a page
  * that refreshes `traces.list` fills the newest window with the watcher and pushes out the work it looks for.
+ * `statements` runs a database statement under its own span instead of its sender's, which `effect/sql` leaves off:
+ * without it the stop recorder can say who sent a slow statement, but not which one it was.
  */
-export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: ReadonlyArray<string> = []) =>
+export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: ReadonlyArray<string> = [], statements = false) =>
   contributeEach({
     select: operation => !skip.includes(operation.id),
     build: operation => ({
@@ -93,14 +96,16 @@ export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: Readon
               attributes: attributesOf(operation, context, runId),
             }),
           )
-          return tracer === undefined ? traced : Effect.withTracer(traced, tracer)
+          const named = statements ? Effect.provideService(traced, Statement.SpanPropagationEnabled, true) : traced
+          return tracer === undefined ? named : Effect.withTracer(named, tracer)
         }
         const traced = Stream.unwrap(
           Effect.map(Effect.context<never>(), context =>
             Stream.withSpan(Stream.tapError(run, markOutcome(outcomes)), name, { attributes: attributesOf(operation, context, runId) }),
           ),
         )
-        return tracer === undefined ? traced : Stream.provideService(traced, Tracer.Tracer, tracer)
+        const named = statements ? Stream.provideService(traced, Statement.SpanPropagationEnabled, true) : traced
+        return tracer === undefined ? named : Stream.provideService(named, Tracer.Tracer, tracer)
       },
     }),
   })

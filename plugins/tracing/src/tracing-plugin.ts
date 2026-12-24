@@ -12,15 +12,19 @@ import { healthReport, reportHealth } from '@notrecode/runtime-contracts/health'
 import { inspectRun } from './inspector.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
 import { analyticsRepeats, makeRepeatCounter, notCounting } from './repeats.ts'
+import { makeStops, type StopsOptions } from './stops.ts'
+import { tracesStops } from './stops-contracts.ts'
 import { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from './trace-store.ts'
 import { exportingTracer, type FinishedSpan, type SpanExporter } from './tracer-exporter.ts'
-import { runsInspect, tracesGet, tracesList } from './traces-contracts.ts'
+import { runsInspect, tracesGet, tracesList, TraceStoreError } from './traces-contracts.ts'
 import { spanContribution } from './tracing.ts'
 import { tracesPanel, tracesSettingsLink } from './ui-metadata.ts'
 
 export interface TracingOptions {
   /** Keep spans in the local SQLite trace store and serve `traces.list`, `traces.get` and `runs.inspect`. Needs `SqlClient`. */
   readonly store?: TraceStoreOptions
+  /** Record when the server's one thread was held and by what, and serve `traces.stops`. Needs `store`. */
+  readonly stops?: StopsOptions
   /** Post spans to an OpenTelemetry collector over OTLP/HTTP. Off unless set. */
   readonly otlp?: OtlpExporterOptions
   /** HTTP for the OTLP exporter. Default the platform `fetch`. */
@@ -72,12 +76,15 @@ const isDatabaseSpan = (span: FinishedSpan) =>
 const storeReads: ReadonlyArray<string> = [
   tracesList.id,
   tracesGet.id,
+  tracesStops.id,
   analyticsOperations.id,
   analyticsSkills.id,
   analyticsRepeats.id,
   analyticsStatements.id,
   healthReport.id,
 ]
+
+const stopsOff = 'Turn them on with `notre config set plugins.builtin.tracing.config.stops.enabled true`.'
 
 const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean): SpanExporter => ({
   export: span => {
@@ -97,15 +104,17 @@ const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean
  */
 export const makeTracingPlugin = (options: TracingOptions = {}) => {
   const store = options.store
+  const stops = store === undefined ? undefined : options.stops
   return definePlugin({
     id: 'tracing',
     version: '1.1.0',
     operations: [
       analyticsRepeats,
-      ...(store === undefined ? [] : [tracesList, tracesGet, runsInspect, analyticsOperations, analyticsSkills, analyticsStatements]),
+      ...(store === undefined ? [] : [tracesList, tracesGet, tracesStops, runsInspect, analyticsOperations, analyticsSkills, analyticsStatements]),
     ],
     setup: Effect.gen(function* () {
-      const report = healthFrom(yield* KernelHandle)
+      const handle = yield* KernelHandle
+      const report = healthFrom(handle)
       const exporters: Array<SpanExporter> = []
       const contributions: Array<Contribution | EachContribution> = []
       if (store !== undefined) {
@@ -130,6 +139,15 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       const counter = options.repeats === true ? yield* makeRepeatCounter({ skip: storeReads }) : undefined
       if (counter !== undefined) contributions.push(counter.contribution)
       contributions.push(contribute(analyticsRepeats).impl({ name: 'memory', run: input => Effect.sync(() => counter?.report(input) ?? notCounting) }))
+      const recorder = stops === undefined ? undefined : yield* makeStops(stops)
+      if (recorder !== undefined) yield* recorder.watch(handle)
+      if (store !== undefined)
+        contributions.push(
+          contribute(tracesStops).impl({
+            name: 'store',
+            run: input => recorder?.read(input) ?? Effect.fail(new TraceStoreError({ reason: 'stops of the server are not recorded', hint: stopsOff })),
+          }),
+        )
       if (options.otlp !== undefined) {
         const otlp = options.otlp
         const settings = { ...otlp, onOutcome: otlpHealth(report, otlp.endpoint) }
@@ -137,7 +155,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       }
 
       return [
-        spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads),
+        spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true), recorder?.context), storeReads, recorder !== undefined),
         ...contributions,
         contributeUi({ plugin: 'tracing', entries: [tracesPanel, tracesSettingsLink] }),
       ]

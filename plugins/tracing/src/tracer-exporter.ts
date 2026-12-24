@@ -56,9 +56,11 @@ class ExportingSpan extends Tracer.NativeSpan {
  * Effect's native tracer, plus a hand-off of every ended span to `exporter`. A span whose parent is another tracer's
  * native span (a server's long-lived connection span, which this exporter never sees) starts its own trace, or every
  * call over that connection would join one endless trace; a propagated `ExternalSpan` parent is kept.
+ * `context` runs each step of a fiber under this tracer: how the stop recorder sees what holds the thread.
  */
-export const exportingTracer = (exporter: SpanExporter): Tracer.Tracer =>
+export const exportingTracer = (exporter: SpanExporter, context?: Tracer.Tracer['context']): Tracer.Tracer =>
   Tracer.make({
+    ...(context === undefined ? {} : { context }),
     span: options => {
       const foreign = Option.isSome(options.parent) && options.parent.value._tag === 'Span' && !(options.parent.value instanceof ExportingSpan)
       return new ExportingSpan(foreign ? { ...options, parent: Option.none() } : options, exporter)

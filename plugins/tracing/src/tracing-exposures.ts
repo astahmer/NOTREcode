@@ -41,6 +41,33 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'traces.stops',
+    cli: {},
+    render: {
+      _tag: 'Table',
+      rows: 'stops',
+      columns: [
+        { label: 'BEGAN', value: '{at|time}' },
+        { label: 'MS', value: '{ms}' },
+        { label: 'LOAD', value: '{load|fixed:1|default:-}' },
+        { label: 'WORK MS', value: '{work|first|pick:ms|default:-}' },
+        { label: 'LONGEST WORK', value: '{work|first|pick:name|default:no name}[[ · from {work|first|pick:caller}]]' },
+      ],
+      empty: 'no stop of the server in this window',
+      after: [
+        {
+          when: '{work|count|unless:0}',
+          lines: ['', 'what held the server', { each: 'work', lines: ['  {totalMs|padStart:9} ms  {stops} stop(s)  {name}[[ · from {caller}]]'] }],
+        },
+        {
+          status: '[[{count|unless:0} stop(s), {totalMs} ms together, longest {longestMs} ms, {msPerMinute} ms of each minute; {unnamedMs} ms without a name]]',
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'analytics.operations',
     cli: {},
     render: {
