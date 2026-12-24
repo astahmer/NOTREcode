@@ -7,7 +7,7 @@ import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'
 import type { ThreadsHousekeepingOptions } from '../src/housekeeping.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
-import { createThread, database, send } from './harness.ts'
+import { agent, createThread, database, send, watchMessages } from './harness.ts'
 
 /** Each `threads.archive` lands in `archived`: the test waits on the event, never on time. */
 const observeArchives = (archived: Queue.Queue<string>) =>
@@ -147,6 +147,33 @@ describe('auto-archive housekeeping', () => {
         assert.strictEqual(row?.kept, 'held')
         assert.deepStrictEqual(row?.holds, [{ by: 'fixture', reason: 'unfinished work', hint: 'Finish it first.' }])
         assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: free.id })).holds, [])
+      }).pipe(Effect.provide(database)),
+    // 193 hourly sweeps under TestClock: same reason as the first test.
+    5000,
+  )
+
+  it.effect(
+    'a thread somebody has open stays until they leave, and one only an agent follows does not',
+    () =>
+      Effect.gen(function* () {
+        const archived = yield* Queue.unbounded<string>()
+        const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), observeArchives(archived)])
+        const read = yield* createThread(kernel, { title: 'Open in a tab' })
+        const followed = yield* createThread(kernel, { title: 'Followed by its agent' })
+        yield* watchMessages(kernel, { thread: followed.id }, agent)
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* watchMessages(kernel, { thread: read.id })
+            yield* TestClock.adjust('8 days')
+            assert.strictEqual(yield* Queue.take(archived), followed.id)
+            assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'the thread on screen outlives every sweep')
+            const state = yield* kernel.invoke(threadsHousekeeping, {})
+            assert.strictEqual(state.threads.find(thread => thread.thread.id === read.id)?.kept, 'watched')
+          }),
+        )
+        yield* TestClock.adjust('1 hour')
+        assert.strictEqual(yield* Queue.take(archived), read.id, 'the next sweep after they left')
       }).pipe(Effect.provide(database)),
     // 193 hourly sweeps under TestClock: same reason as the first test.
     5000,
