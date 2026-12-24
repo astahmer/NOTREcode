@@ -54,7 +54,7 @@ describe('a status item on the web status bar', () => {
     Effect.gen(function* () {
       yield* hoverIntent.loadPreviewCard
       const s = yield* HtmlScene.make(statusItemComponent({ ...item, lines: 'lines' }), {})
-      s.subscription('answers', StatusItemMessage.Answered({ text: '2 at work', rows: ['thread “Fix rail” running · 2m', 'thread “Docs” waiting · 5m'] }))
+      s.subscription('answers', StatusItemMessage.Answered({ text: '2 running', rows: ['thread “Fix rail” running · 2m', 'thread “Docs” waiting · 5m'] }))
         .fire(Locator.attr('data-status-item', 'watchtower.new'), 'mouseenter')
         .expect(Locator.attr('data-status-card'))
         .toBeAbsent()

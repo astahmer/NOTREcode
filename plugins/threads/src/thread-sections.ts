@@ -132,7 +132,7 @@ const count = (input: {
   return totals
 }
 
-/** The most active subagents `threads.counts` names: a list past this is a fleet, not a glance. */
+/** The most active subagents, and the most running threads, `threads.counts` names: a list past this is a fleet, not a glance. */
 export const maxActiveSubagents = 100
 
 /**
@@ -148,9 +148,18 @@ const activeSubagents = (facts: ReadonlyArray<WorkFacts>) => {
     .map(each => ({ thread: each.thread, ancestors: ancestorsOf(each.thread) }))
 }
 
+/** The threads `workOf` counts as working, by name, each with its ancestors root first: stalled and top-level ones too. */
+const runningThreads = (facts: ReadonlyArray<WorkFacts>) => {
+  const ancestorsOf = ancestorsIn(facts)
+  return facts
+    .filter(each => each.state === 'working')
+    .slice(0, maxActiveSubagents)
+    .map(each => ({ thread: each.thread, ancestors: ancestorsOf(each.thread) }))
+}
+
 /**
  * How many threads work, stand in line for a slot, and wait on anything else (a person, a timer, their own background
- * jobs): the one reading behind the status bar, the list's Running and Working, and a parent's words about its subagents.
+ * jobs): the one reading behind the status bar, the list's Running header and filter, and a parent's words about its subagents.
  */
 const workOf = (facts: ReadonlyArray<Pick<ThreadFacts, 'state' | 'inLine'>>) => ({
   working: facts.filter(each => each.state === 'working').length,
@@ -246,6 +255,7 @@ export class ThreadSections {
   static readonly placeOf = placeOf
   static readonly count = count
   static readonly activeSubagents = activeSubagents
+  static readonly runningThreads = runningThreads
   static readonly workingBelow = workingBelow
   static readonly throughSubagents = throughSubagents
   static readonly subagentCounts = subagentCounts

@@ -35,6 +35,16 @@ describe('a turn that stopped moving leaves Active', () => {
     const counted = ThreadSections.count({ facts: [stalled, root, child], open: [], byProject: false })
     assert.deepStrictEqual([counted.active, counted.failed], [1, 1])
     assert.deepStrictEqual(ThreadSections.activeSubagents([stalled, root, child]), [])
+    const running = ThreadSections.runningThreads([stalled, root, child, facts({ thread: 'line', state: 'waiting', inLine: true })])
+    assert.deepStrictEqual(
+      running,
+      [
+        { thread: 'hung', ancestors: [] },
+        { thread: 'root', ancestors: [] },
+        { thread: 'child', ancestors: ['root'] },
+      ],
+      'the running threads are named as `working` counts them, the stalled ones too',
+    )
   })
 
   it('counts a parent under Active while a subagent works below it, at any depth, not while they only wait', () => {

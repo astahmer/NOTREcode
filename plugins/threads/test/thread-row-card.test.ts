@@ -190,6 +190,8 @@ describe('the thread row hover card lines', () => {
     assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting for you · question · 2s', 'waiting'])
     // A turn every account refused for quota names the block and when it runs again (#41), never a tool it waits on.
     const resumesAt = now + 3_600_000
+    const inLine = state(fact({ state: 'waiting', inLine: true, activity: 'Waiting to start, 5 ahead', startedAt: now - 2_000 }))
+    assert.deepStrictEqual([inLine?.value, inLine?.tone], ['Waiting to start, 5 ahead · 2s', 'waiting'])
     const quota = state(fact({ state: 'waiting', waitingOn: 'quota', resumesAt, startedAt: now - 2_000 }))
     assert.deepStrictEqual([quota?.value, quota?.tone], [`Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })} · 2s`, 'waiting'])
     // One nothing will wake is no error: a message starts it, and the card says which wait came to nothing.

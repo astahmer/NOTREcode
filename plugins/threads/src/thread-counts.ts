@@ -40,6 +40,7 @@ const merge = (own: Counts, holders: ReadonlyArray<Holder>): Counts => {
       done: sum(counts => counts.sections.done),
     },
     activeSubagents: [...own.activeSubagents, ...others.flatMap(counts => counts.activeSubagents)].slice(0, maxActiveSubagents),
+    runningThreads: [...own.runningThreads, ...others.flatMap(counts => counts.runningThreads)].slice(0, maxActiveSubagents),
     subagents: [...own.subagents, ...others.flatMap(counts => counts.subagents)],
   }
 }
@@ -78,6 +79,7 @@ const ofShared = (input: {
     settleAfter: input.settleAfter,
     sections: ThreadSections.count({ facts, open: input.open, byProject: false }),
     activeSubagents: [],
+    runningThreads: ThreadSections.runningThreads(facts),
     subagents: [],
   }
 }

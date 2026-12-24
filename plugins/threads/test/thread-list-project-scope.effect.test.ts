@@ -223,10 +223,13 @@ describe('the thread list and the page’s project scope', () => {
             done: 0,
             unread: 0,
             working: 4,
+            inLine: 0,
             elsewhere: [],
             settleAfter: 86_400_000,
             sections: { 'needs-you': 0, pinned: 0, active: 4, failed: 0, idle: 5, done: 0 },
             activeSubagents: [{ thread: 'lead', ancestors: ['coord'] }],
+            runningThreads: [],
+            subagents: [],
           },
         }),
       )

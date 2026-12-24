@@ -79,6 +79,9 @@ const turnLine = (input: {
   if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])
   // A wait counts from the end of the turn before it.
   const waited = endedAt === null ? since : [TextKit.elapsed({ since: endedAt, now: input.now })]
+  // In line for a free slot: it starts by itself, so it is not "Waiting for you".
+  if (state === 'waiting' && input.facts?.inLine === true && input.facts.waitingOn === '')
+    return line('waiting', [input.facts.activity === '' ? 'Waiting to start' : input.facts.activity, ...waited])
   if (state === 'waiting' && input.facts !== undefined && input.facts.backgroundJobs > 0)
     return line('waiting', [ThreadRow.backgroundWords(input.facts), ...waited])
   if (state === 'waiting' && input.facts !== undefined && input.facts.wake !== null)

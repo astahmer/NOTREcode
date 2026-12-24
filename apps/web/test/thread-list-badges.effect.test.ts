@@ -46,6 +46,7 @@ const counts = {
   settleAfter: 21_600_000,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 2, done: 0 },
   activeSubagents: [],
+  runningThreads: [],
 }
 
 const fact = (each: Thread) => ({

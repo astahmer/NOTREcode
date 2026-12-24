@@ -59,12 +59,12 @@ const heldTool = new URL('../../../apps/web/test/fixtures/g2-held-tool.ts', impo
 
 const Runs = Schema.Struct({ lines: Schema.Array(Schema.String), working: Schema.optionalKey(Schema.Number) })
 
-/** The account's badge says `threads`, and so does the status bar's own count of threads at work. */
+/** The account's badge says `threads`, and so does the status bar's own count of threads running. */
 const badgeAgreesWithBar = Effect.fn('badge agrees with bar')(function* (page: Page, threads: number) {
   const badge = '[data-account-chip="claude-mine"] [data-part="account-working"]'
-  yield* seeText(page, '#status-item-runs-here', `${threads} at work`)
+  yield* seeText(page, '#status-item-runs-here', `${threads} running`)
   yield* seeText(page, badge, `${threads}`)
-  assert.strictEqual((yield* Effect.promise(() => page.locator('#status-item-runs-here').innerText())).trim(), `${threads} at work`)
+  assert.strictEqual((yield* Effect.promise(() => page.locator('#status-item-runs-here').innerText())).trim(), `${threads} running`)
   assert.strictEqual((yield* Effect.promise(() => page.locator(badge).innerText())).trim(), `${threads}`)
   // A thread that also ran on another account counts once, so the badges add up to the bar.
   const badges = yield* Effect.promise(() => page.locator('[data-account-chip] [data-part="account-working"]').allInnerTexts())
@@ -225,7 +225,7 @@ describe('web: the account chips in the status bar', () => {
           assert.match(tip, /: 28% left · resets in \d+d \d+h · \S+ \d{2}:\d{2}$/mu)
           assert.match(tip, /: 70% left · resets in /u)
           assert.include(tip, 'In use by this thread')
-          assert.include(tip, '1 thread at work')
+          assert.include(tip, '1 thread running')
           assert.isFalse(
             yield* Effect.promise(() =>
               page
@@ -256,7 +256,7 @@ describe('web: the account chips in the status bar', () => {
           assert.include(card, '70% left')
           // Each window on two lines: what is left and its countdown, then the bar (council r1).
           assert.match(card, /28% left · \d+d \d+h/u)
-          assert.include(card, '1 thread at work')
+          assert.include(card, '1 thread running')
           // When they were read, once for the cards, in their foot.
           yield* seeText(page, '[data-part="account-cards-updated"]', 'Updated just now')
           yield* seeText(page, '[data-account-card="codex-team"] [data-part="account-limit"]', 'Limit reached')

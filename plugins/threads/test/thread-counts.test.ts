@@ -18,6 +18,7 @@ const counts = (over: Partial<ThreadCounts> = {}): ThreadCounts => ({
   settleAfter: 1_000,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0 },
   activeSubagents: [],
+  runningThreads: [],
   subagents: [],
   ...over,
 })
@@ -44,5 +45,7 @@ describe('ThreadTally', () => {
     const many = Array.from({ length: 80 }, (_, index) => ({ thread: `t${index}`, ancestors: [] }))
     const merged = ThreadTally.merge(counts({ activeSubagents: many }), [{ name: 'build-box', counts: counts({ activeSubagents: many }) }])
     assert.strictEqual(merged.activeSubagents.length, maxActiveSubagents)
+    const running = ThreadTally.merge(counts({ runningThreads: many }), [{ name: 'build-box', counts: counts({ runningThreads: many }) }])
+    assert.strictEqual(running.runningThreads.length, maxActiveSubagents)
   })
 })

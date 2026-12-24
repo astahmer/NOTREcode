@@ -147,7 +147,7 @@ describe('web: a working thread lists its subagents under its row', () => {
     )
 
     // Owner 2026-12-23: under an idle parent, a subagent a message started again and one parked on its wake were drawn by
-    // neither list: "Working" said 10, the bar said 7, the row showed one.
+    // neither list: the filter said 10, the bar said 7, the row showed one.
     it.effect(
       'an idle parent lists its woken subagent as working and its parked one as waiting, once each, and the numbers agree',
       () =>
@@ -209,8 +209,8 @@ describe('web: a working thread lists its subagents under its row', () => {
           )
           assert.strictEqual(live.finished, 2, 'the server reads one child at work, one parked and two finished')
 
-          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('threads.counts', {})).working, 1, 'the Working filter counts the row at work')
-          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('runs.statusLines', {})).working, 1, '"N at work" is the same number')
+          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('threads.counts', {})).working, 1, 'the Running filter counts the row at work')
+          assert.strictEqual(Schema.decodeUnknownSync(Working)(yield* invoke('runs.statusLines', {})).working, 1, '"N running" is the same number')
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

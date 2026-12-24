@@ -349,7 +349,7 @@ The line for a run slot (orchestrator, 2026-12-23, `DECIDED`):
    its conversation, where "Working" stood before.
 3. The line is the installation's: turns driven by another process on the same home stand in it too (`run_line`), and a
    server that is gone loses its places after 10 s.
-4. A turn in line is not at work. The bar ("20 at work · 7 in line"), the list's numbers and a parent's words about its
+4. A turn in line is not running. The bar ("20 running · 7 in line"), the list's numbers and a parent's words about its
    subagents read one operation, `threads.counts` (`working`, `inLine`, `waiting`, the same per parent in `subagents`);
    it says this server's numbers, with each paired server's named beside them (`elsewhere`), never summed.
 5. The look passed the visual council in round 2 (Opus 7, Astra 9, Flash 8; round 1 was 5, 7, 6):
@@ -357,7 +357,8 @@ The line for a run slot (orchestrator, 2026-12-23, `DECIDED`):
    from seconds to days, so a number would be a guess.
 
 - [x] A turn driven by another process on the same home (a terminal, the daemon) stands in the same line for a run slot. Drop this item if the plan "terminal joins the live server" (`j4t7kx2m`) lands and no other process drives turns — done 2026-12-24: main holds `8897a1d2fb59` and `9735e318a610` ^s7tq2wxn
-- [ ] The thread list says the same as the slot line: Running's header and a folded parent read `threads.counts`, and a subagent row cuts its title before its state ("Waiti…"). After thread 12556da8's row change is final (asks ae43hp24, cb1z5n51) ^w4nq8rtc
+- [x] The thread list says the same as the slot line: Running's header ("2 · 3 in line · 1 on build-box") and a folded parent ("1 running · 2 in line · 1 waiting") read `threads.counts`; a compact row in line says "5 ahead" where its age stands, so its title is cut before its place (asks ae43hp24, cb1z5n51) — done 2026-12-24 ^w4nq8rtc
+- [ ] A thread that only waits leaves Running, in the list and in its counts, and says what it waits for. With it: a parent whose own turn ended, with no wake, and whose subagents all stand in line stands with them, not under Earlier; today Running's header counts those subagents while their parent is elsewhere (review of ^w4nq8rtc, 2026-12-24) ^h6vk2mzt
 
 ## Restarting a finished subagent on its last words (measured 2026-12-26)
 

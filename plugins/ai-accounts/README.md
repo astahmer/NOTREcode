@@ -60,7 +60,7 @@ reference, resolved server-side.
 ai-accounts contributes `statusbar.items` (an island, plugin-first): one chip per enabled account with its initials, a bar
 for its fullest non-model window, the percent and the reset countdown when full, and every window in its tooltip. A press
 opens the account cards (each window's bar and reset, extra usage, the Enable toggle); a chip shows "N
-threads at work" from `accounts.working`, the bar's "N at work" for that account: a parked thread counts in neither.
+threads running" from `accounts.working`, the bar's "N running" for that account: a parked thread counts in neither.
 The server reads who works once per change for all open pages, and stops when the last one closes.
 A page hears what another server of the installation stored within `followOtherServersMs` (5 s). The cards popover's head and the bar's total working count wait in
 [plans/31](../../plans/31-deferred.md#the-thread-list-and-account-status-bar).

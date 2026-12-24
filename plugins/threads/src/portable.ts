@@ -149,7 +149,7 @@ const dayMillis = 24 * 60 * 60 * 1000
 /**
  * `threads.counts`' sections: every thread's placement facts, read in bulk through `threads.placementFacts` so the agent
  * loop's finalize fills its state and waits, then placed by the list's own rules. `working`, `inLine`, `waiting` and `moving` (working or
- * waiting) are read from the same facts, so the Working filter's number and its rows cannot disagree.
+ * waiting) are read from the same facts, so the Running filter's number and its rows cannot disagree.
  */
 const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   readonly project: string | undefined
@@ -166,6 +166,7 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
   return {
     sections: ThreadSections.count({ facts: read.facts, open: input.open, byProject: input.project !== undefined }),
     activeSubagents: ThreadSections.activeSubagents(read.facts),
+    runningThreads: ThreadSections.runningThreads(read.facts),
     subagents: ThreadSections.subagentCounts(read.facts),
     ...ThreadSections.workOf(read.facts),
     elsewhere: [],

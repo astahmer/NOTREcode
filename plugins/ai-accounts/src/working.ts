@@ -17,11 +17,11 @@ const accountKindOf = (run: string, agents: AgentKinds) =>
   run.startsWith(externalPrefix) ? agents[run.slice(externalPrefix.length).replace(/\.background$/u, '')] : undefined
 
 /**
- * Of the threads with a run still going, the ones that work: the state the thread list, `threads.counts` ("N at work") and
+ * Of the threads with a run still going, the ones that work: the state the thread list, `threads.counts` ("N running") and
  * the subagent rows read (`threads.placementFacts`), so a parked thread counts nowhere. A kernel without threads reads
  * the runs by the same rule.
  */
-const atWork = Effect.fn('account threads at work')(function* (going: ReadonlyArray<RunSummary>) {
+const atWork = Effect.fn('account threads running')(function* (going: ReadonlyArray<RunSummary>) {
   const kernel = yield* Kernel
   const threads = [...new Set(going.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
   if (threads.length === 0) return new Set<string>()
@@ -33,7 +33,7 @@ const atWork = Effect.fn('account threads at work')(function* (going: ReadonlyAr
 })
 
 /**
- * Which threads work on each account now: the threads at work, each under the account its going turn was routed to. A
+ * Which threads work on each account now: the threads running, each under the account its going turn was routed to. A
  * thread that ran on several kinds of account counts under the one its CLI runs as now, or the one that serves the model
  * NOTREcode's own agent runs. A kernel without runs has nothing going.
  */

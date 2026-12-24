@@ -418,7 +418,7 @@ export const delegationThreadSubagents = defineOperation({
   output: Schema.Struct({
     rows: Schema.Array(ThreadSubagent),
     count: Schema.Int,
-    /** The ones that work now: what the thread list's Working filter counts too. */
+    /** The ones that work now: what the thread list's Running filter counts too. */
     running: Schema.Int,
     /** The live ones where nothing works: parked on a wake, a person or their background jobs (`waitingOn`). */
     waiting: Schema.Int,

@@ -723,7 +723,7 @@
     {
       "id": "phone-filter-row",
       "title": "One-tap filters over a phone's thread list",
-      "summary": "A row of chips under the search on a phone: All, Needs you, Working, Unread, Settled and the first projects. A press sets the same scope as the View menu, All clears it, the row scrolls sideways, and Display › Phone › Filter row hides it on this device. A wide page draws none.",
+      "summary": "A row of chips under the search on a phone: All, Needs you, Running, Unread, Settled and the first projects. A press sets the same scope as the View menu, All clears it, the row scrolls sideways, and Display › Phone › Filter row hides it on this device. A wide page draws none.",
       "surfaces": ["web"],
       "operations": ["threads.list"],
       "evidence": {

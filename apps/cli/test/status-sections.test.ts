@@ -22,7 +22,7 @@ describe('status sections', () => {
   it("prints an item's rows instead of its bar text, and no heading for an item with none", () => {
     assert.deepStrictEqual(
       StatusScreen.sections([
-        { id: 'runs.here', text: '2 at work', tone: null, lines: ['thread a running', 'thread b queued'] },
+        { id: 'runs.here', text: '2 running', tone: null, lines: ['thread a running', 'thread b queued'] },
         { id: 'runs.elsewhere', text: '0 elsewhere', tone: null, section: 'Elsewhere', lines: [] },
       ]),
       [{ title: 'Activity', lines: ['  thread a running', '  thread b queued'] }],
@@ -41,7 +41,7 @@ describe('status sections', () => {
   it('answers with the rows when something answered as work', () => {
     assert.deepStrictEqual(
       StatusScreen.activity([
-        { id: 'runs.here', text: '1 at work', tone: null, lines: ['thread a running'] },
+        { id: 'runs.here', text: '1 running', tone: null, lines: ['thread a running'] },
         { id: 'leftovers.count', text: 'Leftovers ?', tone: null, unknown: true },
         { id: 'runs.elsewhere', text: '1 elsewhere', tone: null, section: 'Elsewhere' },
       ]),
@@ -52,7 +52,7 @@ describe('status sections', () => {
   it('says nothing runs here only when every row answered and none of them is work', () => {
     assert.deepStrictEqual(
       StatusScreen.activity([
-        { id: 'runs.here', text: '0 at work', tone: null, lines: [] },
+        { id: 'runs.here', text: '0 running', tone: null, lines: [] },
         { id: 'processes.running', text: '0 processes', tone: null, lines: [] },
       ]),
       { _tag: 'Idle' },
@@ -74,7 +74,7 @@ describe('status sections', () => {
   // about an idle machine, and on a loaded host the answer to "what runs here" depended on how busy the host was (main's
   // check of 7624e1e9488d, 2026-12-22).
   it("counts an Activity row that answered as work, never an unread one and never another block's", () => {
-    assert.isTrue(StatusScreen.countsAsWork({ id: 'runs.here', text: '1 at work', tone: null }))
+    assert.isTrue(StatusScreen.countsAsWork({ id: 'runs.here', text: '1 running', tone: null }))
     assert.isFalse(
       StatusScreen.countsAsWork({ id: 'leftovers.count', text: 'Leftovers ?', tone: null, unknown: true }),
       'a read that did not answer is no work',
@@ -85,7 +85,7 @@ describe('status sections', () => {
     )
     assert.isTrue(StatusScreen.countsAsWork({ id: 'verdict', text: 'ready', tone: null, section: 'Activity' }))
     // An item whose rows are an empty list prints nothing, so counting it as work would show neither a row nor the line.
-    assert.isFalse(StatusScreen.countsAsWork({ id: 'runs.here', text: '0 at work', tone: null, lines: [] }), 'an item with no row is no work')
-    assert.isTrue(StatusScreen.countsAsWork({ id: 'runs.here', text: '2 at work', tone: null, lines: ['thread a running'] }))
+    assert.isFalse(StatusScreen.countsAsWork({ id: 'runs.here', text: '0 running', tone: null, lines: [] }), 'an item with no row is no work')
+    assert.isTrue(StatusScreen.countsAsWork({ id: 'runs.here', text: '2 running', tone: null, lines: ['thread a running'] }))
   })
 })

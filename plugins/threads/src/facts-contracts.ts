@@ -118,7 +118,7 @@ export const ThreadCounts = Schema.Struct({
   unread: Schema.Number,
   /** Unread threads where nothing runs any more: a finished turn's reply the caller has not read (a rail's badge). */
   answered: Schema.Number,
-  /** Threads whose state is `working`, at any depth: the Working filter's rows and `runs.statusLines`' "N at work". A waiting thread is not working. This server's alone, as `inLine` and `waiting` are: other servers' are in `elsewhere`. */
+  /** Threads whose state is `working`, at any depth: the Running filter's rows and `runs.statusLines`' "N running". A waiting thread is not working. This server's alone, as `inLine` and `waiting` are: other servers' are in `elsewhere`. */
   working: Schema.Number,
   /** Threads whose turn only waits for a free slot (`runs.maxRunningTurns`), at any depth. */
   inLine: Schema.Number,
@@ -151,6 +151,11 @@ export const ThreadCounts = Schema.Struct({
    */
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
   /**
+   * The threads `working` and `elsewhere` count as running, by name with their ancestors root first (at most 100): the
+   * Running filter draws each of them, also one that stalled or sits on a page not loaded yet.
+   */
+  runningThreads: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
+  /**
    * What each parent's subagents do, for the parents with one that moves: `working` and `asks` (for the person) below it
    * at any depth, and of its own subagents those `inLine` for a slot and those `waiting` on their own.
    */
@@ -181,7 +186,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn or its work runs now; a thread that waits is not counted), inLine (its turn waits for a free slot), waiting (on anything else), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`) and per parent (`subagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`; working, inLine and waiting stay this server's, with the others' by name in `elsewhere`. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn or its work runs now; a thread that waits is not counted), inLine (its turn waits for a free slot), waiting (on anything else), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`), the running threads by name (`runningThreads`, at most 100) and per parent (`subagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. With no `project`, the threads the list adds from paired servers and other installations' shares count too, unless `localOnly`; working, inLine and waiting stay this server's, with the others' by name in `elsewhere`. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,

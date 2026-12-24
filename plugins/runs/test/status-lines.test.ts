@@ -31,7 +31,7 @@ describe('runs status lines', () => {
 
   // Owner 2026-12-19: "18 at work" while nothing ran; a thread parked on an event is not at work.
   // Orchestrator 2026-12-23: once a waiting turn says its place, a count that calls it "at work" is wrong.
-  it('counts at work only the threads a run works in, those in line for a slot beside them, and the parked rest as waiting', () => {
+  it('counts as running only the threads a run works in, those in line for a slot beside them, and the parked rest as waiting', () => {
     const run = (runId: string, threadId: string, state: RunSummary['state'], place?: RunSummary['place']) => ({
       runId,
       threadId,
@@ -47,12 +47,12 @@ describe('runs status lines', () => {
         run('r3', 'thread-b', 'queued', { at: 1, of: 2, working: 1, limit: 1, first: false }),
         run('r4', 'thread-c', 'waiting'),
       ]),
-      '1 at work · 1 in line',
+      '1 running · 1 in line',
     )
     assert.strictEqual(
       label([run('r1', 'thread-a', 'running'), run('r2', 'thread-a', 'queued', { at: 1, of: 1, working: 1, limit: 1, first: false })]),
-      '1 at work',
-      'a thread at work is not in line too',
+      '1 running',
+      'a thread running is not in line too',
     )
     assert.strictEqual(label([run('r1', 'thread-a', 'queued', { at: 1, of: 1, working: 1, limit: 1, first: false })]), '1 in line')
     assert.match(

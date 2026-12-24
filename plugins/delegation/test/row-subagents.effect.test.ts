@@ -177,7 +177,7 @@ describe('the running subagents under a thread row', () => {
       const s = yield* loaded({ working: true, rows: [child('parked', parked), child('call', { ...parked, threadId: null }), child('busy', {})] })
       s.expect(row('parked')).toBeAbsent()
       s.expect(row('call')).toHaveAttribute('data-state', 'waiting')
-      s.expect(Locator.inside(row('call'), Locator.attr('data-part', 'wait'))).toHaveText('· Waiting · 2 runs to finish')
+      s.expect(Locator.inside(row('call'), Locator.attr('data-part', 'wait'))).toHaveText('Waiting · 2 runs to finish')
       s.expect(row('busy')).toHaveAttribute('data-state', 'running')
       s.expect(Locator.inside(row('busy'), Locator.attr('data-part', 'wait'))).toBeAbsent()
     }),

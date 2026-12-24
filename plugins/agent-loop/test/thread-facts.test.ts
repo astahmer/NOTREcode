@@ -122,9 +122,10 @@ describe('threads.facts', () => {
             settleAfter: 21_600_000,
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
             activeSubagents: [],
+            runningThreads: [{ thread: held.id, ancestors: [] }],
             subagents: [],
           })
-          assert.strictEqual((yield* kernel.invoke(runsStatusLines, {})).working, 1, 'the bar says the number the Working filter says')
+          assert.strictEqual((yield* kernel.invoke(runsStatusLines, {})).working, 1, 'the bar says the number the Running filter says')
           // Reading the finished thread's reply clears it; the working one stays unread, never answered.
           const [reply] = (yield* kernel.invoke(messagesList, { thread: quick.id, order: 'desc', limit: 1 })).messages
           yield* kernel.invoke(threadsSee, { thread: quick.id, seq: reply?.seq ?? 0 })
@@ -692,9 +693,9 @@ describe('threads.facts', () => {
 
   /**
    * Orchestrator 2026-12-23: one count, one place. The bar, the list's numbers and a folded parent's words read the same
-   * scene: 2 at work, 3 in line for a slot, 4 waiting on their children, a timer or a person, and 1 on a paired server.
+   * scene: 2 running, 3 in line for a slot, 4 waiting on their children, a timer or a person, and 1 on a paired server.
    */
-  live('the bar, the list and a folded parent say the same numbers: at work, in line, waiting, and a paired server apart', () =>
+  live('the bar, the list and a folded parent say the same numbers: running, in line, waiting, and a paired server apart', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const fs = yield* FileSystem.FileSystem
@@ -780,7 +781,7 @@ describe('threads.facts', () => {
           assert.deepStrictEqual(counts.subagents, [{ thread: lead, working: 1, inLine: 2, waiting: 1, asks: 1 }])
           const bar = yield* kernel.invoke(runsStatusLines, {})
           assert.deepInclude(bar, { working: 2, inLine: 3 })
-          assert.strictEqual(StatusItems.text({ item: runsStatusItem, answer: bar }), '2 at work · 3 in line')
+          assert.strictEqual(StatusItems.text({ item: runsStatusItem, answer: bar }), '2 running · 3 in line')
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: inLine })
           assert.deepStrictEqual(
             facts.map(fact => [fact.state, fact.inLine]),

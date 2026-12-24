@@ -1,15 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { openPanel, openSession, platform, seeCount, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openPanel, openSession, openThreads, platform, seeCount, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Turns over the run cap in the real app (orchestrator 2026-12-23: a turn waiting for a slot says so in the thread, with
  * its place, and a press on it says why). A coordinator a person started holds the only slot with a command that waits for a gate file, and the
  * subagents it delegated to stand in line: each thread says its place where "Working" stands, at 1280 and 390 px, the
- * status bar counts them apart from the one at work, the Runs panel says "In line" for each, and the line empties without a
- * reload once the slot frees.
+ * status bar and the thread list count them apart from the one at work, a row of the list says its place whole beside a
+ * title that gives way, the Runs panel says "In line" for each, and the line empties without a reload once the slot frees.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why,-runs}.png` and `desktop-dark-runs.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why,-list,-runs}.png` and `desktop-dark-runs.png`.
  */
 
 const artifacts = `${import.meta.dirname}/../artifacts`
@@ -28,7 +28,7 @@ const Lines = Schema.Struct({ working: Schema.optionalKey(Schema.Number), inLine
 const titles = [
   'Review the search index',
   'Update the install guide',
-  'Look into the slow login page',
+  'Look into the slow login page after the last update of the accounts service',
   'Sort the open bug reports',
   'Check the release notes',
   'Compare the two changelogs',
@@ -82,10 +82,10 @@ describe('web: a turn in line says its place', () => {
               const page = yield* openAt(viewport, `/?thread=${encodeURIComponent(thread)}`, { navigationTimeout: 90_000 })
               yield* seeVisible(page, '#messages [data-part="in-line"]', 30_000)
 
-              return { viewport, page }
+              return { viewport, page, thread }
             }),
           )
-          for (const { viewport, page } of pages) {
+          for (const { viewport, page, thread } of pages) {
             const place = yield* Effect.promise(() => page.locator('#messages [data-part="in-line"]').innerText())
             assert.match(place, /^Waiting to start: (next|[1-5] ahead), 1 of 1 slot taken$/u)
             const header = page.locator('#run-state [data-slot-wait="header"]')
@@ -98,7 +98,7 @@ describe('web: a turn in line says its place', () => {
               yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')),
               'Not started: messages go after this turn',
             )
-            if (viewport.touch !== true) yield* seeText(page, 'body', `1 at work · ${String(titles.length)} in line`)
+            if (viewport.touch !== true) yield* seeText(page, 'body', `1 running · ${String(titles.length)} in line`)
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-part="working"], [data-part="working-items"]').count()),
               0,
@@ -121,6 +121,41 @@ describe('web: a turn in line says its place', () => {
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* seeGone(page, '[data-slot-wait="why"]')
             }
+
+            yield* openThreads(page, viewport)
+            yield* seeText(page, '#section-running [data-part="section-count"]', `1 · ${String(titles.length)} in line`)
+            const waiting = `[data-row-children-waiting="${lead}"]`
+            yield* seeText(page, waiting, `${String(titles.length)} in line · resume by themselves`)
+            yield* Effect.promise(() => page.locator(waiting).click())
+            const children = page.locator(`#threads [data-child-of="${lead}"]`)
+            yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${thread}"]`)
+            const drawn = yield* Effect.promise(() =>
+              children.evaluateAll(found =>
+                found.map(row => {
+                  const part = (name: string) => row.querySelector(`[data-part="${name}"]`)
+                  const cut = (node: Element | null) => node !== null && node.scrollWidth > node.clientWidth
+                  const place = part('row-age')
+                  const inside = (place?.getBoundingClientRect().right ?? Infinity) <= row.getBoundingClientRect().right
+                  return { says: place?.textContent ?? '', whole: inside && !cut(place), titleCut: cut(part('row-title')) }
+                }),
+              ),
+            )
+            assert.sameMembers(
+              drawn.map(row => row.says),
+              ['next', ...Array.from({ length: titles.length - 1 }, (_, index) => `${String(index + 1)} ahead`)],
+              'each row says its own place',
+            )
+            assert.isTrue(
+              drawn.every(row => row.whole),
+              'no place is cut',
+            )
+            assert.isTrue(
+              drawn.some(row => row.titleCut),
+              'the long title gave way',
+            )
+            yield* paths.shoot(page, `run-slot-line/${viewport.name}-list.png`)
+            yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"] [data-part="row-title"]`).click())
+            yield* seeVisible(page, '#messages [data-part="in-line"]')
           }
           for (const viewport of panelViewports) {
             const page = yield* openAt(viewport, '/', { navigationTimeout: 90_000 })

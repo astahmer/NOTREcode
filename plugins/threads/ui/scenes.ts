@@ -5,7 +5,7 @@ import type { KnownProject } from '../src/projects-contracts.ts'
 
 /**
  * The thread list's scenes (`plugins/threads/src/ui/thread-list.ts`): no thread yet, the first read in flight, a read that
- * failed, and the list a person comes back to, with a thread that asks, one at work and an unread answer over two projects.
+ * failed, and the list a person comes back to, with a thread that asks, one running and an unread answer over two projects.
  * On a phone the list has its row of one-tap filters.
  */
 
@@ -78,6 +78,7 @@ const counts = (extra: Partial<ThreadCounts> = {}): ThreadCounts => ({
   settleAfter: 24 * 60 * minute,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0 },
   activeSubagents: [],
+  runningThreads: [],
   subagents: [],
   ...extra,
 })
@@ -142,7 +143,7 @@ export default defineScenes({
     },
     {
       id: 'threads-populated',
-      label: 'A thread that asks, one at work and an unread answer',
+      label: 'A thread that asks, one running and an unread answer',
       state: 'populated',
       viewport: 'desktop',
       fixtures: listed,

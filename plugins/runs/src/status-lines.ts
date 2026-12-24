@@ -86,8 +86,8 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
 }
 
 /**
- * The Activity rows, how many threads (or thread-less runs) are at work and how many only wait in line for a slot: each is
- * left out at zero, so the bar's item reads "{count} waiting" instead of "0 at work" (owner 2026-12-19: "18 at work"
+ * The Activity rows, how many threads (or thread-less runs) are running and how many only wait in line for a slot: each is
+ * left out at zero, so the bar's item reads "{count} waiting" instead of "0 running" (owner 2026-12-19: "18 at work"
  * counted threads parked on an event).
  */
 const statusOf = (runs: ReadonlyArray<RunRow>, now: number) => {

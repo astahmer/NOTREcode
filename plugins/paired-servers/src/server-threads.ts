@@ -230,12 +230,14 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       onNone: () => [],
       onSome: counts => {
         if (input.startedBy !== undefined && counts.narrowed !== true) return []
+        const named = (entry: ThreadCounts['activeSubagents'][number]) => ({
+          thread: ServerThreadIds.of(server.name, entry.thread),
+          ancestors: entry.ancestors.map(ancestor => ServerThreadIds.of(server.name, ancestor)),
+        })
         const routed: ThreadCounts = {
           ...counts,
-          activeSubagents: counts.activeSubagents.map(entry => ({
-            thread: ServerThreadIds.of(server.name, entry.thread),
-            ancestors: entry.ancestors.map(ancestor => ServerThreadIds.of(server.name, ancestor)),
-          })),
+          activeSubagents: counts.activeSubagents.map(named),
+          runningThreads: counts.runningThreads.map(named),
           subagents: counts.subagents.map(entry => ({ ...entry, thread: ServerThreadIds.of(server.name, entry.thread) })),
         }
         lastCounts.set(countsKey(server, input), routed)

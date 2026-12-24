@@ -96,7 +96,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize agent-loop-mention-snapshots',
         '(when loaded) finalize agent-loop-state',
         '(when loaded) finalize agent-loop-attention',
-        '(when loaded) finalize agent-loop-at-work',
+        '(when loaded) finalize agent-loop-running',
         '(when loaded) around agent-loop-runs',
         '(when loaded) finalize agent-loop-used',
         '(when loaded) finalize agent-loop-state',
