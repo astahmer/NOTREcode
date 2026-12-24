@@ -162,37 +162,50 @@ check "the queue host is no helper: its own end is not a lost one" '[ ! -e "$out
 
 fi
 
-if part late; then
-# 3d. A helper never ends its first batch: once the others have nothing left and it is late by what its files cost there,
-# one of them runs those files, and the run over there is ended. Times in ms, or the plan would allow it minutes.
-cp "$S/host-durations.json" "$S/host-durations.whole"
-node -e 'const fs = require("fs"); const at = process.argv[1]; const all = JSON.parse(fs.readFileSync(at, "utf8")); for (const { files } of Object.values(all.projects)) for (const file of Object.values(files)) file.duration /= 1000; fs.writeFileSync(at, JSON.stringify(all))' "$S/host-durations.json"
-late() { # late <out>: emi hangs on its first batch → the run's exit code
-  rm -f "$S/ran-emi" "$S/hung-pid"; touch "$S/hangs-emi" "$S/emi-first"; : >"$S/calls"
-  SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
-}
+# 3d to 3h: a helper that is late. Each case mostly waits for a run, so each is a part.
 once_elsewhere() { [ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]; }
 counted() { grep -oE " [0-9]+w [0-9]+f " "$1/shards.note" | awk '{ sub("f", "", $2); n += $2 } END { print n }'; } # files the note counts, over every host
+late() { # late <out>: emi hangs on its first batch → the run's exit code. Times in ms, or the plan would allow it minutes.
+  cp "$S/host-durations.json" "$S/host-durations.whole"
+  node -e 'const fs = require("fs"); const at = process.argv[1]; const all = JSON.parse(fs.readFileSync(at, "utf8")); for (const { files } of Object.values(all.projects)) for (const file of Object.values(files)) file.duration /= 1000; fs.writeFileSync(at, JSON.stringify(all))' "$S/host-durations.json"
+  rm -f "$S/ran-emi" "$S/hung-pid"; touch "$S/hangs-emi" "$S/emi-first"; : >"$S/calls"
+  SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
+  mv "$S/host-durations.whole" "$S/host-durations.json"
+}
+
+if part late; then
+# 3d. A helper never ends its first batch: once the others have nothing left and it is late by what its files cost there,
+# one of them runs those files, and the run over there is ended.
 out=$S/run3d; late "$out"
 check "late helper: exit 0, long before its batch would have ended" '[ "$(cat "$out.rc")" = 0 ]'
 check "every file it held finished on another host, once" 'once_elsewhere'
 check "the note names it, how late it was and who ran its files" 'grep -Eq "^helper lost: emi after 0 files \(0m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
 gone=0; for _ in $(seq 1 100); do kill -0 "$(cat "$S/hung-pid")" 2>/dev/null || { gone=1; break; }; sleep 0.05; done
 check "its run was ended over there" '[ "$gone" = 1 ]'
+fi
 
-# 3e. A red counts from either side: from a file the late helper had ended, and from the run that took its files over.
+if part late-red; then
+# 3e. A red counts from either side: from a file the late helper had ended.
 touch "$S/hangs-red-emi"; out=$S/run3e; late "$out"; rm -f "$S/hangs-red-emi"; hung=$(cat "$S/hung-red")
 check "a file the late helper ended red refuses, though it is green elsewhere" '[ "$(cat "$out.rc")" = 1 ]'
 check "the merged log names that red test once" '[ "$(grep -cF " FAIL  $hung > it works" "$out/tests.log")" = 1 ]'
 check "its files still ran once elsewhere, and the note counts each once" 'once_elsewhere && [ "$(counted "$out")" = 7 ]'
+fi
+
+if part late-taken; then
+# 3g. And from the run that took its files over.
 for f in $FAKE_FILES; do printf 'local %s\ncachyos %s\n' "$f" "$f"; done >"$S/rules"; out=$S/run3g; late "$out"; : >"$S/rules"
 check "a red of the run that took the files over refuses" '[ "$(cat "$out.rc")" = 1 ] && grep -q "^helper lost: emi" "$out/lost.note"'
+fi
+
+if part late-plan; then
 # 3h. It is past its time before the others claim: a plan that takes it for free leaves it files nobody else asks for.
 touch "$S/emi-overdue"; out=$S/run3h; late "$out"; rm -f "$S/emi-overdue"
 check "files planned for a helper that is late run elsewhere: exit 0, each once" '[ "$(cat "$out.rc")" = 0 ] && once_elsewhere'
 check "that helper is named, and how late it was" 'grep -Eq "^helper lost: emi after 0 files \([0-9]+m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
-mv "$S/host-durations.whole" "$S/host-durations.json"
+fi
 
+if part late-healthy; then
 # 3f. A healthy helper that is only the last to end keeps its files: the others are free and idle, and it is not late.
 rm -f "$S/ran-emi"; touch "$S/last-emi" "$S/emi-first"; out=$S/run3f; run "$out"; rm -f "$S/last-emi" "$S/emi-first" "$S/ran-emi"
 check "a healthy helper keeps its files: exit 0, nobody is named lost" '[ "$(cat "$out.rc")" = 0 ] && [ ! -e "$out/lost.note" ]'
@@ -285,15 +298,13 @@ check "what was left then ran in one run" '[ "$(batches local)" = 2 ]'
 unset SHARD_EXCLUDE; export FAKE_FILES=$seven; mv "$S/host-durations.whole" "$S/host-durations.json"
 fi
 
-# The last part has no guard to close: what is added at the end of this file belongs to it.
-part prepared || { echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; }
-
+all() { [ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 7 ]; }
 # 7. --prepare ships, installs and lists ahead; the run uses it only for the tree the host still holds, and says what a host lacks.
-( cd "$S/tree" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm t )
+committed() { [ -d "$S/tree/.git" ] || ( cd "$S/tree" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm t ); }
 ready() { : >"$S/ships"; rm -rf "$S/prep"; mkdir "$S/prep"; node "$SU" "$S/tree" "$S/prep" --prepare 2>"$S/prep.err"; prc=$?; : >"$S/prep/done"; }
 prun() { : >"$S/ships"; SHARD_PREPARED=$S/prep run "$1"; }
-all() { [ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 7 ]; }
-: >"$S/calls"; ready
+if part prepared; then
+committed; : >"$S/calls"; ready
 check "prepare: exit 0, both hosts sent the tree once, no test ran" '[ "$prc" = 0 ] && [ "$(sort "$S/ships" | tr "\n" " ")" = "emi@emi me@cachyos " ] && [ ! -s "$S/calls" ]'
 out=$S/run7a; prun "$out"
 check "prepared: nothing is sent again, every file ran once" 'all && [ ! -s "$S/ships" ] && ! grep -q "shipped again" "$out/shards.note"'
@@ -301,7 +312,10 @@ ready; echo changed >"$S/tree/new.txt"; out=$S/run7b; prun "$out"
 check "the tree changed since: both hosts get the new one" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && [ -e "$S/hosts/emi@emi/fleet/ci/shard-lander/new.txt" ] && [ "$(grep -o "shipped again (prepared for another tree)" "$out/shards.note" | grep -c .)" = 2 ]'
 ready; echo other >"$S/hosts/emi@emi/fleet/ci/shard-lander.tree"; out=$S/run7c; prun "$out"
 check "another run shipped to one host since: that host alone is sent the tree" 'all && [ "$(cat "$S/ships")" = emi@emi ] && [ "$(grep -o "[a-z0-9]* shipped again ([^)]*)" "$out/shards.note")" = "emi shipped again (it holds another tree)" ]'
-rm -rf "$S/prep"; mkdir "$S/prep"; : >"$S/prep/done"; out=$S/run7d; prun "$out"
+fi
+
+if part unprepared; then
+committed; rm -rf "$S/prep"; mkdir "$S/prep"; : >"$S/prep/done"; out=$S/run7d; prun "$out"
 check "the preparation died: the run ships itself" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && grep -q "shipped again (not prepared)" "$out/shards.note"'
 touch "$S/ship-waits"; rm -f "$S/ship-goes"; rm -rf "$S/prep"; : >"$S/ships"; mkdir "$S/prep"
 ( node "$SU" "$S/tree" "$S/prep" --prepare 2>/dev/null; : >"$S/prep/done" ) & slow=$!
@@ -312,9 +326,11 @@ early=$(grep -c . "$S/calls"); touch "$S/ship-goes"; wait "$slow"; : >"$S/never"
 check "still preparing: the run waits for it and sends nothing itself" 'all && [ "$early" = 0 ] && [ "$(grep -c . "$S/ships")" = 2 ]'
 echo git >"$S/hosts/emi@emi/lacks"; out=$S/run7f; : >"$S/ships"; run "$out"; rm "$S/hosts/emi@emi/lacks"
 check "a host without a needed program: named in the note, nothing sent there, the others run every file" 'all && grep -q "emi 2w failed-install (has no git on its PATH)" "$out/shards.note" && ! grep -q emi "$S/ships"'
+fi
 
 # 8. `--stored` (a gate): each host runs its batches through the verdict store's entry, shipped with the tree. Only the
 # shard on this host may sign. The fake entry notes its flags and hands the files to the fake runner.
+store() {
 mkdir -p "$S/tree/tooling/cache"
 cat >"$S/tree/tooling/cache/main.ts" <<'EOF'
 import { spawnSync } from 'node:child_process'
@@ -323,7 +339,9 @@ const args = process.argv.slice(2)
 appendFileSync(`${process.env.FAKE_ROOT}/stored`, `${process.env.FAKE_HOST ?? 'local'} ${args.filter(arg => !arg.endsWith('.test.ts')).join(' ')}\n`)
 process.exit(spawnSync(`${process.env.FAKE_ROOT}/bin/pnpm`, args, { stdio: 'inherit' }).status ?? 1)
 EOF
-out=$S/run7; : >"$S/calls"; : >"$S/stored"; node "$SU" "$S/tree" "$out" --stored 2>"$out.err"; rc6=$?
+}
+if part stored; then
+store; out=$S/run7; : >"$S/calls"; : >"$S/stored"; node "$SU" "$S/tree" "$out" --stored 2>"$out.err"; rc6=$?
 check "stored: exit 0, every file once, every batch through the store" '[ "$rc6" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && [ "$(wc -l <"$S/stored")" -eq "$(wc -l <"$S/calls")" ]'
 check "stored: every batch trusts signed passes only and says its install was frozen" '! grep -v -- "vitest --trust signed --frozen-install" "$S/stored"'
 check "stored: a shard on another host never signs, and only that one" '[ "$(grep -vc "^local " "$S/stored")" -ge 1 ] && ! grep -v "^local " "$S/stored" | grep -v -- --unsigned && ! grep "^local " "$S/stored" | grep -- --unsigned'
@@ -331,10 +349,12 @@ printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S
 check "stored: a red file still ends the run at 1, named in the log" '[ "$rc7" = 1 ] && grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
 : >"$S/stored"; node "$SU" "$S/tree" "$S/run8" --record --stored 2>"$S/run8.err"; rc8=$?
 check "a recording run refuses the store" '[ "$rc8" = 64 ] && grep -q "cannot be --stored" "$S/run8.err" && [ ! -s "$S/stored" ]'
+fi
 
 # 9. The table's last column: a host marked `forks` runs its batches in worker processes, the others keep the project's
 # pool, and a word nobody knows keeps it too and is named. Which hosts get a batch is a race, so one run has emi alone.
-cp "$S/hosts.tsv" "$S/hosts.plain"
+if part pool; then
+store; cp "$S/hosts.tsv" "$S/hosts.plain"
 printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2 forks\ncachyos me@cachyos 22 12 2 1.0 fork\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9; run "$out"
 check "one host marked forks: no other host gets the flag, every file ran once" 'all && grep -q default "$S/pools" && ! grep -qxE "local|cachyos|emi default" "$S/pools"'
 check "an unknown pool is named, a known one is not" 'grep -q " cachyos pool fork unknown, threads used;" "$out/shards.note" && ! grep -q "emi pool" "$out/shards.note"'
@@ -345,6 +365,7 @@ check "a gate's stored run tells the store's entry the pool too" '[ "$rc9" = 0 ]
 printf 'me local 22 10 4 4.8 forks\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9c; run "$out"
 check "this host marked forks: its own batches get the flag, no other does" 'all && grep -qx local "$S/pools" && ! grep -qxE "emi|cachyos|local default" "$S/pools"'
 cp "$S/hosts.plain" "$S/hosts.tsv"
+fi
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
