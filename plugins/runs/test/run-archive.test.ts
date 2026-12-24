@@ -277,12 +277,9 @@ describe('runs.archiveSteps', () => {
         assert.deepStrictEqual(yield* freezable, ['left'])
         const [plan] = yield* statementPlans(sql, freezable, statement => statement.includes('run_activities'))
         assert.deepStrictEqual(
-          plan?.steps.filter(step => /^(?:SCAN|SEARCH) (?:runs|a) /u.test(step)),
-          [
-            'SCAN runs USING INDEX runs_thread_kind',
-            'SEARCH runs USING INDEX sqlite_autoindex_runs_1 (run_id=?)',
-            'SEARCH a EXISTS USING PRIMARY KEY (run_id=?)',
-          ],
+          // SQLite 3.54 says EXISTS for the steps look-up, 3.50 does not: the same search on the same key.
+          plan?.steps.filter(step => /^(?:SCAN|SEARCH) (?:runs|a) /u.test(step)).map(step => step.replace(' EXISTS ', ' ')),
+          ['SCAN runs USING INDEX runs_thread_kind', 'SEARCH runs USING INDEX sqlite_autoindex_runs_1 (run_id=?)', 'SEARCH a USING PRIMARY KEY (run_id=?)'],
         )
 
         const restored = yield* Effect.all([journal.activities('moved'), journal.activities('moved')], { concurrency: 'unbounded' })
