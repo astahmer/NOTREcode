@@ -34,6 +34,7 @@ import { switchControl } from '@notrecode/web-plugin/switch'
 import { CardArrangement, ContextArrangement } from './context-arrangement.ts'
 import { CardFolds, ContextCardFolds } from './context-card-folds.ts'
 import { cardTabs } from '@notrecode/web-plugin/card-tabs'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -253,34 +254,39 @@ export class LoadCards extends Command.Service<LoadCards>()('context-column/Load
   )
 }
 
+/*
+ * What reads the cards again. A read starts work on the server (the Branch map's counts run `jj log`), so none of these asks
+ * for one while the tab is hidden; `every30s` asks once when it is shown again, for whatever changed meanwhile.
+ */
+
 /** A tool call that ended or a turn that finished may change any card: read again, at most every half second. */
-const changes = (threadId: string) =>
+export const changes = (threadId: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options)))).pipe(
     Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
     Stream.debounce('500 millis'),
+    PageVisibility.only,
     Stream.map(() => ContextColumnMessage.Refresh()),
     Stream.catch(() => Stream.empty),
   )
 
 /** A change a card watches (a draft annotation added, a landing settled): read again at once, at most every half second. */
-const watched = (threadId: string) =>
+export const watched = (threadId: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiContextCardsChanges, { threadId })))).pipe(
     Stream.debounce('500 millis'),
+    PageVisibility.only,
     Stream.map(() => ContextColumnMessage.Refresh()),
     Stream.catch(() => Stream.empty),
   )
 
 /** A card the server had no time for is read again soon, quietly, instead of waiting for the next change or the 30 s tick. */
-const unreadRetry = Stream.tick('10 seconds').pipe(
+export const unreadRetry = Stream.tick('10 seconds').pipe(
   Stream.drop(1),
+  PageVisibility.only,
   Stream.map(() => ContextColumnMessage.Refresh()),
 )
 
 /** What another plugin changed without a tool call or a watch (a subagent's run, a check another page ran): every 30 s. */
-const every30s = Stream.tick('30 seconds').pipe(
-  Stream.drop(1),
-  Stream.map(() => ContextColumnMessage.Refresh()),
-)
+export const every30s = PageVisibility.rereads('30 seconds').pipe(Stream.map(() => ContextColumnMessage.Refresh()))
 
 /** Escape closes the open sheet wherever the focus is: it may still be on the strip, before the sheet takes it a frame later. */
 const escapes = Stream.suspend(() =>
