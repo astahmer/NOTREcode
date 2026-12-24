@@ -79,6 +79,9 @@ process lifetime is not turn lifetime.
    frames, and a message written in them is dropped.
    DECIDED 2026-12-24: a session that waits for an answer with nobody attached is never closed for room or as idle:
    `unansweredMs` is its only limit, and it counts towards the cap. Closing its stdin would lose the person's request.
+   DECIDED 2026-12-24 (orchestrator): a session held only by a waiting command is closed for room last, after every idle
+   one. Before, it was closed first, and its agent never heard the end of what it waited for.
+   - [ ] A session closed for room while a command of it still waits tells its thread once, naming the command, so the agent can start it again. Today the wake run settles without a word, and the keeper's record counts the waiting commands without naming them (agent mail bea240c1). ^w8t4n6hc
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,

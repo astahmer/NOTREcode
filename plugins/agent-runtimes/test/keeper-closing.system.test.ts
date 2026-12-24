@@ -233,14 +233,20 @@ describe('a session whose background task works', () => {
 })
 
 /** A CLI that asks in a turn of its own waits for a person, with no server attached: closing its stdin would lose the request. */
-describe('a session that waits for a permission with nobody attached', () => {
+describe('a session that waits for a permission or an answer with nobody attached', () => {
   /** One turn starts a background task and leaves; the task ends (`aloneMs` later), and the CLI asks in a turn of its own. */
-  const asking = (options: { readonly idleMs: number; readonly unansweredMs?: number; readonly aloneMs?: number }) =>
+  const asking = (options: {
+    readonly idleMs: number
+    readonly unansweredMs?: number
+    readonly aloneMs?: number
+    readonly asks?: 'WAKE-ASK' | 'WAKE-QUESTION'
+  }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const dirs = yield* scratch
       const thread = yield* threadOf(dirs, { ...options, holdsExit: false })
-      assert.strictEqual((yield* thread.turn('BACKGROUND WAKE-ASK')).exitCode, 0)
+      const first = `BACKGROUND ${options.asks ?? 'WAKE-ASK'}`
+      assert.strictEqual((yield* thread.turn(first)).exitCode, 0)
       const record = yield* thread.keeper
       const printed = (text: string) =>
         KeeperClient.readSpool({ home: dirs.workspace, runId: record.runId }).pipe(
@@ -253,14 +259,15 @@ describe('a session that waits for a permission with nobody attached', () => {
       yield* printed('can_use_tool').pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: asked => asked }), Effect.timeout('10 seconds'))
       const ends = endsOf(dirs.workspace, record.runId)
       /** The next turn shows the request, the person allows it, and the same CLI goes on. */
-      const nextTurnAnswers = Effect.gen(function* () {
-        assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
-        assert.isTrue(yield* printed('wake permission: allow'), 'the request was still open')
-        assert.deepStrictEqual(yield* linesOf(thread.files.inputs), ['BACKGROUND WAKE-ASK', 'second'])
-        assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'one CLI did it all')
-      })
+      const nextTurnAnswers = (others: ReadonlyArray<string> = []) =>
+        Effect.gen(function* () {
+          assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+          assert.isTrue(yield* printed('wake permission: allow'), 'the request was still open')
+          assert.deepStrictEqual(yield* linesOf(thread.files.inputs), [first, ...others, 'second'])
+          assert.lengthOf(yield* linesOf(thread.files.spawns), 1 + others.length, 'one CLI per thread did it all')
+        })
 
-      return { dirs, record, ends, askedAfter, nextTurnAnswers }
+      return { dirs, thread, record, ends, askedAfter, nextTurnAnswers }
     })
 
   for (const asker of askers)
@@ -269,7 +276,19 @@ describe('a session that waits for a permission with nobody attached', () => {
         const session = yield* asking({ idleMs: 600_000 })
         const asked = yield* askOnceLeft(session.dirs.workspace, session.record, asker.ask(session.record))
         assert.strictEqual(asked.usedBy, 'ask', 'the log says the request keeps it open')
-        yield* session.nextTurnAnswers
+        yield* session.nextTurnAnswers()
+      }),
+    )
+
+  for (const asks of ['WAKE-ASK', 'WAKE-QUESTION'] as const)
+    live(`is passed over when another thread needs room (${asks === 'WAKE-ASK' ? 'a permission' : 'a question'})`, () =>
+      Effect.gen(function* () {
+        const session = yield* asking({ idleMs: 600_000, asks })
+        // Asked until the first turn's connection is gone, so only the request can keep it open below.
+        const asked = yield* askOnceLeft(session.dirs.workspace, session.record, KeeperClient.reap(session.record))
+        assert.strictEqual(asked.usedBy, 'ask')
+        assert.strictEqual((yield* session.thread.turn('other', Effect.void, { threadId: 'other-thread', maxWarmIdle: 1 })).exitCode, 0)
+        yield* session.nextTurnAnswers(['other'])
       }),
     )
 
@@ -282,7 +301,7 @@ describe('a session that waits for a permission with nobody attached', () => {
         Effect.timeoutOption('2 seconds'),
       )
       assert.deepStrictEqual(ended, Option.none())
-      yield* session.nextTurnAnswers
+      yield* session.nextTurnAnswers()
     }),
   )
 

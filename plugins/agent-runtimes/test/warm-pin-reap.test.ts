@@ -7,8 +7,8 @@ import { makeBackgroundTasks } from '../src/keeper/background-tasks.ts'
 import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, socketLines } from '../src/keeper/wire.ts'
 
 /**
- * Over the warm-idle cap, a new session makes room by stopping a session whose CLI only waits on a poll (`landq wait`, an
- * `until … sleep` loop) before an idle one, and keeps one whose background task does real work.
+ * Over the warm-idle cap, a new session makes room by stopping an idle session before one whose CLI only waits on a poll
+ * (`landq wait`, an `until … sleep` loop), and keeps one whose background task does real work.
  */
 
 const bash = (id: string, command: string) =>
@@ -34,7 +34,8 @@ describe('a warm session pinned by a background task', () => {
     assert.deepStrictEqual(tasks.summary(), { tasks: 0, polls: 0 })
   })
 
-  it.effect('makes room by stopping the poll-pinned session first and keeps the working and the answering ones', () =>
+  /** Four sessions of one home, the waiting one used least recently, and the ones a new session closed for `cap`, in order. */
+  const closedFor = (cap: number) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -92,14 +93,27 @@ describe('a warm session pinned by a background task', () => {
       // (2026-12-19 15:20Z and 16:24Z, seven turns cut off with no result line).
       yield* keeper({ id: 'session-answering', usedAt: 0, answering: true })
       yield* keeper({ id: 'session-working', usedAt: 1, background: { tasks: 1, polls: 0 } })
-      yield* keeper({ id: 'session-idle', usedAt: 2 })
-      yield* keeper({ id: 'session-polling', usedAt: 3, background: { tasks: 1, polls: 1 } })
+      yield* keeper({ id: 'session-waiting', usedAt: 2, background: { tasks: 1, polls: 1 } })
+      yield* keeper({ id: 'session-idle', usedAt: 3 })
 
-      // A cap that wants all three gone still leaves the working one (2026-12-24, 16 sessions closed under their task).
-      const stopped = yield* ClaudeSessions.makeRoom({ home, cap: 1 })
+      const stopped = yield* ClaudeSessions.makeRoom({ home, cap })
+      const closed = yield* Ref.get(reaped)
+      assert.strictEqual(stopped, closed.length)
 
-      assert.strictEqual(stopped, 2)
-      assert.deepStrictEqual(yield* Ref.get(reaped), ['session-polling', 'session-idle'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      return closed
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+  // Closed first, the waiting one lost its wait while an idle session stayed (2026-12-24).
+  it.effect('closes the idle session and leaves the waiting one its wait', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* closedFor(3), ['session-idle'])
+    }),
+  )
+
+  // A cap that wants all three gone still leaves the working one (2026-12-24, 16 sessions closed under their task).
+  it.effect('closes the waiting session only after every idle one, and never the working or the answering one', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* closedFor(1), ['session-idle', 'session-waiting'])
+    }),
   )
 })

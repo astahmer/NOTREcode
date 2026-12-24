@@ -292,7 +292,9 @@ Before the session is resumed, the keeper ends the commands the dead claude left
 its last tool call may already have run. A steer still on its way goes to the new claude, with its pictures. The run fails
 instead of resuming when warm sessions were turned off meanwhile, and the run of a report gives way to a newer message.
 `maxWarmIdleSessions` bounds only idle sessions (default one per 2 GB of memory, at most 16): over it, the least
-recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
+recently used idle one stops before a new one starts, and a running turn is never refused or delayed. One whose background
+command only waits (`landq wait`, a loop with `sleep`) counts too and stops last, once no idle one is left: its wait ends
+with it, and the thread is not told (plans/work/claude-runtime.md, `w8t4n6hc`). A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as
 `priority: "next"`, which joins the turn at its next tool boundary or becomes the CLI's next turn, and `now` as an
 interrupt `control_request` followed by the message. The run waits for that message's answer too, an interrupted result

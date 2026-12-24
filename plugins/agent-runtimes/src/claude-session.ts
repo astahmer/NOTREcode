@@ -47,10 +47,13 @@ const inFlight = processState({ key: '@notrecode/agent-runtimes/claude-session#i
 
 const prefix = 'session-'
 
-/** Which warm session goes first: one held only by polls, then an idle one. None for one whose background task works. */
+/**
+ * Which warm session goes first: an idle one, and one held only by a waiting command last, since its agent never hears
+ * the end of what it waited for. None for one whose background task works.
+ */
 const reapRank = (record: KeeperRecord) => {
-  if (pinnedByPollsOnly(record.background)) return 0
-  return (record.background?.tasks ?? 0) === 0 ? 1 : null
+  if (pinnedByPollsOnly(record.background)) return 1
+  return (record.background?.tasks ?? 0) === 0 ? 0 : null
 }
 
 /** The keeper ids of the warm sessions whose records are under this home. */
