@@ -75,16 +75,20 @@
         "receivedBytes": 3072
       },
       "host.metrics": {
-        "calls": 19,
-        "receivedBytes": 59392
+        "calls": 2,
+        "receivedBytes": 4096
       },
       "host.processes": {
-        "calls": 19,
-        "receivedBytes": 143360
+        "calls": 2,
+        "receivedBytes": 5120
       },
       "host.targets": {
         "calls": 2,
         "receivedBytes": 3072
+      },
+      "host.watch": {
+        "calls": 2,
+        "receivedBytes": 62464
       },
       "inbox.changes": {
         "calls": 2,
