@@ -70,6 +70,27 @@ describe('rewriteInBatches', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // Two starts at once (a server and its successor, or a command beside them) take turns: a fill that adds would count twice.
+  it.live('rewrites each row once when two processes start the same rewrite', () =>
+    Effect.gen(function* () {
+      const { migrating, other } = yield* openTwice
+      const start = (sql: SqlClient.SqlClient) =>
+        migrate({
+          plugin: 'batches',
+          migrations: [
+            rewriteInBatches({
+              id: '001-label',
+              table: 'items',
+              rewrite: rows => Effect.asVoid(sql`UPDATE items SET label = coalesce(label, '') || 'x' WHERE rowid > ${rows.after} AND rowid <= ${rows.upTo}`),
+            }),
+          ],
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+      const applied = yield* Effect.all([start(migrating), start(other)], { concurrency: 2 })
+      assert.deepStrictEqual(applied.flat(), ['001-label'])
+      assert.deepStrictEqual(yield* migrating`SELECT label, count(*) AS count FROM items GROUP BY label`, [{ label: 'x', count: 1200 }])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   // Real time: the other connection's write must land between two batches, while the migration as a whole takes longer
   // than that writer is willing to wait.
   it.live('another connection writes between two batches of a rewrite longer than its busy wait', () =>
