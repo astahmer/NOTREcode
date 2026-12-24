@@ -7,7 +7,8 @@ layers sit on entries of their own, and an in-memory or another engine registers
 | Entry                 | What                                                                                                                                                                    |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`                   | `Migration`, `migrate`, `transaction`, `StorageDriver`, `StorageOpenOptions`, `openStorage`, `StorageDriverUnknown`.                                                    |
-| `./settings`          | `StorageSettings` (the `storage` config section: `driver`, `sqlite.synchronous`, `sqlite.logCopy`) and `SqliteSynchronous`.                                             |
+| `./settings`          | `StorageSettings` (the `storage` config section: `driver`, `sqlite.synchronous`, `sqlite.logCopy`, `sqlite.readers`) and `SqliteSynchronous`.                           |
+| `./off-thread-reads`  | `OffThreadReads.rows(sql, statement)`: a long SELECT that asks for the reader process, when the server offers one (`storage.sqlite.readers`, 1 by default).             |
 | `./platform-sqlite`   | `sqliteDriver`, the default driver (`storage.driver` unset), and the layers behind it, `SqlitePlatform`. Node and Bun.                                                  |
 | `./durable-object`    | `durableObject(ctx.storage)`: SQLite in a Cloudflare Durable Object. Transactions go through the DO storage API, so it is built directly, not offered as a file driver. |
 | `./idempotency-store` | `sqlIdempotencyStore`: the kernel's idempotency answers in the same database, so a repeat after a restart gets the first call's result.                                 |

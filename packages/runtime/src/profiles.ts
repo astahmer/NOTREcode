@@ -108,6 +108,7 @@ import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabu
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 import { applyStagedRestore, restorePending } from './backup-staged.ts'
 import { PluginSources } from './plugin-index.ts'
+import { databaseReaderLayer } from './database-reader.ts'
 
 /**
  * A detached observer that failed shows in `health.list` instead of only in a log. A failure while observing
@@ -607,7 +608,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           resolveSecret: ref => Effect.flatMap(Effect.service(Secrets), each => each.resolve(ref)).pipe(Effect.provide(envSecrets)),
         })
       const database = yield* openDatabase(config.sqlite)
-      const storage = BootTrace.layer(
+      const connection = BootTrace.layer(
         'DB open/migrate',
         // Undefined outside a test run, whose homes start from a migrated copy.
         freshDatabase.open === undefined || (config.storage?.driver ?? 'sqlite') !== 'sqlite'
@@ -619,6 +620,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               open: filename => Layer.unwrap(openDatabase(filename)),
             }),
       )
+      // Only a server has others waiting on its thread; a one-shot command reads faster than it could start a process.
+      const storage =
+        profile === 'server' && (config.storage?.driver ?? 'sqlite') === 'sqlite' && config.storage?.sqlite?.readers !== 0
+          ? Layer.provideMerge(databaseReaderLayer({ filename: config.sqlite }), connection)
+          : connection
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
       const connections =

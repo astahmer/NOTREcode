@@ -12,6 +12,7 @@
     "./heap-growth": "./src/heap-growth.ts",
     "./heavy-runs": "./src/heavy-runs.ts",
     "./host": "./src/host.ts",
+    "./own-child": "./src/own-child.ts",
     "./process-name": "./src/process-name.ts",
     "./source-revision": "./src/source-revision.ts",
     "./ssh-use-notes": "./src/ssh-use-notes.ts",

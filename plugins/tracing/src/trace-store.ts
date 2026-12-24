@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type Migration, migrate } from '@notrecode/storage'
+import { OffThreadReadFailed, OffThreadReads } from '@notrecode/storage/off-thread-reads'
 import { Array, Clock, Duration, Effect, Latch, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DurationBuckets } from './duration-buckets.ts'
@@ -503,7 +504,11 @@ const treeOf = (rows: ReadonlyArray<SpanRow>): ReadonlyArray<TraceSpan> => {
   return out
 }
 
-const toStoreError = (error: { readonly message: string }) => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })
+const toStoreError = (error: { readonly message: string }) =>
+  new TraceStoreError({
+    reason: `trace store query failed: ${error.message}`,
+    ...(error instanceof OffThreadReadFailed ? { hint: error.hint } : {}),
+  })
 
 /**
  * The local trace store: a `SpanExporter` that queues ended spans and a scoped fiber that writes them to SQLite in
@@ -645,7 +650,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     Request: Schema.String,
     Result: SpanRow,
     // whole-table-read: spans have no index on purpose (migration 006), and are kept for an hour.
-    execute: traceId => sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`,
+    execute: traceId => OffThreadReads.rows(sql, sql`SELECT ${columns} FROM trace_spans WHERE trace_id = ${traceId} ORDER BY start_us`),
   })
   const matched = (query: typeof ListQuery.Type) => sql`matched AS (
           SELECT DISTINCT trace_id FROM trace_spans
@@ -661,7 +666,10 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     // The traces are ranked and cut to the limit first; only then is each one's first span looked up. Ranking the spans
     // of every trace took 710 ms over 100,000 spans, this 219 ms (2026-12-24, m1 under load), and it holds the thread.
     // whole-table-read: spans have no index on purpose (migration 006), and are kept for an hour.
-    execute: query => sql`WITH ${isFiltered(query) ? matched(query) : sql``}
+    execute: query =>
+      OffThreadReads.rows(
+        sql,
+        sql`WITH ${isFiltered(query) ? matched(query) : sql``}
         totals AS MATERIALIZED (
           SELECT trace_id, MIN(start_us) AS start_us, MAX(end_us) AS end_us, COUNT(*) AS spans,
             SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors, MAX(run_id) AS run_id, MAX(thread) AS thread
@@ -678,6 +686,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
           totals.spans, totals.errors, heads.correlation_id AS "correlationId", totals.thread, totals.run_id AS "runId", heads.plan_identity AS "planIdentity", heads.pid
         FROM totals JOIN heads ON heads.trace_id = totals.trace_id AND heads.position = 1
         ORDER BY totals.start_us DESC`,
+      ),
   })
 
   const list = (query: TraceListQuery) =>

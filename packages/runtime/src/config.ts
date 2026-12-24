@@ -362,7 +362,7 @@ export const InstallationConfigFile = Schema.Struct({
   secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)), Schema.NonEmptyString)),
   /** Live-update fan-out (`@notrecode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
   events: Schema.optionalKey(EventBusSettings),
-  /** The database connection: `storage.sqlite.synchronous` (`normal` by default, `full` syncs every commit) and `storage.sqlite.logCopy`. */
+  /** The database connection: `storage.sqlite.synchronous` (`normal` by default, `full` syncs every commit), `storage.sqlite.logCopy` and `storage.sqlite.readers` (long reads in a process of their own). */
   storage: Schema.optionalKey(StorageSettings),
 })
 export type InstallationConfigFile = typeof InstallationConfigFile.Type

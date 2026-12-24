@@ -139,6 +139,9 @@ const startDiskWalk = () =>
     }),
   })
 
+/** `notre __database-reader <file>`: the server's long reads (`packages/runtime/src/database-reader.ts`), re-entered the same way. */
+const startDatabaseReader = () => import('@notrecode/runtime/database-reader-main').then(module => module.runDatabaseReader())
+
 /** `notre __browser-sidecar <profile>`: one thread's browser (`plugins/agent-browser/src/supervisor.ts`), re-entered the same way. */
 const startBrowserSidecar = () =>
   startContributed({
@@ -242,6 +245,8 @@ const boot = () => {
   // It ends within seconds, so it leases no build.
   else if (args[0] === '__grep') startGrep().catch(bootFailed)
   else if (args[0] === '__disk-walk') startDiskWalk().catch(bootFailed)
+  // It ends with the server that started it, which leases the build.
+  else if (args[0] === '__database-reader') startDatabaseReader().catch(bootFailed)
   else if (args[0] === '__browser-sidecar') startBrowserSidecar().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === 'serve' && args.includes('--pinned') && globalThis.NOTRE_BUILD_ID === undefined) startPinned()
   else start()

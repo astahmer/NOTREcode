@@ -12,6 +12,7 @@
     "./free-disk": "./src/free-disk.ts",
     "./fresh-database": "./src/fresh-database.ts",
     "./idempotency-store": "./src/idempotency-store.ts",
+    "./off-thread-reads": "./src/off-thread-reads.ts",
     "./observer-start": "./src/observer-start.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
     "./settings": "./src/settings.ts",

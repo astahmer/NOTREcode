@@ -13,6 +13,7 @@
     "./config-file": "./src/config-file.ts",
     "./content-hash": "./src/content-hash.ts",
     "./config-resolve": "./src/config-resolve.ts",
+    "./database-reader-main": "./src/database-reader-main.ts",
     "./distribution-entries": "./src/distribution-entries.ts",
     "./hosted": "./src/hosted.ts",
     "./plugin-api": "./src/plugin-api.ts",

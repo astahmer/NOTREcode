@@ -268,6 +268,8 @@ export const processReaders: ReadonlyArray<string> = [
   'plugins/tools-core/src/grep-main.ts',
   // The disk scan's child, the same shape: `node walk-main.ts`, a bundle as `notre __disk-walk`.
   'plugins/disk/src/walk-main.ts',
+  // The server's long database reads, the same shape: `node database-reader-main.ts`, a bundle as `notre __database-reader`.
+  'packages/runtime/src/database-reader-main.ts',
   // The codemode sandbox child talks to its parent over the raw process channel, before any Effect runtime exists.
   'plugins/codemode/src/sandbox-runner.ts',
   // The disk plugin reads the home it measures (`NOTRECODE_HOME`, then `HOME`) and the platform that says whether the volume
