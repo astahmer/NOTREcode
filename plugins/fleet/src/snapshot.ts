@@ -208,25 +208,26 @@ const listFiles = Effect.fn('snapshot list-files')(function* (root: string, inve
   for (const file of files ?? []) {
     for (let cut = file.lastIndexOf('/'); cut > 0; cut = file.lastIndexOf('/', cut - 1)) directories.add(file.slice(0, cut))
   }
-  const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, SnapshotFailed> =>
+  const found: Array<string> = []
+  const walk = (relative: string): Effect.Effect<void, SnapshotFailed> =>
     fs.readDirectoryEntries(relative === '' ? root : path.join(root, relative)).pipe(
       Effect.mapError(error => failure(relative === '' ? root : relative, error.message)),
-      Effect.flatMap(entries =>
-        Effect.forEach(
-          entries,
-          entry => {
-            const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-            if (entry.type === 'Directory') {
-              return deniedDirectory(entry.name) || (files !== undefined && !directories.has(child)) ? Effect.succeed([]) : walk(child)
-            }
-            return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) && (files === undefined || files.has(child)) ? [child] : [])
-          },
-          { concurrency: 16 },
-        ),
-      ),
-      Effect.map(nested => nested.flat()),
+      Effect.flatMap(entries => {
+        // A fiber per directory, not per file: a workspace has ten times as many files.
+        const inside: Array<string> = []
+        for (const entry of entries) {
+          const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+          if (entry.type === 'Directory') {
+            if (!deniedDirectory(entry.name) && (files === undefined || directories.has(child))) inside.push(child)
+          } else if (entry.type === 'File' && !deniedFile(entry.name) && (files === undefined || files.has(child))) found.push(child)
+        }
+
+        return Effect.forEach(inside, walk, { concurrency: 16, discard: true })
+      }),
     )
-  return [...(yield* walk(''))].sort()
+  yield* walk('')
+
+  return found.sort()
 })
 
 /**
@@ -261,24 +262,29 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
       const runnable: FileEntry = { ...entry, executable: true }
       return runnable
     })
-  const entryOf = (relative: string) =>
-    Effect.gen(function* () {
-      if (memo === undefined) return yield* readEntry(relative)
-      // Taken before the read: a write in between moves the stamp, so the next snapshot reads the file again.
-      const stamp = yield* stamps.stamp(path.join(root, relative))
-      // A link's own stamp does not move when the file it points at changes.
-      if (Option.isNone(stamp) || stamp.value.kind !== 'File') return yield* readEntry(relative)
-      const known = memo.files.get(relative)
-      if (known !== undefined && !known.racy && sameFileStamp(known.stamp, stamp.value)) {
-        next.set(relative, known)
-        return known.entry
-      }
-      const entry = yield* readEntry(relative)
-      next.set(relative, { stamp: stamp.value, entry, racy: isRacyStamp(stamp.value, now, memo.racyWindowNanos) })
-
-      return entry
-    })
-  const manifest = yield* Effect.forEach(paths, entryOf, { concurrency: 16 })
+  // Taken before any read: a write in between moves the stamp, so the next snapshot reads the file again.
+  const stampList = memo === undefined ? [] : yield* stamps.stampAll(paths.map(relative => path.join(root, relative)))
+  const entries = new Map<string, FileEntry>()
+  const unread: Array<{ readonly relative: string; readonly stamp: FileChangeStamp | undefined }> = []
+  for (const [index, relative] of paths.entries()) {
+    const stamp = Option.getOrUndefined(stampList[index] ?? Option.none())
+    const known = memo?.files.get(relative)
+    if (stamp?.kind === 'File' && known !== undefined && !known.racy && sameFileStamp(known.stamp, stamp)) {
+      next.set(relative, known)
+      entries.set(relative, known.entry)
+      // A link's own stamp does not move when the file it points at changes, so a link is never remembered.
+    } else unread.push({ relative, stamp: stamp?.kind === 'File' ? stamp : undefined })
+  }
+  yield* Effect.forEach(
+    unread,
+    ({ relative, stamp }) =>
+      Effect.map(readEntry(relative), entry => {
+        entries.set(relative, entry)
+        if (memo !== undefined && stamp !== undefined) next.set(relative, { stamp, entry, racy: isRacyStamp(stamp, now, memo.racyWindowNanos) })
+      }),
+    { concurrency: 16, discard: true },
+  )
+  const manifest = paths.flatMap(relative => entries.get(relative) ?? [])
   if (memo !== undefined) memo.files = next
   const pathByHash = new Map(manifest.map(entry => [entry.hash, entry.path]))
   yield* Effect.annotateCurrentSpan({ files: manifest.length, read })
