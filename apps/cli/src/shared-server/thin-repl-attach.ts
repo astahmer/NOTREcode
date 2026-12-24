@@ -124,6 +124,7 @@ export const attachThin = Effect.fn('thin attach')(function* (options: {
       return yield* Effect.gen(function* () {
         const client = yield* connect(`${server.server.url.replace(/^http/u, 'ws')}?project=${encodeURIComponent(project)}`, {
           token: server.token,
+          provenToken: server.provenToken,
           client: { kind: 'cli', name: 'notre' },
         }).pipe(
           Effect.provideService(Scope.Scope, scope),

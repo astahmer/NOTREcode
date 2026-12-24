@@ -155,7 +155,12 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
 
       // The daemon's own address, not `found.url`: that one already carries `?project=`, and the client appends the
       // project it wants (`apps/tui/src/cli/thin-tui.ts` `attach`).
-      return Option.map(attached, (found): CliHostServer => ({ url: found.server.url, token: Redacted.make(found.token), build: found.server.build }))
+      return Option.map(attached, (found): CliHostServer => ({
+        url: found.server.url,
+        token: Redacted.make(found.token),
+        provenToken: found.provenToken,
+        build: found.server.build,
+      }))
     }).pipe(provided)
 
   const daemonBuild: CliHostShape['daemonBuild'] = options =>

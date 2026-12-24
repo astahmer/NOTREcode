@@ -45,6 +45,8 @@ const projectOf = projectPath.pipe(
 interface TuiTarget {
   readonly url: string
   readonly token: string
+  /** Asked before each reconnect to a slot; an explicit `--url` is the person's own choice and has none. */
+  readonly provenToken?: Effect.Effect<Option.Option<string>>
   readonly project: string
   /** The daemon's build, when it answered; `undefined` for a plain `notre serve`. */
   readonly build: string | undefined
@@ -69,7 +71,12 @@ const attach = Effect.fn('cli attach')(function* (options: {
   const connection = `${chosen.url.replace(/\/$/u, '')}?project=${encodeURIComponent(chosen.project)}`
   const attached = yield* Deferred.make<void>()
   const client = yield* Effect.tryPromise({
-    try: () => connect(connection, { token: chosen.token, client: { kind: 'tui', name: 'notre tui' } }),
+    try: () =>
+      connect(connection, {
+        token: chosen.token,
+        client: { kind: 'tui', name: 'notre tui' },
+        ...(chosen.provenToken === undefined ? {} : { provenToken: chosen.provenToken }),
+      }),
     catch: error =>
       failure(
         `could not open the shared server connection: ${String(error)}`,
@@ -266,7 +273,9 @@ const slotTarget = Effect.fn('slot target')(function* (env: Record.ReadonlyRecor
   const attached = yield* host.sharedServer({ project, mode, env })
 
   if (Option.isNone(attached)) return Option.none<TuiTarget>()
-  return Option.some({ url: attached.value.url, token: Redacted.value(attached.value.token), project, build: attached.value.build })
+  const { build, provenToken, token, url } = attached.value
+
+  return Option.some<TuiTarget>({ url, token: Redacted.value(token), provenToken, project, build })
 })
 
 /**
@@ -289,5 +298,5 @@ const explicitTarget = Effect.fn('explicit target')(function* (options: { readon
     yield* output.status(`warning: ${options.url} runs ${info.value}, this terminal ${mine}; connecting anyway (an explicit --url is never gated).`)
   }
 
-  return Option.some({ url: options.url, token: options.token, project: resolved.value, build: info.value })
+  return Option.some<TuiTarget>({ url: options.url, token: options.token, project: resolved.value, build: info.value })
 })

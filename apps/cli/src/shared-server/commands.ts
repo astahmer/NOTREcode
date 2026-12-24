@@ -287,10 +287,10 @@ const stop = Effect.fn('cli stop')(function* (options: StopOptions): Effect.fn.R
     entry => {
       const pid = entry.server.pid
       return Effect.gen(function* () {
-        const drained = yield* sharedServerSlots.daemonCall({ target: { url: entry.server.url, token: entry.token }, operation: 'server.drain', input: {} })
+        const drained = yield* sharedServerSlots.drain({ url: entry.server.url, token: entry.token })
         if (!options.now) {
           yield* out.line(
-            drained.status === 200
+            drained
               ? `draining pid ${pid} (${entry.server.build}): it takes no new session and exits once idle`
               : `pid ${pid} did not answer; it exits on its own once its home or slot is gone`,
           )
@@ -342,8 +342,7 @@ const stopSlot = Effect.fn('slot stop')(function* (options: { readonly home: str
       Effect.gen(function* () {
         const pid = slot.server.pid
         const token = yield* tokenOf(slot.paths.token)
-        if (Option.isSome(token))
-          yield* sharedServerSlots.daemonCall({ target: { url: slot.server.url, token: token.value }, operation: 'server.drain', input: {} })
+        if (Option.isSome(token)) yield* sharedServerSlots.drain({ url: slot.server.url, token: token.value })
         if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)
         yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
         if (yield* waitGone(pid, 5_000)) return yield* removeOwnSlot({ ...slot, token: '' }, pid)

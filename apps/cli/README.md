@@ -407,7 +407,7 @@ Recording: [artifacts/notices.txt](artifacts/notices.txt); tests: [`test/notices
 | Exit | Codes                                                                                           | Typical cause                                                                                                 |
 | ---: | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 |    0 | —                                                                                               | success, `--help`, `--version`                                                                                |
-|    1 | `operation_failed`, `config_invalid`, `server_unreachable`, `timeout`                           | an operation failed; a turn ended `failed`                                                                    |
+|    1 | `operation_failed`, `config_invalid`, `server_unreachable`, `server_unproven`, `timeout`        | an operation failed; a turn ended `failed`                                                                    |
 |    2 | `unknown_command`, `unknown_option`, `missing_required`, `unexpected_argument`, `invalid_value` | argv parse errors (`effect/cli`'s `CliError`, intercepted in `runCli`), input that fails the operation schema |
 |    4 | `not_found`                                                                                     | `*NotFound` operation errors, an unknown operation id, `-c` with no thread                                    |
 |    5 | `not_applied`                                                                                   | `GenerationRejected` (a plugin change the kernel refused)                                                     |
@@ -919,7 +919,7 @@ old server binds the same address again, names itself in the lock and in `server
 takes back the runs the successor leased once their leases lapse; `notre serve` says the new server stopped and names its
 log. `notre serve` waits `server.restartReadyMs` (2 min by default) for the successor.
 
-A command beside a running `notre serve` that is too busy to answer waits for it instead of booting a program of its own:
+A command beside a running `notre serve` or `notre daemon` that is too busy to answer waits for it instead of booting a program of its own:
 after 5 s it says so on stderr, and after `server.busyWaitMs` (2 min by default) it stops with exit 1 and code `timeout`.
 The limit covers reaching the server only; an operation the server runs takes as long as it takes.
 

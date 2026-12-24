@@ -13,6 +13,8 @@ export const errorCodes = {
   operation_failed: 1,
   config_invalid: 1,
   server_unreachable: 1,
+  /** Something answers where this home's server recorded itself and did not prove it is that server. */
+  server_unproven: 1,
   timeout: 1,
   not_found: 4,
   not_applied: 5,
@@ -29,6 +31,7 @@ const ErrorCodeSchema = Schema.Literals([
   'operation_failed',
   'config_invalid',
   'server_unreachable',
+  'server_unproven',
   'timeout',
   'not_found',
   'not_applied',

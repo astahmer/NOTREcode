@@ -26,6 +26,8 @@ export interface CliHostServer {
   /** The daemon's own address, without a query: the client appends the project it wants (`?project=<path>`). */
   readonly url: string
   readonly token: Redacted.Redacted<string>
+  /** For the transport client, which asks it before each reconnect: the token, once the address proved again that it holds it. */
+  readonly provenToken: Effect.Effect<Option.Option<string>>
   readonly build: string
 }
 
@@ -83,13 +85,14 @@ export interface CliHostShape {
   /**
    * The shared server that may serve a project: a live daemon of this build, one started on demand under `auto`, or
    * `None` when this terminal stays in-process. Only the attached server's token comes back, and it is redacted; the
-   * address is the daemon's, so a client adds the project it wants rather than a second `?project=`.
+   * address is the daemon's, so a client adds the project it wants rather than a second `?project=`. A busy daemon is
+   * waited for (`server.busyWaitMs`) and fails with code `timeout` when it stays silent.
    */
   readonly sharedServer: (options: {
     readonly project: string
     readonly mode: CliHostSharedServerMode
     readonly env?: Readonly<Record<string, string | undefined>> | undefined
-  }) => Effect.Effect<Option.Option<CliHostServer>, never>
+  }) => Effect.Effect<Option.Option<CliHostServer>, CliFailure>
   /** The build id of the shared server answering `server.info` at this address, when one does. */
   readonly daemonBuild: (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) => Effect.Effect<Option.Option<string>, never>
   /** The build key of this build or checkout, which names the shared-server slot it uses. */

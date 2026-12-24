@@ -222,7 +222,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['server', 'busyWaitMs'],
-    description: 'How long a command waits for a `notre serve` that is too busy to answer before it stops with an error, in milliseconds.',
+    description: 'How long a command waits for a `notre serve` or `notre daemon` that is too busy to answer before it stops with an error, in milliseconds.',
     default: 120_000,
   },
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },

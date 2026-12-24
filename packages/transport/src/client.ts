@@ -229,6 +229,12 @@ export interface ConnectOptions {
    * `None` ends the client as a refusal does without it.
    */
   readonly renewToken?: Effect.Effect<Option.Option<string>>
+  /**
+   * Asked before every reconnect opens its socket, never on the first dial: another program can have taken the address of
+   * a server that went away. `Some` is the token for the server that just proved who it is; `None` sends nothing, and the
+   * client asks again after its reconnect delay. Without it a reconnect sends the token it has.
+   */
+  readonly provenToken?: Effect.Effect<Option.Option<string>>
   /** What this client is, for the server's opt-in connection registry. Self-reported: it labels the session, grants nothing. */
   readonly client?: ClientInfo | undefined
   /** Delay between reconnect attempts. Default: exponential from 100 ms, capped at 5 s, forever. */
@@ -746,6 +752,11 @@ export const connect = Effect.fn('client connect')(function* (
   /** One connection from dial to drop. Fails before `Welcome`; succeeds when a welcomed connection ends, so backoff restarts. */
   const session = Effect.gen(function* () {
     pressesAtAttempt = yield* SubscriptionRef.get(retries)
+    if (options.provenToken !== undefined && (yield* Deferred.isDone(welcomed))) {
+      const proven = yield* options.provenToken
+      if (Option.isNone(proven)) return yield* dropped(`what listens at ${url} did not prove that it is the server this client was connected to`)
+      token = proven.value
+    }
     // One socket per session: a write still pending on a dropped connection fails instead of leaking into the next one.
     const socket = yield* Socket.fromWebSocket(acquireWebSocket, { disableReconnects: true, openTimeout: options.openTimeout })
     const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dropped(`could not reach ${url}: ${error.message}`)))
