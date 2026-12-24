@@ -104,6 +104,9 @@ const exact = (count: number) => `${grouping.format(count)} tok`
 
 const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`
 
+/** A speed below 10 keeps its decimal, so a slow answer never reads 0 tok/s. */
+const tokenSpeed = (speed: number) => `${speed < 10 ? speed : Math.round(speed)} tok/s`
+
 /** One part of a pill's reading; `phone: false` is a part a 390 px line leaves to the popover (dshfiles' compact mode). */
 interface Segment {
   readonly text: string
@@ -112,13 +115,16 @@ interface Segment {
 
 /** What each pill reads, plain: its label, its accessible name and the tooltip shown while an ellipsis cuts it. */
 export const MeterReadings = {
-  stats: (usage: ThreadUsage): ReadonlyArray<Segment> =>
-    usage.turns === null
+  stats: (usage: ThreadUsage): ReadonlyArray<Segment> => [
+    ...(usage.turns === null
       ? [{ text: plural(usage.steps, 'step'), phone: true }]
       : [
           { text: plural(usage.turns, 'turn'), phone: true },
           { text: plural(usage.steps, 'step'), phone: false },
-        ],
+        ]),
+    // The last turn's speed (dshfiles shows its session's while an answer streams); not measured, it is left out.
+    ...(usage.tokensPerSecond === null ? [] : [{ text: tokenSpeed(usage.tokensPerSecond), phone: true }]),
+  ],
   tokens: (usage: ThreadUsage): ReadonlyArray<Segment> => [
     { text: TextKit.tokens(usage.tokens), phone: true },
     // A zero cache hit says nothing worth a place on the line (dshfiles b:gyk7); the popover still lists it.
@@ -135,7 +141,7 @@ export const MeterReadings = {
       ? []
       : [['Waiting time', TextKit.duration({ millis: timing.turnMs - (timing.activeMs ?? 0) })] as const]),
     ...(timing.ttftMs === null ? [] : [['Avg time to first token (TTFT)', TextKit.duration({ millis: timing.ttftMs })] as const]),
-    ...(timing.tokensPerSecond === null ? [] : [['Tokens per second (TPS)', `${Math.round(timing.tokensPerSecond)} tok/s`] as const]),
+    ...(timing.tokensPerSecond === null ? [] : [['Tokens per second (TPS)', tokenSpeed(timing.tokensPerSecond)] as const]),
   ],
   /** Token usage's rows: cache hit, then the buckets; a cache that was never written drops its row. */
   usage: (usage: ThreadUsage): ReadonlyArray<readonly [string, string]> => [

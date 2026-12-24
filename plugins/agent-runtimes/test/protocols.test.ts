@@ -478,6 +478,13 @@ describe('codex exec --json', () => {
     assert.deepStrictEqual(events, [
       { _tag: 'ToolCall', callId: 'item-1', tool: 'shell', input: { command: 'ls' } },
       { _tag: 'ToolResult', callId: 'item-1', output: { output: 'a.ts', exitCode: 0, status: 'completed' }, isError: false },
+      { _tag: 'ToolClock', callId: 'item-1', running: false },
+    ])
+  })
+
+  it('starts a tool’s clock when its item starts', () => {
+    assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'item.started', item: { id: 'item-1', type: 'command_execution', command: 'ls' } }), [
+      { _tag: 'ToolClock', callId: 'item-1', running: true },
     ])
   })
 
@@ -515,7 +522,17 @@ describe('codex exec --json', () => {
   it('reports usage and failures', () => {
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25 } }), [
       // The session's total so far (recorded, codex-cli 0.174 `exec resume`): the turn records its growth.
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 25, cachedTokens: 10, costMicros: 0, ledger: 'session' },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 100,
+        outputTokens: 25,
+        cachedTokens: 10,
+        costMicros: 0,
+        ledger: 'session',
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.failed', error: { message: 'quota' } }), [{ _tag: 'Failure', message: 'quota' }])
   })

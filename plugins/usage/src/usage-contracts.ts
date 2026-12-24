@@ -22,6 +22,8 @@ export const ThreadUsage = Schema.Struct({
   /** Input tokens written into the provider's cache. */
   cacheWriteTokens: Count,
   outputTokens: Count,
+  /** The latest agent turn's output tokens per second while the model worked, tools left out; `null` when nothing measured it. */
+  tokensPerSecond: Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type ThreadUsage = typeof ThreadUsage.Type
 
@@ -32,7 +34,7 @@ export const usageThread = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost, and the tokens split into uncached input, cached input, cache writes and output. The figures the thread meter line and its Token usage popover show. Read-only.',
+    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost, the tokens split into uncached input, cached input, cache writes and output, and the last turn’s output tokens per second (null when not measured). The figures the thread meter line and its Token usage popover show. Read-only.',
   input: ThreadInput,
   output: ThreadUsage,
   error: UsageStoreError,
@@ -40,7 +42,7 @@ export const usageThread = defineOperation({
 
 /** Where one thread's time went: the meter line's Thread statistics popover. Each figure is `null` when nothing measured it. */
 export const ThreadTiming = Schema.Struct({
-  /** Wall time of the model calls that reported one, summed. */
+  /** The model's own time, tools left out, over the calls that could tell the two apart: what `tokensPerSecond` divides by. */
   llmMs: Schema.NullOr(Count),
   /** Wall time of the tool calls of the thread's agent turns, summed from the run journal; `null` when no runs plugin answered. */
   toolMs: Schema.NullOr(Count),
@@ -50,7 +52,7 @@ export const ThreadTiming = Schema.Struct({
   activeMs: Schema.NullOr(Count),
   /** The average time to the first token over the calls that reported one. */
   ttftMs: Schema.NullOr(Count),
-  /** Output tokens per second of decoding (a call's wall time after its first token) over the timed calls. */
+  /** Output tokens per second while the model worked, tools left out, over the calls that could tell the two apart. */
   tokensPerSecond: Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type ThreadTiming = typeof ThreadTiming.Type
@@ -60,7 +62,7 @@ export const usageThreadTiming = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Where one thread’s time went: the model calls’ wall time, the tool calls’ wall time (from the run journal), the agent turns’ wall time and their active time excluding approval, question and timer waits, the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
+    'Where one thread’s time went: the model’s own time without its tools, the tool calls’ wall time (from the run journal), the agent turns’ wall time and their active time excluding approval, question and timer waits, the average time to first token and the output tokens per second. A figure nothing measured is null, never zero. Read-only.',
   input: ThreadInput,
   output: ThreadTiming,
   error: UsageStoreError,
