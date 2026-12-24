@@ -44,7 +44,7 @@ without the boot swap); a changed entry fails the checksum check before anything
 
 1. **Backups are built in memory.** The whole archive (database included) is held once compressed and once uncompressed,
    which [`test/backup-large.system.test.ts`](test/backup-large.system.test.ts) bounds from below: a home holding a 256 MB
-   file is backed up and its restore previewed, each in a child capped at 96 MB. A streaming tar writer would lift that
+   file is backed up and its restore previewed, each in a child capped at 128 MB. A streaming tar writer would lift that
    ceiling. No scheduled
    backups yet: a trigger calling `installation.backup` would do it.
 2. **The staged swap is the runtime's.** `installation.restore` writes `<sqlite>.restore`; the boot swaps it in before
