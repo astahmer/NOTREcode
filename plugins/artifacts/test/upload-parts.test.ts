@@ -5,7 +5,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { TestClock } from 'effect/testing'
-import { artifactsGet, artifactsPut, artifactsPutPart } from '../src/contracts.ts'
+import { artifactsGet, artifactsList, artifactsPut, artifactsPutPart } from '../src/contracts.ts'
 import { alice, artifactsKernel, scratch } from './harness.ts'
 
 const upload = 'upload-0001'
@@ -78,6 +78,31 @@ describe('a file sent in parts', () => {
       yield* send({ offset: 0, text: 'hello ' })
       yield* TestClock.adjust('5 minutes')
       assert.include((yield* Effect.flip(store())).message, 'no bytes are held')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an empty part keeps it waiting, and says when nothing is held any more', () =>
+    Effect.gen(function* () {
+      const { send, store } = yield* opened
+      yield* send({ offset: 0, text: 'hello ' })
+      for (let minute = 0; minute < 5; minute++) {
+        yield* TestClock.adjust('1 minute')
+        assert.strictEqual((yield* send({ offset: 6, text: '' })).received, 6)
+      }
+      assert.strictEqual((yield* store()).size, 6)
+      assert.strictEqual((yield* send({ offset: 6, text: '' })).received, 0, 'nothing is held after the store took it')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an empty part at byte 0 drops it, for its own sender only', () =>
+    Effect.gen(function* () {
+      const { kernel, send, store } = yield* opened
+      yield* send({ offset: 0, text: 'hello ' })
+      yield* send({ offset: 0, text: '', who: human('bob') })
+      assert.strictEqual((yield* send({ offset: 6, text: '' })).received, 6, 'another caller cannot drop it')
+      yield* send({ offset: 0, text: '' })
+      assert.include((yield* Effect.flip(store())).message, 'no bytes are held')
+      assert.deepStrictEqual((yield* kernel.invoke(artifactsList, {}).pipe(withInvocation(alice))).artifacts, [], 'nothing was ever stored')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
