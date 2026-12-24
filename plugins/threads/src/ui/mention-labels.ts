@@ -12,15 +12,15 @@ import type { MentionChip, MentionSource } from '@notrecode/runtime-contracts/ui
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { Array, Clock, Effect, Record, Schema } from 'effect'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
 import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
 
 const learned = new Map<string, MentionLabel>()
 
-/** The sources the page read once; `null` until a read answered. */
-let declared: ReadonlyArray<MentionSource> | null = null
+/** The sources read once per connection, under the client its slot items' copies share: another server declares its own. */
+const declared = new WeakMap<KernelClient['Service'], ReadonlyArray<MentionSource>>()
 
 const plain: MentionLabel = { chip: false, found: false, label: '', prefix: '', icon: '', card: [], tone: null, open: null, actions: [] }
 
@@ -29,13 +29,16 @@ const onMac = /Mac/u.test(globalThis.navigator?.userAgent ?? '')
 const onThisMachine = onServerMachine(globalThis.location?.hostname ?? '')
 
 const sourcesRead = Effect.fn('mention sources read')(function* () {
-  if (declared !== null) return declared
   const client = yield* KernelClient
+  const connection = Connection.of(client)
+  const known = declared.get(connection)
+  if (known !== undefined) return known
   const entries = yield* client.invoke(uiContributions, {}).pipe(Effect.option)
 
   if (entries._tag === 'None') return null
-  declared = entries.value.flatMap(entry => (entry._tag === 'MentionSource' && entry.chip !== undefined ? [entry] : []))
-  return declared
+  const sources = entries.value.flatMap(entry => (entry._tag === 'MentionSource' && entry.chip !== undefined ? [entry] : []))
+  declared.set(connection, sources)
+  return sources
 })
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))

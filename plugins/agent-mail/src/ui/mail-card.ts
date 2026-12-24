@@ -8,6 +8,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
+import { pageBatch, perConnection } from '@notrecode/web-plugin/page-batch'
 import { panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { TimelineRead } from '@notrecode/threads/timeline'
@@ -22,8 +23,8 @@ import { stateChip } from './mail-state.ts'
  * a person reads mail, "To agent:coder · the first line · delivered", in place of the call's JSON. Open, it shows the
  * whole body as Markdown, the mail id, the reply-to id and a failed call's error. Everything it draws travels with the
  * slot (`IslandParams`: the call's `input`, `output` and `isError`), except a `thread:<id>` recipient's title: that is
- * read once at mount through the timeline's own mention labels (`threads.titles`), and stays its short id when nothing
- * answers.
+ * read once at mount through the timeline's own mention labels (`threads.titles`), in one read with the page's other
+ * cards, and stays its short id when nothing answers.
  */
 
 /** What the call's input names: a send's recipient and body, or a lookup's id. */
@@ -105,17 +106,34 @@ const threadTargetOf = (to: string): string | null => {
 const shortId = (id: string): string => (id.length > 24 ? id.slice(0, 8) : id)
 const commandName = (command: string): string => command.replace(/^page\./u, '')
 
+/** The threads the cards of a page name, read together: each card is its own slot item and asks at its own mount. */
+const threadLabelOf = perConnection((client: KernelClient['Service']) =>
+  pageBatch({
+    max: 100,
+    read: ({ ids }) =>
+      MentionLabelReads.resolve(ids.map(target => ({ kind: 'thread', target }))).pipe(
+        Effect.provideService(KernelClient, client),
+        Effect.orElseSucceed((): MentionLabels => ({})),
+        Effect.map(
+          labels =>
+            new Map(
+              ids.flatMap(target => {
+                const label = labels[MentionChips.key({ kind: 'thread', target })]
+                return label === undefined ? [] : [[target, label] as const]
+              }),
+            ),
+        ),
+      ),
+  }),
+)
+
 /** The timeline's own thread chip lookup: its title and open command, or null when nothing answers for the id. */
 const recipientOf = Effect.fn('mail recipient read')(function* (to: string) {
   const target = threadTargetOf(to)
   if (target === null) return null
   const client = yield* Effect.serviceOption(KernelClient)
   if (Option.isNone(client)) return null
-  const labels = yield* MentionLabelReads.resolve([{ kind: 'thread', target }]).pipe(
-    Effect.provideService(KernelClient, client.value),
-    Effect.orElseSucceed((): MentionLabels => ({})),
-  )
-  const label = labels[MentionChips.key({ kind: 'thread', target })]
+  const label = yield* threadLabelOf(client.value)({ group: 'thread', id: target })
 
   return label !== undefined && label.found && label.label !== '' ? label : null
 })
