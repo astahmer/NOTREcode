@@ -50,8 +50,8 @@ const logOutputBytes = 4 * 1024 * 1024
 
 const defaultLimit = 200
 
-/** Names a repository calls its trunk: the panel's main landmarks and the graph's straight lane. */
-const trunkNames = new Set(['main', 'master', 'trunk'])
+/** Names a repository calls its trunk, in the order several are picked: the panel's main landmarks and the graph's straight lane. */
+const trunkNames: ReadonlyArray<string> = ['main', 'master', 'trunk']
 
 /**
  * The revisions a repository counts as its trunk: jj's own `trunk()` (the remote `main`, which a repository with no origin
@@ -266,11 +266,14 @@ const landedCopies = (input: {
 
 /** The four revisions the chips jump to; one not in the list keeps its label with no change id. */
 const landmarksOf = (revisions: ReadonlyArray<Unplaced>, defaultWorkspace: string): globalThis.Array<VcsLandmark> => {
-  const remoteTrunk = revisions.flatMap(revision =>
-    revision.bookmarks.flatMap(ref => (ref.remote !== null && ref.remote !== 'git' && trunkNames.has(ref.name) ? [{ revision, ref }] : [])),
-  )[0]
-  const localTrunk = revisions.flatMap(revision =>
-    revision.bookmarks.flatMap(ref => (ref.remote === null && trunkNames.has(ref.name) ? [{ revision, ref }] : [])),
+  const remoteTrunk = trunkNames.flatMap(name => {
+    const named = revisions.flatMap(revision =>
+      revision.bookmarks.flatMap(ref => (ref.remote !== null && ref.remote !== 'git' && ref.name === name ? [{ revision, ref }] : [])),
+    )
+    return [...named.filter(entry => entry.ref.remote === 'origin'), ...named.filter(entry => entry.ref.remote !== 'origin')]
+  })[0]
+  const localTrunk = trunkNames.flatMap(name =>
+    revisions.flatMap(revision => revision.bookmarks.flatMap(ref => (ref.remote === null && ref.name === name ? [{ revision, ref }] : []))),
   )[0]
   const changeOf = (revision: Unplaced | undefined) => revision?.changeId ?? null
   return [

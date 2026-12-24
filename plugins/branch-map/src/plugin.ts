@@ -8,7 +8,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList } from '@notrecode/runs/contracts'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { vcsLog } from '@notrecode/workspace/contracts'
+import { trunkCommit, vcsLog } from '@notrecode/workspace/contracts'
 import { Clock, Effect, Fiber } from 'effect'
 import { type BranchMapCounts, type BranchSource, BranchMapUnavailable, branchMapCounts, branchMapRead, type TrunkSync } from './contracts.ts'
 import { countsOf, deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
@@ -183,7 +183,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'
         const trunkSync = yield* syncOf(kernel, log)
 
-        return { root: log.root, trunk, trunkSync, branches, sources, truncated: log.truncated, windowDays, readAt: now }
+        return { root: log.root, trunk, trunkCommit: trunkCommit(log), trunkSync, branches, sources, truncated: log.truncated, windowDays, readAt: now }
       })
 
       const cached = new Map<string, BranchMapCounts>()

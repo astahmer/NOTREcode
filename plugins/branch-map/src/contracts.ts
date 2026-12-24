@@ -78,6 +78,8 @@ export const BranchMapSnapshot = Schema.Struct({
   root: Schema.String,
   /** The trunk's bookmark (`main`). */
   trunk: Schema.String,
+  /** The commit a branch's changes are counted from, the remote trunk's head first; `null` when the read lists neither. */
+  trunkCommit: Schema.NullOr(Schema.String),
   /** `null` when the repository has no remote trunk or the count did not answer: unknown, never "in sync". */
   trunkSync: Schema.NullOr(TrunkSync),
   branches: Schema.Array(Branch),

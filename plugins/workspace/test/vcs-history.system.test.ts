@@ -730,6 +730,36 @@ describe('vcs history', () => {
   )
 
   it.live(
+    'git: origin/main wins over a newer origin/master for the remote trunk',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-trunk-' })
+        const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        const base = (yield* git.text(['rev-parse', 'HEAD'], { cwd: root })).trim()
+        const commit = (message: string, date: string) =>
+          git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--allow-empty', '-m', message], {
+            cwd: root,
+            environment: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+          })
+        yield* commit('main', '2026-01-01T00:00:00Z')
+        const mainCommit = (yield* git.text(['rev-parse', 'HEAD'], { cwd: root })).trim()
+        yield* git.text(['update-ref', 'refs/remotes/origin/main', mainCommit], { cwd: root })
+        yield* git.text(['switch', '--detach', base], { cwd: root })
+        yield* commit('master', '2026-01-02T00:00:00Z')
+        yield* git.text(['update-ref', 'refs/remotes/origin/master', 'HEAD'], { cwd: root })
+
+        const log = yield* kernel.invoke(vcsLog, { root })
+        const remote = log.landmarks.find(landmark => landmark.id === 'trunk-remote')
+        assert.strictEqual(remote?.label, 'main@origin')
+        assert.strictEqual(remote?.changeId, mainCommit)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'jj backend off: a colocated checkout reads through git',
     () =>
       Effect.gen(function* () {

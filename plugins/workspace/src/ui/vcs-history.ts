@@ -27,6 +27,7 @@ import {
   VcsKind,
   VcsLandmark,
   VcsRevision,
+  trunkCommit,
   vcsAbandon,
   vcsBookmarkSet,
   vcsDescribe,
@@ -1288,13 +1289,12 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
 }
 
 /**
- * What a plugin's revision entry is filled from: the commit, the repository, and the trunk's commit when the history
- * lists the trunk and it is another revision (so "changes since trunk" is never empty). git's uncommitted row has no
- * commit to name, so it offers none.
+ * What a plugin's revision entry is filled from: the commit, the repository, and the commit a branch's changes are
+ * counted from (the remote trunk's head, else the local trunk's) when it is another revision, so the range is never
+ * empty. git's uncommitted row has no commit to name, so it offers none.
  */
 const revisionFacts = (log: Log, revision: VcsRevision) => {
-  const trunkId = ['trunk', 'trunk-remote'].flatMap(id => log.landmarks.filter(landmark => landmark.id === id && landmark.changeId !== null))[0]?.changeId
-  const trunk = log.revisions.find(each => each.changeId === trunkId)?.commitId ?? ''
+  const trunk = trunkCommit(log) ?? ''
   return { revision: revision.commitId, root: log.root, trunk: trunk === revision.commitId ? '' : trunk }
 }
 

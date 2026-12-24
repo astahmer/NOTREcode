@@ -121,7 +121,11 @@ const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number;
       revisions: options.landedUnder === true ? [revision('a901', 'root', 200, { immutable: true, workspaces: workspace('t-work', 'Megaland') })] : [],
     }
   if (options.behind === undefined) return base
-  const withRemote = { ...base, landmarks: [...base.landmarks, { id: 'trunk-remote' as const, label: 'main@origin', changeId: 'change-zz01' }] }
+  const withRemote = {
+    ...base,
+    landmarks: [...base.landmarks, { id: 'trunk-remote' as const, label: 'main@origin', changeId: 'change-zz01' }],
+    revisions: [revision('zz01', 'aa01', 390, { bookmarks: [{ name: 'main', remote: 'origin' }] }), ...base.revisions],
+  }
   if (revset === 'main..main@origin') return { ...withRemote, revset, revisions: base.revisions.slice(0, options.behind) }
   if (revset === 'main@origin..main') return { ...withRemote, revset, revisions: [] }
   return withRemote
@@ -217,6 +221,15 @@ describe('branchMap.read', () => {
       assert.deepStrictEqual(behind.trunkSync, { remote: 'main@origin', ahead: 0, behind: 2, at: 300 * hour, remoteAt: 390 * hour })
       const local = yield* readWith({ vcs: 'jj', owners: [] })
       assert.isNull(local.trunkSync)
+    }),
+  )
+
+  it.effect('counts branch changes from the remote trunk head when the log lists it, else the local trunk', () =>
+    Effect.gen(function* () {
+      const behind = yield* readWith({ vcs: 'jj', owners: [], behind: 2 })
+      assert.strictEqual(behind.trunkCommit, 'zz01')
+      const local = yield* readWith({ vcs: 'jj', owners: [] })
+      assert.strictEqual(local.trunkCommit, 'aa01')
     }),
   )
 

@@ -182,6 +182,20 @@ export const vcsLog = defineOperation({
   error: VcsError,
 })
 
+/**
+ * The commit a branch's changes are counted from: the remote trunk's head, else the local trunk's. A local main
+ * nobody pulled lags behind, and a range from it shows everyone's landed work as the branch's. Null when neither is listed.
+ */
+export const trunkCommit = (log: Pick<typeof vcsLog.output.Type, 'landmarks' | 'revisions'>): string | null => {
+  for (const id of ['trunk-remote', 'trunk'] as const) {
+    const landmark = log.landmarks.find(each => each.id === id && each.changeId !== null)
+    if (landmark?.changeId == null) continue
+    const revision = log.revisions.find(each => each.changeId === landmark.changeId)
+    if (revision !== undefined) return revision.commitId
+  }
+  return null
+}
+
 export const VcsFileChange = Schema.Struct({
   path: Schema.String,
   status: Schema.Literals(['added', 'modified', 'deleted', 'renamed', 'copied']),

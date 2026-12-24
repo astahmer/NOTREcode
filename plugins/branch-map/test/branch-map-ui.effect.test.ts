@@ -193,7 +193,7 @@ describe('the Branch map panel', () => {
         .emitted(
           IslandEvents.RunCommand({
             command: 'codeviewer.open',
-            input: { source: { _tag: 'Range', root: morning.root, from: morning.trunk, to: tip } },
+            input: { source: { _tag: 'Range', root: morning.root, from: morning.trunkCommit, to: tip } },
           }),
         )
     }).pipe(Effect.scoped),

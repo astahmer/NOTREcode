@@ -37,6 +37,7 @@ const branch = (id: string, state: Branch['state'], forkHours: number, tipHours:
 const snapshotAt = (branches: ReadonlyArray<Branch>, readAt: number): BranchMapSnapshot => ({
   root,
   trunk: 'main',
+  trunkCommit: null,
   trunkSync: null,
   branches: [...branches],
   sources: [],

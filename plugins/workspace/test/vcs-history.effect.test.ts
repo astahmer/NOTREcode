@@ -510,6 +510,42 @@ describe('VCS graph on Effect UI', () => {
       }).pipe(Effect.ensuring(Effect.sync(() => pageMenuItems.provide(() => [])))),
   )
 
+  it.effect("story: a plugin's range entry starts from the remote trunk's commit when local main is behind, and local main is an ordinary revision", () =>
+    Effect.sync(() => {
+      const viewer = (id: string, input: MenuItem['input']): MenuItem => ({
+        _tag: 'MenuItem',
+        plugin: 'code-viewer',
+        id,
+        menu: 'revision',
+        title: id,
+        command: 'page.codeviewer.open',
+        input,
+      })
+      pageMenuItems.provide(() => [
+        viewer('open-revision', { source: { _tag: 'Revision', root: '{root}', revision: '{revision}' } }),
+        viewer('open-range', { source: { _tag: 'Range', root: '{root}', from: '{trunk}', to: '{revision}' } }),
+      ])
+      const landmarks: ReadonlyArray<VcsLandmark> = [
+        { id: 'current', label: 'Current', changeId: 'wwwwwwww' },
+        { id: 'trunk-remote', label: 'main@origin', changeId: 'aaaaaaaa' },
+        { id: 'trunk', label: 'main', changeId: 'kkkkkkkk' },
+        { id: 'default', label: 'Default', changeId: 'wwwwwwww' },
+      ]
+      const log = logOf('jj', landmarks)
+      const merge = log.revisions.find(entry => entry.changeId === 'mmmmmmmm')
+      const main = log.revisions.find(entry => entry.changeId === 'kkkkkkkk')
+      assert.deepStrictEqual(merge === undefined ? [] : VcsRowMenu.added(log, merge).map(entry => entry.input), [
+        { source: { _tag: 'Range', root, from: 'c-a', to: 'c-merge' } },
+        { source: { _tag: 'Revision', root, revision: 'c-merge' } },
+      ])
+      // Local main is behind main@origin: its own row offers the range too, from the remote trunk's commit.
+      assert.deepStrictEqual(main === undefined ? [] : VcsRowMenu.added(log, main).map(entry => entry.input), [
+        { source: { _tag: 'Range', root, from: 'c-a', to: 'c-main' } },
+        { source: { _tag: 'Revision', root, revision: 'c-main' } },
+      ])
+    }).pipe(Effect.ensuring(Effect.sync(() => pageMenuItems.provide(() => [])))),
+  )
+
   it.effect('story: Rebase branch onto… takes the next row pressed, then asks under it; Abandon… asks under its row', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
