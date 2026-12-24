@@ -6,6 +6,8 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/cache": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
@@ -27,8 +29,6 @@
     "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@notrecode/cache": "workspace:*",
     "vitest": "catalog:"
   }
 }

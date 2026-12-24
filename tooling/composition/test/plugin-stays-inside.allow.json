@@ -9,7 +9,6 @@
     "plugins/backlog/test/bound-executor.system.test.ts → plugins/agent-runtimes",
     "plugins/bubblify/test/bubbles.system.test.ts → .",
     "plugins/bubblify/test/new-thread-folder.system.test.ts → .",
-    "plugins/bubblify/test/project-apps-order.system.test.ts → .",
     "plugins/codemode/test/declarations.system.test.ts → .",
     "plugins/compute-hetzner/test/hetzner-real.system.test.ts → .",
     "plugins/compute-microvm/test/docker-real.system.test.ts → .",
@@ -67,6 +66,23 @@
     "plugins/workstream/test/work-panel.system.test.ts → .",
     "plugins/agent-runtimes/test/fixtures/mcp-server.ts → plugins/mcp",
     "plugins/integration-queue/test/lander-rebase-resolve.test.ts → tooling",
-    "plugins/project-checks/test/selection-scenarios.test.ts → plans/ledger.md"
+    "plugins/project-checks/test/selection-scenarios.test.ts → plans/ledger.md",
+    "plugins/ai-accounts/test/account-status.system.test.ts → apps/web",
+    "plugins/secret-vaults/test/host-vaults.test.ts → tooling/vitest",
+    "plugins/evals/test/evals.system.test.ts → plugins/agent-runtimes",
+    "plugins/project-checks/test/test-select-recording.test.ts → .",
+    "plugins/skill-bench/test/bench-session.ts → apps/cli",
+    "plugins/agent-loop/test/only-reads-dock.system.test.ts → plugins/agent-runtimes",
+    "plugins/agent-loop/test/questions-routing.test.ts → plugins/mcp",
+    "plugins/config/test/settings-form-reconnect.effect.test.ts → plugins/docklayout",
+    "plugins/delegation/test/row-subagents-job.system.test.ts → plugins/agent-runtimes",
+    "plugins/delegation/test/spent-children.system.test.ts → plugins/agent-runtimes",
+    "plugins/delegation/test/spent-children.system.test.ts → plugins/handoff",
+    "plugins/members/test/sync-divergence.property.test.ts → plugins/threads",
+    "plugins/paired-servers/test/sync-divergence-paired.property.test.ts → plugins/threads",
+    "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
+    "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes",
+    "plugins/web-app/test/plugin-wasm.system.test.ts → apps/cli",
+    "plugins/web-app/test/plugin-wasm.system.test.ts → docs/guide"
   ]
 }

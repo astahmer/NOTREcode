@@ -45,13 +45,6 @@
     "apps/web/src/web/ui-control/snapshot.ts → webmcp",
     "apps/web/src/web/ui-control/snapshot.ts → workspace",
     "packages/runtime/src/config.ts → agent-loop",
-    "packages/runtime/src/legacy-config.ts → compute-microvm",
-    "packages/runtime/src/legacy-config.ts → doctor",
-    "packages/runtime/src/legacy-config.ts → federation",
-    "packages/runtime/src/legacy-config.ts → fleet",
-    "packages/runtime/src/legacy-config.ts → paired-servers",
-    "packages/runtime/src/legacy-config.ts → toolchain",
-    "packages/runtime/src/legacy-config.ts → web-app",
     "packages/runtime/src/local-sign-in.ts → web-app",
     "packages/runtime/src/local-sign-in.ts → web-auth",
     "packages/runtime/src/notification-installation.ts → comments",
@@ -95,6 +88,9 @@
     "packages/sdk/src/local.ts → instructions",
     "packages/sdk/src/local.ts → memory",
     "packages/sdk/src/local.ts → models",
-    "packages/web-plugin/src/code-view.ts → code-viewer"
+    "packages/web-plugin/src/code-view.ts → code-viewer",
+    "apps/web/src/server/dev-config.ts → threads",
+    "apps/cli/src/runtime.ts → secret-stores",
+    "apps/cli/src/runtime.ts → secret-vaults"
   ]
 }

@@ -2266,6 +2266,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../packages/cli-testing
@@ -2499,6 +2502,9 @@ importers:
         specifier: 'catalog:'
         version: 6.0.0-beta.13
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -2523,6 +2529,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/decide':
+        specifier: workspace:*
+        version: link:../../decide
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -2538,6 +2547,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../../members
       '@notrecode/references':
         specifier: workspace:*
         version: link:../../references
@@ -2574,6 +2586,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -2680,6 +2695,9 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -2720,12 +2738,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../packages/cli-testing
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -2874,9 +2898,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:..
+      '@notrecode/budgets':
+        specifier: workspace:*
+        version: link:../../budgets
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
@@ -2931,6 +2961,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/agent-toolkit:
     dependencies:
@@ -2974,6 +3007,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop-test':
+        specifier: workspace:*
+        version: link:../agent-loop/test
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   plugins/agents:
     dependencies:
@@ -3052,6 +3094,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -3161,6 +3206,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -3206,6 +3254,9 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   plugins/annotations:
     dependencies:
@@ -3287,6 +3338,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -3418,6 +3472,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../packages/cli-testing
@@ -3503,9 +3560,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/agent-runtime-contracts
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../agent-runtimes
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:..
@@ -3518,6 +3581,9 @@ importers:
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:../../integration-queue
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -3545,9 +3611,15 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
+      '@notrecode/usage':
+        specifier: workspace:*
+        version: link:../../usage
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -3668,6 +3740,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -3704,6 +3779,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   plugins/branch-map:
     dependencies:
@@ -3974,6 +4052,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -3986,6 +4067,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -4019,6 +4103,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
@@ -4101,6 +4188,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../pairing
@@ -4304,6 +4394,12 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/budgets':
+        specifier: workspace:*
+        version: link:../../budgets
+      '@notrecode/budgets-test':
+        specifier: workspace:*
+        version: link:../../budgets/test
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:..
@@ -4343,6 +4439,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/chat-discord:
     dependencies:
@@ -4403,6 +4502,12 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../chat-bridge
+      '@notrecode/chat-discord':
+        specifier: workspace:*
+        version: link:../../chat-discord
+      '@notrecode/chat-discord-test':
+        specifier: workspace:*
+        version: link:../../chat-discord/test
       '@notrecode/chat-relay':
         specifier: workspace:*
         version: link:../../../packages/chat-relay
@@ -4754,6 +4859,13 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../processes
 
   plugins/code-viewer:
     dependencies:
@@ -4863,6 +4975,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/budgets':
+        specifier: workspace:*
+        version: link:../../budgets
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -4984,6 +5099,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/compositions:
     dependencies:
@@ -5018,6 +5136,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -5128,6 +5249,9 @@ importers:
 
   plugins/compute-microvm:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../compute
@@ -5140,6 +5264,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5147,15 +5274,9 @@ importers:
         specifier: 'catalog:'
         version: 1.5.1
     devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5196,12 +5317,6 @@ importers:
       '@notrecode/compute-local':
         specifier: workspace:*
         version: link:../../compute-local
-      '@notrecode/compute-microvm':
-        specifier: workspace:*
-        version: link:../../compute-microvm
-      '@notrecode/compute-ssh':
-        specifier: workspace:*
-        version: link:../../compute-ssh
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -5251,42 +5366,90 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/cli-testing':
-        specifier: workspace:*
-        version: link:../../packages/cli-testing
-      '@notrecode/compositions':
-        specifier: workspace:*
-        version: link:../compositions
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../docklayout
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../packages/kernel/test
-      '@notrecode/skills':
-        specifier: workspace:*
-        version: link:../skills
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../threads
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+
+  plugins/config/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/carrier-iroh':
+        specifier: workspace:*
+        version: link:../../carrier-iroh
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
+      '@notrecode/compositions':
+        specifier: workspace:*
+        version: link:../../compositions
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/docklayout':
+        specifier: workspace:*
+        version: link:../../docklayout
+      '@notrecode/fleet':
+        specifier: workspace:*
+        version: link:../../fleet
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:../../integration-queue
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/plugin-manager':
+        specifier: workspace:*
+        version: link:../../plugin-manager
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/skills':
+        specifier: workspace:*
+        version: link:../../skills
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/decide:
     dependencies:
@@ -5380,30 +5543,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/activity':
-        specifier: workspace:*
-        version: link:../../activity
-      '@notrecode/cli-plugin':
-        specifier: workspace:*
-        version: link:../../../packages/cli-plugin
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:..
-      '@notrecode/health':
-        specifier: workspace:*
-        version: link:../../health
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/runtime-contracts
-      '@notrecode/tracing':
-        specifier: workspace:*
-        version: link:../../tracing
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5462,15 +5610,30 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/backlog':
+        specifier: workspace:*
+        version: link:../../backlog
+      '@notrecode/decide':
+        specifier: workspace:*
+        version: link:../../decide
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:..
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
+      '@notrecode/handoff':
+        specifier: workspace:*
+        version: link:../../handoff
+      '@notrecode/host-monitor':
+        specifier: workspace:*
+        version: link:../../host-monitor
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -5513,6 +5676,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   plugins/diagrams:
     dependencies:
@@ -5605,6 +5771,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -5660,12 +5829,18 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
       vite:
         specifier: 'catalog:'
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       yumcss:
         specifier: 'catalog:'
         version: 0.2.6(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -5755,6 +5930,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -5804,6 +5982,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/activity':
+        specifier: workspace:*
+        version: link:../../activity
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts
@@ -5813,6 +5997,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -6055,6 +6242,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6166,6 +6356,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -6181,6 +6374,9 @@ importers:
 
   plugins/federation/test:
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -6190,9 +6386,15 @@ importers:
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts
+      '@notrecode/budgets':
+        specifier: workspace:*
+        version: link:../../budgets
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/drafts':
+        specifier: workspace:*
+        version: link:../../drafts
       '@notrecode/federation':
         specifier: workspace:*
         version: link:..
@@ -6208,6 +6410,12 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/participants':
+        specifier: workspace:*
+        version: link:../../participants
+      '@notrecode/presence':
+        specifier: workspace:*
+        version: link:../../presence
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -6329,6 +6537,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/fork-sync:
     dependencies:
@@ -6441,6 +6652,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.2.1(patch_hash=571a803fa682278866ff7ef320807eeca8692e2b8483cbf121cc3e22f3af3e68)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -6583,6 +6797,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -6631,6 +6848,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/health/test:
     devDependencies:
@@ -6877,9 +7098,15 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -6931,6 +7158,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -6964,9 +7194,16 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/integration-queue:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -7025,6 +7262,12 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cache':
+        specifier: workspace:*
+        version: link:../../cache
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
@@ -7088,6 +7331,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/invites:
     dependencies:
@@ -7152,6 +7398,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -7246,6 +7495,12 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -7388,15 +7643,45 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/backlog':
+        specifier: workspace:*
+        version: link:../../backlog
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
+      '@notrecode/decisions':
+        specifier: workspace:*
+        version: link:../../decisions
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@notrecode/memory':
+        specifier: workspace:*
+        version: link:../../memory
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@notrecode/plugin-manager':
+        specifier: workspace:*
+        version: link:../../plugin-manager
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/secret-stores':
+        specifier: workspace:*
+        version: link:../../secret-stores
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -7406,6 +7691,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
+      '@notrecode/watchtower':
+        specifier: workspace:*
+        version: link:../../watchtower
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
@@ -7469,9 +7757,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/annotations':
         specifier: workspace:*
         version: link:../../annotations
+      '@notrecode/artifacts':
+        specifier: workspace:*
+        version: link:../../artifacts
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
@@ -7481,6 +7775,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/drafts':
+        specifier: workspace:*
+        version: link:../../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -7499,15 +7796,27 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/participants':
+        specifier: workspace:*
+        version: link:../../participants
+      '@notrecode/presence':
+        specifier: workspace:*
+        version: link:../../presence
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/spaces':
+        specifier: workspace:*
+        version: link:../../spaces
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -7554,9 +7863,15 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/models:
     dependencies:
@@ -7606,6 +7921,12 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.2.1(patch_hash=571a803fa682278866ff7ef320807eeca8692e2b8483cbf121cc3e22f3af3e68)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -7849,6 +8170,9 @@ importers:
 
   plugins/notreui/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -8029,27 +8353,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../../packages/events-bus
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../../federation
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:..
-      '@notrecode/relay':
-        specifier: workspace:*
-        version: link:../../relay
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../threads
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8093,6 +8399,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -8184,6 +8493,12 @@ importers:
 
   plugins/plans/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-plan':
         specifier: workspace:*
         version: link:../../agent-plan
@@ -8311,18 +8626,24 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/agent-runtime-contracts
       '@notrecode/cli-testing':
         specifier: workspace:*
         version: link:../../../packages/cli-testing
-      '@notrecode/config':
+      '@notrecode/compositions':
         specifier: workspace:*
-        version: link:../../config
+        version: link:../../compositions
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8363,6 +8684,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -8408,6 +8732,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
@@ -8529,6 +8856,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -8647,6 +8977,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/processes:
     dependencies:
@@ -8763,27 +9096,63 @@ importers:
         specifier: 'catalog:'
         version: 0.148.0
     devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/cli-testing':
-        specifier: workspace:*
-        version: link:../../packages/cli-testing
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../packages/events-bus
-      '@notrecode/tools-core':
-        specifier: workspace:*
-        version: link:../tools-core
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+
+  plugins/project-checks/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/agent-loop-test':
+        specifier: workspace:*
+        version: link:../../agent-loop/test
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@notrecode/workspace':
         specifier: workspace:*
-        version: link:../workspace
+        version: link:../../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/project-scripts:
     dependencies:
@@ -8885,6 +9254,9 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -8913,6 +9285,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -9061,6 +9436,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
 
   plugins/replay/test:
     devDependencies:
@@ -9188,9 +9567,15 @@ importers:
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:../../integration-queue
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -9291,6 +9676,9 @@ importers:
 
   plugins/runs/test:
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../activity
@@ -9306,9 +9694,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../../packages/design
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -9327,9 +9712,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../threads
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
@@ -9342,6 +9724,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       yumcss:
         specifier: 'catalog:'
         version: 0.2.6(astro@7.5.2(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -9433,6 +9818,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/secret-stores/test:
     devDependencies:
@@ -9488,6 +9877,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/self-improve:
     dependencies:
@@ -9607,12 +9999,18 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../activity
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -9622,9 +10020,6 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
-      '@notrecode/runtime':
-        specifier: workspace:*
-        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -9643,6 +10038,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -9777,6 +10175,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../packages/events-bus
@@ -9844,6 +10245,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -9868,6 +10272,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -9971,6 +10378,9 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/skills:
     dependencies:
@@ -10234,6 +10644,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -10725,6 +11138,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
@@ -10767,6 +11183,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -10912,12 +11331,24 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/runs-test':
+        specifier: workspace:*
+        version: link:../runs/test
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/timestamps:
     dependencies:
@@ -10960,6 +11391,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -11150,6 +11584,9 @@ importers:
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
+      '@notrecode/health':
+        specifier: workspace:*
+        version: link:../../health
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -11241,6 +11678,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -11253,6 +11693,12 @@ importers:
       '@notrecode/guards':
         specifier: workspace:*
         version: link:../../guards
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:../../integration-queue
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -11280,6 +11726,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -11477,6 +11926,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/usage/test:
     devDependencies:
@@ -11525,6 +11978,9 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -11634,6 +12090,21 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../agent-runtimes
+      '@notrecode/decide':
+        specifier: workspace:*
+        version: link:../decide
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      '@notrecode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -11694,6 +12165,9 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   plugins/web-auth:
     dependencies:
@@ -11872,6 +12346,9 @@ importers:
 
   plugins/webmcp/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -11902,6 +12379,9 @@ importers:
       '@notrecode/webmcp':
         specifier: workspace:*
         version: link:..
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -11948,6 +12428,9 @@ importers:
         specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -12008,6 +12491,9 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -12044,9 +12530,6 @@ importers:
 
   plugins/workspace:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
@@ -12093,30 +12576,87 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/agent-runtimes':
-        specifier: workspace:*
-        version: link:../agent-runtimes
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../packages/events-bus
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../packages/kernel/test
-      '@notrecode/models':
-        specifier: workspace:*
-        version: link:../models
-      '@notrecode/processes':
-        specifier: workspace:*
-        version: link:../processes
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+
+  plugins/workspace/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../agent-runtimes
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
+      '@notrecode/integration-queue':
+        specifier: workspace:*
+        version: link:../../integration-queue
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/leftovers':
+        specifier: workspace:*
+        version: link:../../leftovers
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../../processes
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@notrecode/web-testing':
         specifier: workspace:*
-        version: link:../../packages/web-testing
+        version: link:../../../packages/web-testing
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:..
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -12202,6 +12742,13 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/workstream/test:
     devDependencies:
@@ -12250,9 +12797,15 @@ importers:
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:..
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   poc/interop:
     dependencies:

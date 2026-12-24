@@ -305,7 +305,7 @@ describe('a child whose turn hit a limit is started again by a new message', () 
           [otherServer],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
+    // Boots the local runtime (SQLite) and runs scripted turns for a coordinator and its child.
     60_000,
   )
 
@@ -413,7 +413,7 @@ describe('a child whose turn hit a limit is started again by a new message', () 
           [refuseOnce],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
+    // Boots the local runtime (SQLite) and runs scripted turns for a coordinator, its child and a resume.
     60_000,
   )
 
@@ -469,7 +469,7 @@ describe('a child whose turn hit a limit is started again by a new message', () 
           [watchPasses],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
+    // Boots the local runtime (SQLite) and runs scripted turns for a coordinator and its child.
     60_000,
   )
 

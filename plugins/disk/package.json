@@ -28,11 +28,11 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
-    "happy-dom": "catalog:",
-    "@effect/vitest": "catalog:"
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "disk",

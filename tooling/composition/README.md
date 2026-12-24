@@ -173,29 +173,29 @@ views through `@notrecode/web-plugin` instead of importing the plugins that draw
 `node tooling/composition/guards.ts` prints them. Each freezes its offenders in `test/<name>.allow.json`, which may only shrink:
 a new offender fails, and so does a row that no longer offends. `--write <name>` rewrites a list after a fix or a rebase.
 
-| Row | What it refuses                                                                                                  |
-| --- | ---------------------------------------------------------------------------------------------------------------- |
-| G1  | a value import of a plugin in `apps/*/src`                                                                       |
-| G2  | a plugin package specifier or plugin operation id written as a string in `apps/*/src`                            |
-| G3  | a `packages/*/package.json` that depends on a plugin                                                             |
-| G4  | a cross-plugin import outside the subpaths of dependency rule 3                                                  |
-| G5  | hand-written HTML or JS under a `ui/` folder, and a `Frame` source                                               |
-| G6  | a plugin that depends on docklayout or on an app, but for its tests alone                                        |
-| G7  | a `*-builtin.ts` in the runtime, and a plugin without `src/builtin.ts`                                           |
-| G8  | a plugin operation named in the core exposure tables                                                             |
-| G9  | more `@notrecode/*` dependencies in an app than its recorded count                                               |
-| G10 | a comment block longer than 40 lines                                                                             |
-| G11 | a plugin feature whose evidence is outside the plugin; `apps/*/test` proves `shell` rows only                    |
-| G12 | a relative import across roots                                                                                   |
-| G13 | a hand-written CLI command nobody reviewed (`tooling/plugin-boundaries/cli-commands.ts`)                         |
-| G14 | more server boots in `apps/web/test` than its recorded count                                                     |
-| G15 | a module too many unit tests load ([test fan-in](#test-fan-in-g15))                                              |
-| G16 | a plugin operation a library names ([plugin operations a library names](#plugin-operations-a-library-names-g16)) |
-| G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`     |
-| G18 | a test that imports a package whose own code needs the tested one ([neighbours](#neighbours-g18-g19))            |
-| G19 | a plugin that imports more than five others, past its recorded count ([neighbours](#neighbours-g18-g19))         |
-| G20 | a path that leaves its plugin ([a plugin on its own](#a-plugin-on-its-own-g20-g22))                              |
-| G21 | a plugin named by id in an app or a library ([hard-coded plugins](#hard-coded-plugins-g21))                      |
+| Row | What it refuses                                                                                                   |
+| --- | ----------------------------------------------------------------------------------------------------------------- |
+| G1  | a value import of a plugin in `apps/*/src`                                                                        |
+| G2  | a plugin package specifier or plugin operation id written as a string in `apps/*/src`                             |
+| G3  | a `packages/*/package.json` that depends on a plugin                                                              |
+| G4  | a cross-plugin import outside the subpaths of dependency rule 3                                                   |
+| G5  | hand-written HTML or JS under a `ui/` folder, and a `Frame` source                                                |
+| G6  | a plugin that depends on docklayout or on an app, but for its tests alone                                         |
+| G7  | a `*-builtin.ts` in the runtime, and a plugin without `src/builtin.ts`                                            |
+| G8  | a plugin operation named in the core exposure tables                                                              |
+| G9  | more `@notrecode/*` dependencies in an app than its recorded count                                                |
+| G10 | a comment block longer than 40 lines                                                                              |
+| G11 | a plugin feature whose evidence is outside the plugin; `apps/*/test` proves `shell` rows only                     |
+| G12 | a relative import across roots                                                                                    |
+| G13 | a hand-written CLI command nobody reviewed (`tooling/plugin-boundaries/cli-commands.ts`)                          |
+| G14 | more server boots in `apps/web/test` than its recorded count                                                      |
+| G15 | a module too many unit tests load ([test fan-in](#test-fan-in-g15))                                               |
+| G16 | a plugin operation a library names ([plugin operations a library names](#plugin-operations-a-library-names-g16))  |
+| G17 | more direct `page.screenshot` calls in a test file than its recorded count: use `shootInto` or `paths.shoot`      |
+| G18 | a test that imports a package whose own code needs the tested one ([neighbours](#neighbours-g18-g19))             |
+| G19 | a plugin that imports more than five others, past its recorded count ([neighbours](#neighbours-g18-g19))          |
+| G20 | a path that leaves its plugin ([a plugin on its own](#a-plugin-on-its-own-g20-g22))                               |
+| G21 | a plugin named by id in an app or a library ([hard-coded plugins](#hard-coded-plugins-g21))                       |
 | G22 | a package a plugin or its tests import without declaring it ([a plugin on its own](#a-plugin-on-its-own-g20-g22)) |
 
 `test/server-start.test.ts` stands beside them with no list: a server's start loads no `@effect/ui`, `@effect/ui-kit` or
