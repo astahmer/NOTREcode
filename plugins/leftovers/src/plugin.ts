@@ -68,6 +68,11 @@ export interface LeftoversOptions {
    * removed too: never a pinned or held artifact, nor anything of an open or unreadable thread. Default 7.
    */
   readonly autoReapAfterDays?: number
+  /**
+   * Every `autoScanIntervalMinutes`, delete the archives and build folders (`thread-output`) of a landed thread archived
+   * at least this many days ago, with or without `autoReap`. Default: never.
+   */
+  readonly clearOutputAfterDays?: number
   /** How many branches a remote the ledger names a branch on may hold before `leftovers.list` warns. Default 50. */
   readonly branchBudget?: number
   /**
@@ -611,9 +616,12 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
        * Through the kernel as an automation, so guards and observers see each removal like any call; one log line per
        * sweep carries the counts and ids.
        */
-      if (options.autoReap === true) {
-        const workspaceKinds = autoReapKinds.filter(kind => configured.includes(kind))
-        const threadKinds = threadBoundReapKinds.filter(kind => configured.includes(kind))
+      const clearOutputAfterDays = options.clearOutputAfterDays
+      if (options.autoReap === true || clearOutputAfterDays !== undefined) {
+        const sweptKinds = (kinds: ReadonlyArray<string>, on: boolean) => (on ? kinds.filter(kind => configured.includes(kind)) : [])
+        const workspaceKinds = sweptKinds(autoReapKinds, options.autoReap === true)
+        const threadKinds = sweptKinds(threadBoundReapKinds, options.autoReap === true)
+        const outputKinds = sweptKinds(['thread-output'], clearOutputAfterDays !== undefined)
         const graceDays = options.autoReapAfterDays ?? defaultAutoReapAfterDays
         const handle = yield* KernelHandle
         const ready = (scan: { readonly items: ReadonlyArray<Leftover>; readonly kinds: ReadonlyArray<KindReport> }) =>
@@ -640,13 +648,22 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const cutoff = (yield* Clock.currentTimeMillis) - graceDays * dayMillis
           const due = yield* Effect.filter(bound.items, archivedBefore(cutoff), { concurrency: 8 })
           const boundOutcomes = yield* reapAll(ready({ items: due, kinds: bound.kinds }), { olderThanDays: graceDays, project: null })
-          const outcomes = [...workspaceOutcomes, ...boundOutcomes]
+          // Its owner dates the archive and checks the work landed, so a listed row is a due one.
+          const outputDays = clearOutputAfterDays ?? 0
+          const output = yield* list({ kinds: [...outputKinds], olderThanDays: outputDays, refresh: true })
+          const outputOutcomes = yield* reapAll(ready(output), { olderThanDays: outputDays, project: null })
+          const outcomes = [...workspaceOutcomes, ...boundOutcomes, ...outputOutcomes]
           const removed = outcomes
             .filter(outcome => outcome.removed)
             .map(outcome => outcome.id)
             .toSorted()
           const refused = outcomes.filter(outcome => !outcome.removed).map(outcome => ({ id: outcome.id, message: outcome.message }))
-          const counts = { listed: workspaces.items.length + bound.items.length, due: due.length, removed: removed.length, refused: refused.length }
+          const counts = {
+            listed: workspaces.items.length + bound.items.length + output.items.length,
+            due: due.length + output.items.length,
+            removed: removed.length,
+            refused: refused.length,
+          }
           yield* Effect.annotateCurrentSpan(counts)
           yield* Effect.logInfo('leftovers: auto-reap swept', { ...counts, graceDays, removed, refused })
         }).pipe(Effect.withSpan('leftovers auto-reap'))

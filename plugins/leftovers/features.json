@@ -95,6 +95,20 @@
       ]
     },
     {
+      "id": "thread-output",
+      "title": "Clear old test output by itself",
+      "summary": "clearOutputAfterDays (off by default) deletes the thread-output leftovers of threads archived that many days ago, on its own timer and without autoReap.",
+      "surfaces": ["server"],
+      "operations": ["leftovers.list", "leftovers.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "clearOutputAfterDays sweeps thread output alone, and without it or autoReap nothing is swept"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "title": "Leftover settings, and a way into the panel",
       "summary": "Grace period, the kinds to list and auto-scan stay in Settings, with one button that opens the Leftovers panel where the list and the actions live.",

@@ -209,6 +209,25 @@
       ]
     },
     {
+      "id": "thread-output",
+      "title": "Find what a finished thread's tests left behind",
+      "summary": "Leftovers lists the archives and build folders in the .tmp of an archived thread whose work landed, and a removal deletes only those: reports, pictures, patches, secrets, databases and tracked files stay, and links are not followed.",
+      "surfaces": ["server"],
+      "operations": ["leftovers.list", "leftovers.remove"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/thread-output.system.test.ts",
+          "test": "previews and deletes only the archives and builds of an archived, landed thread, and never follows a link"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/thread-output.system.test.ts",
+          "test": "keeps the output of a thread whose work has not landed, and expands several rows in one read"
+        }
+      ]
+    },
+    {
       "id": "recipe",
       "title": "A recipe prepares every workspace the same way",
       "summary": "`.notrecode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `notre trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `notre workspaces recipe`.",

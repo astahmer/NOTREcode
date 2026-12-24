@@ -5,10 +5,10 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 
 /** What `plugins.builtin.leftovers.config` holds. */
 export const LeftoversSettings = Schema.Struct({
-  /** The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs. */
+  /** The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `thread-output`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs. */
   kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
     description:
-      'The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs.',
+      'The kinds to fan out over. Default `process`, `workspace`, `unlanded-thread`, `thread-output`, `jj-workspace`, `git-lock`, `run`, `artifact`, `owned`, and `worker-run` where the fleet coordinator runs.',
   }),
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -31,6 +31,11 @@ export const LeftoversSettings = Schema.Struct({
   autoReapAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
       'With autoReap on, remove a scratch home or an artifact once its thread was archived or purged this many days ago. A pinned or held artifact, and anything of an open thread, stays. Default 7.',
+  }),
+  /** Clear the archives and build folders in the `.tmp` of a landed thread this many days after its archive. Absent: never. Default off. */
+  clearOutputAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description:
+      'Every autoScanIntervalMinutes, delete the archives and build folders in the .tmp folder of a thread archived this many days ago whose work landed. Reports, pictures, patches, logs and any folder holding a secret, a database or a repository stay. Works without autoReap. Preview it with leftovers.list, kinds thread-output. Default off.',
   }),
   /** How many branches a remote the ledger names may hold before Leftovers warns. Default 20. */
   branchBudget: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({

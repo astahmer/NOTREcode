@@ -149,6 +149,7 @@ export const leftoverKinds = [
   'process',
   'workspace',
   'unlanded-thread',
+  'thread-output',
   'jj-workspace',
   'git-lock',
   'run',
@@ -157,6 +158,9 @@ export const leftoverKinds = [
   'worker-run',
   'pull-request-ref',
 ] as const
+
+/** The one kind a batch of ids carries, the key its owner contributes under: several rows of a kind are still that kind. */
+const kindOfIds = (input: { readonly ids: ReadonlyArray<string> }) => [...new Set(input.ids.map(id => id.slice(0, id.indexOf(':'))))].join(',')
 
 /** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
 export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification'] as const
@@ -689,7 +693,7 @@ export const leftoversLandWork = defineOperation({
     project: confirmed.project,
   }),
   output: Schema.Array(ActionResult),
-  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
+  matchKey: kindOfIds,
 })
 
 /** The seam a kind answers to abandon its own work, through the owner's `vcs.abandon`. */
@@ -705,7 +709,7 @@ export const leftoversAbandonWork = defineOperation({
     project: confirmed.project,
   }),
   output: Schema.Array(ActionResult),
-  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
+  matchKey: kindOfIds,
 })
 
 /** `rescue`: copy the ignored files somewhere safe before the copy is removed; the only action for what no ref keeps. */
@@ -744,5 +748,5 @@ export const leftoversDetail = defineOperation({
     project: confirmed.project,
   }),
   output: Schema.Array(LeftoverDetail),
-  matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
+  matchKey: kindOfIds,
 })

@@ -200,6 +200,29 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('clearOutputAfterDays sweeps thread output alone, and without it or autoReap nothing is swept', () =>
+    Effect.gen(function* () {
+      const kinds = ['workspace', 'thread-output', 'artifact']
+      const kept = yield* Ref.make<ReadonlyArray<string>>([])
+      yield* makeKernel([runtimeFixture, fixturePlugin(kept, { kinds }), leftoversPlugin({ kinds, autoScanIntervalMinutes: 5 })]).pipe(
+        Effect.provide(NodeServices.layer),
+      )
+      const reaped = yield* Ref.make<ReadonlyArray<string>>([])
+      const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
+      yield* makeKernel([
+        runtimeFixture,
+        fixturePlugin(reaped, { kinds, reaps }),
+        leftoversPlugin({ kinds, clearOutputAfterDays: 3, autoScanIntervalMinutes: 5 }),
+      ]).pipe(Effect.provide(NodeServices.layer))
+      yield* TestClock.adjust('5 minutes')
+      assert.deepStrictEqual(yield* Queue.take(reaps), ['thread-output:a'], 'the blocked row stays')
+      yield* TestClock.adjust('5 minutes')
+      yield* Queue.take(reaps)
+      assert.deepStrictEqual(yield* Ref.get(reaped), ['thread-output:a', 'thread-output:a'], 'workspaces and artifacts wait for autoReap')
+      assert.deepStrictEqual(yield* Ref.get(kept), [], 'off by default')
+    }).pipe(Effect.scoped),
+  )
+
   it('requires confirm: true with no default', () => {
     assert.strictEqual(Schema.decodeUnknownExit(leftoversRemove.input)({ ids: ['fixture:a'] })._tag, 'Failure')
     assert.strictEqual(Schema.decodeUnknownExit(leftoversRemove.input)({ ids: [], confirm: true })._tag, 'Failure')

@@ -797,6 +797,7 @@ const kindLabels = new Map<string, string>(
   Object.entries({
     workspace: 'thread copy',
     'unlanded-thread': 'idle thread',
+    'thread-output': 'thread output',
     'jj-workspace': 'jj workspace',
     'git-lock': 'git lock',
     process: 'process',
@@ -814,7 +815,7 @@ const holdsOf = (item: Leftover): string => {
     Reasons.of(item).includes('unreadable') ? 'not readable' : null,
     item.gone === true ? 'checkout gone' : null,
   ].filter((part): part is string => part !== null)
-  if (parts.length === 0) return 'nothing'
+  if (parts.length === 0) return item.kind === 'thread-output' ? 'Archives and builds' : 'nothing'
   const [first = '', ...rest] = parts
   return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(' · ')
 }
