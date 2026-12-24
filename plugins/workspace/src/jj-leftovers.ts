@@ -5,8 +5,10 @@ import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftov
 import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, type FileSystem, type Path, Result } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
+import { removeFolder } from './folder-removal.ts'
 import { Ignored, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
 import { jjContentReachedBase } from './vcs-jj.ts'
@@ -255,12 +257,15 @@ const scanStale = Effect.fn('stale scan')(function* (
 })
 
 /** Deletes a workspace folder only when it really is one: a path recorded by hand is forgotten, never deleted. */
-const deleteFolder = Effect.fn('folder delete')(function* (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, root: string) {
+const deleteFolder = Effect.fn('folder delete')(function* (
+  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] },
+  root: string,
+) {
   const exists = yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => false))
   if (!exists) return false
   const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
   if (!isWorkspace) return false
-  yield* deps.fs.remove(root, { recursive: true, force: true })
+  yield* removeFolder(deps, root)
 
   return true
 })
@@ -270,7 +275,12 @@ const deleteFolder = Effect.fn('folder delete')(function* (deps: { readonly fs: 
  * their folder is gone or their `@` is older than the grace period, and any other workspace no thread record owns. Reap
  * runs `jj workspace forget`, then deletes the folder when it exists and holds a `.jj` directory.
  */
-export const jjWorkspaceLeftovers = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => {
+export const jjWorkspaceLeftovers = (deps: {
+  readonly jj: Jj
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+}) => {
   const scan = (criteria: Criteria) =>
     scanStale(deps, criteria).pipe(
       Effect.map(stale => stale.map(entry => entry.leftover)),

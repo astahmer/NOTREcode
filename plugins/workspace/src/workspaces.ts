@@ -10,6 +10,7 @@ import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contrac
 import { Clock, Config, Effect, Exit, type FileSystem, Match, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
+import { removeFolder } from './folder-removal.ts'
 import {
   GitCommandFailed,
   JjCommandFailed,
@@ -616,7 +617,7 @@ export const workspaceContributions = ({
           yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project, ignoreWorkingCopy: true }).pipe(Effect.ignore)
         }
       }
-      yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.ignore)
+      yield* removeFolder({ fs, spawner }, workspace.path).pipe(Effect.ignore)
     })
 
   const discard = (workspace: Workspace, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<void> =>
@@ -716,7 +717,7 @@ export const workspaceContributions = ({
             hint: `A JJ workspace named ${name} was left at ${strayRoot}, and creating it again would delete that folder. ${loss.reason} Move what you need out of it, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
           })
         yield* jj.text(['workspace', 'forget', name], { cwd: repo.project, ignoreWorkingCopy: true })
-        yield* fs.remove(strayRoot, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(strayRoot)))
+        yield* removeFolder({ fs, spawner }, strayRoot).pipe(Effect.mapError(ioFailure(strayRoot)))
       }
     })
 
@@ -1883,7 +1884,7 @@ export const workspaceContributions = ({
                 )
             }
           }
-          if (present) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
+          if (present) yield* removeFolder({ fs, spawner }, workspace.path).pipe(Effect.mapError(ioFailure(workspace.path)))
           yield* store.remove(workspace.thread)
           // The slot goes with the workspace: the next one of this project may reuse it.
           yield* recipes.remove(workspace.thread)
