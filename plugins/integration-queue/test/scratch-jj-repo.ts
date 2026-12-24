@@ -1,6 +1,6 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Effect, FileSystem, Path } from 'effect'
-import { readyFolder } from './ready-folder.ts'
+import { readyFolder } from '@notrecode/kernel-test/ready-folder'
 
 const run = Effect.fn('scratch repo run')(function* (command: string, args: ReadonlyArray<string>, cwd: string) {
   const path = yield* Path.Path

@@ -28,7 +28,7 @@ import { type IntegrationEntry, type IntegrationQueueOptions, integrationsWatch,
 import { integrationQueuePlugin } from '../src/index.ts'
 import { queueNotificationKinds } from '../src/notification.ts'
 import { makeEntryStore } from '../src/store.ts'
-import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 
 /**
  * The jj-and-kernel fixture both integration-queue suites drive: a real project repository per test, a kernel with

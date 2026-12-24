@@ -200,7 +200,7 @@ catches. A case that stays above 1 s says why in one line.
 git ends a commit, a fetch or a push by starting `git maintenance`, which runs detached: it outlives the command, holds a lock file while
 the test reads or copies the repository, and writes into a folder the test is removing. A repository a test makes and
 git writes to sets `maintenance.auto=false`, and `receive.autogc=false` where it is pushed to (`withoutMaintenance`,
-`plugins/integration-queue/test/ready-folder.ts`).
+`packages/kernel/test/ready-folder.ts`, imported as `@notrecode/kernel-test/ready-folder`).
 
 A test that waits for a poll, a retry or a lease runs on `IdleTime` (`packages/kernel/test/idle-time.ts`, imported as
 `@notrecode/kernel-test/idle-time`; name `@notrecode/kernel-test` in the test folder's own `package.json`): files and
