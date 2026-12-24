@@ -26,7 +26,6 @@
     "./message-repeats": "./src/message-repeats.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
-    "./thread-feed": "./src/ui/thread-feed.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
