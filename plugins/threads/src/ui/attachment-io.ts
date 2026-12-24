@@ -37,6 +37,7 @@ export const readFiles = Effect.fn('files read')(function* (client: KernelClient
         onFailure: () => ({ _tag: 'Unreadable' as const, name: nameOf(file) }),
         onSuccess: dataUrl => ({
           _tag: 'Read' as const,
+          source: file,
           item: { name: nameOf(file), mediaType: file.type === '' ? 'application/octet-stream' : file.type, size: file.size, dataUrl },
         }),
       }),
@@ -50,6 +51,7 @@ export const readFiles = Effect.fn('files read')(function* (client: KernelClient
 
   return {
     items,
+    sources: read.flatMap(entry => (entry._tag === 'Read' ? [entry.source] : [])),
     tooLarge,
     limit,
     unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),

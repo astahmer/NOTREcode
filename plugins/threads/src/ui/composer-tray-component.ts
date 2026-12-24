@@ -24,11 +24,15 @@ const TrayProps = Schema.Struct({
 export const ComposerTrayMessage = UiSchema.TaggedEnum({
   Received: { facts: ComposerFacts },
   RemovedFile: { index: Schema.Number },
+  /** A file still being read is taken out: it has no index among the pending ones yet. */
+  RemovedArriving: { file: PickedFile },
   OpenedPending: { index: Schema.Number },
 })
 
 export const ComposerTrayEvents = UiSchema.TaggedEnum({
   RemovedFile: { index: Schema.Number },
+  /** A file still being read is taken out: it has no index among the pending ones yet. */
+  RemovedArriving: { file: PickedFile },
   /** A pending image's tile: the gallery opens on it (`pending:<index>`). */
   OpenedPending: { index: Schema.Number },
 })
@@ -52,7 +56,8 @@ const styles = {
     width: '240px',
     maxWidth: '100%',
     height: '64px',
-    paddingInline: 1.5,
+    paddingInlineStart: '11px',
+    paddingInlineEnd: '8px',
     borderWidth: '0.5px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -63,10 +68,12 @@ const styles = {
     display: 'grid',
     placeItems: 'center',
     flex: 'none',
-    width: '28px',
-    height: '28px',
+    width: '40px',
+    height: '40px',
     padding: 0,
     overflow: 'hidden',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
     color: 'fg-muted',
   }),
   // DSH's image item: the 64 px square and the × that sits over its top-right corner.
@@ -113,14 +120,16 @@ const styles = {
     _focusVisible: { outlineOffset: '2px' },
   }),
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }),
-  /** A picture still being read: quieter than a ready one, its state written across its foot. */
-  imageReading: css.class({ opacity: 0.45 }),
+  /** A picture still being read: pale and without its colours, so it never passes for a ready one; its state is written across its foot. */
+  imageReading: css.class({ opacity: 0.6, filter: 'grayscale(1)' }),
   imageState: css.class({
     position: 'absolute',
     insetInline: '1px',
     bottom: '1px',
-    paddingBlock: 0.25,
-    borderRadius: 'sm',
+    paddingBlockStart: '3px',
+    paddingBlockEnd: '3px',
+    borderBottomLeftRadius: 'sm',
+    borderBottomRightRadius: 'sm',
     backgroundColor: 'bg-raised',
     color: 'fg-muted',
     fontSize: '2xs',
@@ -169,8 +178,6 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
   }),
-  /** The room of the × a file gets once it is read, so its name does not move then. */
-  removeRoom: css.class({ flex: 'none', width: '28px', height: '28px', touch: { width: '44px' }, phone: { width: '44px' } }),
   remove: css.class({
     display: 'grid',
     placeItems: 'center',
@@ -236,6 +243,7 @@ export const ComposerTray = TrayDef.make({
   update: {
     Received: ($, { facts }) => $.evolve({ facts }),
     RemovedFile: ($, { index }) => $.emit(ComposerTrayEvents.RemovedFile({ index })),
+    RemovedArriving: ($, { file }) => $.emit(ComposerTrayEvents.RemovedArriving({ file })),
     OpenedPending: ($, { index }) => $.emit(ComposerTrayEvents.OpenedPending({ index })),
   },
   view: (h, model) => {
@@ -250,18 +258,16 @@ export const ComposerTray = TrayDef.make({
             : 0
           : Number(file.imageRef.slice('@Image'.length))
       const size = Attachments.sizeLabel(file.size)
-      // A file still being read has nothing to remove or open yet: both act on the pending one it becomes.
       const remove = (style: string) =>
-        arriving === undefined &&
         h.button
           .attr('type', 'button')
           .class(style)
           .attr('data-part', 'tray-remove')
           .attr('aria-label', `Remove ${file.name}`)
-          .on('click', ComposerTrayMessage.RemovedFile({ index }))
+          .on('click', arriving === undefined ? ComposerTrayMessage.RemovedFile({ index }) : ComposerTrayMessage.RemovedArriving({ file: arriving.file }))
           .children(h.span.attr('aria-hidden', 'true').children('×'))
       /** Each file says itself that it is not ready: one line for the whole box left the others looking ready. */
-      const preparing = () => h.span.class(textShimmer).attr('data-shimmer', '').attr('data-part', 'file-state').children('Preparing…')
+      const preparing = (words: string) => h.span.class(textShimmer).attr('data-shimmer', '').attr('data-part', 'file-state').children(words)
       if (number > 0) {
         const named = Attachments.shownName(file.name)
         return h.li
@@ -288,7 +294,7 @@ export const ComposerTray = TrayDef.make({
               ),
             arriving === undefined
               ? h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number))
-              : h.span.class(styles.imageState).children(preparing()),
+              : h.span.class(styles.imageState).children(preparing('Preparing')),
             remove(styles.imageRemove),
           )
       }
@@ -299,15 +305,15 @@ export const ComposerTray = TrayDef.make({
         .attr('aria-busy', arriving === undefined ? undefined : 'true')
         .attr('data-tip', `${file.name} · ${size}`)
         .children(
-          h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.attach)),
+          h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.file)),
           h.span.class(styles.body).children(
             h.span.class(styles.name).attr('data-part', 'file-name').children(Attachments.fileLabel(file.name)),
             h.span
               .class(styles.meta)
               .attr('data-part', 'file-meta')
-              .children(arriving === undefined ? Attachments.fileMeta(file.name, size) : [preparing(), ` · ${size}`]),
+              .children(arriving === undefined ? Attachments.fileMeta(file.name, size) : [preparing('Preparing…'), ` · ${size}`]),
           ),
-          arriving === undefined ? remove(styles.remove) : h.span.class(styles.removeRoom).attr('aria-hidden', 'true'),
+          remove(styles.remove),
         )
     }
     const arriving = arrivingFiles(facts)

@@ -400,6 +400,8 @@ const PageLate = Schema.Struct({ edge: PageEdge, cursor: Schema.Number, reason: 
 const readBack = {
   items: Schema.Array(Pending),
   tooLarge: Schema.Array(Schema.String),
+  /** The picked file each item was read from, so one taken out while it was read stays out (`dropped`). */
+  sources: Schema.optionalKey(Schema.Array(PickedFile)),
   /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
   limit: Schema.optionalKey(Schema.Number),
   unreadable: Schema.Array(Schema.String),
@@ -559,6 +561,8 @@ export const ThreadViewModel = Schema.Struct({
   preparing: Schema.Number,
   /** The files those reads were given, by read: the tray draws them from the paste on, before their bytes are read. */
   arriving: Schema.Array(Arriving),
+  /** The files taken out of the tray while their read ran: what it brings for them is left out. */
+  dropped: Schema.Array(Arriving),
   /** Reads that ended before one started earlier: they wait for it, so the files keep the order they were pasted in. */
   early: Schema.Array(Schema.Struct({ read: Schema.Number, ...readBack })),
   /** How many reads of files this tab started: each names its own files in `arriving`. */
@@ -1077,6 +1081,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The read of picked, dropped or pasted files failed outright: the composer says why and stops waiting for it. */
   FilesFailed: { message: Schema.String, read: Schema.optionalKey(Schema.Number) },
   RemovedFile: { index: Schema.Number },
+  /** A file taken out of the tray before it was read. */
+  RemovedArriving: { file: PickedFile },
   OpenedImageRef: { imageRef: Schema.String },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
   /** A stored image at full size, read for the gallery (`after: ''`) or for the Copy or Download that waited on it. */
@@ -2896,6 +2902,12 @@ const pressHeld = (held: ThreadViewModel['held']): ThreadViewMessage =>
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
 
+/** Every file of this read was taken out of the tray while it ran, which already ended the wait for it. */
+const droppedWhole = (model: ThreadViewModel, id: number) => model.dropped.some(({ read }) => read === id) && !model.arriving.some(({ read }) => read === id)
+
+const withoutDropped = (model: ThreadViewModel, id: number | undefined): ThreadViewModel =>
+  model.dropped.length === 0 ? model : { ...model, dropped: model.dropped.filter(({ read }) => read !== id) }
+
 /** After a read ended: a later one that ended before it (`early`) comes in now, unless another earlier read still runs. */
 const nextRead = (model: ThreadViewModel): ThreadViewStep => {
   const next = model.early.find(entry => !model.arriving.some(({ read }) => read < entry.read))
@@ -3833,13 +3845,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     AddedFiles: (message): ThreadViewStep => {
       const { read: id } = message
       if (id !== undefined && model.arriving.some(entry => entry.read < id)) return only({ ...model, early: [...model.early, { ...message, read: id }] })
-      const cleared = withoutImageFailure(model)
+      if (id !== undefined && droppedWhole(model, id)) return nextRead(withoutDropped(model, id))
+      const cleared = withoutImageFailure(withoutDropped(model, id))
       const read = {
         ...cleared,
         ...ImageDraft.add({
           draft: model.draft,
           pending: model.pending,
-          items: message.items,
+          items: message.items.filter((_, at) => !model.dropped.some(entry => entry.read === id && entry.file === message.sources?.[at])),
           ...(message.selection === undefined ? {} : { selection: message.selection }),
         }),
         error: addedFilesNotice(message) ?? cleared.error,
@@ -3849,15 +3862,17 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // A press that waited for this read goes now, with everything it read (`held`).
       return read.held === '' || read.preparing > 0 ? nextRead(read) : update({ ...read, held: '' }, pressHeld(read.held))
     },
-    FilesFailed: (message): ThreadViewStep =>
-      nextRead({
-        ...model,
+    FilesFailed: (message): ThreadViewStep => {
+      if (message.read !== undefined && droppedWhole(model, message.read)) return nextRead(withoutDropped(model, message.read))
+      return nextRead({
+        ...withoutDropped(model, message.read),
         preparing: Math.max(0, model.preparing - 1),
         arriving: model.arriving.filter(entry => entry.read !== message.read),
         held: '',
         error: message.message,
         errorTag: '',
-      }),
+      })
+    },
     OpenedImageRef: (message): ThreadViewStep => {
       const index = model.pending.findIndex(file => file.imageRef === message.imageRef)
       return index < 0 ? only(model) : update(model, ThreadViewMessage.OpenedImage({ uri: pendingUri(index) }))
@@ -3869,6 +3884,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         draftCaret: null,
         pending: model.pending.filter((_, at) => at !== message.index),
       }),
+    RemovedArriving: (message): ThreadViewStep => {
+      const entry = model.arriving.find(({ file }) => file === message.file)
+      if (entry === undefined) return only(model)
+      const left = { ...model, arriving: model.arriving.filter(each => each !== entry), dropped: [...model.dropped, entry] }
+      if (!droppedWhole(left, entry.read)) return only(left)
+      // Nothing of that read is wanted any more: a Send stops waiting for it, and one already pressed goes now.
+      const ended = { ...left, preparing: Math.max(0, left.preparing - 1) }
+      return ended.held === '' || ended.preparing > 0 ? nextRead(ended) : update({ ...ended, held: '' }, pressHeld(ended.held))
+    },
     DraftedSetting: (message): ThreadViewStep => {
       if (model.threadId !== '') return only(model)
       const { [message.key]: _replaced, ...others } = model.drafted
@@ -4965,6 +4989,7 @@ const emptyModel: ThreadViewModel = {
   pending: [],
   preparing: 0,
   arriving: [],
+  dropped: [],
   early: [],
   reads: 0,
   held: '',
@@ -5440,6 +5465,7 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
 const fromTray = (event: typeof ComposerTrayEvents.Type): ThreadViewMessage => {
   return Match.valueTags(event, {
     RemovedFile: (event): ThreadViewMessage => ThreadViewMessage.RemovedFile({ index: event.index }),
+    RemovedArriving: (event): ThreadViewMessage => ThreadViewMessage.RemovedArriving({ file: event.file }),
     OpenedPending: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: pendingUri(event.index) }),
   })
 }

@@ -68,6 +68,38 @@ describe('files pasted into the composer', () => {
     assert.strictEqual(failed.preparing, 0)
     assert.strictEqual(failed.error, 'could not read the file', 'the reason stays on screen')
   })
+
+  const removed = (model: ReturnType<typeof thread>, file: File) => ThreadViewPart.update(model, ThreadViewMessage.RemovedArriving({ file })).model
+
+  it('stay out when they are removed before their read ends, and a Send no longer waits for them', () => {
+    const one = removed(pasted(shot, log), shot)
+    assert.deepStrictEqual(names(one), ['log.txt'])
+    assert.strictEqual(one.preparing, 1, 'only the text is still awaited')
+    const late = landed(one, 1, item('shot.png', 'image/png'))
+    assert.deepStrictEqual(pending(late), [])
+    assert.strictEqual(late.preparing, 1, 'the late read ends nothing twice')
+    const done = landed(late, 2, item('log.txt', 'text/plain'))
+    assert.deepStrictEqual([pending(done), done.preparing, done.dropped], [['log.txt'], 0, []])
+  })
+
+  it('let a later one in when the one before it is removed', () => {
+    const done = removed(landed(pasted(shot, log), 2, item('log.txt', 'text/plain')), shot)
+    assert.deepStrictEqual([pending(done), done.preparing], [['log.txt'], 0])
+  })
+
+  it('say nothing of a failed read whose file was removed', () => {
+    const failed = ThreadViewPart.update(removed(pasted(shot), shot), ThreadViewMessage.FilesFailed({ read: 1, message: 'could not read the file' })).model
+    assert.deepStrictEqual([failed.error, failed.preparing], ['', 0])
+  })
+
+  it('leave the others of the same paste when one of them is removed', () => {
+    const both = ThreadViewPart.update(thread(), ThreadViewMessage.GotFiles({ files: [shot, log] })).model
+    const one = removed(both, shot)
+    assert.strictEqual(one.preparing, 1)
+    const items = [item('shot.png', 'image/png'), item('log.txt', 'text/plain')]
+    const done = ThreadViewPart.update(one, ThreadViewMessage.AddedFiles({ read: 1, items, sources: [shot, log], tooLarge: [], unreadable: [] })).model
+    assert.deepStrictEqual([pending(done), done.preparing, done.dropped], [['log.txt'], 0, []])
+  })
 })
 
 describe('a message copied from this app and pasted into the composer', () => {
