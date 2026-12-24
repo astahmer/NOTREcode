@@ -70,6 +70,12 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Each start of a run moves the spending already recorded for it to the root of its tree, looked up by run.
+    // migration-guard-allow: on the 59,205 rows of a busy installation the build takes 50 ms in memory (2026-12-24), once
+    id: '004-spend-by-run',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE INDEX budget_spend_run ON budget_spend (run_id)`)),
+  },
 ]
 
 /** The ledger column a budget scope reads. Installation reads every row. */
