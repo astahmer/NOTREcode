@@ -218,6 +218,7 @@ CLI prints in a turn of its own after that newer answer, for a task that ended b
 - [ ] "Send now" on a message whose turn another server drives (a terminal beside the live server) does nothing before the turn's end. Drop this item when the plan "terminal joins the live server" (`j4t7kx2m`) lands: no turn is then driven beside the live server. ^qm7wrsdn
 - [x] A remembered route's account binds a turn only when a person picked it: otherwise the next turn follows the pin, the warm cache, then the priorities; `accounts.useForThread` says when a remembered route overrules the pin (owner, 2026-12-24, on using Claude V and LM first; mail b96613e6, 94c84115) ^r4m8v2kx
 - [ ] Once ^r4m8v2kx runs on :7340: measure one full hour of runs started per account, and split the starts on Claude Alex into warm cache, a person's pick, a pin, something else and unknown; mail the table to the lead (mail 886c57e8, for ask mail b96613e6) ^h5q8n3vd
+- [ ] A sign-in that ends soon is told before it ends: a few days ahead, the account's card names the date and one notice appears once, both with the command to copy. Source: `loginExpiresAt` of `claude auth status --json`; the CLI warned that a sign-in may end up to three days earlier. A CLI that shows no date (Codex) reads as unknown, never as fine. Today the card only says "Sign-in expired" afterwards. From agent mail 63aebf24. ^s6n3d7ke
 
 ### D6 Turn-end delivery guarantee (DECIDED)
 
