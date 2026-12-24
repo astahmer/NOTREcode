@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ChunkLoadFailed } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Exit } from 'effect'
+import { spentTries } from './fixtures/spent-tries.ts'
 import { loadPaletteToolsFrom } from '../src/web/views/palette-tools.ts'
 
 /**
@@ -16,7 +17,7 @@ const stale = () => Promise.reject(new TypeError('Failed to fetch dynamically im
 describe('the palette tools body whose chunk is gone after a rebuild', () => {
   it.effect('fails as a reload the palette shows, not as a defect', () =>
     Effect.gen(function* () {
-      const exit = yield* Effect.exit(loadPaletteToolsFrom(stale))
+      const exit = yield* spentTries(Effect.exit(loadPaletteToolsFrom(stale)))
       assert.isTrue(Exit.isFailure(exit))
       const failure = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined
       assert.strictEqual(failure?._tag, 'Fail')

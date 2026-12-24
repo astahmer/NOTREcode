@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
@@ -105,7 +106,7 @@ const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelCl
   const origin = picked === null ? undefined : origins.get(picked)
   if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
   const login = yield* client.invoke(webLogin, { origin, device: true })
-  const qr = yield* Effect.promise(() => import('@notrecode/web-plugin/qr-encode'))
+  const qr = yield* pageCode(() => import('@notrecode/web-plugin/qr-encode'))
   const code = {
     reach: picked,
     host: hostOf(origin),

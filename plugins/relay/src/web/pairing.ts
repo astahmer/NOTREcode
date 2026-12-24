@@ -1,3 +1,4 @@
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket, type ThreadLink, ThreadLinks } from '../client.ts'
 import { Bytes } from '../channel.ts'
 import { waitingRefusal } from '../refusals.ts'
@@ -57,9 +58,8 @@ const openApp = (thread?: string): void =>
  * credentials do not open the installation.
  */
 const showRefused = (options: { readonly container: HTMLElement; readonly thread: string | undefined; readonly reason: string }): Effect.Effect<never> =>
-  Effect.flatMap(
-    Effect.promise(() => import('./access-ended.ts')),
-    page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
+  Effect.flatMap(Effect.orDie(loadChunk(() => import('./access-ended.ts'))), page =>
+    page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
   )
 
 /** The first row of a `threads.list` page, read by id: the page holds no contract before the shell loads. */
@@ -89,9 +89,8 @@ const lostOf = (client: Pick<TransportClient, 'invokeById'>, thread: string): Ef
 
 /** A phone still let in that lost the thread it opened on (M71): only that thread's access ended; `reaches` opens another. */
 const showLost = (options: { readonly container: HTMLElement; readonly thread: string; readonly reaches: string | undefined }): Effect.Effect<never> =>
-  Effect.flatMap(
-    Effect.promise(() => import('./access-ended.ts')),
-    page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: false, lost: true, reaches: options.reaches }),
+  Effect.flatMap(Effect.orDie(loadChunk(() => import('./access-ended.ts'))), page =>
+    page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: false, lost: true, reaches: options.reaches }),
   )
 
 /** Before the shell mounts on `thread`: the lost thread's page when this device no longer reaches it, else nothing. */

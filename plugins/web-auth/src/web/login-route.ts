@@ -1,3 +1,4 @@
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { PageRoutes } from '@notrecode/web-plugin/page-route'
 import { Effect } from 'effect'
 import { LoginLink } from './link-fragment.ts'
@@ -11,8 +12,8 @@ export default PageRoutes.signIn({
   enter: input =>
     Effect.sync(() => LoginLink.take(LoginLink.current())).pipe(
       Effect.flatMap(fragmentCode =>
-        Effect.promise(() =>
-          import('./served-boot.ts').then(boot => boot.enterServed({ container: input.container, fragmentCode, mountShell: input.mountShell })),
+        Effect.orDie(loadChunk(() => import('./served-boot.ts'))).pipe(
+          Effect.flatMap(boot => Effect.promise(() => boot.enterServed({ container: input.container, fragmentCode, mountShell: input.mountShell }))),
         ),
       ),
     ),

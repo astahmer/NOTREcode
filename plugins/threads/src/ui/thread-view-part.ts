@@ -1270,7 +1270,7 @@ const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullO
 
 /** A group's line or `page.timeline.tool.reveal`: the opened row scrolled into view and washed (`call-reveal.ts`, lazy). */
 const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, callId: Schema.String } }, input =>
-  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
+  pageCode(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.reveal(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -1278,7 +1278,7 @@ const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, cal
 
 /** `page.timeline.turn.reveal`: the turn's footer (or its live slot while it runs) scrolled into view and washed. */
 const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, runId: Schema.String } }, input =>
-  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
+  pageCode(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.revealTurn(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -1286,7 +1286,7 @@ const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, run
 
 /** `page.timeline.message.reveal`: the message's row scrolled into view and washed, once the thread draws it. */
 const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String, wash: Schema.Boolean } }, input =>
-  Effect.promise(() => import('@notrecode/threads/web/call-reveal')).pipe(
+  pageCode(() => import('@notrecode/threads/web/call-reveal')).pipe(
     Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
     Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
   ),
@@ -1741,7 +1741,7 @@ const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, ho
 const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined) =>
   claim === undefined
     ? Effect.succeed(Option.none<ThreadViewMessage>())
-    : Effect.promise(() => import('@notrecode/drafts/contracts')).pipe(
+    : loadChunk(() => import('@notrecode/drafts/contracts')).pipe(
         Effect.flatMap(({ draftsClaim }) => client.invoke(draftsClaim, claim)),
         Effect.map(answer => (answer.claimed ? Option.none() : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at })))),
         Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
@@ -1980,7 +1980,7 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
       return ({ threadId }) =>
         Effect.gen(function* () {
           // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with the page.
-          const { QueueChanges } = yield* Effect.promise(() => import('@notrecode/threads/web/queue-change-run'))
+          const { QueueChanges } = yield* pageCode(() => import('@notrecode/threads/web/queue-change-run'))
           yield* QueueChanges.steer(client, threadId)
 
           return ThreadViewMessage.QueuedMessage({})
@@ -4173,7 +4173,7 @@ const replaySubscriptions = <M>(
       : [
           Subscription.make(`${prefix}replayPresenter`, [model.threadId, follow.participant, follow.name], ([threadId, participant, name]) =>
             Stream.unwrap(
-              Effect.promise(() => import('@notrecode/threads/web/presenter')).pipe(Effect.map(module => module.presenterMoves({ participant, threadId }))),
+              pageCode(() => import('@notrecode/threads/web/presenter')).pipe(Effect.map(module => module.presenterMoves({ participant, threadId }))),
             ).pipe(Stream.map(at => replay(ThreadReplayEvent.Presented({ participant, name, at })))),
           ),
         ]),

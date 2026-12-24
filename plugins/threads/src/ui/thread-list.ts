@@ -1,5 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
@@ -235,7 +235,7 @@ const burstDebounce = '250 millis'
 const watchCounts = (input: readonly [string, string, string]) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
       const open = input[1] === '' ? [] : input[1].split(',')
       const startedBy = ListScope.startedBy(input[2], viewer.installation)
       const scope = { open, ...(startedBy === undefined ? {} : { startedBy }) }
@@ -258,7 +258,7 @@ const watchCounts = (input: readonly [string, string, string]) =>
 const readKnownProjects = (_version: number) =>
   Stream.fromEffect(
     Effect.gen(function* () {
-      const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
+      const contracts = yield* pageCode(() => import('../projects-contracts.ts'))
       const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
 
       return ThreadListMessage.ReceivedKnownProjects({
@@ -291,7 +291,7 @@ export const readFacts = (input: readonly [string, number], first: boolean) => {
     Stream.fromEffect(
       Effect.gen(function* () {
         if (!first) yield* Effect.sleep(burstDebounce)
-        const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+        const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
         const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
           KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads })),
         )
@@ -712,7 +712,7 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
   return KernelClient.use(client =>
     Effect.gen(function* () {
       const page = yield* client.invoke(threadsList, request)
-      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
       const facts = yield* Effect.forEach(
         Array.chunksOf(
           page.threads.map(thread => thread.id),
@@ -1216,7 +1216,7 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
 
       return ({ threadId, mark }) =>
         Effect.gen(function* () {
-          const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+          const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
           const now = yield* Clock.currentTimeMillis
           yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
 
@@ -1241,7 +1241,7 @@ export class MarkAllRead extends Command.Service<MarkAllRead>()('thread-list-isl
 
       return ({ project }) =>
         Effect.gen(function* () {
-          const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+          const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
           yield* client.invoke(contracts.threadsMarkAllRead, project === '' ? {} : { project: serverProject(project) })
 
           return ThreadListMessage.MarkedAllRead()
@@ -1445,7 +1445,7 @@ export class RemoveProject extends Command.Service<RemoveProject>()('thread-list
       const client = yield* KernelClient
 
       return ({ project }) =>
-        Effect.promise(() => import('../projects-contracts.ts')).pipe(
+        pageCode(() => import('../projects-contracts.ts')).pipe(
           Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
           Effect.map(() => ThreadListMessage.ProjectRemoved({ project, error: '' })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectRemoved({ project, error: describeError(error) }))),

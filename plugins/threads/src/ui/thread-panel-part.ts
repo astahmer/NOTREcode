@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
@@ -266,7 +266,7 @@ class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
       const dialogs = yield* PageDialog
 
       return input =>
-        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
+        pageCode(() => import('@notrecode/threads/web/queue-change-run')).pipe(
           Effect.flatMap(({ QueueChanges }) => QueueChanges.run(client, dialogs, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged({ ...answer, sending: sendsQueued(input.change, input.busy) ? input.id : null })),
         )
@@ -287,7 +287,7 @@ class PauseQueue extends Command.Service<PauseQueue>()('PauseQueue', {
       const client = yield* KernelClient
 
       return input =>
-        Effect.promise(() => import('@notrecode/threads/web/queue-change-run')).pipe(
+        pageCode(() => import('@notrecode/threads/web/queue-change-run')).pipe(
           Effect.flatMap(({ QueueChanges }) => QueueChanges.pause(client, input)),
           Effect.map(answer => ThreadPanelMessage.QueueChanged({ ...answer, sending: null })),
         )

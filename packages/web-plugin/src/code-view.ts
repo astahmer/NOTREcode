@@ -1,3 +1,4 @@
+import { pageCode } from './page-part.ts'
 import { Mount } from '@effect/ui'
 import { Effect, FiberHandle, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
@@ -97,7 +98,7 @@ const isNarrow = (host: HTMLElement) => {
 export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: HTMLElement, initial, changes) =>
   Stream.callback<CodeEvent>(queue =>
     Effect.gen(function* () {
-      const cm = yield* Effect.promise(() => import('./code-view-cm.ts'))
+      const cm = yield* pageCode(() => import('./code-view-cm.ts'))
       let args = initial
       let narrow = isNarrow(host)
       let handle: CodeHandle | null = null

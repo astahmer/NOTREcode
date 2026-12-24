@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { Effect, Stream } from 'effect'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
@@ -10,7 +11,7 @@ export const lendComposer = () =>
   PluginComposer.lend({
     complete: element =>
       Stream.unwrap(
-        Effect.promise(() => Promise.all([import('@notrecode/threads/web/composer-editor'), import('@notrecode/threads/web/mention-asked')])).pipe(
+        pageCode(() => Promise.all([import('@notrecode/threads/web/composer-editor'), import('@notrecode/threads/web/mention-asked')])).pipe(
           Effect.map(([editor, mentions]) => {
             editor.defineComposerEditor()
             return mentions.mentionsWhenAsked({ element })

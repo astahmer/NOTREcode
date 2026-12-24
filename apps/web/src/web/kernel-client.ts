@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
 import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
@@ -14,13 +15,13 @@ export { KernelClient } from '@notrecode/web-plugin/client'
 const contractDrift = (error: unknown): error is ProtocolError => error instanceof ProtocolError && error.kind === 'contract'
 
 /** Imported when a drift happens: `build-skew.ts` reads the page's document, and the modules naming `KernelClient` also run in Node tests. */
-const offerReload = Effect.promise(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift))
+const offerReload = pageCode(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift))
 
 /**
  * Marked before the call, since the takeover can drop the socket before the answer arrives (a `Disconnected` then means
  * nothing); unmarked only when the server says the restart failed, and the old server keeps serving.
  */
-const restartAsked = (ok: boolean) => Effect.promise(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.restartAsked(ok)))
+const restartAsked = (ok: boolean) => pageCode(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.restartAsked(ok)))
 
 /**
  * A newer server took over and refuses a contract this page's build calls with (owner 2026-12-11: `notre-update` then

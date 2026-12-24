@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
@@ -517,7 +518,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
 export class MakeShareQr extends Command.Service<MakeShareQr>()('invites/MakeShareQr', { args: { link: Schema.String }, success: ShareMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ link }: { readonly link: string }) =>
-      Effect.promise(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.encodeQr(link) }))),
+      pageCode(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.encodeQr(link) }))),
     ),
   )
 }

@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -253,7 +254,7 @@ export class CopyPublished extends Command.Service<CopyPublished>()('invites/Cop
 export class MakePublishQr extends Command.Service<MakePublishQr>()('invites/MakePublishQr', { args: { url: Schema.String }, success: PublishMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ url }: { readonly url: string }) =>
-      Effect.promise(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => PublishMessage.QrReady({ qr: qr.encodeQr(url) }))),
+      pageCode(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => PublishMessage.QrReady({ qr: qr.encodeQr(url) }))),
     ),
   )
 }

@@ -1,3 +1,4 @@
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { PageRoutes } from '@notrecode/web-plugin/page-route'
 import { Effect } from 'effect'
 
@@ -10,7 +11,7 @@ export default PageRoutes.connected({
   id: 'setup',
   open: input =>
     new URLSearchParams(input.address.search).has('setup')
-      ? Effect.promise(() => import('./setup-page.ts')).pipe(
+      ? Effect.orDie(loadChunk(() => import('./setup-page.ts'))).pipe(
           Effect.flatMap(page => Effect.forkDetach(page.mountSetupPage({ container: input.container, resources: input.resources }))),
           Effect.as(true),
         )

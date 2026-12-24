@@ -1,13 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ChunkLoadFailed, loadChunk, loadChunkOnce } from '@notrecode/web-plugin/chunk-load'
 import { Deferred, Effect, Fiber } from 'effect'
+import { spentTries } from './fixtures/spent-tries.ts'
 
 /** The chunks a view fetches on first use can fail without the page being wrong: a typed failure, never a dead fiber. */
 
 describe('a chunk the page fetches on first use', () => {
-  it.effect('a rejected chunk load fails as a reload, not as a defect', () =>
+  it.effect('a chunk that stays cut off fails as a reload after its tries, not as a defect', () =>
     Effect.gen(function* () {
-      const failure = yield* loadChunk(() => Promise.reject(new Error('Failed to fetch dynamically imported module'))).pipe(Effect.flip)
+      let asked = 0
+      const failure = yield* spentTries(
+        loadChunk(() => {
+          asked += 1
+          return Promise.reject(new Error('Failed to fetch dynamically imported module'))
+        }).pipe(Effect.flip),
+      )
+      assert.strictEqual(asked, 6)
       assert.instanceOf(failure, ChunkLoadFailed)
       assert.strictEqual(failure.hint, 'reload the page')
       assert.include(failure.message, 'Failed to fetch dynamically imported module')

@@ -4,6 +4,7 @@ import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { themeCatalog } from '@notrecode/themes'
 import { Effect, Exit } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
+import { spentTries } from './fixtures/spent-tries.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { paintTheme } from '@notrecode/web-plugin/theme-painter'
 
@@ -30,7 +31,7 @@ const kernel = Effect.fn('stale chunk kernel')(function* () {
 const paintWith = (decorations: Parameters<typeof paintTheme>[0]['decorations']) =>
   Effect.gen(function* () {
     const client = yield* kernel()
-    return yield* Effect.exit(Effect.provideService(paintTheme({ theme: koi, current: () => true, decorations }), KernelClient, client))
+    return yield* spentTries(Effect.exit(Effect.provideService(paintTheme({ theme: koi, current: () => true, decorations }), KernelClient, client)))
   })
 
 describe('A theme whose decoration chunk is gone after a rebuild', () => {

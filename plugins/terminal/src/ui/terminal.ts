@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { annotationsAdd } from '@notrecode/annotations/contracts'
@@ -211,7 +212,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       const keys = yield* Queue.unbounded<string>()
       const sizes = yield* Queue.sliding<{ readonly cols: number; readonly rows: number }>(1)
       const printed = yield* Queue.sliding<number>(1)
-      const view = yield* Effect.promise(() => import('./xterm-view.ts'))
+      const view = yield* pageCode(() => import('./xterm-view.ts'))
       const attached = yield* Effect.acquireRelease(
         Effect.sync(() =>
           view.attach(node, {

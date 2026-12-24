@@ -1,3 +1,4 @@
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { PageRoutes } from '@notrecode/web-plugin/page-route'
 import { Effect, Option } from 'effect'
 
@@ -10,20 +11,20 @@ export default PageRoutes.detached({
   id: 'pair',
   open: input =>
     input.address.hash.length > 1
-      ? Effect.promise(() => import('./pairing.ts')).pipe(
+      ? Effect.orDie(loadChunk(() => import('./pairing.ts'))).pipe(
           Effect.flatMap(({ Pairing }) =>
             Option.match(Pairing.linkOf(input.address.hash), {
               onNone: () =>
                 Option.match(Pairing.threadLinkOf(input.address.hash), {
                   onNone: () => Effect.succeed(false),
                   onSome: link =>
-                    Effect.promise(() => import('./ask-page.ts')).pipe(
+                    Effect.orDie(loadChunk(() => import('./ask-page.ts'))).pipe(
                       Effect.map(page => page.mountAsk(link, input.container)),
                       Effect.as(true),
                     ),
                 }),
               onSome: link =>
-                Effect.promise(() => import('./pair-page.ts')).pipe(
+                Effect.orDie(loadChunk(() => import('./pair-page.ts'))).pipe(
                   Effect.map(page => page.mountPairing(link, input.container)),
                   Effect.as(true),
                 ),

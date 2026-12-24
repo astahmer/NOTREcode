@@ -1,3 +1,4 @@
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -15,14 +16,11 @@ const said = (cause: unknown): string =>
   typeof cause === 'object' && cause !== null && 'message' in cause && typeof cause.message === 'string' ? cause.message : String(cause)
 
 /**
- * A dynamic `import()` as an Effect: `Fail(ChunkLoadFailed)` when the fetch rejects, so the caller decides — a reload
+ * A dynamic `import()` as an Effect: `Fail(ChunkLoadFailed)` once its tries are spent (`chunkTries`), so the caller decides — a reload
  * hint beside the control that needed the chunk (`describeError`), or the empty answer a best-effort read deserves.
  */
 export const loadChunk = <A>(load: () => Promise<A>): Effect.Effect<A, ChunkLoadFailed> =>
-  Effect.tryPromise({
-    try: load,
-    catch: cause => new ChunkLoadFailed({ message: `this part of the page did not load (${said(cause)})`, hint: 'reload the page' }),
-  })
+  Effect.mapError(chunkTries(load), cause => new ChunkLoadFailed({ message: `this part of the page did not load (${said(cause)})`, hint: 'reload the page' }))
 
 /**
  * A chunk kept once it loads, for the page's life: two reads that arrive before the first load finishes wait on that one,

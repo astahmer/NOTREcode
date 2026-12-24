@@ -7,6 +7,7 @@
  * once. A read whose label fills nothing (a thread with no title yet: the auto-title lands after its first answer) is
  * not kept, and the next draw asks again.
  */
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import type { MentionChip, MentionSource } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
@@ -175,7 +176,7 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
 
 /** What each thread is doing now (`threads.facts`), by id; `''` for one the read did not answer, so it is not asked again. */
 const threadStates = Effect.fn('mention thread states read')(function* (threads: ReadonlyArray<string>) {
-  const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+  const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
   const client = yield* KernelClient
   const answer = yield* client.invoke(contracts.threadsFacts, { threads: threads.slice(0, 100) }).pipe(Effect.option)
 

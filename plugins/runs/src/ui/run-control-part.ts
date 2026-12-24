@@ -2,7 +2,7 @@ import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
-import { pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
@@ -262,7 +262,7 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
       const client = yield* KernelClient
 
       return ({ runId, approval, reason, agent }) =>
-        Effect.promise(() => import('./waiting-question.ts')).pipe(
+        pageCode(() => import('./waiting-question.ts')).pipe(
           Effect.flatMap(module => module.readWaitingQuestion({ invokeById: client.invokeById, runId, reason, agent })),
           Effect.map(question => RunControlMessage.ReadQuestion({ approval, question })),
         )
@@ -280,7 +280,7 @@ class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('An
       const client = yield* KernelClient
 
       return ({ id, approval, threadId, selected, custom }) =>
-        Effect.promise(() => import('./waiting-question.ts')).pipe(
+        pageCode(() => import('./waiting-question.ts')).pipe(
           Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom })),
           Effect.map(answer => RunControlMessage.AnsweredQuestion({ approval, answer })),
           Effect.catch(error => Effect.succeed(failed(error))),

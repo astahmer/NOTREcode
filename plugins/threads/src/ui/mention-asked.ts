@@ -3,6 +3,7 @@
  * (`mention-composer.ts`, with its rows, reads and keys) loads on the first draft that could ask for it or the first `+`
  * press, not with the field. A draft restored with a reference already asks, so its tokens draw as references.
  */
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Effect, Option, Queue, Stream } from 'effect'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
@@ -46,7 +47,7 @@ export const mentionsAsked = (host: Host): Effect.Effect<void> =>
 export const mentionsWhenAsked = (host: Host) =>
   Stream.unwrap(
     mentionsAsked(host).pipe(
-      Effect.andThen(Effect.promise(() => import('./mention-composer.ts'))),
+      Effect.andThen(pageCode(() => import('./mention-composer.ts'))),
       Effect.map(widget => widget.compose(host)),
     ),
   )

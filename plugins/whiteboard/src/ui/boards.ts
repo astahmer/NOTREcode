@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
@@ -129,7 +130,7 @@ export const BoardCanvas = Mount.makeStream('WhiteboardCanvas', { args: { boardI
   Stream.callback<CanvasEvent, never, KernelClient>(queue =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const { bindCanvas } = yield* Effect.promise(() => import('./canvas.ts'))
+      const { bindCanvas } = yield* pageCode(() => import('./canvas.ts'))
       yield* bindCanvas({ client, boardId, element, emit: event => Queue.offerUnsafe(queue, event) })
     }).pipe(
       Effect.catch(error =>

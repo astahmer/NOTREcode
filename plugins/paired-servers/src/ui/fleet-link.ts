@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, Effect, Option, Schedule, Schema, Stream } from 'effect'
@@ -56,11 +57,7 @@ const sentence = (link: FleetLink) => {
 }
 
 /** The paired server's catalog decodes with the agent, model and account contracts: they load with its first read. */
-const loadedCatalog = Effect.promise(() => import('./fleet-catalog.ts')).pipe(
-  Effect.map(module => module.FleetCatalog),
-  Effect.cached,
-  Effect.runSync,
-)
+const loadedCatalog = pageCode(() => import('./fleet-catalog.ts')).pipe(Effect.map(module => module.FleetCatalog))
 
 const catalog = {
   agents: (host: string, input: Parameters<typeof FleetCatalog.agents>[1]) => Effect.flatMap(loadedCatalog, loaded => loaded.agents(host, input)),

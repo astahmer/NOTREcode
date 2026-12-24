@@ -1,3 +1,4 @@
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { Effect } from 'effect'
 import type { HighlighterCore, LanguageRegistration } from 'shiki/core'
 
@@ -143,6 +144,10 @@ const highlighter = (): Promise<HighlighterCore> => {
       engine: engine.createJavaScriptRegexEngine(),
     }),
   )
+  // A load that was cut off is not kept, or no block of the page would be coloured again.
+  core.catch(() => {
+    core = undefined
+  })
   return core
 }
 
@@ -167,7 +172,7 @@ const lines = Effect.fn('code highlight')(function* (input: { readonly code: str
   const language = languageOf(input.language)
   if (language === undefined || input.code.length > (input.maxBytes ?? highlightLimits.bytes)) return null
   if (input.maxBytes === undefined && input.code.split('\n', highlightLimits.lines + 2).length > highlightLimits.lines + 1) return null
-  const tokens = yield* Effect.tryPromise(() => tokensOf(input.code, language)).pipe(Effect.orElseSucceed(() => []))
+  const tokens = yield* chunkTries(() => tokensOf(input.code, language)).pipe(Effect.orElseSucceed(() => []))
 
   return tokens.length === 0 ? null : tokens
 })

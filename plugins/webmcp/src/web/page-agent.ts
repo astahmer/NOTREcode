@@ -1,3 +1,4 @@
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { toolsSurface } from '@notrecode/mcp/contracts/tools'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
@@ -77,7 +78,7 @@ const diagnosticContext = Effect.gen(function* () {
   if (globalThis.localStorage?.getItem(polyfillKey) !== 'mcp-b') return undefined
   const native = WebMcpBridge.findModelContext()
   if (native !== undefined) return native
-  yield* Effect.promise(() => import('../polyfill.ts').then(module => module.installPolyfill()))
+  yield* pageCode(() => import('../polyfill.ts').then(module => module.installPolyfill()))
 
   return WebMcpBridge.findModelContext()
 })

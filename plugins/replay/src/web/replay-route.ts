@@ -1,3 +1,4 @@
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { PageRoutes } from '@notrecode/web-plugin/page-route'
 import { Effect } from 'effect'
 
@@ -9,7 +10,7 @@ export default PageRoutes.detached({
   id: 'replay',
   open: input =>
     new URLSearchParams(input.address.search).has('replay')
-      ? Effect.promise(() => import('./page.ts')).pipe(
+      ? Effect.orDie(loadChunk(() => import('./page.ts'))).pipe(
           Effect.flatMap(page => page.mountReplayPage({ container: input.container, search: input.address.search })),
           Effect.as(true),
         )
