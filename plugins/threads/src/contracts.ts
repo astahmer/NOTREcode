@@ -135,7 +135,7 @@ export type Thread = typeof Thread.Type
  */
 const droppedBytes = Schema.optionalKey(
   Schema.Int.annotate({
-    description: 'Bytes of this part a compact page left out; read the message again to draw it whole.',
+    description: 'Bytes of this part a compact page left out.',
   }),
 )
 
@@ -934,11 +934,11 @@ export const messagesList = defineOperation({
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: what a timeline draws before a row is opened: tool payloads, reasoning, reports and long agent mail cut to their first line or lines and counted (`dropped`), so a tab reads that one message again when the person opens the row. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: what a timeline draws before a row is opened: tool payloads, reasoning, reports and long agent mail cut to their first lines and counted (`dropped`); read that message again for the rest. Default `full`.',
     }),
     texts: Schema.optionalKey(Schema.Literal('whole')).annotate({
       description:
-        'With `view: "page"`, keeps every message text whole while tool payloads stay cut: for a search over what was said. Default: long agent mail is cut too.',
+        'With `view: "page"`, long agent mail stays whole too: for a search over what was said.',
     }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
@@ -973,7 +973,7 @@ export const messagesWatch = defineOperation({
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws before a row is opened: the snapshot’s tool payloads, reasoning, reports and long agent mail cut to their first line or lines and counted (`dropped`), so a tab reads that one message again when the person opens the row; a delta cuts only a tool payload body over 2 kB. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
+        '`page`: what a timeline draws before a row is opened: tool payloads, reasoning, reports and long agent mail cut to their first lines and counted (`dropped`); read that message again for the rest. A delta cuts only a tool payload body over 2 kB. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,
@@ -1017,7 +1017,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the seq of the message a person sent, when they sent it, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the seq of the message a person sent, when they sent it, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies. Read with the same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({

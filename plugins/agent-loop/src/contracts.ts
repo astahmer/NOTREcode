@@ -542,7 +542,7 @@ export const agentEvents = defineOperation({
     /** The `cursor` of the last delivery this client saw: everything after it is delivered first, then the turn live. */
     after: Schema.optionalKey(Count),
     detail: Schema.optionalKey(Schema.Literal('steps')).annotate({
-      description: '`steps` leaves out the text and reasoning deltas and answers each tool call with a null input: enough to say what every turn is doing.',
+      description: '`steps`: no text or reasoning deltas, and tool calls with a null input.',
     }),
   }),
   output: AgentEventsOutput,
