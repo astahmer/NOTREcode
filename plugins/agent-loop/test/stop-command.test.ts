@@ -7,10 +7,11 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Host } from '@notrecode/host'
 import { runsApprove, runsGet, type RunState } from '@notrecode/runs'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { fsWrite, shellKill, shellOutput } from '@notrecode/tools-core/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { agentBackgroundCommands } from '../src/contracts.ts'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { scratch, session, type SessionOptions } from './harness.ts'
 
@@ -55,6 +56,8 @@ const turn = <A, E>(
     readonly state: Effect.Effect<RunState, unknown>
     readonly reaches: (state: RunState) => Effect.Effect<unknown, unknown>
     readonly recorded: Effect.Effect<string, unknown>
+    /** The thread's messages, as one text. */
+    readonly said: Effect.Effect<string, unknown>
   }) => Effect.Effect<A, E, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
@@ -83,6 +86,9 @@ const turn = <A, E>(
           approve: Effect.forkScoped(kernel.invoke(runsApprove, { runId }).pipe(withInvocation(human('alice')))),
           state,
           reaches: wanted => state.pipe(Effect.repeat({ schedule: often, until: each => each === wanted }), Effect.timeout('10 seconds')),
+          said: Effect.map(kernel.invoke(messagesList, { thread: thread.id }), page =>
+            page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n'),
+          ),
           recorded: Effect.flatMap(sql, client =>
             Effect.map(
               client<{
@@ -246,16 +252,44 @@ describe('a command the agent started in the background on purpose', () => {
     ),
   )
 
-  for (const force of [false, true])
-    live(`lives on after ${force ? 'Force stop' : 'Stop'}, which ends the running command`, () =>
-      turn({ ...waits('until test -e job.flag; do sleep 0.05; done; '), before: [background] }, ({ kernel, dirs, stop, reaches }) =>
-        Effect.gen(function* () {
-          const child = yield* childOf(dirs)
-          yield* stop(force)
-          yield* reaches('cancelled')
-          yield* child.gone
-          yield* livesOn({ kernel, dirs })
-        }),
-      ),
-    )
+  const besideBackground = { ...waits('until test -e job.flag; do sleep 0.05; done; '), before: [background] }
+
+  live('lives on after Stop, which ends the running command', () =>
+    turn(besideBackground, ({ kernel, dirs, stop, reaches, said }) =>
+      Effect.gen(function* () {
+        const child = yield* childOf(dirs)
+        yield* stop()
+        yield* reaches('cancelled')
+        yield* child.gone
+        assert.notInclude(yield* said, 'Force stop ended')
+        yield* livesOn({ kernel, dirs })
+      }),
+    ),
+  )
+
+  live('ends with Force stop, which names it before the press and after, and leaves what no thread started', () =>
+    turn(besideBackground, ({ kernel, runId, dirs, stop, reaches, said }) =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        const child = yield* childOf(dirs)
+        const nobodys = yield* kernel.invoke(shellRun, { command: 'sleep 61', background: true }).pipe(withInvocation(human('alice')))
+        if (nobodys._tag !== 'Started') return assert.fail('a background job answers with its id')
+        const job = Number(yield* dirs.read('job.pid'))
+        const name = 'echo $$ > job.pid; echo > job.flag; exec sleep 60'
+        const before = yield* kernel.invoke(agentBackgroundCommands, { runId })
+        assert.deepStrictEqual(before.ends, [{ name, command: true }])
+        assert.strictEqual(before.text, `Also ends 1 background command: ${name}. Leaves 1 background command: sleep 61 (started by no thread).`)
+        assert.isTrue(yield* host.isAlive(job), 'naming it ended it')
+        yield* stop(true)
+        yield* reaches('cancelled')
+        yield* child.gone
+        assert.isFalse(yield* host.isAlive(job), 'the background command outlived Force stop')
+        const words = yield* said
+        assert.include(words, `Force stop ended 1 background command: ${name}. Leaves 1 background command: sleep 61 (started by no thread).`)
+        const left = { jobId: nobodys.jobId }
+        assert.strictEqual((yield* kernel.invoke(shellOutput, left).pipe(withInvocation(human('alice')))).status, 'running')
+        yield* kernel.invoke(shellKill, left).pipe(withInvocation(human('alice')))
+      }),
+    ),
+  )
 })

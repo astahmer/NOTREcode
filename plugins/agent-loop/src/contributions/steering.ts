@@ -4,7 +4,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
-import { agentInterrupt, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '../contracts.ts'
+import { BackgroundCommands } from '../background-commands.ts'
+import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '../contracts.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
@@ -94,6 +95,18 @@ export const steeringDomain: ContributionDomain = {
 
             return { runId: input.runId, state: cancelled.run.state }
           }).pipe(Effect.catchTag(runErrorTags, runsFailure)),
+      }),
+      BackgroundCommands.onForceStop,
+      contribute(agentBackgroundCommands).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const { turn } = yield* Turns.loadTurn(input.runId)
+            const found = { ...(yield* BackgroundCommands.ofThread(turn.threadId)), known: true }
+
+            return { ...found, text: BackgroundCommands.beforePress(found) }
+          }),
       }),
       /**
        * The loop reads its steering messages at every step boundary, and a step runs one model call: nothing here can take

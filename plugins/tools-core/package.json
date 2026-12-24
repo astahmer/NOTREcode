@@ -7,7 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
-    "./context-env": "./src/context-env.ts",
+    "./written-command": "./src/written-command.ts",
     "./contracts": "./src/contracts.ts",
     "./fs": "./src/fs-plugin.ts",
     "./grep-main": "./src/grep-main.ts",

@@ -97,6 +97,8 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.run impl native strength=default',
         'agent.steer impl native strength=default',
         'agent.interrupt impl native strength=default',
+        'runs.cancel around agent-loop-background-commands band=policy',
+        'agent.backgroundCommands impl native strength=default',
         'agent.steer.deliver impl native strength=default',
         'agents.list impl configured strength=default',
         'agent.context.inject admit running-step-only',

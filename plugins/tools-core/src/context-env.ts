@@ -4,11 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
-
-/** The variables a turn's shell commands see, so a nested `notre` call targets the same thread, run and project by default. */
-export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_AGENT_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
-
-const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+import { type contextVariables, WrittenCommand } from './written-command.ts'
 
 /** How a nested call reaches this CLI: the compiled binary itself, or `node <entry>` when running from a script (sources or the bundle). */
 const cliCommand = (host: HostShape): string => {
@@ -63,7 +59,7 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.serviceOption(RunScope)
         const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
-        const values: ReadonlyArray<readonly [string, string | undefined]> = [
+        const values: ReadonlyArray<readonly [(typeof contextVariables)[number], string | undefined]> = [
           ['NOTRE_THREAD_ID', invocation.scope.thread],
           // The agent whose turn runs the command, so a nested `notre` call acts as that agent rather than as the person.
           ['NOTRE_AGENT_ID', invocation.participant.kind === 'agent' ? invocation.participant.id : undefined],
@@ -73,9 +69,8 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
           ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
           ['NOTRE_CLI', cli],
         ]
-        const exports = values.flatMap(([name, value]) => (value === undefined ? [] : [`export ${name}=${quote(value)};`]))
         return yield* next({
-          command: `${exports.join(' ')} ${input.command}`,
+          command: WrittenCommand.withContext(values, input.command),
           ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
           ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
           ...(input.background === undefined ? {} : { background: input.background }),

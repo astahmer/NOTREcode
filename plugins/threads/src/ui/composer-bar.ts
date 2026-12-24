@@ -127,23 +127,23 @@ const pressedStop = (model: ThreadViewModel) => (model.busy && model.stopping !=
 /**
  * The line above the composer's controls while a turn is asked to stop: a phone's row has no room for the button's word,
  * and no pointer to read a tooltip. Once Force stop is offered it says, on every width, what a press ends and what it
- * leaves. NOTREcode's own loop (its agents are `profiles`) keeps background commands with the server; an external CLI
- * takes the ones it started with it. An agent the page cannot name gets no claim.
+ * leaves: the background commands by name (`agent.backgroundCommands`), or that there may be some until those are read.
  */
 const stopNote = <M>(h: Html.H<M>, model: ThreadViewModel) => {
   const pressed = pressedStop(model)
   if (pressed === null) return null
+  const { also } = pressed
   const agent = model.agent.id === '' ? model.threadAgent : model.agent.id
-  const forced = model.profiles.includes(agent)
-    ? 'Force stop ends this turn. Background commands keep running.'
-    : agent === ''
-      ? 'Force stop ends this turn.'
-      : 'The command is still running. Force stop ends this turn and its background commands.'
+  const external = agent !== '' && !model.profiles.includes(agent)
   return h.p
     .class(classes(styles.note, !pressed.force && styles.notePhone))
     .attr('data-part', 'stop-note')
     .attr('role', 'status')
-    .children(pressed.force ? forced : 'Stopping…')
+    .children(
+      !pressed.force
+        ? 'Stopping…'
+        : `${external ? 'The command is still running. ' : ''}Force stop ends this turn${also === null ? ' and its background commands.' : `. ${also}`.trimEnd()}`,
+    )
 }
 
 /**

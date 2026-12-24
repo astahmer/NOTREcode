@@ -29,6 +29,7 @@ import {
   fsDownloadRoute,
   shellEnvironment,
   shellGuardOperations,
+  shellThreadOperations,
   toolOperations,
   workspaceReadRoots,
   workspaceRoot,
@@ -117,7 +118,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
   definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations, ...shellThreadOperations],
     setup: Effect.gen(function* () {
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }
@@ -170,9 +171,9 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
           : Effect.succeed(options.home)
       const files = yield* fsContributions({ resolve, ledger, limits, home, grepChild: yield* makeGrepChild() })
       const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })
-      const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const guard = yield* shellGuardContribution({ leaseMs: options.shellGuardLeaseMs })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
+      const shell = yield* shellContributions({ resolve, limits, shell: options.shell, sandboxed: sandbox.mode !== 'off' })
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })
       // This process's environment is the fallback: a shared server replaces it per thread with the attached terminal's.
       const environment = processEnvironment()

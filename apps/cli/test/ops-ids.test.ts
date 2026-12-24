@@ -42,6 +42,7 @@ accounts.remove
 accounts.status
 accounts.update
 activity.list
+agent.backgroundCommands
 agent.children
 agent.context
 agent.context.inject
@@ -467,11 +468,13 @@ sessions.sources
 sharing.start
 sharing.status
 sharing.stop
+shell.endThreadJobs
 shell.environment
 shell.guard
 shell.kill
 shell.output
 shell.run
+shell.threadJobs
 skills.add
 skills.diff
 skills.get

@@ -1,6 +1,7 @@
 export {
   AgentDelivery,
   AgentEvent,
+  agentBackgroundCommands,
   agentEvents,
   AgentInfo,
   agentInterrupt,
@@ -23,6 +24,7 @@ export { agentContextInject, ContextInjection } from './context-injection-contra
 export { agentMode, agentPlanApprove } from './mode-contracts.ts'
 export { agentLoopPlugin, publishAgentEvent } from './plugin.ts'
 export { ThreadSettings } from './thread-settings.ts'
+export { BackgroundCommands } from './background-commands.ts'
 export { postOnce } from './engine.ts'
 export { agentStopCheck, ToolFeedback } from './seams.ts'
 export { turnsSummary, turnsTiming } from './turn-summary-contracts.ts'

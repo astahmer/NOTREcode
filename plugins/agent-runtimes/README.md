@@ -202,7 +202,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    the CLI and its background commands go on. Force stop, and Stop on any other CLI, end the CLI and the commands it runs,
    although each has a process group of its own: the keeper notes the groups below the CLI right before it asks the CLI to
    end, and ends those left once it is gone (`tool-groups.ts`). Force stop names on the thread the background commands it
-   ended with Claude; on our own loop it leaves background commands running. A process started outside the CLI (a named
+   ended, as on our own loop. A process started outside the CLI (a named
    process, a dev server) is not among them. A CLI without a keeper has no such look.
 2. The server attaches with the token and reads the lines in order; it acknowledges each one once it applied it (posted
    the message, recorded usage), and a line is applied uninterruptibly, so a server that leaves stops between two lines.

@@ -1,3 +1,4 @@
+import { BackgroundCommands } from '@notrecode/agent-loop'
 import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { externalTurnKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
@@ -106,13 +107,11 @@ export class UnreadNotice {
     const key = `force-stop-ended:${input.runId}`
     const said = yield* kernel.invoke(messagesList, { thread, correlationId: key, order: 'desc', limit: 1 })
     if (said.messages.length > 0) return
-    const what = input.ended.every(task => task.command) ? 'command' : 'task'
-    const count = `${String(input.ended.length)} background ${what}${input.ended.length === 1 ? '' : 's'}`
     yield* kernel
       .invoke(messagesSend, {
         thread,
         parts: [
-          { _tag: 'Text', text: `Force stop ended ${count}: ${input.ended.map(task => task.name).join(', ')}.` },
+          { _tag: 'Text', text: `Force stop ended ${BackgroundCommands.listed(input.ended)}.` },
           { _tag: 'Extension', kind: unreadNoticeKind, data: { reason: 'force-stop-ended' } },
         ],
       })

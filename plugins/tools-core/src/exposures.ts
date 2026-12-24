@@ -104,6 +104,14 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
 
+  { _tag: 'Internal', operation: 'shell.threadJobs', reason: 'what agent.backgroundCommands reads for a turn of the own loop; people and agents ask that one' },
+
+  {
+    _tag: 'Internal',
+    operation: 'shell.endThreadJobs',
+    reason: 'the part of a Force stop that ends background commands; people press Force stop (agent.interrupt with force)',
+  },
+
   {
     _tag: 'Internal',
     operation: 'shell.guard',

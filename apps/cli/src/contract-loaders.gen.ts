@@ -52,6 +52,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/tools-core', operations: () => import('@notrecode/tools-core/contracts').then(module => module.anyPathOperations) },
   { package: '@notrecode/tools-core', operations: () => import('@notrecode/tools-core/contracts').then(module => module.downloadOperations) },
   { package: '@notrecode/tools-core', operations: () => import('@notrecode/tools-core/contracts').then(module => module.shellGuardOperations) },
+  { package: '@notrecode/tools-core', operations: () => import('@notrecode/tools-core/contracts').then(module => module.shellThreadOperations) },
   { package: '@notrecode/instructions', operations: () => import('@notrecode/instructions/contracts').then(module => module.operations) },
   { package: '@notrecode/memory', operations: () => import('@notrecode/memory/contracts').then(module => module.operations) },
   { package: '@notrecode/relay', operations: () => import('@notrecode/relay/contracts').then(module => module.operations) },

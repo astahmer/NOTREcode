@@ -160,8 +160,8 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
 export const builtinGroups: ReadonlyArray<BuiltinGroup> = [
   {"plugin":"ai-accounts","group":"accounts"},
   {"plugin":"activity","group":"activity"},
-  {"plugin":"delegation","group":"agent"},
   {"plugin":"agent-loop","group":"agent"},
+  {"plugin":"delegation","group":"agent"},
   {"plugin":"agent-presets","group":"agentPresets"},
   {"plugin":"agents","group":"agents"},
   {"plugin":"agent-loop","group":"agents"},

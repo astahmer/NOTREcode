@@ -1,6 +1,15 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { accountsList } from '@notrecode/ai-accounts/contracts'
-import { agentEvents, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, agentsList, agentsOfThread } from '@notrecode/agent-loop/contracts'
+import {
+  agentBackgroundCommands,
+  agentEvents,
+  agentInterrupt,
+  agentRun,
+  agentSteer,
+  agentSteerDeliver,
+  agentsList,
+  agentsOfThread,
+} from '@notrecode/agent-loop/contracts'
 import { MessagePart } from '@notrecode/threads/contracts'
 import { agentReading, type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Schema, Stream } from 'effect'
@@ -64,6 +73,7 @@ const views: AgentReads = {
       ),
     ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
+  backgroundCommands: (client, input) => client.invoke(agentBackgroundCommands, input),
   deliver: (client, input) => client.invoke(agentSteerDeliver, input),
   // The offset is where this reader begins, not another read: the thread's other readers share its request.
   events: (client, { after, ...input }, options) =>

@@ -337,6 +337,7 @@
     "accounts.thread",
     "accounts.watch",
     "accounts.working",
+    "agent.backgroundCommands",
     "agent.children",
     "agent.context",
     "agent.events",
@@ -833,6 +834,7 @@
     "workspaces.startThread"
   ],
   "guest": [
+    "agent.backgroundCommands",
     "agent.context",
     "agent.events",
     "agent.interrupt",

@@ -382,7 +382,7 @@ export const runsCancel = defineOperation({
     force: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Take a running run from its drive and cancel it now, without waiting for its next activity boundary (a hung turn). Commands our own agent loop started in the background keep running: shell.kill stops each.',
+          'Take a running run from its drive and cancel it now, without waiting for its next activity boundary (a hung turn). For an agent turn it also ends the background commands its thread started, and names them there: agent.backgroundCommands lists them first.',
       }),
     ),
   }),
