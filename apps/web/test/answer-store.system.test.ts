@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Option, Schedule, Schema } from 'effect'
+import { framesOf } from '@notrecode/transport/frames'
 import { openSession, platform } from '@notrecode/web-testing'
 
 /**
@@ -80,8 +81,11 @@ describe('answer store', () => {
                 sent.set(decoded.value.id, decoded.value.operation)
             })
             socket.on('framereceived', frame => {
-              const decoded = decodeFrame(String(frame.payload))
-              if (Option.isSome(decoded) && decoded.value.id !== undefined) answered.set(decoded.value.id, decoded.value._tag)
+              // One message may carry several frames.
+              for (const text of framesOf(String(frame.payload))) {
+                const decoded = decodeFrame(text)
+                if (Option.isSome(decoded) && decoded.value.id !== undefined) answered.set(decoded.value.id, decoded.value._tag)
+              }
             })
           })
           yield* Effect.promise(() => first.reload())
