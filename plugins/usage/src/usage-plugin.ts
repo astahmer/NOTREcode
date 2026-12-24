@@ -30,7 +30,7 @@ import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsa
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
-import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
+import { type UsageCall, type UsageSpeedSums, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 /** The most turns one thread's timing and routes read: `runs.list`'s own ceiling. */
 const turnsRead = 1000
@@ -180,9 +180,13 @@ const routesOf = (options: {
   return [...routes.values()].toSorted((left, right) => right.lastAt - left.lastAt)
 }
 
+/** Tokens per second to one decimal; unknown, never 0, when nothing was measured. */
+const speed = (sums: UsageSpeedSums) => (sums.outputMs === 0 || sums.outputTokens === 0 ? null : Math.round((sums.outputTokens / sums.outputMs) * 10_000) / 10)
+
 /** One thread's usage row as the meter line reads it: a thread nothing recorded for costs nothing yet. */
-const threadUsage = (options: { readonly turns: number | null; readonly usage: UsageGroup | undefined }): ThreadUsage => {
+const threadUsage = (options: { readonly turns: number | null; readonly usage: UsageGroup | undefined; readonly lastTurn: UsageSpeedSums }): ThreadUsage => {
   const usage = options.usage
+  const tokensPerSecond = speed(options.lastTurn)
   if (usage === undefined)
     return {
       turns: options.turns,
@@ -194,6 +198,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
       cachedInputTokens: 0,
       cacheWriteTokens: 0,
       outputTokens: 0,
+      tokensPerSecond,
     }
   return {
     turns: options.turns,
@@ -206,6 +211,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
     cachedInputTokens: usage.cachedTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     outputTokens: usage.outputTokens,
+    tokensPerSecond,
   }
 }
 
@@ -215,12 +221,13 @@ const threadTiming = (
   toolMs: number | null,
   turns: { readonly turnMs: number | null; readonly activeMs: number | null },
 ): ThreadTiming => ({
-  llmMs: sums.timedCalls === 0 ? null : sums.durationMs,
+  // The very time the speed divides by, so the popover's two rows agree; a call's duration holds its tools.
+  llmMs: sums.outputMs === 0 ? null : sums.outputMs,
   toolMs,
   turnMs: turns.turnMs,
   activeMs: turns.activeMs,
   ttftMs: sums.ttftCalls === 0 ? null : Math.round(sums.ttftMs / sums.ttftCalls),
-  tokensPerSecond: sums.decodeMs === 0 || sums.decodeTokens === 0 ? null : Math.round((sums.decodeTokens / sums.decodeMs) * 10_000) / 10,
+  tokensPerSecond: speed(sums),
 })
 
 /** What the `usage` built-in's settings hand the plugin. */
@@ -372,6 +379,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                 outcome: input.outcome ?? 'succeeded',
                 durationMs: input.durationMs ?? null,
                 ttftMs: input.ttftMs ?? null,
+                ...(input.outputMs === undefined ? {} : { outputMs: input.outputMs }),
                 reason: input.reason ?? null,
                 at: yield* Clock.currentTimeMillis,
               }
@@ -400,7 +408,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
           run: Effect.fn('usage thread')(function* (input) {
             const kernel = yield* Kernel
             // Turns are the runs plugin's: without it the figure is unknown, never a zero.
-            const [turns, report] = yield* Effect.all(
+            const [turns, report, lastTurn] = yield* Effect.all(
               [
                 kernel.invokeEncoded('runs.countByKind', { threadId: input.threadId }).pipe(
                   Effect.flatMap(decodeKindCounts),
@@ -408,11 +416,12 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                   Effect.orElseSucceed(() => null),
                 ),
                 store.report({ groupBy: 'thread', thread: input.threadId }),
+                store.lastTurn({ thread: input.threadId }),
               ],
               { concurrency: 2 },
             )
 
-            return threadUsage({ turns, usage: report.groups[0] })
+            return threadUsage({ turns, usage: report.groups[0], lastTurn })
           }),
         }),
         contribute(usageThreadTiming).impl({
@@ -471,7 +480,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             const tools = fromJournal === null ? null : fromJournal.toolMs + cli.toolMs
             const active = fromJournal === null ? null : fromJournal.activeMs + cli.activeMs
             const turn = fromJournal === null ? null : fromJournal.activeMs + fromJournal.waitingMs + cli.activeMs
-            yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
+            yield* Effect.annotateCurrentSpan({ 'usage.llmMs': sums.outputMs })
 
             return threadTiming(sums, tools, { turnMs: turn, activeMs: active })
           }),

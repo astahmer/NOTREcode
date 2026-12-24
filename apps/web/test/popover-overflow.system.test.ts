@@ -11,6 +11,9 @@ import { fill, openSession, pickFolded, platform, press, seeAttached, seeText, t
  * press until the popup settles is sampled, with the CPU slowed so the frames are many and the check cannot pass by luck.
  */
 
+/** The scratch plugin that gives every model call a known time, as the dev entry loads it: a module path, not an import. */
+const knownSpeed = `${import.meta.dirname}/fixtures/known-speed.ts`
+
 const phone = { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark' } as const
 
 /** The widest the page could be panned on any frame until `widest` reads it, kept on the root's dataset. */
@@ -110,6 +113,7 @@ describe("a phone's composer popovers", () => {
           ]
           const { open, paths, pageErrors } = yield* openSession(
             JSON.stringify([1, 2].map(() => ({ text: ['Here is a helper.'], usage: { inputTokens: 2_400, outputTokens: 300 } }))),
+            { env: { NOTRECODE_WEB_PLUGINS: knownSpeed } },
           )
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -117,12 +121,18 @@ describe("a phone's composer popovers", () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Here is a helper.')
             if (viewport.name === 'phone') yield* pickFolded(page, 'page:usage')
+            // 300 tokens in the four seconds the fixture gives every call.
+            yield* seeText(page, '[data-meter="stats"]:visible', '75 tok/s')
+            // The line by itself: a phone blurs the page behind an open popover.
+            yield* paths.shoot(page, `thread-meter/${viewport.name}-line.png`)
             for (const popover of ['stats', 'tokens'] as const) {
               const trigger = `[data-meter="${popover}"]:visible`
               const popup = `[data-meter-popover="${popover}"]`
               yield* seeAttached(page, trigger)
               yield* Effect.promise(() => page.locator(trigger).first().click())
               yield* settled(page, popup)
+              // The same four seconds the speed divides by, not the 24 s the call took with its tools.
+              if (popover === 'stats') yield* seeText(page, popup, 'LLM time4s')
               // The kit places the popup again once it has its size: wait for that placement, then read it.
               yield* Effect.promise(() =>
                 page

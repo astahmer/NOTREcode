@@ -3,7 +3,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { agent } from '@notrecode/kernel-test/invocation'
 import { activity, awaitTimer, runKind, runsPlugin, runsStart, runsTimeline, runsWatch, RunStates } from '@notrecode/runs'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -73,6 +75,7 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
         cachedInputTokens: 300,
         cacheWriteTokens: 0,
         outputTokens: 40,
+        tokensPerSecond: null,
       })
       // A thread nothing ran in costs nothing yet, and has no cache rate to show.
       assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-none' }), {
@@ -85,6 +88,7 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
         cachedInputTokens: 0,
         cacheWriteTokens: 0,
         outputTokens: 0,
+        tokensPerSecond: null,
       })
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
@@ -126,6 +130,34 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
     }).pipe(Effect.provide(store())),
   )
 
+  // Owner 2026-12-23: the line shows how fast the last answer came. The numbers are the recorded turn of
+  // `claude-live/real-warm-steer`: 225 tokens in 1.9 s of model time, in a turn its tools stretched to 22 s.
+  it.effect("reads the last turn's speed over the model's own time, and no speed for a turn nothing measured", () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const turn = (run: string, overrides: Partial<UsageRecordInput>) =>
+        TestClock.adjust('1 second').pipe(
+          Effect.andThen(kernel.invoke(usageRecord, call({ thread: 'th-1', purpose: 'agent', ...overrides }))),
+          withInvocation(agent('agent:builder', { correlationId: run })),
+        )
+      const speed = kernel.invoke(usageThread, { threadId: 'th-1' }).pipe(Effect.map(answer => answer.tokensPerSecond))
+      yield* turn('run-1', { outputTokens: 1_000, outputMs: 1_000, durationMs: 1_000 })
+      yield* turn('run-2', { outputTokens: 225, outputMs: 1_873, durationMs: 22_146 })
+      assert.strictEqual(yield* speed, 120.1)
+      // A title written after the turn is not the turn, and neither is another thread's answer.
+      yield* turn('run-title', { purpose: 'summary', outputTokens: 10, outputMs: 10 })
+      yield* turn('run-other', { thread: 'th-2', outputTokens: 10, outputMs: 10 })
+      assert.strictEqual(yield* speed, 120.1)
+      // A turn of several requests counts them together.
+      yield* turn('run-3', { outputTokens: 30, outputMs: 1_000 })
+      yield* turn('run-3', { outputTokens: 70, outputMs: 1_000 })
+      assert.strictEqual(yield* speed, 50)
+      // Its time could not be told from its tools': unknown, neither 0 nor the speed of the turn before.
+      yield* turn('run-4', { outputTokens: 500, durationMs: 20_000 })
+      assert.isNull(yield* speed)
+    }).pipe(Effect.provide(store())),
+  )
+
   it.effect('without the runs plugin the turns are unknown, never a zero, and the usage figures still answer', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])
@@ -140,6 +172,7 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
         cachedInputTokens: 40,
         cacheWriteTokens: 0,
         outputTokens: 20,
+        tokensPerSecond: null,
       })
     }).pipe(Effect.provide(store())),
   )
@@ -171,15 +204,20 @@ describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([runsPlugin(), toolTurns, usagePlugin])
       yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1' }).pipe(asBuilder)
-      // 2 s with 500 ms to the first token, then 4 s with 1.5 s: 100 output tokens in 4 s of decoding.
-      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 2_000, ttftMs: 500, outputTokens: 30 }))
-      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 4_000, ttftMs: 1_500, outputTokens: 70 }))
+      // 100 output tokens in 4 s of the model's own time, in calls their tools stretched to 24 s.
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 2_000, ttftMs: 500, outputMs: 1_500, outputTokens: 30 }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 22_000, ttftMs: 1_500, outputMs: 2_500, outputTokens: 70 }))
+      // A turn whose time could not be told from its tools' adds to neither the model's time nor the speed.
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 20_000, outputTokens: 500 }))
       // An untimed call (a CLI that reports no timing) adds to no figure.
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1', outputTokens: 999 }))
       yield* kernel.invoke(usageRecord, call({ thread: 'th-2', durationMs: 60_000, ttftMs: 100 }))
 
-      assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), {
-        llmMs: 6_000,
+      const timing = yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' })
+      // The two rows agree: the time shown, times the speed shown, is the 100 tokens written.
+      assert.strictEqual(((timing.llmMs ?? 0) / 1_000) * (timing.tokensPerSecond ?? 0), 100)
+      assert.deepStrictEqual(timing, {
+        llmMs: 4_000,
         toolMs: 5_000,
         turnMs: 5_000,
         activeMs: 5_000,
@@ -201,7 +239,7 @@ describe.each(stores)('usage.threadTiming on the %s store', (_, store) => {
   it.effect('without the runs plugin the tool time is unknown and the model figures still answer', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])
-      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 1_000, outputTokens: 50 }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', durationMs: 1_000, outputMs: 1_000, outputTokens: 50 }))
       // No time to first token was reported: the whole call counts as decoding.
       assert.deepStrictEqual(yield* kernel.invoke(usageThreadTiming, { threadId: 'th-1' }), {
         llmMs: 1_000,

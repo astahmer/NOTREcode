@@ -67,6 +67,10 @@ export const PromptCall = Schema.Struct({
 })
 export type PromptCall = typeof PromptCall.Type
 
+/** A CLI process's model requests so far: the time they took and the output tokens they wrote. */
+export const ModelTimeTotal = Schema.Struct({ ms: Count, outputTokens: Count })
+export type ModelTimeTotal = typeof ModelTimeTotal.Type
+
 /** A running spend: what a CLI reported so far, in the units a usage row records. */
 export const ExternalSpent = Schema.Struct({
   inputTokens: Count,
@@ -77,6 +81,8 @@ export const ExternalSpent = Schema.Struct({
   costMicros: Count,
   /** The session's latest request, which the next one's cache misses are compared with; absent when the CLI names none. */
   lastCall: Schema.optionalKey(PromptCall),
+  /** The process's model time so far, so the next turn on a warm process takes only its own; absent when it reports none. */
+  modelTime: Schema.optionalKey(ModelTimeTotal),
 })
 export type ExternalSpent = typeof ExternalSpent.Type
 
