@@ -85,7 +85,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
   print theirs at the end.
 - **Ctrl-C at a terminal stops the run on the hosts too.** A command without a terminal, such as an agent's, that is cut leaves its run
   to be collected.
-- **One ssh connection per host**, shared by every workspace of this machine and closed after ten idle minutes (`~/.ssh/notrecode-test-*`).
+- **Two ssh connections per host**, shared by every workspace of this machine and closed after ten idle minutes: one for the short calls
+  (`~/.ssh/notrecode-test-*`), one for the calls that stay open while a run waits or runs (`~/.ssh/notrecode-wait-*`). sshd takes ten sessions
+  per connection by default (`MaxSessions`); a call past the tenth opens a connection of its own, which takes 0.2 to 1 s more.
 - **Only the difference travels**: a git pack from the newest commit the host has. Commits of this repository are sent, so
   name only hosts of your own. Files `snapshot.ts`'s rules deny are left out. A lane (a checkout with its packages) stays
   on the host, and installs again only when a manifest or the lockfile changed. With under 15 GB of free disk

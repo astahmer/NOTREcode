@@ -132,6 +132,13 @@ describe('the connection to a host', () => {
     assert.includeMembers([...args], ['ControlMaster=auto', 'ControlPath=~/.ssh/notrecode-test-%C', 'ConnectTimeout=2', 'BatchMode=yes'])
     assert.deepStrictEqual(args.slice(-3), ['--', 'box', 'true'])
   })
+
+  it('is another one for the calls that stay open, so ten of them leave the short calls their place', () => {
+    const socket = (verb: string) => sshArgs('box', 'true', 2, verb).find(word => word.startsWith('ControlPath='))
+    const short = ['status', 'log', 'submit', 'stop'].map(socket)
+    assert.deepStrictEqual([...new Set(short)], ['ControlPath=~/.ssh/notrecode-test-%C'])
+    assert.deepStrictEqual(['wait', 'started'].map(socket), ['ControlPath=~/.ssh/notrecode-wait-%C', 'ControlPath=~/.ssh/notrecode-wait-%C'])
+  })
 })
 
 describe('joining the run the hosts already hold', () => {
