@@ -1,11 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { testOwnerVariable } from '@notrecode/host/test-owner'
-import { Effect, Fiber, FileSystem, Option, Path } from 'effect'
+import { Effect, Fiber, Path } from 'effect'
 import type { TestProject } from 'vitest/node'
 import { TestLeaks, TestLeakScanFailed, type TemporaryEntry } from './leaks.ts'
 import { RunProcesses } from './run-processes.ts'
 import { RunRoot } from './run-root.ts'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The vitest global teardown every unit and system run ends with: a process still alive after the run whose command line
@@ -18,11 +17,11 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * scan that cannot read the process list or a temporary root fails the run with its reason instead of passing blind — the
  * "doubt is a blocker" rule.
  *
- * What predates the run is another run's leftover. A directory that appeared during the run is blamed only when nothing
- * alive names it and it is older than the grace period: a parallel test run's home is young and has its own processes, so
- * the check never fails a run on someone else's work. Both are still named, as warnings, so they stay visible. A process
- * whose own files sit in another checkout is that run's leak for the same reason: several agents run their web tests in
- * their own worktrees on this machine, and each names a `notrecode-web-…` home of the shape ours makes.
+ * What predates the run is another run's leftover. A directory that appeared outside the run's own root is nobody's:
+ * other runs make directories of the same names there, and one that a gate check was using refused a green landing
+ * (2026-12-24). A process is this run's when its files sit in this checkout or its home in this run's root: several agents
+ * run their web tests in their own trees on this machine, and each names a `notrecode-web-…` home of the shape ours makes.
+ * All of these are still named, as warnings, so they stay visible.
  *
  * Every run also makes its temporary directories in a root of its own: setup points TMPDIR (and `NOTRECODE_TEST_RUN_TMPDIR`)
  * at a fresh `mtr-…` directory before any worker or child starts, so a home left in it is this run's, however young, and
@@ -33,9 +32,6 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `tooling/test-leaks/global.ts` → `tooling/test-leaks` → `tooling` → the repository root. */
 const repoRoot = [import.meta.dirname ?? '.', '..', '..'].join('/')
-
-/** A directory younger than this belongs to a run that may still be finishing: never blamed on this one. */
-const graceMs = 60_000
 
 const runFailure = (what: string) => (error: TestLeakScanFailed) => new Error(`${what}: ${error.message} ${error.hint}`.trim())
 
@@ -165,27 +161,6 @@ const snapshot = () =>
     ),
   )
 
-/** The paths that outlived the run: everything new in its own root, and elsewhere only what is past the grace period. */
-const outlived = Effect.fn('test-leaks outlived')(function* (fresh: ReadonlyArray<string>, runRoot: string) {
-  const fs = yield* FileSystem.FileSystem
-  const now = WallClock.currentTimeMillis()
-
-  return yield* Effect.filter(
-    fresh,
-    path =>
-      // A home in this run's own root is this run's, however young: only one outside it gets the grace period.
-      path.startsWith(`${runRoot}/`)
-        ? fs.exists(path).pipe(Effect.orElseSucceed(() => false))
-        : fs.stat(path).pipe(
-            // An unknown age is not proof of an old home: only a proven one is blamed (a parallel run's home is young).
-            Effect.map(info => Option.match(info.mtime, { onNone: () => false, onSome: date => now - date.getTime() >= graceMs })),
-            // A path that vanished (another run removed it between the two listings) was never a leftover of this one.
-            Effect.orElseSucceed(() => false),
-          ),
-    { concurrency: 8 },
-  )
-})
-
 /**
  * What the run left, read from two listings. Which of it is a test home takes reading every harness source for its
  * prefix (~4,000 files, 0.3 s on an idle machine and 2 s on a busy one, and it was read three times a run), so the
@@ -198,21 +173,24 @@ const found = (known: Snapshot, runRoot: string, ran: ReadonlyArray<string>) =>
       const { roots, entries } = yield* TestLeaks.entries
       const output = yield* TestLeaks.processes
       const fresh = entries.filter(entry => !known.paths.has(pathOf(entry)))
-      const old = yield* outlived(fresh.map(pathOf), runRoot)
-      if (old.length === 0 && !TestLeaks.namesTemporaryHome({ output, roots })) return { leaked: [], foreign: [], leftovers: [] }
+      const { own, elsewhere } = yield* TestLeaks.outlived({ fresh: fresh.map(pathOf), runRoot })
+      if (own.size + elsewhere.size === 0 && !TestLeaks.namesTemporaryHome({ output, roots }))
+        return { leaked: [], foreign: [], unplaced: [], leftovers: [], strays: [] }
       const sources = yield* TestLeaks.prefixSources(repoRoot)
       const prefixes = [...sources.keys()]
       const homes = TestLeaks.temporaryHomes({ entries: fresh, prefixes })
-      const attributed = yield* TestLeaks.scan({ repoRoot, output, roots, prefixes, createdByRun: new Set(homes.map(home => home.path)) })
-      const namedByLive = new Set([...attributed.leaked, ...attributed.foreign].map(entry => entry.home))
+      const attributed = yield* TestLeaks.scan({ repoRoot, output, roots, prefixes, createdByRun: new Set(homes.map(home => home.path)), runRoot })
+      const namedByLive = new Set([...attributed.leaked, ...attributed.foreign, ...attributed.unplaced].map(entry => entry.home))
+      const unnamed = homes.filter(home => !namedByLive.has(home.path))
+      const leftovers = unnamed.filter(home => own.has(home.path))
+      const strays = unnamed.filter(home => elsewhere.has(home.path)).map(home => home.path)
 
-      const leftovers = homes.filter(home => old.includes(home.path) && !namedByLive.has(home.path))
-      return { ...attributed, leftovers: yield* Effect.forEach(leftovers, home => TestLeaks.described({ home, sources, ran, repoRoot })) }
+      return { ...attributed, strays, leftovers: yield* Effect.forEach(leftovers, home => TestLeaks.described({ home, sources, ran, repoRoot })) }
     }).pipe(Effect.mapError(runFailure('the test-leak check could not finish')), Effect.provide(NodeServices.layer)),
   )
 
 const judge = async (known: Snapshot, runRoot: string, ran: ReadonlyArray<string>) => {
-  const { leaked: named, foreign, leftovers } = await found(known, runRoot, ran)
+  const { leaked: named, foreign, unplaced, leftovers, strays } = await found(known, runRoot, ran)
   const leaked = named.filter(entry => !known.pids.has(entry.pid))
   const stale = named.filter(entry => known.pids.has(entry.pid))
   const reports = [
@@ -237,6 +215,20 @@ const judge = async (known: Snapshot, runRoot: string, ran: ReadonlyArray<string
         .slice(0, 5)
         .map(entry => entry.pid)
         .join(', ')}${foreign.length > 5 ? ', …' : ''}); that run leaked them, not this one.`,
+    )
+  const newcomers = unplaced.filter(entry => !known.pids.has(entry.pid))
+  if (newcomers.length > 0)
+    console.warn(
+      `[test-leaks] ${newcomers.length} process(es) name a test temporary home outside this run's folder, and no checkout that says who started them (pids: ${newcomers
+        .slice(0, 5)
+        .map(entry => entry.pid)
+        .join(', ')}${newcomers.length > 5 ? ', …' : ''}); this run is not blamed. Read one with \`ps -p <pid> -o command=\`.`,
+    )
+  if (strays.length > 0)
+    console.warn(
+      `[test-leaks] ${strays.length} test temporary home(s) appeared outside this run's folder while it ran: ${strays.slice(0, 5).join(', ')}${
+        strays.length > 5 ? ', …' : ''
+      }. Another run or a step of the gate may still use them, so this run is not blamed.`,
     )
 }
 
