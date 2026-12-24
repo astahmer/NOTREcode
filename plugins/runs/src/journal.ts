@@ -261,6 +261,35 @@ export const migrations: ReadonlyArray<Migration> = [
       'CREATE TABLE run_line (run_id TEXT PRIMARY KEY, goes_first INTEGER NOT NULL, created_at INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID',
     ),
   },
+  // The steps that declared how to undo them, almost none: recovery read the stored steps of every failed run to find them.
+  // The triggers keep the table right, also for a step the server being replaced still writes. A completed run is over for
+  // good and recovery never asks about it, so only the other runs' steps are read. `runs_state` finds those runs: from the
+  // row itself, the state lies behind the run's input and snapshot.
+  rewriteInBatches({
+    id: '025-run-undo-steps',
+    table: 'runs',
+    batchSize: 100,
+    prepare: statements(
+      'CREATE TABLE run_undo_steps (run_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (run_id, name)) WITHOUT ROWID',
+      `CREATE TRIGGER run_undo_steps_added AFTER INSERT ON run_activities WHEN NEW.compensable = 1 BEGIN
+        INSERT OR IGNORE INTO run_undo_steps (run_id, name) VALUES (NEW.run_id, NEW.name);
+      END`,
+      `CREATE TRIGGER run_undo_steps_removed AFTER DELETE ON run_activities WHEN OLD.compensable = 1 BEGIN
+        DELETE FROM run_undo_steps WHERE run_id = OLD.run_id AND name = OLD.name;
+      END`,
+      `CREATE TRIGGER run_undo_steps_changed AFTER UPDATE OF run_id, name, compensable ON run_activities BEGIN
+        DELETE FROM run_undo_steps WHERE run_id = OLD.run_id AND name = OLD.name;
+        INSERT OR IGNORE INTO run_undo_steps (run_id, name) SELECT NEW.run_id, NEW.name WHERE NEW.compensable = 1;
+      END`,
+    ),
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        sql`INSERT OR IGNORE INTO run_undo_steps (run_id, name)
+            SELECT a.run_id, a.name FROM runs r INDEXED BY runs_state CROSS JOIN run_activities a ON a.run_id = r.run_id
+            WHERE r.state IN ('queued', 'running', 'waiting', 'waitingApproval', 'paused', 'failed', 'cancelled')
+              AND r.rowid > ${after} AND r.rowid <= ${upTo} AND a.compensable = 1`.pipe(Effect.asVoid),
+      ),
+  }),
 ]
 
 const RunRow = Schema.Struct({
@@ -588,6 +617,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       : scope.inherited.length === 0
         ? sql`project = ${scope.project}`
         : sql.or([sql`project = ${scope.project}`, sql.in('run_id', [...scope.inherited])])
+
+  /**
+   * The runs with a step that declared how to undo it. For recovery only: the runs that had completed before the table was
+   * filled are missing here, and a failed parent still undoes a completed child (`compensableCount` reads the steps).
+   */
+  const declaredUndo = sql`SELECT DISTINCT run_id AS declared FROM run_undo_steps`
 
   const stale = (runId: string, epoch: number) =>
     new StaleEpoch({
@@ -1452,8 +1487,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         sql`SELECT run_id, thread_id, state FROM runs WHERE +project IS NULL AND run_id IN (
             SELECT run_id FROM runs WHERE project IS NULL AND state IN ('queued', 'running')
             UNION ALL SELECT run_id FROM run_signals WHERE consumed_at IS NULL AND kind != 'skip'
-            UNION ALL SELECT run_id FROM runs r WHERE project IS NULL AND state IN ('failed', 'cancelled') AND compensation IS NULL
-              AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = r.run_id AND a.compensable = 1)
+            UNION ALL SELECT r.run_id FROM (${declaredUndo}) CROSS JOIN runs r ON r.run_id = declared
+              WHERE r.project IS NULL AND r.state IN ('failed', 'cancelled') AND r.compensation IS NULL
             UNION ALL SELECT run_id FROM runs WHERE compensation IN ('pending', 'running')
             UNION ALL SELECT p.run_id FROM run_waits w JOIN runs p ON p.run_id = w.run_id JOIN runs c ON c.run_id = substr(w.event, length('run.child:') + 1)
               WHERE w.kind = 'child' AND w.settled_at IS NULL AND w.event LIKE 'run.child:%' AND p.state = 'waiting' AND c.state IN ${sql.in(RunStates.terminal)}
@@ -1469,14 +1504,14 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
      * activity that declared one. A crash between the settle and the first saga write leaves the run there.
      *
-     * `+compensation` keeps SQLite off that column's index: nearly every run has none, so it read all 23,300 kept runs
-     * where 651 had failed or were cancelled, 10.7 s of a server start (2026-12-24).
+     * It starts from the steps that declared an undo. From the 651 failed and cancelled runs it read all their stored
+     * steps, 11,300 pages and 3.1 s from a cold disk, to find none (2026-12-24).
      */
     undecidedSagas: (scope?: ProjectScope) =>
       query('undecidedSagas')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state IN ('failed', 'cancelled') AND +compensation IS NULL AND ${inScope(scope)}
-              AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1) LIMIT 1000`,
+          sql`SELECT runs.* FROM (${declaredUndo}) CROSS JOIN runs ON run_id = declared
+              WHERE state IN ('failed', 'cancelled') AND compensation IS NULL AND ${inScope(scope)} LIMIT 1000`,
           decodeRuns,
         ),
       ),
