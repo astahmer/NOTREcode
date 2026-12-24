@@ -61,7 +61,7 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // The TUI's own interrupt: the run it stops and the constant reason it sends, never free text from the session.
   { operations: ['agent.interrupt'], fields: ['runId', 'reason'] },
   { operations: ['agent.events'], fields: ['threadId', 'runId', 'after'] },
-  { operations: ['agent.context'], fields: ['threadId', 'agent', 'model'] },
+  { operations: ['agent.context'], fields: ['threadId', 'agent', 'model', 'summary'] },
   { operations: ['runs.list'], fields: ['states', 'kind', 'threadId', 'project', 'limit'] },
   { operations: ['runs.watch'], fields: ['runId', 'after', 'threadId'] },
   { operations: ['goals.get'], fields: ['id', 'threadId'] },

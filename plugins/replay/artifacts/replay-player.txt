@@ -380,12 +380,12 @@
 
 --- frame 14 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
-│/ search                      ││ local                                                                                │
-│› Say hello                   ││  Say hello                                                                           │
+│/ search                      ││                                                                                      │
+│› Say hello                   ││                                                                                      │
 │                              ││                                                                                      │
-│                              ││ default                                                                              │
-│                              ││  Hello from the agent.                                                               │
-│                              ││  ── Answered on <machine> · scripted/default ──                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default · scripted/default  pair 11111111  esc composer · enter open · / search · r rename · a archive
+ remote  ● idle  default  pair 11111111        esc composer · enter open · / search · r rename · a archive · v archived
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐

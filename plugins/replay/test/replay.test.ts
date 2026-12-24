@@ -296,11 +296,11 @@ describe('replay', () => {
           const replay = yield* tuiReplay({ loop: tuiLoop, archive, operations: tuiOperations })
           const run = yield* replay.run()
           assert.strictEqual(framesText(run), declared, 'the replay reached every declared cell frame')
-          // 80x24 first, 120x40 after the resize, and the click landed on the thread the frame drew: opening the thread
-          // reloads its context, which is the second `ContextLoaded` the fold produces.
+          // 80x24 first, 120x40 after the resize, and the click landed on the thread the frame drew. The context loads
+          // when the message creates the thread, again when its turn ends, and a third time because the click opens it.
           assert.isTrue(run.frames.some(frame => frame.width === 80 && frame.height === 24))
           assert.isTrue(run.frames.some(frame => frame.width === 120 && frame.height === 40))
-          assert.strictEqual(run.produced.filter(tag => tag === 'ContextLoaded').length, 2, 'the click reopened the thread')
+          assert.strictEqual(run.produced.filter(tag => tag === 'ContextLoaded').length, 3, 'the click reopened the thread')
           assert.isTrue(run.transcript.includes('CreateThread'), 'the typed message created the thread')
           // The paste is one recorded input, injected as a paste rather than re-decoded from bytes the replay never saw.
           assert.deepStrictEqual(
