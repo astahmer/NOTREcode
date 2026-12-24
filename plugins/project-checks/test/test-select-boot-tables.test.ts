@@ -13,6 +13,7 @@ const root = '/checkout'
 const indexPath = 'packages/runtime/src/test-boot-index.gen.json'
 const wholePath = 'tooling/test-boot/whole-set.json'
 const alsoPath = 'tooling/test-boot/also.json'
+const laterPath = 'tooling/test-boot/later.json'
 const memoryRows = 'plugins/memory/test/boot.gen.json'
 const setup = 'tooling/vitest/test-boot.ts'
 
@@ -53,11 +54,12 @@ const tables = {
   [indexPath]: index,
   [wholePath]: { [whole]: 'compares every operation', 'plugins/whole': 'compares every plugin' },
   [alsoPath]: { [beside]: { plugins: ['inbox'], why: 'finds it in a listing' } },
+  [laterPath]: { 'memory.add': { reaches: ['memory.keep'], why: 'after it answered' }, 'memory.keep': { reaches: ['inbox.post'], why: 'when it is long' } },
   [memoryRows]: { 'test/add.test.ts': ['memory.add'] },
   'plugins/usage/test/boot.gen.json': { 'test/read.test.ts': ['usage.read'], 'test/beside.test.ts': ['usage.read'], 'test/all.test.ts': ['usage.read'] },
 }
 
-const modules = [...universe, setup, indexPath, wholePath, alsoPath]
+const modules = [...universe, setup, indexPath, wholePath, alsoPath, laterPath]
 const record = JSON.stringify({
   projects: {
     unit: {
@@ -65,7 +67,7 @@ const record = JSON.stringify({
       files: Object.fromEntries(
         universe.map(file => [
           file,
-          { deps: (booting.includes(file) ? [file, setup, indexPath, wholePath, alsoPath] : [file]).map(path => modules.indexOf(path)) },
+          { deps: (booting.includes(file) ? [file, setup, indexPath, wholePath, alsoPath, laterPath] : [file]).map(path => modules.indexOf(path)) },
         ]),
       ),
     },
@@ -85,8 +87,9 @@ const traces = Option.some(
 )
 
 /** The files an edit selects because they load or read the edited table. */
-const selectedFor = Effect.fn('selectedFor')(function* (path: string, edited: string) {
+const selectedFor = Effect.fn('selectedFor')(function* (path: string, edited: string, before?: string) {
   const now = new Map(Object.entries(tables).map(([file, table]) => [file, JSON.stringify(table)]))
+  if (before !== undefined) now.set(path, before)
   const selection = yield* TestSelectCore.answer({
     root,
     changes: [{ status: 'M', path }],
@@ -131,6 +134,22 @@ describe('an edit of the boot tables', () => {
       expect(yield* guarded('memory.drop')).toEqual(sorted(memory))
       expect(yield* guarded('storage.open')).toEqual(sorted(usage, beside))
       expect(yield* guarded('inbox.list')).toEqual(sorted(beside))
+    }),
+  )
+
+  it.effect('a guard added to an operation another one calls later selects the tests that reach the first', () =>
+    Effect.gen(function* () {
+      const owners = { ...index.owners, 'inbox.post': 'inbox' }
+      const before = JSON.stringify({ ...index, owners })
+      const guarded = JSON.stringify({ ...index, owners, contributors: { ...index.contributors, 'inbox.post': ['guard'] } })
+      expect(yield* selectedFor(indexPath, guarded, before)).toEqual(sorted(memory, beside))
+    }),
+  )
+
+  it.effect('a row of the later calls selects the tests that reach its operation, and those without a row', () =>
+    Effect.gen(function* () {
+      const edited = { ...tables[laterPath], 'usage.read': { reaches: ['inbox.list'], why: 'when it is slow' } }
+      expect(yield* selectedFor(laterPath, JSON.stringify(edited))).toEqual([unrecorded, reader, usage, beside, whole].toSorted())
     }),
   )
 
