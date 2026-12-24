@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { runsList } from '@notrecode/runs/contracts'
+import { type RunSummary, RunStates, runsList } from '@notrecode/runs/contracts'
 import { type ThreadFacts, type ThreadWake, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Clock, Effect, Stream } from 'effect'
 import { type Trigger, wakeThreadOf } from './contracts.ts'
@@ -9,8 +9,10 @@ import type { StoredTrigger } from './store.ts'
 import { Template } from './template.ts'
 import { TimeSchedule } from './time-schedule.ts'
 
-const goingOn = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
+/** A fire that failed is tried again within five minutes (`backoff`), so a wake this late has nothing left to try. */
+const lateAfter = 10 * 60_000
 
+type NamedRun = Pick<RunSummary, 'state' | 'updatedAt'>
 /** The runs a `run` trigger names, `[]` for any other source. */
 const targetsOf = (trigger: Trigger): ReadonlyArray<string> => {
   if (trigger.source.type !== 'run') return []
@@ -25,6 +27,28 @@ const wordsOf = (trigger: Trigger): string => {
   return trigger.summary
 }
 
+/**
+ * Why a one-time wake will never come, or `null` while it can, or when nobody can tell: a clock long past its due time,
+ * or named runs that all ended a while ago. A run nobody can read says nothing.
+ */
+const deadBy = (input: { readonly trigger: Trigger; readonly runs: ReadonlyMap<string, NamedRun>; readonly now: number }): string | null => {
+  const { trigger, runs, now } = input
+  if (!trigger.once) return null
+  const targets = targetsOf(trigger)
+  if (targets.length > 0) {
+    const ended = targets.every(id => {
+      const run = runs.get(id)
+      return run !== undefined && RunStates.isTerminal(run.state) && now - run.updatedAt > lateAfter
+    })
+    if (!ended) return null
+    return targets.length === 1 ? 'the run it waited for ended without waking it' : `the ${targets.length} runs it waited for ended without waking it`
+  }
+  if (trigger.source.type !== 'timer') return null
+  // The clock it was armed for, also when a fire already used it up.
+  const due = TimeSchedule.nextFireAt({ ...trigger, cursor: null, fires: 0, now })
+  return due !== null && now - due > lateAfter ? 'its timer was due and did not wake it' : null
+}
+
 /** Any message starts an idle thread anyway, so a wake on a thread's own messages is nothing that thread waits for. */
 const onOwnMessages = (trigger: Trigger, thread: string) => trigger.source.type === 'thread' && Template.fieldOf(trigger.source.config, 'threadId') === thread
 
@@ -32,17 +56,28 @@ const onOwnMessages = (trigger: Trigger, thread: string) => trigger.source.type 
  * The wake each thread is parked on, by thread: an enabled trigger that will wake it once (a reminder, a landing, a merged
  * pull request, "all these runs"), or one naming runs that still go. A repeating timer, a cron, or a standing watch on a
  * thread, a process or an event never makes a thread wait: it would read as waiting for ever. The soonest clock wins, then the newest.
+ * A wake that will never come counts only when the thread has no other: it then waits for a message, and says why.
  */
-const armedWakes = (input: { readonly stored: ReadonlyArray<StoredTrigger>; readonly going: ReadonlySet<string>; readonly now: number }) => {
+const armedWakes = (input: { readonly stored: ReadonlyArray<StoredTrigger>; readonly runs: ReadonlyMap<string, NamedRun>; readonly now: number }) => {
   const wakes = new Map<string, ThreadWake>()
   for (const { trigger, cursor } of input.stored) {
     const thread = wakeThreadOf(trigger.action)
     if (thread === null || !trigger.enabled || onOwnMessages(trigger, thread)) continue
     const targets = targetsOf(trigger)
-    if (targets.length > 0 ? !targets.some(id => input.going.has(id)) : !trigger.once) continue
-    const at = TimeSchedule.nextFireAt({ ...trigger, cursor, now: input.now })
     const known = wakes.get(thread)
-    if (known === undefined || (at !== null && (known.at === null || at < known.at))) wakes.set(thread, { on: wordsOf(trigger), at })
+    const dead = deadBy({ trigger, runs: input.runs, now: input.now })
+    if (dead !== null) {
+      if (known === undefined) wakes.set(thread, { on: 'a message', at: null, dead })
+      continue
+    }
+    const goes = (id: string) => {
+      const run = input.runs.get(id)
+      return run !== undefined && !RunStates.isTerminal(run.state)
+    }
+    if (targets.length > 0 ? !targets.some(goes) : !trigger.once) continue
+    const at = TimeSchedule.nextFireAt({ ...trigger, cursor, now: input.now })
+    if (known === undefined || known.dead !== undefined || (at !== null && (known.at === null || at < known.at)))
+      wakes.set(thread, { on: wordsOf(trigger), at })
   }
   return wakes
 }
@@ -66,8 +101,8 @@ const contributions = (input: { readonly wakes: Effect.Effect<ReadonlyArray<Stor
       if (stored.length === 0) return facts
       const kernel = yield* Kernel
       const targets = [...new Set(stored.flatMap(({ trigger }) => targetsOf(trigger)))].slice(0, 1000)
-      const going = targets.length === 0 ? [] : yield* kernel.invoke(runsList, { runIds: targets, states: goingOn, limit: 1000 })
-      const wakes = armedWakes({ stored, going: new Set(going.map(run => run.runId)), now: yield* Clock.currentTimeMillis })
+      const named = targets.length === 0 ? [] : yield* kernel.invoke(runsList, { runIds: targets, limit: 1000 })
+      const wakes = armedWakes({ stored, runs: new Map(named.map(run => [run.runId, run])), now: yield* Clock.currentTimeMillis })
 
       return facts.map(each => {
         const wake = mayWait(each) ? wakes.get(each.thread) : undefined
