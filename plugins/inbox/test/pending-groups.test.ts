@@ -24,7 +24,7 @@ describe('the groups the inbox badges count', () => {
         },
       })
       for (const installation of [null, 'laptop']) {
-        const filter = { participant: { id: 'alice', kind: 'human', installation }, now: 1 } as const
+        const filter = { participant: { id: 'alice', kind: 'human', installation }, status: 'all', now: 1 } as const
         assert.deepStrictEqual(yield* makeStore({ sql }).pendingGroups(filter).pipe(Effect.provideService(Tracer.Tracer, recording)), [])
         const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statements.at(-1) ?? ''}`, ['alice', installation, 1, 1])
         assert.deepStrictEqual(
