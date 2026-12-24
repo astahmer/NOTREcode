@@ -2640,7 +2640,11 @@ describe('a warm Claude Code turn across a server crash', () => {
         }),
       )
       assert.include(posted, 'background done')
-      assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+      // The message is posted before the wake run's start is recorded, and only then the pending file goes.
+      yield* wakesOf.pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length === 0 }),
+        Effect.timeoutOrElse({ duration: '10 seconds', orElse: () => Effect.die(new Error('the followed wake is still pending')) }),
+      )
     }),
   )
 
