@@ -3,7 +3,7 @@ import { Component } from '@effect/ui'
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandParams } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { TurnSubagents } from '../src/ui/turn-subagents.ts'
@@ -87,7 +87,9 @@ describe("a page of turns' subagents", () => {
         runId => {
           const host = element.appendChild(document.createElement('div'))
           const footer = TurnSubagents.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ threadId: 't-1', runId }))]))
-          return BrowserHost.mountEffect(footer, {}, host, { head: false }).pipe(Effect.provideService(KernelClient, client))
+          // The shell hands each slot item its own copy of the page's client (`plugin-island.ts`): the copies share one read.
+          const own = Connection.derived({ base: client, derived: { ...client } })
+          return BrowserHost.mountEffect(footer, {}, host, { head: false }).pipe(Effect.provideService(KernelClient, own))
         },
         { discard: true },
       )

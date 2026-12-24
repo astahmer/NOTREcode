@@ -134,10 +134,9 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       const runId = params['runId'] ?? ''
       const docked = isDocked(params)
       const panel = params['panel'] ?? ''
-      const readTurn = turnRowsOf(client)
       const turnRows = docked
         ? client.invoke(delegationRunning, { threads: [threadId] }).pipe(Effect.map(threads => threads.flatMap(thread => thread.children)))
-        : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
+        : turnRowsOf(client)({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
       const key = keyOf({ threadId, runId })
       // A thread read that fails leaves the list what it drew last, never fewer subagents.
       const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = docked
