@@ -9,11 +9,6 @@ import type { LandedRevision } from './recap.ts'
  * not whole descriptions of many revisions nor file contents at a revision, so this reads jj itself, read-only.
  */
 
-interface MarkdownSource {
-  readonly path: string
-  readonly text: string
-}
-
 const fieldSeparator = '\u001f'
 const recordSeparator = '\u001e'
 
@@ -122,17 +117,20 @@ const workingFiles = Effect.fn('workstream working files read')(
   function* (input: { readonly root: string; readonly roots: ReadonlyArray<string> }) {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const found: Array<MarkdownSource> = []
+    const found: Array<string> = []
     for (const each of input.roots) {
       const directory = path.join(input.root, each)
       if (!(yield* fs.exists(directory))) continue
       for (const entry of yield* fs.readDirectory(directory, { recursive: true })) {
         const relative = path.join(each, entry).split(path.sep).join('/')
-        if (relative.endsWith('.md')) found.push({ path: relative, text: yield* fs.readFileString(path.join(input.root, relative)) })
+        if (relative.endsWith('.md')) found.push(relative)
       }
     }
 
-    return found.sort((left, right) => (left.path < right.path ? -1 : 1))
+    // Side by side: on a busy server each read waits for its turn, and a hundred turns one after another are seconds.
+    return yield* Effect.forEach(found.sort(), relative => Effect.map(fs.readFileString(path.join(input.root, relative)), text => ({ path: relative, text })), {
+      concurrency: 16,
+    })
   },
   (effect, input) =>
     Effect.mapError(effect, error => new WorkstreamFailure({ message: `the work files could not be read: ${error.message}`, hint: hintFor(input.root) })),
