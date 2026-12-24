@@ -10,6 +10,7 @@ import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
 import { ProcessOwnership } from '../src/serve-exit.ts'
+import { uncounted } from './uncounted-boots.ts'
 
 /**
  * What `start.ts` does before any command runs: a plugin file resolves its imports through the shims written beside it,
@@ -180,13 +181,14 @@ const runMainIn = (options: CliRunOptions): Effect.Effect<CliMainResult> =>
 
 /**
  * One scripted turn, because it reaches the most modules. It checks nothing: a start that fails here fails again, with
- * its own message, in the cases.
+ * its own message, in the cases. It runs once per worker, so what it calls is not counted as used by the file that
+ * happened to come first.
  */
 const firstStart = Effect.gen(function* () {
   const dirs = yield* scratch
   const env = yield* withScript(dirs, [{ text: ['Loaded.'] }])
   yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'load the runtime', '--yes', '--json'], env })
-}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie, uncounted)
 
 /**
  * The boot this checkout hands `@notrecode/cli-testing`: a plugin's `test/` imports the contract, and the first
