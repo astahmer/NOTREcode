@@ -7,6 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { configResolve, local, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
+import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** A plugin whose setup records the `approvals.mode` its generation was built with. */
@@ -55,6 +56,7 @@ const nextApplied = <E, R>(trigger: Effect.Effect<unknown, E, R>) =>
     return Option.getOrThrow(yield* Fiber.join(waiting))
   })
 
+// Each case boots only the built-ins it switches or calls: the catalog, the configuration and the database stay the real ones.
 describe('live configuration', () => {
   it.effect('config.set-style writes apply without a restart: built-ins rebuilt, setups see the new config, restart keys held', () =>
     Effect.gen(function* () {
@@ -90,7 +92,9 @@ describe('live configuration', () => {
         assert.isNull(again.generation, 'unchanged documents build no generation')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, pluginLoad: 'off', plugins: [recorder(seen)] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+          local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['inbox'], plugins: [recorder(seen)] }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -110,11 +114,13 @@ describe('live configuration', () => {
           assert.isFalse(yield* hasOperation('inbox.list'))
         }).pipe(
           Effect.provide(
-            local({ project: dirs.project, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+            local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['inbox'], watchConfig: true }).pipe(
+              Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+            ),
           ),
         )
       }).pipe(Effect.provide(platform)),
-    // Boots the whole local runtime and waits on a real file-system event: over 2 s when the full suite saturates the CPU.
+    // Boots a local runtime and waits on a real file-system event: over 2 s when the full suite saturates the CPU.
     10_000,
   )
 
@@ -136,7 +142,9 @@ describe('live configuration', () => {
         assert.strictEqual(yield* kernel.invoke(fixtureEcho, { text: 'still pinned' }, { pin }), 'still pinned', 'the new generation serves the pin')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, pluginLoad: 'once', plugins: [echoFixture] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+          local({ project: dirs.project, pluginLoad: 'once', builtins: onlyBuiltins(['inbox']).entries, plugins: [echoFixture] }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -155,7 +163,13 @@ describe('live configuration', () => {
         assert.include(failed.message, 'plugins.builtin.budgets.config is invalid')
         assert.strictEqual((yield* kernel.generation).id, before)
         assert.isTrue(yield* hasOperation('inbox.list'))
-      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['inbox', 'budgets'] }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
+        ),
+      )
     }).pipe(Effect.provide(platform)),
   )
 
@@ -179,7 +193,9 @@ describe('live configuration', () => {
         assert.deepInclude(yield* kernel.invoke(configResolve, { key: 'runs.enabled' }), { value: true, source: 'default' })
         const unknown = yield* Effect.flip(kernel.invoke(configResolve, { key: 'nope.thing' }))
         assert.strictEqual(unknown._tag, 'ConfigResolveFailed')
-      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(
+        Effect.provide(local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: [] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))),
+      )
     }).pipe(Effect.provide(platform)),
   )
 
@@ -208,7 +224,9 @@ describe('live configuration', () => {
         assert.isTrue(yield* hasOperation('inbox.list'), 'the write through the store applied live')
       }).pipe(
         Effect.provide(
-          local({ project: dirs.project, pluginLoad: 'off', watchConfig: true, configStore }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+          local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['inbox'], watchConfig: true, configStore }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
         ),
       )
     }).pipe(Effect.provide(platform)),
@@ -228,7 +246,11 @@ describe('live configuration', () => {
         yield* live.apply()
         assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
         assert.isFalse(yield* hasOperation('inbox.list'), 'the project config applies without a restart')
-      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['inbox'] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+        ),
+      )
     }).pipe(Effect.provide(platform)),
   )
 
@@ -248,7 +270,9 @@ describe('live configuration', () => {
           ['planCacheCapacity'],
         )
         assert.strictEqual((yield* kernel.planCache).capacity, 7, 'the new generation keeps the running capacity')
-      }).pipe(Effect.provide(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+      }).pipe(
+        Effect.provide(local({ project: dirs.project, pluginLoad: 'off', onlyBuiltins: [] }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))),
+      )
     }).pipe(Effect.provide(platform)),
   )
 

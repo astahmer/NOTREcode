@@ -746,6 +746,7 @@ describe('user profiles: embedded snapshots from another installation', () => {
   )
 })
 
+// Each case boots only the built-ins it switches or calls; the catalog its settings and profiles resolve against stays whole.
 describe('user profiles in a runtime', () => {
   live(
     'config.resolve names the profile as the source of a value it set',
@@ -769,9 +770,9 @@ describe('user profiles in a runtime', () => {
           assert.deepInclude(approvals, { value: 'full-access', source: 'profile' })
           const tracing = yield* kernel.invoke(configResolve, { key: 'tracing.enabled' })
           assert.strictEqual(tracing.source, 'default')
-        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off', onlyBuiltins: [] }).pipe(Layer.provide(environment))))
       }),
-    // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
+    // Boots a local runtime on SQLite.
     10_000,
   )
 
@@ -801,9 +802,15 @@ describe('user profiles in a runtime', () => {
           }).pipe(Effect.retry({ times: 3, schedule: Schedule.spaced('200 millis') }))
           assert.include(applied.changed, 'plugins.builtin.backlog')
           assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'backlog')
-        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off', watchConfig: true }).pipe(Layer.provide(environment))))
+        }).pipe(
+          Effect.provide(
+            local({ project: null, builtins: () => builtins, pluginLoad: 'off', onlyBuiltins: ['backlog'], watchConfig: true }).pipe(
+              Layer.provide(environment),
+            ),
+          ),
+        )
       }),
-    // Boots a whole local runtime and waits on a real file-system event: over 2 s when the suite saturates the CPU.
+    // Boots a local runtime and waits on a real file-system event: over 2 s when the suite saturates the CPU.
     25_000,
   )
 
@@ -827,9 +834,13 @@ describe('user profiles in a runtime', () => {
           assert.include(info.plugins.builtin, 'backlog')
           const listed = yield* kernel.invokeEncoded('profiles.list', {})
           assert.include(JSON.stringify(listed), '"selectedBy":"invocation"')
-        }).pipe(Effect.provide(local({ project: null, builtins: () => builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(
+          Effect.provide(
+            local({ project: null, builtins: () => builtins, pluginLoad: 'off', onlyBuiltins: ['backlog', 'config'] }).pipe(Layer.provide(environment)),
+          ),
+        )
       }),
-    // Boots a whole local runtime (SQLite, every built-in): about 2 s alone on a loaded machine.
+    // Boots a local runtime on SQLite.
     10_000,
   )
 })
@@ -985,10 +996,16 @@ describe('profiles.use minimal in a runtime', () => {
           assert.deepStrictEqual([solo.on, solo.mode, solo.profile], [false, 'solo', 'minimal'])
           // Already solo: choosing it again writes nothing more and stops nothing.
           yield* kernel.invoke(profilesUse, { name: 'minimal' }).pipe(soloOwner)
-        }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+        }).pipe(
+          Effect.provide(
+            local({ project: null, builtins: () => withManager, pluginLoad: 'off', onlyBuiltins: ['config', 'plugin-manager'] }).pipe(
+              Layer.provide(environment),
+            ),
+          ),
+        )
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: false, profile: { default: 'minimal' } })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots a local runtime with every built-in, twice swapped live: seconds on a loaded machine.
+    // Boots a local runtime, twice swapped live: seconds on a loaded machine.
     30_000,
   )
 
@@ -1014,7 +1031,13 @@ describe('profiles.use minimal in a runtime', () => {
               const report = yield* kernel.invoke(onboardingStatus, { plugin: 'config' }).pipe(soloOwner)
 
               return report.steps.find(step => step.id === 'profile')?.status
-            }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+            }).pipe(
+              Effect.provide(
+                local({ project: null, builtins: () => withManager, pluginLoad: 'off', onlyBuiltins: ['config', 'plugin-manager'] }).pipe(
+                  Layer.provide(environment),
+                ),
+              ),
+            )
           })
         assert.strictEqual(yield* stepOf(true), 'done', 'a shared home is not offered the solo set')
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: true })
