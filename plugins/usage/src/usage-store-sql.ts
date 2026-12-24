@@ -138,6 +138,11 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE usage_entries ADD COLUMN cache_misses TEXT`
     }),
   },
+  {
+    // Every recorded call wrote this index and no read used it: a report by run names its thread and finds its calls by that.
+    id: '016_usage_run_index_dropped',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP INDEX usage_entries_run`)),
+  },
 ]
 
 const CacheMissesJson = Schema.fromJsonString(CacheMisses)
