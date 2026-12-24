@@ -19,7 +19,7 @@ import {
   SetPresetActive,
 } from '../src/ui/agents.ts'
 
-const { accountLabel, distinctNames, draftOf, editedChoice, fallbackGroups } = AgentsForm
+const { accountLabel, distinctNames, draftOf, editedChoice, fallbackGroups, saveInputOf } = AgentsForm
 
 const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
   id,
@@ -115,6 +115,15 @@ describe('the Agents panel', () => {
     }),
   )
 
+  it('saving an agent keeps the CLI that runs a fallback', () => {
+    const fallbacks = [
+      { model: 'deepseek/flash', account: 'ds-home' },
+      { model: 'vibe/flash', account: 'vibe-cli-1', harness: 'vibe' },
+      { model: 'vibe/flash', harness: 'vibe', enabled: false },
+    ]
+    assert.deepStrictEqual(saveInputOf(draftOf(agent('executor', { fallbacks })), false).fallbacks, fallbacks)
+  })
+
   it.effect('lists the loop’s own agents with their count, and an edit to a saved one saves the whole draft', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
@@ -176,7 +185,7 @@ describe('the Agents panel', () => {
             description: '',
             instructions: '',
             // A new agent starts on the default agent's model: no agent runs on an invisible default.
-            routes: [{ model: 'scripted/default', account: null, enabled: true }],
+            routes: [{ model: 'scripted/default', account: null, harness: '', enabled: true }],
             reasoningEffort: '',
             preset: '',
             harness: '',
@@ -218,9 +227,9 @@ describe('the Agents panel', () => {
       const draft = {
         ...draftOf(agents[1] ?? agent('x', {})),
         routes: [
-          { model: 'deepseek/flash', account: 'ds-work', enabled: true },
-          { model: 'scripted/default', account: null, enabled: true },
-          { model: 'scripted/fast', account: null, enabled: true },
+          { model: 'deepseek/flash', account: 'ds-work', harness: '', enabled: true },
+          { model: 'scripted/default', account: null, harness: '', enabled: true },
+          { model: 'scripted/fast', account: null, harness: '', enabled: true },
         ],
       }
       s.expectExact(SaveAgent.make({ draft, creating: false })).resolve(SaveAgent, AgentsMessage.Saved({ handle: 'reviewer', created: false }))
@@ -326,7 +335,7 @@ describe('the Agents panel', () => {
       ['Mistral 1', ['mistral-1|mistral/mistral-large-latest']],
       ['scripted', ['|scripted/default']],
     ])
-    const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', enabled: true }]
+    const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', harness: '', enabled: true }]
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'KIMI' })), [['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3']]])
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, routes, query: 'mine glm' })), [['OpenCode Go Mine', ['go-mine|opencode-go/glm-5.3']]])
   })

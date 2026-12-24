@@ -26,7 +26,7 @@ import { Conversation } from '../history.ts'
 import { publishLostRoute } from '../notification.ts'
 import { AgentPresets } from '../presets.ts'
 import type { ResolvedAgent } from '../settings.ts'
-import { fallbackCovers, routeLoss } from '../route-loss.ts'
+import { fallbackCovers, harnessMove, routeLoss } from '../route-loss.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { hasPending, TurnInput, TurnOutput } from '../turn.ts'
 import { forkTurn } from '../turn-fork.ts'
@@ -454,6 +454,17 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
     const unserved = agent.fallbacks.length === 0 ? yield* (yield* Kernel).invoke(modelsUnserved, { model }).pipe(Effect.orElseSucceed(() => null)) : null
     if (unserved !== null && !(yield* fallbackCovers(model)))
       return yield* new AgentLoopFailure({ message: `${unserved.message}, so no turn was started`, hint: unserved.hint })
+    // A native agent whose fallbacks include a CLI: the first of its routes with room runs the turn, on the API or on that
+    // CLI. A route whose account the call or a person named is exact, and a turn already running here is joined, never doubled.
+    const free = model === agent.model && (asked === undefined || asked.account === null)
+    const move = free && Option.isNone(yield* Turns.runningTurn(sources, input.threadId)) ? yield* harnessMove(agent, input.threadId) : Option.none()
+    if (Option.isSome(move)) {
+      if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
+      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, RoutePick.free(explicitRoute))
+      // The CLI's model is this turn's alone: the thread keeps its agent, so the next turn looks at every route again.
+      const { route: _route, ...unrouted } = input
+      return yield* handoff({ ...unrouted, agent: move.value.harness, profile: agent.id, model: move.value.model, movedFrom: move.value.movedFrom })
+    }
     const route = asked ?? (startRoute !== undefined && model === startRoute.model ? startRoute : undefined)
     // The route the thread keeps when it has none: the call's, or the start choice a person's turn ran on.
     const pickedRoute = input.route ?? (asked === undefined ? route : undefined)

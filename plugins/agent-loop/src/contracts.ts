@@ -5,7 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
-import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
+import { RouteMove, RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
 import { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
@@ -89,6 +89,8 @@ export const AgentRoute = Schema.Struct({
   account: Schema.optionalKey(AccountChoice),
   /** `false` keeps the route in the list but skips it. Default true. */
   enabled: Schema.optionalKey(Schema.Boolean),
+  /** The CLI runtime (`vibe`, `codex`…) that runs this route, for an agent on the native loop; absent: the native loop. */
+  harness: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type AgentRoute = typeof AgentRoute.Type
 
@@ -223,6 +225,10 @@ export const agentRun = defineOperation({
     }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
+    }),
+    movedFrom: Schema.optionalKey(RouteMove).annotate({
+      description:
+        "What a turn moved past to reach this CLI: the agent's own model and why each account before this one was skipped. agent.run sets it itself when an agent's API routes have no room and its next route is a CLI.",
     }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly

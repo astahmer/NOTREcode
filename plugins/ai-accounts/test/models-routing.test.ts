@@ -239,6 +239,39 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
+  // Ask sfp94rvk: @executor's API credit was spent and its Vibe plan had room, but the plan knew API keys only.
+  it.effect('a route a CLI runs is planned from that CLI’s own accounts, a spent one skipped with why', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyedProvider, aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'credit spent' })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-2', kind: 'vibe', priority: 1 })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'vibe-1', refusal: 'quota', message: 'plan spent' })
+      const planOf = (account: string) =>
+        kernel
+          .invoke(modelsRoutes, {
+            routes: [
+              { model: 'keyed/m', account: 'key-a' },
+              { model: 'vibe/m', account },
+            ],
+          })
+          .pipe(withEnv(env))
+      const withRoom = yield* planOf('vibe-2')
+      assert.deepStrictEqual(
+        withRoom.attempts.map(attempt => [attempt.model, attempt.account, attempt.route]),
+        [['vibe/m', 'vibe-2', 1]],
+      )
+      assert.deepStrictEqual(
+        withRoom.skipped.map(skip => skip.account),
+        ['key-a'],
+      )
+      const spent = yield* planOf('vibe-1')
+      assert.deepStrictEqual(spent.attempts, [])
+      assert.match(spent.skipped.find(skip => skip.account === 'vibe-1')?.reason ?? '', /spent/)
+    }),
+  )
+
   it.effect('a pinned managed account is checked before its secret: provider, enabled and auth, then a healthy one pays', () =>
     Effect.gen(function* () {
       const hits: Array<string> = []

@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { modelsPayers } from '@notrecode/models'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { configSet } from '@notrecode/config/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
@@ -55,7 +56,12 @@ const runtimeAgent = (id: string, calls: Ref.Ref<ReadonlyArray<string>>, models:
         run: input =>
           Ref.update(calls, ids => [
             ...ids,
-            [input.agent ?? 'default', input.model ?? 'none', ...(input.profile === undefined ? [] : [`as ${input.profile}`])].join(' '),
+            [
+              input.agent ?? 'default',
+              input.model ?? 'none',
+              ...(input.profile === undefined ? [] : [`as ${input.profile}`]),
+              ...(input.movedFrom === undefined ? [] : [`from ${input.movedFrom.model}: ${input.movedFrom.why}`]),
+            ].join(' '),
           ]).pipe(Effect.as({ runId: `fixture-${id}-run`, started: true, state: 'queued' as const })),
       }),
     ]),
@@ -72,6 +78,7 @@ const withRuntimes = (
     readonly models?: Readonly<Record<string, ReadonlyArray<string>>>
     /** The loop's whole settings, in place of the default and agent above. */
     readonly agentLoop?: AgentLoopSettings
+    readonly plugins?: ReadonlyArray<Plugin<never>>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -84,7 +91,12 @@ const withRuntimes = (
         config: true,
         turns: [],
         agentLoop: options.agentLoop ?? { defaultModel: 'scripted/default', defaultAgent: options.defaultAgent ?? 'codex' },
-        plugins: [runtimeAgent('codex', calls, options.models?.['codex']), runtimeAgent('claude-code', calls, options.models?.['claude-code'])],
+        plugins: [
+          runtimeAgent('codex', calls, options.models?.['codex']),
+          runtimeAgent('claude-code', calls, options.models?.['claude-code']),
+          runtimeAgent('vibe', calls, options.models?.['vibe']),
+          ...(options.plugins ?? []),
+        ],
       },
       use(calls),
     )
@@ -258,5 +270,69 @@ describe('a model id picks its runtime', () => {
         },
       },
     ),
+  )
+
+  /** What each account can pay now, as ai-accounts answers it: `spent` ids are out until 1 January. */
+  const payers = (spent: ReadonlyArray<string>) =>
+    definePlugin({
+      id: 'fixture-payers',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(modelsPayers).impl({
+          name: 'fixture',
+          strength: 'normal',
+          run: ({ provider }) =>
+            Effect.succeed(
+              (provider === 'vibe' ? ['vibe-1'] : ['api-1', 'api-2']).map(id =>
+                spent.includes(id)
+                  ? { id, usable: false, left: 0, reason: 'spent', until: Date.UTC(2027, 0, 1) }
+                  : { id, usable: true, left: 50, reason: null, until: null },
+              ),
+            ),
+        }),
+      ]),
+    })
+  const vibeModel = 'vibe/deepseek-v4-1-flash-1017'
+  const executor: AgentLoopSettings = {
+    defaultModel: 'scripted/default',
+    agents: [
+      {
+        id: 'executor',
+        model: 'scripted/default',
+        account: 'api-1',
+        fallbacks: [
+          { model: 'scripted/default', account: 'api-2' },
+          { model: vibeModel, account: 'vibe-1', harness: 'vibe' },
+        ],
+      },
+    ],
+  }
+  /** What reached a CLI when @executor runs once with these accounts spent. A native turn reaches none. */
+  const reached = (spent: ReadonlyArray<string>, expected: ReadonlyArray<string>, route?: typeof agentRun.input.Type.route) =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'an executor thread' })
+          yield* Effect.ignore(kernel.invoke(agentRun, { threadId: thread.id, agent: 'executor', wait: false, ...(route === undefined ? {} : { route }) }))
+          assert.deepStrictEqual(yield* Ref.get(calls), expected)
+        }),
+      { agentLoop: executor, plugins: [payers(spent)] },
+    )
+
+  // Asks h9f7052q and sfp94rvk: @executor's API routes were all spent and it stopped, though its Vibe CLI account had room.
+  live('a native agent whose API accounts are spent runs on its CLI fallback, and the turn carries why', () =>
+    reached(
+      ['api-1', 'api-2'],
+      [`vibe ${vibeModel} as executor from scripted/default: api-1 spent until 2027-01-01T00:00Z, api-2 spent until 2027-01-01T00:00Z`],
+    ),
+  )
+
+  live('an API route that has room keeps the turn off the CLI', () => reached(['api-1'], []))
+
+  live('a CLI account that is spent too is never started', () => reached(['api-1', 'api-2', 'vibe-1'], []))
+
+  live('a route whose account was named stays there, however spent', () =>
+    reached(['api-1', 'api-2'], [], { model: 'scripted/default', account: 'api-1', effort: null }),
   )
 })

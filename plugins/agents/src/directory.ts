@@ -85,7 +85,8 @@ const ownedValue = (draft: AgentDraft, key: OwnedKey): Schema.Json | undefined =
         ? undefined
         : draft.fallbacks.map(route => {
             const paid = route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }
-            return route.enabled === false ? { ...paid, enabled: false } : paid
+            const run = route.harness === undefined ? paid : { ...paid, harness: route.harness }
+            return route.enabled === false ? { ...run, enabled: false } : run
           })
     case 'account':
     case 'tone':
@@ -242,6 +243,8 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
     readonly handle: string
     readonly harness: string
     readonly model: Schema.Json | undefined
+    /** Which of its routes names the harness: `fallback 2`; absent, the agent's own. */
+    readonly route?: string
   }) {
     const model = typeof input.model === 'string' ? input.model : null
     const choices = yield* harnessChoices(input.harness)
@@ -257,7 +260,9 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       message:
         model === null
           ? `@${input.handle} runs on ${input.harness} and names no model, so its turns would run the CLI's own default`
-          : `@${input.handle} runs on ${input.harness}, whose catalog does not list ${model}`,
+          : input.route === undefined
+            ? `@${input.handle} runs on ${input.harness}, whose catalog does not list ${model}`
+            : `@${input.handle}'s ${input.route} runs on ${input.harness}, whose catalog does not list ${model}`,
       hint: `Pick one of ${input.harness}'s models in @${input.handle}'s model picker (Agents), or save it with --agent.model <id>: ${offered}.`,
     })
   })
@@ -289,6 +294,11 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
       })
     const harness = after['harness']
     if (typeof harness === 'string') yield* harnessModel({ handle: agent.handle, harness, model: after['model'] })
+    yield* Effect.forEach(agent.fallbacks ?? [], (route, index) =>
+      route.harness === undefined
+        ? Effect.void
+        : harnessModel({ handle: agent.handle, harness: route.harness, model: route.model, route: `fallback ${String(index + 1)}` }),
+    )
     const definition = ownsModel ? withModel(after, undefined) : after
     const next = stored.some(entry => entry['id'] === agent.handle)
       ? stored.map(entry => (entry['id'] === agent.handle ? definition : entry))

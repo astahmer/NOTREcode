@@ -96,6 +96,24 @@ describe('the agent directory', () => {
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
               { account: 'api-1', fallbacks: routes },
             )
+            // Ask h9f7052q: a fallback may name the CLI harness that runs it, on a model of that harness's own catalog.
+            const cliRoute = { model: 'fixcli/sol-1', account: 'fixcli-1', harness: 'fixcli' }
+            const onHarness = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', fallbacks: [...routes, cliRoute] } })
+            assert.deepStrictEqual(onHarness.changed, ['fallbacks'])
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { fallbacks: [...routes, cliRoute] },
+            )
+            const foreignRoute = yield* Effect.flip(
+              kernel.invoke(agentsSave, { agent: { handle: 'reviewer', fallbacks: [{ model: 'scripted/fast', harness: 'fixcli' }] } }),
+            )
+            assert.deepInclude(foreignRoute, { _tag: 'HarnessModelRequired', harness: 'fixcli', model: 'scripted/fast' })
+            assert.include(foreignRoute._tag === 'HarnessModelRequired' ? foreignRoute.message : '', 'fallback 1')
+            assert.include(foreignRoute._tag === 'HarnessModelRequired' ? foreignRoute.hint : '', 'fixcli/sol-1')
+            const noRuntime = yield* Effect.flip(
+              kernel.invoke(agentsSave, { agent: { handle: 'reviewer', fallbacks: [{ model: 'ghost/sol-1', harness: 'ghost' }] } }),
+            )
+            assert.deepInclude(noRuntime, { _tag: 'HarnessModelRequired', harness: 'ghost', model: 'ghost/sol-1' })
             const cleared = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', account: null, fallbacks: [] } })
             assert.deepStrictEqual(cleared.changed, ['account', 'fallbacks'])
             // Its harness: an external CLI runtime runs it, on a model of that CLI's own catalog (owner 2026-12-16, option
@@ -150,6 +168,7 @@ describe('the agent directory', () => {
                 ['edited', 'model, harness'],
                 ['edited', 'model, harness'],
                 ['edited', 'account, fallbacks'],
+                ['edited', 'fallbacks'],
                 ['edited', 'account, fallbacks'],
                 ['edited', 'instructions, model'],
                 ['created', 'name, glyph, tone, description, instructions, model, reasoningEffort'],

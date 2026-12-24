@@ -7,6 +7,13 @@ import type { ReasoningEffort } from './reasoning-effort.ts'
  */
 export const RoutePickedBy = Schema.Literals(['person'])
 
+/**
+ * The route a turn did not run on: the agent's own model, and each account skipped before the one that runs it, with why.
+ * It rides from the choice to the thread's model line, so a person reads which route was taken and what was wrong.
+ */
+export const RouteMove = Schema.Struct({ model: Schema.String, why: Schema.String })
+export type RouteMove = typeof RouteMove.Type
+
 /** A thread's route as every plugin that stores or reads `agent-loop.modelRoute` spells it. */
 interface PayingRoute {
   readonly model: string

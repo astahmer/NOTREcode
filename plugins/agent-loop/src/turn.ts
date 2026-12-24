@@ -396,7 +396,8 @@ const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'account' | 'fallbacks'>,
   if (agent.model !== model) return {}
   const routeOf = (route: { readonly model: string; readonly account?: AccountChoice | undefined }) =>
     route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }
-  const fallbacks = agent.fallbacks.flatMap(route => (route.enabled === false ? [] : [routeOf(route)]))
+  // A route on a CLI harness runs there, at the turn's start (`harnessMove`), never as a native model call.
+  const fallbacks = agent.fallbacks.flatMap(route => (route.enabled === false || route.harness !== undefined ? [] : [routeOf(route)]))
   if (agent.account === undefined && fallbacks.length === 0) return {}
   return { routes: [routeOf({ model, account: agent.account }), ...fallbacks] }
 }
