@@ -28,4 +28,4 @@ $ notre threads search cookie --all
 <id1>	Fix the login redirect	1 match(es)	The redirect loops because the cookie path is wrong.
 
 $ notre threads search zzzzzz
-no thread matched.
+nothing matched.

@@ -3,7 +3,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { followable, instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
-import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'
+import { type Message, messagesList, PromptRead, threadsSearch } from '@notrecode/threads/contracts'
+import { historyHint } from '@notrecode/threads/history-hint'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -12,6 +13,7 @@ import type { AgentContext } from './context-contracts.ts'
 import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { type ForkOrigin, ForkOrigins } from './fork-origin.ts'
+import { toolNameOf } from './tool-name.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import { activeGoalTools } from './goal-tools.ts'
@@ -318,7 +320,10 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
           memory: (live.memory?.text ?? undefined) === frozenMemory?.text ? undefined : { text: live.memory?.text },
         }
   const entries = withForkNotes(yield* withMentions({ entries: history.entries, threadId: input.threadId, origins }), lineage.notes)
-  const modelMessages = Conversation.toModelMessages({ ...history, entries }, { known: name => toolset.operationOf.has(name) })
+  const known = (name: string) => toolset.operationOf.has(name)
+  // Only an agent that can search and read threads is told how: the line names both tools.
+  const hint = [threadsSearch, messagesList].every(operation => known(toolNameOf(operation.id))) ? historyHint(input.threadId) : undefined
+  const modelMessages = Conversation.toModelMessages({ ...history, entries }, { known, hint })
 
   const lineageMessage = lineage.first
   // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its

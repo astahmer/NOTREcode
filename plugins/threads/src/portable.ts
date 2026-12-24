@@ -103,6 +103,7 @@ import { ThreadModels } from './thread-model.ts'
 import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
+import { MessageSearch } from './message-search.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { readThreads } from './read-threads.ts'
 import { makeStore, migrations, type ThreadsStore } from './store.ts'
@@ -1034,6 +1035,14 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              if (input.thread !== undefined)
+                return yield* MessageSearch.run({
+                  store,
+                  indexed: yield* Ref.get(wordsReady),
+                  thread: yield* store.resolveThread(input.thread),
+                  query: input.query,
+                  limit: input.limit,
+                })
               const limit = input.limit ?? defaultSearchLimit
               // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.
               const candidate = ThreadSearch.namedThread(input.query)

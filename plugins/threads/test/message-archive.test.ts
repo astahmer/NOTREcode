@@ -136,6 +136,13 @@ describe('threads.archiveMessages', () => {
         'search finds a moved message',
       )
       assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsSearch, { query: 'alpha-cold-marker', thread: fixture.thread })).hits.flatMap(hit =>
+          (hit.messages ?? []).map(message => message.id),
+        ),
+        [fixture.before[0]?.id],
+        'a search of that one thread names the moved message',
+      )
+      assert.deepStrictEqual(
         (yield* kernel.invoke(threadsPurgeable, {})).threads.map(entry => entry.messages),
         [3],
         'counts include the moved messages',

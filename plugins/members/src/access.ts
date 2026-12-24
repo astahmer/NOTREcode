@@ -1232,7 +1232,7 @@ export const makeAccess = (options: AccessOptions) => {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
 
-            return { hits: output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id })) }
+            return { ...output, hits: output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id })) }
           }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
     ),

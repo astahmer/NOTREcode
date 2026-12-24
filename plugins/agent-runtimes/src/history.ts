@@ -9,6 +9,7 @@ import {
   Quotes,
   type Thread,
 } from '@notrecode/threads/contracts'
+import { historyHint } from '@notrecode/threads/history-hint'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -699,7 +700,7 @@ export class ExternalThreadHistory {
     const oldestShown = Math.min(input.after + 1, ...[...keptRequests, ...keptAnswers].map(line => Number(/^\[seq (\d+)\]/u.exec(line)?.[1] ?? input.after)))
     const reading =
       input.reach === 'tools'
-        ? `Read older messages with the NOTREcode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief, or search with \`threads_search\`.`
+        ? `Read older messages with the NOTREcode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief. ${historyHint(input.threadId)}`
         : input.reach === 'cli'
           ? `Read older messages with \`notre threads messages ${input.threadId}\`.`
           : 'Older messages stay on the machine that serves notrecode, out of reach of this session: ask the person for anything this block leaves out.'

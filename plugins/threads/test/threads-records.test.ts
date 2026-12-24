@@ -99,7 +99,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
         assert.notInclude(rowFor(everyThread.stdout, cookie), '\tarchived ', 'a live hit prints exactly as before')
 
         const none = yield* transcript.run(['threads', 'search', 'zzzzzz'])
-        assert.include(none.stdout, 'no thread matched.')
+        assert.include(none.stdout, 'nothing matched.')
 
         const text = transcript.text()
         yield* recordOutput({

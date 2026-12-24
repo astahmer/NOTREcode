@@ -284,8 +284,8 @@ const inPromptOrder = (items: ReadonlyArray<ReadEntry>): ReadonlyArray<Entry> =>
     .map(item => item.entry)
 }
 
-const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }) => {
-  const text = `Summary of the earlier conversation (older messages were compacted):\n\n${summary.text}`
+const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }, hint: string | undefined) => {
+  const text = `Summary of the earlier conversation (older messages were compacted):\n\n${summary.text}${hint === undefined ? '' : `\n\n${hint}`}`
   if (summary.skills.length === 0) return text
   return `${text}\n\nSkills loaded before this summary (their instructions still apply; call skills.get again only to reread a detail): ${summary.skills.join(', ')}`
 }
@@ -293,7 +293,8 @@ const summaryPreface = (summary: { readonly text: string; readonly skills: Reado
 /** Converts entries to model messages, closing tool calls that never got a result so the prompt stays valid. */
 const toModelMessages = (
   history: Pick<ThreadHistory, 'entries' | 'summary' | 'pruned'>,
-  options: { readonly known?: (toolName: string) => boolean } = {},
+  /** `hint`: the line under a summary that says how to read what it left out. */
+  options: { readonly known?: (toolName: string) => boolean; readonly hint?: string | undefined } = {},
 ): Array<ModelMessage> => {
   const known = options.known ?? (() => true)
   const out: Array<ModelMessage> = []
@@ -318,7 +319,7 @@ const toModelMessages = (
     if (merge) out[out.length - 1] = message
     else out.push(message)
   }
-  if (history.summary) pushUser(summaryPreface(history.summary))
+  if (history.summary) pushUser(summaryPreface(history.summary, options.hint))
   for (const entry of history.entries) {
     // Do not merge either neighbour into a reminder: the provider may already have cached that message.
     if (entry._tag === 'Injection') {

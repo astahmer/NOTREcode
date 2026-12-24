@@ -45,9 +45,13 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: 'hits',
-          lines: ['{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}[[\tarchived {thread.archivedAt|time}]]'],
-          empty: 'no thread matched.',
+          lines: [
+            '{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}[[\tarchived {thread.archivedAt|time}]]',
+            { each: 'messages', lines: ['  {id}\t{at|time}\t{author.id}\t{snippet}'] },
+          ],
+          empty: 'nothing matched.',
         },
+        { each: 'notSearched', lines: ['not searched: {.}'] },
       ],
     },
   },

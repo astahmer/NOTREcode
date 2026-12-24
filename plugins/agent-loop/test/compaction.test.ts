@@ -9,6 +9,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { scriptedModels } from '@notrecode/models'
 import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { historyHint } from '@notrecode/threads/history-hint'
 import { Deferred, Effect, FileSystem, Option, type Scope, Schema, Stream } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { resolveSettings } from '../src/settings.ts'
@@ -113,6 +114,47 @@ describe('context compaction', () => {
 
           const again = yield* kernel.invoke(contextCompact, { threadId: thread.id })
           assert.deepInclude(again, { compacted: false, markerSeq: null }, 'below the threshold nothing happens without force')
+        }),
+      )
+    }),
+  )
+
+  live('under a summary, an agent with the thread tools is told how to find what it left out, and what is not searched', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const answered: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          // The two tool descriptions alone pass the 1 000-token window the other tests use.
+          agentLoop: {
+            agents: [{ id: 'default', model, tools: ['threads.search', 'messages.list'] }],
+            compaction: { ...compaction, contextWindow: 10_000, ...summarizer },
+          },
+          turns: [
+            { text: ['answer one'] },
+            { text: ['SUMMARY-ONE'] },
+            request => {
+              answered.push(request)
+              return { text: ['answer two'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'long' })
+          yield* say(thread.id, `FIRST-TURN ${'a'.repeat(24_000)}`)
+          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          yield* say(thread.id, 'second question')
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          assert.deepStrictEqual(answered[0]?.messages, [
+            {
+              role: 'user',
+              content: `Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-ONE\n\n${historyHint(thread.id)}\n\nsecond question`,
+            },
+          ])
+          assert.include(historyHint(thread.id), 'Tool calls and their output are not searched yet')
         }),
       )
     }),

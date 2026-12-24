@@ -207,6 +207,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 34. ◐ The fleet landing queue never spends a lane on a line twice for being slow: a gate past its budget splits its batch in half and keeps every line on the fast path, a line whose content already reached main closes without a gate, a lander that lost one batch comes back after five minutes once its probe passes, and the system step runs only what fits its wall from recorded timings, leaving the slow files to the main system run. missing: sharding the system step across hosts, and the speculative parallel batches Zuul runs.
 35. ◐ An empty draft nothing was sent in is archived an hour after its last write, configurable or off. missing: not creating empty drafts in the first place.
 36. ✓ Starting a thread in a large JJ repository waits for checkout. A failed checkout leaves the thread visible with a recoverable error and removes its unfinished copy. missing: none.
+37. ◐ An agent finds what a summary left out: it searches its own thread, gets the messages that match and opens one where it was said; the line under the summary tells it how and says what is not searched. missing: tool output is not searched, a search over all threads does not open at the message, and whether agents search without being asked is not measured.
 
 ## 6. Multiplayer and collaboration
 

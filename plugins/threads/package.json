@@ -24,6 +24,7 @@
     "./page-merge": "./src/page-merge.ts",
     "./message-pages": "./src/message-pages.ts",
     "./message-repeats": "./src/message-repeats.ts",
+    "./history-hint": "./src/history-hint.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./thread-feed": "./src/ui/thread-feed.ts",

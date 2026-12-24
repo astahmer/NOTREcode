@@ -351,6 +351,10 @@ const MessageRow = Schema.Struct({
 
 const SearchRowDb = Schema.Struct({ ...ThreadRow.fields, entry_text: Schema.String })
 
+const FoundMessageRow = Schema.Struct({ id: Schema.String, seq: Schema.Number, at: Schema.Number, author: ParticipantJson, text: Schema.String })
+/** One message a search inside a thread found, with the text it was found by. */
+export type FoundMessage = typeof FoundMessageRow.Type
+
 const LinkedRowDb = Schema.Struct({
   ...ThreadRow.fields,
   link_parent: Schema.NullOr(Schema.String),
@@ -364,6 +368,9 @@ const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ 
 const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.NullOr(Schema.Number) })))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
+const decodeFoundMessages = Schema.decodeUnknownEffect(Schema.Array(FoundMessageRow))
+const decodeMatchCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ matches: Schema.Number })))
+const decodeSearchEntries = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ entry: Schema.Number, id: Schema.String, text: Schema.String })))
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
 const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
@@ -1121,6 +1128,43 @@ export const makeStore = (options: {
         Effect.mapError(storageFailure),
         Effect.map(rows => rows.map((row): SearchRow => ({ thread: toThread(row), text: row.entry_text }))),
       ),
+
+    /**
+     * The messages of one thread that match an FTS5 query, rarest words first. The thread's entries are an id list from its
+     * index, and the text read is the answers' alone: neither grows with the thread's length in text.
+     */
+    searchMessages: (input: { readonly thread: string; readonly match: string; readonly limit: number }) => {
+      const matching = sql`thread_search_words MATCH ${input.match}
+        AND +thread_search_words.rowid IN (SELECT rowid FROM thread_search_entries WHERE thread_id = ${input.thread})
+        AND +thread_search_words.rowid IS NOT (SELECT rowid FROM thread_search_entries WHERE id = ${titleEntryId(input.thread)})`
+
+      return Effect.gen(function* () {
+        const messages = yield* sql`SELECT messages.id, messages.seq, messages.at, messages.author, thread_search_entries.text
+            FROM (SELECT thread_search_words.rowid AS entry, bm25(thread_search_words) AS score FROM thread_search_words
+              WHERE ${matching} ORDER BY score LIMIT ${input.limit}) AS found
+            JOIN thread_search_entries ON thread_search_entries.rowid = found.entry
+            JOIN messages ON messages.id = thread_search_entries.id
+            ORDER BY found.score, messages.seq DESC`.pipe(Effect.flatMap(decodeFoundMessages))
+        if (messages.length < input.limit) return { messages, matches: messages.length }
+        const [counted] = yield* sql`SELECT count(*) AS matches FROM thread_search_words WHERE ${matching}`.pipe(Effect.flatMap(decodeMatchCounts))
+
+        return { messages, matches: counted?.matches ?? messages.length }
+      }).pipe(Effect.mapError(storageFailure))
+    },
+
+    /** One page of a thread's searchable messages, newest first: `before` is the last `entry` of the previous page. */
+    searchEntries: (input: { readonly thread: string; readonly before: number | undefined; readonly limit: number }) =>
+      sql`SELECT rowid AS entry, id, text FROM thread_search_entries
+          WHERE thread_id = ${input.thread} AND kind = 'message' AND ${input.before === undefined ? sql`1 = 1` : sql`rowid < ${input.before}`}
+          ORDER BY rowid DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodeSearchEntries), Effect.mapError(storageFailure)),
+
+    /** These messages with their searchable text, in no order. */
+    foundMessages: (ids: ReadonlyArray<string>) =>
+      ids.length === 0
+        ? Effect.succeed([])
+        : sql`SELECT messages.id, messages.seq, messages.at, messages.author, thread_search_entries.text
+              FROM thread_search_entries JOIN messages ON messages.id = thread_search_entries.id
+              WHERE thread_search_entries.id IN ${sql.in(ids)}`.pipe(Effect.flatMap(decodeFoundMessages), Effect.mapError(storageFailure)),
 
     renameThread: (input: { readonly thread: string; readonly title: string; readonly at: number }) =>
       Effect.gen(function* () {

@@ -1368,7 +1368,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           map: (output, input) =>
             Effect.gen(function* () {
               // A project filter is a local one: a remote thread carries no project of this installation's.
-              if (options.remoteThreads?.enabled === false || input.project !== undefined) return output
+              if (options.remoteThreads?.enabled === false || input.project !== undefined || input.thread !== undefined) return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
               const remote = yield* remoteSearchHits(invocation.participant, {
