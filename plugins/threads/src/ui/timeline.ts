@@ -1,6 +1,8 @@
 import { SlotPlace } from '@notrecode/runs/slot-place'
 import {
   Interrupts,
+  cutOffLine,
+  cutOffPartKind,
   interruptPartKind,
   type Message as ThreadMessage,
   MessageAnchor,
@@ -674,6 +676,7 @@ const postedRows = (input: PostedInput) => {
           receipts.set(runId === '' ? (change?.runId ?? '') : runId, { _tag: 'Notice', key: `receipt:${key}`, text: first, receipt: true })
         else if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
       }
+      if (part._tag === 'Extension' && part.kind === cutOffPartKind) items.push({ _tag: 'Notice', key, text: cutOffLine })
       if (part._tag === 'Extension' && part.kind === remoteStallPartKind) {
         const stall = RemoteStalls.decode(part.data)
         if (stall !== undefined) items.push({ _tag: 'Notice', key, text: RemoteStalls.describe(stall) })

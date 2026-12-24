@@ -1,6 +1,9 @@
 import { agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
-import { contribute, type Contribution } from '@notrecode/kernel/contribution'
+import { agentTurnEnding, QueueFailure } from '@notrecode/agent-loop/queue'
+import { Host } from '@notrecode/host'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
   type RunDetail,
   RunStateConflict,
@@ -91,8 +94,9 @@ export const resumeAfterLoss = Effect.fn('lost turn auto resume')(
     if (failed.state !== 'failed' || !(failed.reason ?? '').includes(deliveryUncertain)) return
     yield* resumeUncertain(sources, { failed, runId: `${handoverResumePrefix}${lost.runId}` })
   },
-  (effect, _sources, lost) =>
+  (effect, sources, lost) =>
     effect.pipe(
+      Effect.ensuring(Effect.sync(() => sources.resuming.delete(lost.runId))),
       Effect.catchCause(cause => Effect.logWarning('a turn lost to a restart was not resumed on its own; Retry resumes it', { runId: lost.runId, cause })),
     ),
 )
@@ -128,8 +132,84 @@ const releaseCli = Effect.fn('capped turn cli stop')(function* (sources: Runtime
   )
 })
 
+/** The failures of a turn whose CLI or keeper went away under it: its session closed, the turn did not fail on its own. */
+const sessionClosed = [
+  'before it printed the result line of its turn',
+  'the external agent exited with a signal',
+  'the keeper of this turn closed the connection',
+  'the keeper of this turn did not answer as a keeper',
+]
+
+/** Whether a turn's session closed under it. Not twice in a row: a CLI that dies at every start would eat the whole queue. */
+const closedUnder = Effect.fnUntraced(function* (failed: RunDetail) {
+  if (failed.threadId === null || !sessionClosed.some(text => (failed.reason ?? '').includes(text))) return false
+  const kernel = yield* Kernel
+  const turns = yield* kernel.invoke(runsList, { kind: failed.kind, threadId: failed.threadId, limit: 20 })
+  const before = turns.filter(run => run.createdAt < failed.createdAt && !run.runId.startsWith('wake-')).toSorted((a, b) => b.createdAt - a.createdAt)[0]
+
+  return before?.state !== 'failed'
+})
+
+/**
+ * Whether the CLI of a turn that settled still works on it. Proof of its end: it never started, its keeper says it
+ * answered or ended, or its keeper is gone with its process group. A CLI with no keeper (a worker, an app-server) leaves
+ * no such proof: `unknown`.
+ */
+const workerOf = Effect.fnUntraced(function* (sources: RuntimeSources, runId: string) {
+  if (sources.resuming.has(runId) || sources.cliProcesses.has(runId)) return 'running' as const
+  const kernel = yield* Kernel
+  const record = yield* kernel.invoke(runsRecord, { runId })
+  const entry = (name: string) => Option.fromNullishOr(record.entries.findLast(each => each.name === name))
+  const intent = Option.flatMap(entry(intentStep), each => ExternalReceipt.readIntent(each.data))
+  const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
+  const warm = Option.flatMap(entry(warmStep), each => ExternalReceipt.readWarm(each.data))
+  if (Option.isNone(warm) && !Option.exists(intent, each => ExternalReceipt.mayHaveRun({ intent: each, launch }))) return 'gone' as const
+  const home = sources.keeperHome
+  if (home === null || (Option.isNone(warm) && !Option.exists(intent, each => each.fenced))) return 'unknown' as const
+  const keeper = { home, runId: Option.match(warm, { onNone: () => runId, onSome: each => each.keeperId }) }
+  const live = yield* KeeperClient.find(keeper)
+  const kept = Option.isSome(live) ? live : yield* KeeperClient.recorded(keeper)
+  // A keeper takes its record away only once its CLI ended.
+  if (Option.isNone(kept) || kept.value.childPid === null) return 'gone' as const
+  if (Option.isSome(live)) {
+    if (kept.value.answering === false) return 'gone' as const
+    const ended = Option.isNone(warm) && Option.exists(yield* KeeperClient.readSpool(keeper), each => each.exit !== null)
+
+    return ended ? ('gone' as const) : ('running' as const)
+  }
+
+  return (yield* (yield* Host).isGroupAlive(kept.value.childPid)) ? ('running' as const) : ('gone' as const)
+})
+
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */
-const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
+const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | EachContribution> => [
+  // The queue asks how a turn ended before it sends what waits behind it: this runtime knows its own CLIs.
+  whenLoaded(
+    contribute(agentTurnEnding).around({
+      name: sources.definition.id,
+      band: 'policy',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const ending = yield* next(input)
+          const detail = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
+          if (detail.kind !== sources.kind || detail.state !== 'failed') return ending
+          const cutOff = ending.cutOff || (yield* closedUnder(detail))
+
+          return cutOff ? { cutOff, worker: yield* workerOf(sources, input.runId) } : ending
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, sources.fileSystem),
+          Effect.provideService(Path.Path, sources.path),
+          Effect.mapError(error =>
+            error._tag === 'QueueFailure'
+              ? error
+              : new QueueFailure({
+                  message: `how turn ${input.runId} ended could not be read: ${error.message}`,
+                  hint: `Read it with \`notre runs show ${input.runId}\`.`,
+                }),
+          ),
+        ),
+    }),
+  ),
   /**
    * Retrying a turn whose CLI provably never started (its dispatch went through a keeper and no launch was committed)
    * starts the turn again as a new run on the same thread and session: re-driving the failed run would refuse on its own
