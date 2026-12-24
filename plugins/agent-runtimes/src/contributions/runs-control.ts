@@ -18,6 +18,7 @@ import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { ExternalReceipt, intentStep, launchStep, warmStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
+import { UnreadNotice } from '../unread-notice.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
@@ -182,20 +183,29 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   /**
    * `runs.cancel` journals a signal the drive reads at its next boundary, which a CLI turn reaches only when its CLI
    * ends: so the CLI of a cancelled turn is stopped here, through the connection this server follows it on, or through
-   * its keeper when no drive here follows it (a run cancelled after a restart).
+   * its keeper when no drive here follows it (a run cancelled after a restart). A CLI that reads an interrupt ends its
+   * turn and stays, with its background commands; `force` ends the CLI and all of them, and the thread names them.
    */
-  contribute(runsCancel).finalize({
+  contribute(runsCancel).around({
     name: sources.definition.id,
-    map: output =>
+    band: 'policy',
+    wrap: next => input =>
       Effect.gen(function* () {
+        const forced = input.force === true
+        // Read first: a forced cancel takes the run from its drive, which ends the CLI as it leaves.
+        const ended = forced ? (sources.kills.get(input.runId)?.background?.() ?? []) : []
+        const output = yield* next(input)
         if (output.run.kind !== sources.kind) return output
-        const kill = sources.kills.get(output.run.runId)
-        if (kill !== undefined) {
-          yield* kill
-          return output
-        }
-        // Cancelled between its first step and its CLI's start: the CLI that starts next is stopped as it registers.
-        if (!RunStates.isTerminal(output.run.state)) sources.stopOnRegister(output.run.runId)
+        const cli = sources.kills.get(input.runId)
+        if (cli !== undefined) yield* forced ? cli.kill : (cli.interrupt ?? cli.kill)
+        if (ended.length > 0 && output.run.threadId !== null)
+          yield* UnreadNotice.forceStopEnded({ threadId: output.run.threadId, agent: sources.definition.id, runId: input.runId, ended }).pipe(
+            Effect.catchCause(cause => Effect.logWarning('the background commands a Force stop ended could not be named on the thread', { cause })),
+          )
+        // A CLI this run starts after the press (its first, or one more after a lost session or a refused account) is
+        // stopped as it registers.
+        if (!RunStates.isTerminal(output.run.state)) sources.stopOnRegister(input.runId, forced)
+        if (cli !== undefined) return output
         if (sources.keeperHome === null) return output
         const kept = yield* KeeperClient.find({ home: sources.keeperHome, runId: output.run.runId })
         if (Option.isSome(kept)) yield* KeeperClient.stop(kept.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
@@ -245,14 +255,12 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
         // Only this agent's runs: another external runtime (or the native loop) handles its own.
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
-        // Record the cancel first: a CLI killed before the signal is journaled could reach the settle boundary and
-        // complete the run before the cancel is seen.
+        // `runs.cancel` records the cancel, then stops the CLI: one stopped before the signal is journaled could reach the
+        // settle boundary and complete the run before the cancel is seen.
         const cancel = { runId: input.runId, force: input.force === true }
         const cancelled = yield* kernel
           .invoke(runsCancel, input.reason === undefined ? cancel : { ...cancel, reason: input.reason })
           .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
-        const kill = sources.kills.get(input.runId)
-        if (kill !== undefined) yield* kill
 
         return { runId: input.runId, state: cancelled.run.state }
       }),

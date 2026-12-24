@@ -320,7 +320,8 @@ const program = Effect.gen(function* () {
         Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
       )
       // Before its end is announced: whoever resumes the session finds no tool of the dead CLI still working.
-      if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
+      // A killed CLI (Force stop) leaves the commands it ran, each in a group of its own.
+      if ((yield* Deferred.isDone(killed)) || (spec.session !== null && !(yield* wasAsked))) yield* tools.end({ cli: child.pid, grace: killGrace })
       // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
       // open for hours: the end waits only a short drain for it.
       const silent = Effect.suspend(() => {
@@ -618,7 +619,7 @@ const program = Effect.gen(function* () {
               if (Option.isSome(child)) {
                 const handle = yield* child.value
                 // Forked: the escalation takes up to `killGrace`, and this connection keeps reading meanwhile.
-                if (handle !== null) yield* Effect.forkDetach(stopCli(handle))
+                if (handle !== null) yield* Effect.forkDetach(Effect.andThen(tools.lookBeforeKill(handle.pid), stopCli(handle)))
               }
             }
             if (frame._tag === 'Done') {

@@ -440,7 +440,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       const result: Extract<ExternalEvent, { readonly _tag: 'ToolResult' }> = {
         _tag: 'ToolResult',
         callId: block.tool_use_id,
-        output: stopped && typeof output === 'object' && output !== null && !Array.isArray(output) ? { ...output, status: 'interrupted' } : output,
+        // The CLI's own text is an instruction to its model, and holds nothing of what the command had printed.
+        output: stopped ? { text: 'Stopped. Claude did not keep what this command had printed.', status: 'interrupted' } : output,
         isError: block.is_error ?? false,
       }
       events.push(parent === null ? result : { _tag: 'Subagent', parent, activity: result })
@@ -912,7 +913,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   id: claudeCodeProtocolId,
   binary: 'claude',
   // The versions of the recorded sessions in test/fixtures/claude-live (claude-live-captures.test.ts keeps them equal).
-  testedVersions: ['2.1.314', '2.1.332', '2.1.346'],
+  testedVersions: ['2.1.314', '2.1.332', '2.1.346', '2.1.354'],
   defaultModel: 'claude-code',
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: claudeArgs,

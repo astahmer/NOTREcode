@@ -120,7 +120,7 @@ describe('claude code stream-json', () => {
       {
         _tag: 'ToolResult',
         callId: 't1',
-        output: { text: 'Correction to the text above: this call was stopped while running, not refused before it ran.', status: 'interrupted' },
+        output: { text: 'Stopped. Claude did not keep what this command had printed.', status: 'interrupted' },
         isError: true,
       },
     ])

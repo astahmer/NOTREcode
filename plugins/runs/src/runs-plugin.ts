@@ -1159,7 +1159,15 @@ const makeEngine = (options: {
       const row = yield* load(input.runId)
       const cursor = makeCursor(row, input.epoch, kernel)
       if (input.mode === 'compensate') return yield* runCompensations(row, input.epoch, cursor)
-      const fail = (reason: string) => Effect.as(cursor.transition({ type: 'fail', reason }), Option.none<typeof Schema.Json.Type>())
+      // A stop recorded before the body failed is how the run ended: `failed` would let whoever retries a failure undo it.
+      const fail = (reason: string) =>
+        Effect.gen(function* () {
+          const stopped = (yield* journal.pendingSignals(row.run_id)).some(signal => signal.kind === 'cancel')
+          if (stopped) yield* cursor.drain
+          if (!stopped || cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason })
+
+          return Option.none<typeof Schema.Json.Type>()
+        })
       const dependencies = trackDependencies(row)
       const scope = cursor.scope()
       const tracked: RunScopeShape =

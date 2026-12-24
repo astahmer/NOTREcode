@@ -4,6 +4,7 @@ import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { BackgroundRuns } from '../src/contributions/run-kinds.ts'
 import { makeTracker } from '../src/process.ts'
 import { SessionLines } from '../src/session-lines.ts'
+import { SessionReadings } from '../src/session-reading.ts'
 
 /**
  * When a warm Claude Code turn settles, line by line: the lines are the recorded CLI's (fixtures/claude-live, claude
@@ -51,6 +52,134 @@ const replay = (uuids: ReadonlyArray<string>, lines: ReadonlyArray<string>) =>
 
     return { settledAt: settled.indexOf(true), written, held: tracker.held() }
   })
+
+const m = (digit: number, version = 4) => `${String(digit).repeat(8)}-0000-${String(version)}000-8000-000000000000`
+const abortedResult = (...uuids: ReadonlyArray<string>) =>
+  JSON.stringify({ type: 'result', subtype: 'error_during_execution', terminal_reason: 'aborted_tools', user_message_uuids: uuids })
+const controlAnswer = (request_id: string, response: Schema.Json) =>
+  JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id, response } })
+
+describe('a turn a person stops', () => {
+  it.effect('settles on the interrupted result, and the message the CLI did not read is given back', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([m(1)], false)
+      yield* tracker.observe(lifecycle(m(1), 'started'))
+      yield* Option.getOrThrow(yield* tracker.reserve).expect(m(2))
+      yield* tracker.keepLine(m(2), 'the line written for it')
+      let id = 0
+      const stop = tracker.stop(() => `r${String(++id)}`)
+      assert.deepStrictEqual(stop, { requestId: 'r1', asks: [{ requestId: 'r2', uuid: m(2) }] })
+      assert.isUndefined(
+        tracker.stop(() => 'again'),
+        'a second press asks nothing',
+      )
+      const settled = yield* Effect.forEach(
+        [controlAnswer('r2', { cancelled: true, message_uuid: m(2) }), controlAnswer('r1', { still_queued: [] }), abortedResult(m(1))],
+        tracker.observe,
+      )
+      assert.deepStrictEqual({ settled, back: tracker.givenBack() }, { settled: [false, false, true], back: [m(2)] })
+    }),
+  )
+
+  it.effect('settles on the message given back, when the CLI says so only after the interrupted result', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([m(1)], false)
+      yield* tracker.observe(lifecycle(m(1), 'started'))
+      yield* tracker.observe(answer)
+      yield* Option.getOrThrow(yield* tracker.reserve).expect(m(2))
+      yield* tracker.keepLine(m(2), 'the line written for it')
+      let id = 0
+      tracker.stop(() => `r${String(++id)}`)
+      const settled = yield* Effect.forEach(
+        [controlAnswer('r1', { still_queued: [m(2)] }), abortedResult(m(1)), controlAnswer('r2', { cancelled: true, message_uuid: m(2) })],
+        tracker.observe,
+      )
+      assert.deepStrictEqual({ settled, back: tracker.givenBack() }, { settled: [false, false, true], back: [m(2)] })
+    }),
+  )
+
+  it.effect('a message posted after the press is never waited for', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([m(1)], false)
+      yield* tracker.observe(lifecycle(m(1), 'started'))
+      const steer = Option.getOrThrow(yield* tracker.reserve)
+      tracker.stop(() => 'r1')
+      yield* steer.expect(m(3))
+      assert.deepStrictEqual(tracker.givenBack(), [m(3)])
+      assert.isTrue(yield* tracker.observe(abortedResult(m(1))))
+    }),
+  )
+
+  it.effect('a turn that settled already is not interrupted', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([m(1)], false)
+      assert.isTrue(yield* tracker.observe(result(m(1))))
+      assert.isUndefined(tracker.stop(() => 'r1'))
+    }),
+  )
+
+  it.effect('the background commands keep the names the CLI gave them', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([m(1)], false)
+      const lines = yield* printed('interrupt-beside-background-commands-2.1.354')
+      const changed = lines.filter(line => line.includes('"background_tasks_changed"'))
+      yield* tracker.observe(changed[1] ?? '')
+      assert.strictEqual(tracker.runningTasks().length, 2)
+      assert.isTrue(tracker.runningTasks().every(task => task.command && task.name !== 'a background task'))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('what a turn sends again after a Stop', () => {
+  const back = controlAnswer('r', { cancelled: true, message_uuid: m(2) })
+  /** What a turn that sends `uuids` does after a session printed `texts`. */
+  const after = (texts: ReadonlyArray<string>, uuids: ReadonlyArray<string>) => {
+    const resends = SessionReadings.resends(uuids)
+    const lines = texts.map((text, index) => ({ seq: index + 1, text }))
+    for (const line of lines) resends.see(line, Option.getOrUndefined(SessionLines.decode(line.text)))
+    const first = lines.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => uuids.includes(uuid)))
+    const own = first < 0 ? [] : lines.slice(first)
+    const { reading, renamed, over } = resends.settle({
+      tasks: [],
+      own,
+      taken: new Set(own.flatMap(line => SessionLines.uuidsNamed(line.text))),
+      acked: 0,
+    })
+
+    return { again: [...renamed], over, own: reading.own.map(line => line.seq), taken: [...reading.taken] }
+  }
+
+  it('sends a message the CLI gave back, and leaves out the one that was stopped', () => {
+    assert.deepStrictEqual(after([lifecycle(m(1), 'started'), lifecycle(m(2), 'queued'), back, abortedResult(m(1))], [m(1), m(2)]), {
+      again: [[m(2), m(2, 8)]],
+      over: [m(1)],
+      own: [],
+      taken: [],
+    })
+  })
+
+  it('leaves the stopped message out beside a new one, and sends it again when it is all there is to ask', () => {
+    const lines = [lifecycle(m(1), 'started'), abortedResult(m(1))]
+    assert.deepStrictEqual(after(lines, [m(1), m(3)]), { again: [], over: [m(1)], own: [], taken: [] })
+    assert.deepStrictEqual(after(lines, [m(1)]), { again: [[m(1), m(1, 8)]], over: [], own: [], taken: [] })
+  })
+
+  it('keeps waiting for a message the CLI still has or answered', () => {
+    assert.deepStrictEqual(after([lifecycle(m(1), 'queued')], [m(1)]), { again: [], over: [], own: [1], taken: [m(1)] })
+    assert.deepStrictEqual(after([result(m(1))], [m(1)]), { again: [], over: [], own: [1], taken: [m(1)] })
+  })
+
+  it('starts at the message it still waits for, not at the stopped one before it', () => {
+    const lines = [lifecycle(m(1), 'started'), abortedResult(m(1)), lifecycle(m(3), 'queued')]
+    assert.deepStrictEqual(after(lines, [m(1), m(3)]), { again: [], over: [m(1)], own: [3], taken: [m(3)] })
+  })
+
+  it('gives each message a name the CLI did not read yet, and knows it again under that name', () => {
+    const twice = [lifecycle(m(1), 'started'), abortedResult(m(1)), lifecycle(m(1, 8), 'started'), abortedResult(m(1, 8))]
+    assert.deepStrictEqual(after(twice, [m(1)]).again, [[m(1), m(1, 7)]])
+    assert.deepStrictEqual(SessionLines.uuidsNamed(result(m(1, 7))), [m(1)])
+  })
+})
 
 describe('the warm session tracker', () => {
   // Owner 2026-12-24: "Its background work still runs" said nothing, though the CLI had named the job.

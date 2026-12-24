@@ -7,7 +7,12 @@ import { Option, Schema } from 'effect'
 const decodeLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
+      Schema.Struct({
+        type: Schema.Literal('result'),
+        user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)),
+        /** Why the turn ended: `aborted_tools` or `aborted_streaming` for one an interrupt cut. */
+        terminal_reason: Schema.optionalKey(Schema.String),
+      }),
       Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
       Schema.Struct({
         type: Schema.Literal('control_response'),
@@ -25,7 +30,10 @@ const decodeLine = Schema.decodeUnknownOption(
         task_id: Schema.optionalKey(Schema.String),
         /** What a started task is, in the few words its caller gave it (`Run the unit tests`). */
         description: Schema.optionalKey(Schema.String),
-        tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String, description: Schema.optionalKey(Schema.String) }))),
+        task_type: Schema.optionalKey(Schema.String),
+        tasks: Schema.optionalKey(
+          Schema.Array(Schema.Struct({ task_id: Schema.String, description: Schema.optionalKey(Schema.String), task_type: Schema.optionalKey(Schema.String) })),
+        ),
         /** A command a subagent started (`local_bash`): its end is the subagent's to read, never the session's turn. */
         owned_by_subagent: Schema.optionalKey(Schema.Boolean),
         /** What a `task_updated` changes: a command that moved to the background says so here. */
@@ -37,7 +45,9 @@ const decodeLine = Schema.decodeUnknownOption(
 
 /** Where a UUID says its version: `4` for every thread message, `8` (RFC 9562, free for its maker) once it is taken now. */
 const versionAt = 14
-const versioned = (uuid: string, version: '4' | '8') => `${uuid.slice(0, versionAt)}${version}${uuid.slice(versionAt + 1)}`
+const versioned = (uuid: string, version: string) => `${uuid.slice(0, versionAt)}${version}${uuid.slice(versionAt + 1)}`
+/** The versions a message's names carry, in the order they are used: its own, then one more for each time it is sent again. */
+const nameVersions = ['4', '8', '7', '6', '5', '3', '2', '1']
 
 /**
  * The second name a message goes to the CLI under when a person takes it now: a withdrawn message sent again under its
@@ -45,7 +55,10 @@ const versioned = (uuid: string, version: '4' | '8') => `${uuid.slice(0, version
  * id, so any reader, one started after a restart included, knows the message without a table.
  */
 const takenNow = (uuid: string) => versioned(uuid, '8')
-const ownId = (uuid: string) => (uuid.charAt(versionAt) === '8' ? versioned(uuid, '4') : uuid)
+const ownId = (uuid: string) => (uuid.length === 36 && uuid.charAt(13) === '-' && nameVersions.includes(uuid.charAt(versionAt)) ? versioned(uuid, '4') : uuid)
+
+/** Whether a result ends a turn that an interrupt cut. */
+const aborted = (line: { readonly terminal_reason?: string }) => line.terminal_reason?.startsWith('aborted') === true
 
 /** A line with each message it names under the thread's own id. */
 const decodeOwn = (text: string) =>
@@ -87,4 +100,16 @@ export class SessionLines {
   static readonly named = named
 
   static readonly givenBack = givenBack
+
+  /** The thread's own id of a message, from any of its names. */
+  static readonly ownId = ownId
+
+  /** Whether a result ends a turn that an interrupt cut. */
+  static readonly aborted = aborted
+
+  /** The names a message may be sent under, its own first: claude drops a line whose name it already read. */
+  static readonly names = (uuid: string): ReadonlyArray<string> => nameVersions.map(version => versioned(uuid, version))
+
+  /** What every name of a message ends with. */
+  static readonly nameEnd = (uuid: string): string => uuid.slice(versionAt + 1)
 }

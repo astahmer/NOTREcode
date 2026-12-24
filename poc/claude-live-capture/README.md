@@ -21,7 +21,9 @@ Scenarios: `two-turns`, `priority-{next,later,now}-during-running-tool`, `priori
 `priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-running-tool-now`,
 `interrupt-with-queued-later`, `interrupt-with-two-next`, `interrupt-with-second-{first,same-uuid}`, `interrupt-after-second-now`,
 `resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`,
-`real-nested-agent`.
+`real-nested-agent`, `interrupt-beside-background-commands`, `interrupt-step-ignores-signals`. The files of the last two end in the
+CLI's version (`-2.1.354`): record a newer claude under its own version and point the tests at it, so a CLI that behaves
+differently shows as a red test.
 
 ## What it proved (2026-12-11)
 
@@ -71,6 +73,14 @@ is one patch line older.
     `priority: "now"` under a **new** uuid, starts it first: 111 ms (2.1.332) and 77 ms (2.1.346) from the press. Written
     again under its **own** uuid it is dropped without a word. A `now` line right behind an interrupt starts about 50 ms
     later. Written before the interrupt, a `now` line lets the running tool finish.
+
+13. `interrupt-beside-background-commands`, `interrupt-step-ignores-signals` (2026-12-24, loopback, `2.1.354` on macOS and
+    Linux, the macOS runs kept): an interrupt ends the running step's command and nothing else. Two background commands,
+    one from an earlier turn and one from the same turn, and the CLI all live on, and the next message is answered. The
+    turn's result comes 5 to 53 ms after the interrupt, even when the step ignores SIGINT, SIGTERM and SIGHUP; the CLI
+    ends such a command itself about 1.5 s after the interrupt. Each command is its own process group with the CLI as
+    parent. What the interrupted step printed is not handed over: its result only says the use was rejected. A SIGTERM to
+    the CLI ends the background commands too, with a `task_notification` `stopped` for each.
 
 ## Limitations
 

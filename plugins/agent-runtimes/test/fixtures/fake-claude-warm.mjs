@@ -46,6 +46,11 @@
 // FAKE_WARM_TOOL=<file>  a message containing TOOL starts a tool that never ends, in a process group of its own as claude
 //                         starts a command, and writes its pid here, unless this process resumed a session; a resumed one
 //                         writes to `<file>.seen` whether that tool still ran when it started
+// FAKE_WARM_STUBBORN=1    the CLI and that tool ignore SIGTERM
+// FAKE_WARM_JOBS=<file>   the background tasks are commands that run (`sleep 300`, each in a process group of its own, named
+//                         `pnpm dev` and `tail -f server.log`): their pids go here, one per line. An interrupt leaves them;
+//                         SIGTERM to the CLI ends them, with one `stopped` notification each, and exits 143
+// FAKE_WARM_DEAF=1        reads an interrupt and never answers it
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 // FAKE_WARM_REPORT_USAGE=1 a background task's report carries its own `model_usage_since_last_result` too, as claude's does
@@ -64,13 +69,16 @@
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
-// interrupt-with-queued-later.ndjson recorded (claude 2.1.332). A user line whose uuid it already read is dropped without a
+// interrupt-with-queued-later.ndjson recorded (claude 2.1.332). The command of its running step (TOOL) then says it was
+// stopped, without what it had printed, and the CLI ends it; one that ignores the signal is killed 1.5 s later
+// (interrupt-beside-background-commands-2.1.354.ndjson, interrupt-step-ignores-signals-2.1.354.ndjson). A user line whose uuid it already read is dropped without a
 // word, as claude 2.1.314 did in incident 2026-12-12-stuck-warm (a second write of an answered message: no lifecycle, no
 // result).
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
+if (process.env.FAKE_WARM_STUBBORN !== undefined) process.on('SIGTERM', () => {})
 const spawns = process.env.FAKE_CLI_SPAWNS
 if (spawns !== undefined) appendFileSync(spawns, `${process.pid} ${process.argv.slice(2).join(' ')}\n`)
 const profiles = process.env.FAKE_WARM_PROFILES
@@ -114,6 +122,8 @@ const held = new Set(resumed >= 0 && heldFile !== undefined && existsSync(heldFi
 let running = null
 /** The CLI's own turn waits for a permission or stays in a command: a message read meanwhile stays queued behind it. */
 let ownAsk = false
+/** The CLI's own turn while it holds: an interrupt cuts it, and its result names no message. */
+let ownTurn = null
 let stdinEnded = false
 
 /** The permission requests still waiting for an answer: the request id and what goes on once it arrives. */
@@ -127,6 +137,28 @@ const permission = (uuid, tool_name = 'Bash', input = { command: 'echo ${(u)HOME
       request_id: id,
       request: { subtype: 'can_use_tool', tool_name, tool_use_id: `toolu-${id}`, input },
     })
+  })
+
+/** The background commands that really run (FAKE_WARM_JOBS), by task id: what claude calls each, and its process. */
+const jobsFile = process.env.FAKE_WARM_JOBS
+const jobs = new Map()
+const names = { 'task-1': 'pnpm dev', 'task-2': 'tail -f server.log' }
+const signalGroup = (pid, signal) => {
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    // Already ended.
+  }
+}
+const described = task_id => (jobs.has(task_id) ? { task_id, task_type: 'local_bash', description: names[task_id] } : { task_id })
+if (jobsFile !== undefined && process.env.FAKE_WARM_STUBBORN === undefined)
+  process.on('SIGTERM', () => {
+    for (const [task_id, pid] of jobs) {
+      signalGroup(pid, 'SIGTERM')
+      write({ type: 'system', subtype: 'task_notification', task_id, status: 'stopped', output_file: '', summary: names[task_id] })
+    }
+    write({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
+    process.stdout.write('', () => process.exit(143))
   })
 
 const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
@@ -166,18 +198,26 @@ const next = async () => {
       const input = { command: 'until test -e done; do sleep 30; done', run_in_background: true }
       write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: `toolu-${task}`, name: 'Bash', input }] } })
     }
+    if (jobsFile !== undefined) {
+      const job = spawn('/bin/sh', ['-c', 'sleep 300 & wait'], { detached: true, stdio: 'ignore' })
+      jobs.set(task, job.pid)
+      appendFileSync(jobsFile, `${job.pid}\n`)
+    }
     write({
       type: 'system',
       subtype: 'task_started',
-      task_id: task,
       tool_use_id: `toolu-${task}`,
       description: process.env.FAKE_WARM_TASK_NAME ?? 'background task',
+      ...described(task),
+      task_id: task,
     })
     backgroundTasks.add(task)
   }
-  if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
+  if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(described) })
   if (text.includes('TOOL') && resumed < 0 && toolFile !== undefined) {
-    const tool = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' })
+    const stubborn = process.env.FAKE_WARM_STUBBORN === undefined ? '' : "trap '' TERM; "
+    const tool = spawn('/bin/sh', ['-c', `${stubborn}sleep 300 & wait`], { detached: true, stdio: 'ignore' })
+    turn.tool = tool.pid
     writeFileSync(toolFile, String(tool.pid))
     const input = { command: 'sleep 300' }
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-long', name: 'Bash', input }] } })
@@ -305,7 +345,11 @@ const reportLater = async (task, { asks, calls }) => {
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   await gated(process.env.FAKE_WARM_WORK_GATE)
   const holds = asks || calls
-  if (holds) ownAsk = true
+  const turn = { aborted: false }
+  if (holds) {
+    ownAsk = true
+    ownTurn = turn
+  }
   if (asks) {
     const behavior = await permission(task)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `wake permission: ${behavior}` }] } })
@@ -314,6 +358,7 @@ const reportLater = async (task, { asks, calls }) => {
     const input = { command: 'slow' }
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-own', name: 'Bash', input }] } })
     await gated(process.env.FAKE_WARM_CALL_GATE)
+    if (turn.aborted) return
     const content = [{ type: 'tool_result', tool_use_id: 'toolu-own', content: 'done', is_error: false }]
     write({ type: 'user', session_id: session, message: { content } })
   }
@@ -332,6 +377,7 @@ const reportLater = async (task, { asks, calls }) => {
   })
   if (!holds) return leaveIfDone()
   ownAsk = false
+  ownTurn = null
   void next()
 }
 
@@ -340,8 +386,26 @@ const interrupt = request => {
     type: 'control_response',
     response: { subtype: 'success', request_id: request.request_id, response: { still_queued: queue.map(line => line.uuid) } },
   })
+  if (running === null && ownTurn !== null) {
+    ownTurn.aborted = true
+    ownTurn = null
+    ownAsk = false
+    write({ type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_tools', session_id: session })
+    setImmediate(() => void next())
+  }
   if (running === null) return
   running.aborted = true
+  asked.delete(`ask-${running.uuid}`)
+  const tool = running.tool
+  if (tool !== undefined) {
+    const text =
+      "The user doesn't want to proceed with this tool use. The tool use was rejected. Correction to the text above: this call was stopped while running, not refused before it ran."
+    write({ type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-long', content: text, is_error: true }] } })
+    write({ type: 'user', session_id: session, message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } })
+    signalGroup(tool, 'SIGTERM')
+    // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- as recorded, claude reports the stop first and ends a command that ignored its signal a moment later
+    if (process.env.FAKE_WARM_STUBBORN !== undefined) setTimeout(() => signalGroup(tool, 'SIGKILL'), 1500)
+  }
   write({
     type: 'result',
     subtype: 'error_during_execution',
@@ -384,7 +448,7 @@ process.stdin.on('data', chunk => {
     if (line.type === 'control_response' && inputs !== undefined) appendFileSync(`${inputs}.replies`, `${JSON.stringify(line.response)}\n`)
     if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
       if (interrupts !== undefined) appendFileSync(interrupts, `${line.request_id}\n`)
-      interrupt(line)
+      if (process.env.FAKE_WARM_DEAF === undefined) interrupt(line)
       continue
     }
     if (line.type === 'control_request' && line.request?.subtype === 'cancel_async_message') {

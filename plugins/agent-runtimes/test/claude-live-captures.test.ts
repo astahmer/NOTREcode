@@ -5,7 +5,7 @@ import { claudeCodeProtocol } from '../src/protocols.ts'
 import { SessionLines } from '../src/session-lines.ts'
 
 /**
- * What the recorded `claude` 2.1.332 / 2.1.314 live sessions prove (fixtures/claude-live, plans/work/claude-runtime.md
+ * What the recorded `claude` 2.1.314 to 2.1.354 live sessions prove (fixtures/claude-live, plans/work/claude-runtime.md
  * S0). Each case reads one capture and states the behaviour the long-lived Claude runtime is built on; a newer CLI that
  * breaks one fails here once its capture is re-recorded with poc/claude-live-capture.
  */
@@ -63,6 +63,14 @@ const results = pick(Schema.decodeUnknownOption(Result), 'stdout')
 const notifications = pick(Schema.decodeUnknownOption(TaskNotification), 'stdout')
 const controlResponses = pick(Schema.decodeUnknownOption(ControlResponse), 'stdout')
 const cancels = pick(Schema.decodeUnknownOption(ControlCancel), 'stdout')
+const processes = pick(
+  Schema.decodeUnknownOption(
+    Schema.Struct({ processes: Schema.String, alive: Schema.Array(Schema.Struct({ role: Schema.String, pid: Schema.Number, pgid: Schema.Number })) }),
+  ),
+  'note',
+)
+const ended = pick(Schema.decodeUnknownOption(Schema.Struct({ ended: Schema.String })), 'note')
+const interrupts = pick(Schema.decodeUnknownOption(Schema.Struct({ request: Schema.Struct({ subtype: Schema.Literal('interrupt') }) })), 'stdin')
 const exits = pick(Schema.decodeUnknownOption(Exit), 'exit')
 const tasksStarted = pick(Schema.decodeUnknownOption(TaskStarted), 'stdout')
 const keyed = pick(Schema.decodeUnknownOption(Keyed), 'stdout')
@@ -217,6 +225,38 @@ describe('recorded claude live sessions', () => {
         assert.deepStrictEqual(interrupted?.value.user_message_uuids, [turn])
         assert.deepStrictEqual(next?.value.user_message_uuids, [queued])
         assert.isEmpty(notifications(entries), 'the interrupted tool never reported completion')
+      }),
+    )
+
+    for (const name of ['interrupt-beside-background-commands-2.1.354', 'interrupt-step-ignores-signals-2.1.354'])
+      it.effect(`${name}: an interrupt ends the running step's command and leaves every background command and the CLI`, () =>
+        Effect.gen(function* () {
+          const entries = yield* read(name)
+          const looks = processes(entries).map(each => each.value)
+          const roles = (when: string) => looks.find(look => look.processes === when)?.alive.map(each => each.role)
+          const background = ['background-earlier', 'background-this-turn']
+          const before = looks[0]?.alive ?? []
+          assert.deepStrictEqual(
+            before.map(each => each.role),
+            ['cli', ...background, 'step'],
+          )
+          assert.strictEqual(new Set(before.map(each => each.pgid)).size, 4, 'each command is its own process group')
+          assert.strictEqual(results(entries)[1]?.value.subtype, 'error_during_execution')
+          assert.deepStrictEqual(roles('12 s after the interrupt'), ['cli', ...background])
+          assert.deepStrictEqual(roles('after the follow-up'), ['cli', ...background])
+          assert.deepStrictEqual(roles('after the CLI ended'), [], 'ending the CLI ends its background commands')
+        }),
+      )
+
+    it.effect('an interrupted turn ends before a step that ignores the signal does: the CLI ends that command itself, later', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('interrupt-step-ignores-signals-2.1.354')
+        const pressed = interrupts(entries)[0]?.at ?? Infinity
+        const result = results(entries)[1]?.at ?? Infinity
+        const stepEnded = ended(entries).find(each => each.value.ended === 'step')?.at ?? -1
+        assert.isBelow(pressed, result)
+        assert.isBelow(result, stepEnded)
+        assert.isBelow(stepEnded, results(entries)[2]?.at ?? -1, 'nobody but the CLI signalled it')
       }),
     )
 

@@ -76,4 +76,48 @@ const withdrawals = () => {
   }
 }
 
-export const SessionReadings = { read, withdrawals } as const
+/**
+ * Finds, of the messages a turn is about to send, the ones this session had and did not answer because a person stopped
+ * it. It sees each line `read` passes on, so the session's file is read once.
+ */
+const resends = (uuids: ReadonlyArray<string>) => {
+  const last = new Map<string, 'sent' | 'given' | 'aborted' | 'answered'>()
+  /** The names of these messages some line carries already. */
+  const used = new Set<string>()
+  const mark = (uuid: string, state: 'sent' | 'given' | 'aborted' | 'answered') => {
+    if (uuids.includes(uuid)) last.set(uuid, state)
+  }
+
+  return {
+    see: (line: SpooledLine, decoded: SessionLine | undefined) => {
+      for (const uuid of uuids)
+        if (line.text.includes(SessionLines.nameEnd(uuid))) for (const name of SessionLines.names(uuid)) if (line.text.includes(name)) used.add(name)
+      if (decoded === undefined) return
+      const given = SessionLines.givenBack(decoded)
+      if (given !== undefined) mark(SessionLines.ownId(given), 'given')
+      if (decoded.type === 'command_lifecycle' && (decoded.state === 'queued' || decoded.state === 'started')) mark(decoded.command_uuid, 'sent')
+      if (decoded.type === 'result') for (const uuid of SessionLines.named(decoded)) mark(uuid, SessionLines.aborted(decoded) ? 'aborted' : 'answered')
+    },
+    /**
+     * `renamed` go out again, each under the first name the CLI did not read yet: the CLI gave them back, or they are all
+     * this turn has to ask. `over` do not: the turn they were in was stopped, and this turn brings another message.
+     * Neither is waited for, so the turn's own lines start at the first one that names another of its messages.
+     */
+    settle: (reading: SessionReading) => {
+      const are = (state: 'given' | 'aborted') => uuids.filter(uuid => last.get(uuid) === state)
+      const others = uuids.some(uuid => !['aborted', 'answered'].includes(last.get(uuid) ?? 'new'))
+      const again = others ? are('given') : are('aborted')
+      const over = others ? are('aborted') : []
+      const renamed = new Map(again.map(uuid => [uuid, SessionLines.names(uuid).find(name => !used.has(name)) ?? uuid]))
+      if (again.length === 0 && over.length === 0) return { reading, renamed, over }
+      const awaited = uuids.filter(uuid => !renamed.has(uuid) && !over.includes(uuid))
+      const first = reading.own.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => awaited.includes(uuid)))
+      const own = first < 0 ? [] : reading.own.slice(first)
+      const taken = new Set(own.flatMap(line => SessionLines.uuidsNamed(line.text)).filter(uuid => !renamed.has(uuid)))
+
+      return { reading: { ...reading, own, taken }, renamed, over }
+    },
+  }
+}
+
+export const SessionReadings = { read, withdrawals, resends } as const

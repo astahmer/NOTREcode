@@ -1907,6 +1907,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: recordWarm,
+              onUnread,
               adopt: adoptWarm,
             }
       return {
@@ -2045,7 +2046,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         through: start.after,
         onLine: (line, decoded) => {
           for (const uuid of decoded === undefined ? [] : SessionLines.named(decoded)) named.add(uuid)
-          withdrawals.see(line, decoded)
+          // Only what this turn withdrew: one an earlier turn's Stop took back went to the queue.
+          if (line.seq > start.after) withdrawals.see(line, decoded)
           // Before the turn only the session's name counts, and only a `system` line says it.
           if (line.seq <= start.after && decoded?.type !== 'system' && !line.text.includes('\n')) return
           const events = line.text.split('\n').flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => []))
@@ -2152,6 +2154,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
                 onStart: recordWarm,
+                onUnread,
                 // The wakes of this session post what is left of its spool: it stays until the last of them settled.
                 releaseSpool: SessionSpool.release({
                   home,

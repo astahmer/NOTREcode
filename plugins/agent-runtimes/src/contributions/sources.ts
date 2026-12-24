@@ -10,6 +10,7 @@ import type { Contribution, EachContribution, Verdict } from '@notrecode/kernel/
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { WarmTurn } from '../claude-session.ts'
+import type { StartedCli } from '../process.ts'
 import type { externalTurnBody } from '../turn.ts'
 
 /** The two helpers of `runs` a run kind needs, typed through their own module: no import edge from `contributions/`. */
@@ -85,10 +86,10 @@ export interface RuntimeSources {
   readonly keepsWarm: boolean
   /** Whether a long command may leave the turn at all (`claudeDetachAfterMs` is not 0). */
   readonly commandsMakeWay: boolean
-  /** Stops each CLI this process started, by run. */
-  readonly kills: ReadonlyMap<string, Effect.Effect<void>>
-  /** Stops the CLI of a run cancelled before it started, once it registers. */
-  readonly stopOnRegister: (runId: string) => void
+  /** How to stop each CLI this process started, by run: the turn alone (`interrupt`), or all it started (`kill`). */
+  readonly kills: ReadonlyMap<string, Pick<StartedCli, 'kill' | 'interrupt' | 'background'>>
+  /** Stops the CLI of a run cancelled before it started, once it registers; `forced`: with all it started. */
+  readonly stopOnRegister: (runId: string, forced: boolean) => void
   readonly keeperHome: string | null
   readonly fileSystem: FileSystem.FileSystem
   readonly path: Path.Path

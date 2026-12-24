@@ -5,10 +5,11 @@ import { ChildProcessSpawner } from 'effect/process'
 /**
  * The process groups of the tools a warm session's CLI runs. Claude Code starts each command in a group of its own, so
  * one outlives a CLI that was killed: the resumed CLI then worked beside it, on the same files. The keeper looks at them
- * while the CLI lives (afterwards nothing says whose they were) and ends what is left when the CLI ends by itself.
+ * while the CLI lives (afterwards nothing says whose they were) and ends what is left when the CLI ends by itself or is
+ * killed (a Force stop).
  *
- * It looks once shortly after a tool may have started or ended, never on a timer: a tool started less than `settle` before
- * the CLI was killed is missed.
+ * It looks once shortly after a tool may have started or ended, and before it kills the CLI, never on a timer: a tool
+ * started less than `settle` before something else killed the CLI is missed.
  */
 
 /** How long a tool gets to start its processes, or to end them, before the look that notes them. */
@@ -105,6 +106,13 @@ export const makeToolGroups = Effect.gen(function* () {
     )
 
   const groups = () => [...new Set(noted.map(row => row.pgid))]
+  /** Notes the groups the CLI's commands run in now. */
+  const look = (cli: number) =>
+    Effect.gen(function* () {
+      const rows = yield* processes
+      // Without the CLI among them its tools have no parent left to be found by: what was noted before stands.
+      if (Option.isSome(rows) && rows.value.some(row => row.pid === cli)) noted = ToolProcesses.of(rows.value, cli)
+    })
 
   return {
     groups,
@@ -128,14 +136,16 @@ export const makeToolGroups = Effect.gen(function* () {
         yield* Queue.take(signals)
         yield* Effect.sleep(settle)
         if (open.size === 0 && noted.length === 0) return
-        const rows = yield* processes
-        // Without the CLI among them its tools have no parent left to be found by: what was noted before stands.
-        if (Option.isNone(rows) || !rows.value.some(row => row.pid === options.cli)) return
         const before = groups().join()
-        noted = ToolProcesses.of(rows.value, options.cli)
+        yield* look(options.cli)
         if (groups().join() !== before) yield* options.onChange
       }).pipe(Effect.forever),
-    /** The CLI ended by itself: ends what is left of its own group and of its tools' groups, and waits until it is gone. */
+    /**
+     * The look just before the CLI is killed: a command started a moment ago is in no earlier one. A machine too loaded to
+     * answer within a second does not hold the kill back.
+     */
+    lookBeforeKill: (cli: number) => Effect.ignore(Effect.timeoutOption(look(cli), '1 second')),
+    /** The CLI ended by itself or was killed: ends what is left of its own group and of its tools' groups, and waits until it is gone. */
     end: (options: { readonly cli: number; readonly grace: Duration.Duration }) =>
       Effect.gen(function* () {
         const rows = noted.length === 0 ? Option.none<ReadonlyArray<ProcessRow>>() : yield* processes

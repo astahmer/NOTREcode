@@ -13,6 +13,8 @@ import { linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
 const Empty = Schema.Struct({})
 
+class Broke extends Schema.TaggedError<Broke>()('Broke', { message: Schema.String }) {}
+
 const stoppablePlugin = () =>
   definePlugin({
     id: 'fixture-stoppable',
@@ -32,6 +34,20 @@ const stoppablePlugin = () =>
 
             return {}
           }),
+      }),
+      ...runKind({
+        kind: 'fixture.breaks-when-stopped',
+        description: 'Holds an activity on stopRequested until a cancel is recorded, then fails as a body whose outside work died does.',
+        input: Schema.Struct({}),
+        output: Empty,
+        run: () =>
+          activity(
+            'hold',
+            () => Effect.flatMap(RunScope, scope => scope.stopRequested).pipe(Effect.andThen(Effect.fail(new Broke({ message: 'its CLI died' })))),
+            {
+              output: Empty,
+            },
+          ),
       }),
     ]),
   })
@@ -94,6 +110,21 @@ describe('stopRequested', () => {
         (yield* kernel.invoke(runsGet, { runId: 'stoppable-cancel' })).activities.map(entry => entry.name),
         ['hold'],
       )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // A failed turn may be resumed on its own (`handoverRetry`); one a person stopped must not be.
+  it.effect('a body that fails after the stop was recorded ends cancelled, not failed', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const { kernel } = yield* server(db)
+      const drive = yield* Effect.forkChild(kernel.invoke(runsStart, { kind: 'fixture.breaks-when-stopped', input: {}, runId: 'stopped-then-broke' }))
+      yield* holdStarted(kernel, 'stopped-then-broke')
+      yield* kernel.invoke(runsCancel, { runId: 'stopped-then-broke', reason: 'user stopped it' }).pipe(withInvocation(human('alice')))
+      const final = yield* Fiber.join(drive)
+      assert.strictEqual(final.state, 'cancelled')
+      assert.strictEqual(final.reason, 'user stopped it')
+      assert.deepStrictEqual(final.stoppedBy, { id: 'alice', as: 'person' })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
