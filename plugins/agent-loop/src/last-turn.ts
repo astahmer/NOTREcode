@@ -3,6 +3,8 @@ import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { Array, Effect } from 'effect'
 import { agentRun } from './contracts.ts'
 
+const externalPrefix = 'agent.external.'
+
 /** The id prefix of a wake run (agent-runtimes `wake-<keeper>-<line>`). */
 const wakeRunPrefix = 'wake-'
 
@@ -32,4 +34,14 @@ export const LastTurn = {
 
       return Array.findFirst(latest, run => !run.runId.startsWith(wakeRunPrefix))
     }),
+}
+
+/**
+ * The next turn of a thread whose last turn was `last`, on the agent `named` for it, else on the runtime that served the
+ * thread: a CLI's turns are not the loop's, so no `agent-loop.agent` names it, and a start that names nobody is refused.
+ */
+export const nextTurnOf = (threadId: string, last: { readonly kind: string } | undefined, named?: string | null): typeof agentRun.input.Type => {
+  const agent = named ?? (last?.kind.startsWith(externalPrefix) === true ? last.kind.slice(externalPrefix.length) : undefined)
+
+  return agent === undefined ? { threadId } : { threadId, agent }
 }

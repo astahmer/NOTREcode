@@ -15,20 +15,34 @@ const GivenAnswer = Schema.Struct({
   /** Neither a choice nor words: the person skipped it. */
   selected: Schema.Array(Schema.String),
   custom: Schema.NullOr(Schema.String),
-  /** `late`: the question had expired; `recommended`: nobody answered in time, so its recommended option applies. */
-  how: Schema.Literals(['answered', 'late', 'recommended']),
+  /**
+   * `late`: the question had expired; `recommended`: nobody answered in time, so its recommended option applies; `ended`:
+   * the turn that asked was over before the answer.
+   */
+  how: Schema.Literals(['answered', 'late', 'recommended', 'ended']),
 })
 export type GivenAnswer = typeof GivenAnswer.Type
 
 const Data = Schema.Struct({ answers: Schema.NonEmptyArray(GivenAnswer) })
 
-const of = (question: Question): GivenAnswer => ({
+/** Answered once the question had timed out: the call that asked had already returned without the answer. */
+const isLate = (question: Question) => question.answer !== null && question.answer.at >= question.expiresAt
+
+const howOf = (question: Question, turnOverAt?: number): GivenAnswer['how'] => {
+  if (question.answer?.via === 'recommended') return 'recommended'
+  if (question.detached === true) return 'answered'
+  if (isLate(question)) return 'late'
+  return turnOverAt !== undefined && (question.answer?.at ?? 0) >= turnOverAt ? 'ended' : 'answered'
+}
+
+/** `turnOverAt`: since when the turn that asked is over, if it is. */
+const of = (question: Question, turnOverAt?: number): GivenAnswer => ({
   questionId: question.id,
   question: question.question,
   ...(question.header === undefined || question.header === '' ? {} : { header: question.header }),
   selected: question.answer?.selected ?? [],
   custom: question.answer?.custom ?? null,
-  how: question.answer?.via === 'recommended' ? 'recommended' : question.detached === true ? 'answered' : 'late',
+  how: howOf(question, turnOverAt),
 })
 
 const said = (answer: GivenAnswer) => [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ') || 'skipped it'
@@ -37,6 +51,7 @@ const line = (answer: GivenAnswer) => {
   const named = `Question ${answer.questionId} (“${answer.question.split('\n')[0] ?? ''}”)`
   if (answer.how === 'recommended') return `[answer] ${named} timed out without an answer, so its recommended option applies: ${said(answer)}.`
   if (answer.how === 'late') return `[late answer] ${named} expired before the user answered: ${said(answer)}.`
+  if (answer.how === 'ended') return `[answer] ${named}, asked in a turn that ended before the answer: ${said(answer)}.`
   return `[answer] ${named}: ${said(answer)}.`
 }
 
@@ -50,7 +65,13 @@ const text = (answers: ReadonlyArray<GivenAnswer>) => {
 const oldText = String.raw`^\[(?:late )?answer\] Question \S+ \(“`
 
 const oldLine =
-  /^\[(?<late>late )?answer\] Question (?<id>\S+) \(“(?<question>[\s\S]*?)”\)(?<how>: | expired before the user answered: | timed out without an answer, so its recommended option applies: )(?<said>[\s\S]*)\.$/u
+  /^\[(?<late>late )?answer\] Question (?<id>\S+) \(“(?<question>[\s\S]*?)”\)(?<how>: |, asked in a turn that ended before the answer: | expired before the user answered: | timed out without an answer, so its recommended option applies: )(?<said>[\s\S]*)\.$/u
+
+const howSaid = (words: string, late: boolean): GivenAnswer['how'] => {
+  if (words.includes('recommended')) return 'recommended'
+  if (words.startsWith(', asked in a turn')) return 'ended'
+  return late ? 'late' : 'answered'
+}
 
 /** The answer an old message's text says; none for a text it cannot read. Several choices stay the one phrase they were. */
 const fromText = (message: string): Option.Option<GivenAnswer> => {
@@ -63,7 +84,7 @@ const fromText = (message: string): Option.Option<GivenAnswer> => {
     question: found['question'] ?? '',
     selected: choice === undefined || choice === '' || choice === 'skipped it' ? [] : [choice],
     custom: words?.['custom'] ?? null,
-    how: found['how']?.includes('recommended') === true ? 'recommended' : found['late'] === undefined ? 'answered' : 'late',
+    how: howSaid(found['how'] ?? '', found['late'] !== undefined),
   })
 }
 
@@ -108,6 +129,8 @@ export class QuestionAnswers {
   static readonly Data = Data
   static readonly decode = decode
   static readonly of = of
+  static readonly isLate = isLate
+  static readonly inMessage = inMessage
   static readonly text = text
   static readonly Given = GivenAnswer
   static readonly oldText = oldText

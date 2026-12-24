@@ -224,15 +224,18 @@ describe('answers sent together', () => {
       )
       assert.strictEqual(yield* Queue.size(turns), 0)
 
+      const sql = yield* SqlClient.SqlClient
+      // The minute an answer waits for its first teller is over.
+      yield* sql`UPDATE inbox_questions SET tell_at = 1 WHERE tell_at IS NOT NULL`
       const kernel = yield* server(turns)
       assert.strictEqual(yield* Queue.take(turns), seeded.thread)
       assert.deepStrictEqual(
         (yield* toldIn(kernel, seeded.thread)).map(message => message.answers.map(answer => answer.questionId)),
         [seeded.ids],
       )
-      const sql = yield* SqlClient.SqlClient
-      const due = yield* sql`SELECT id FROM inbox_questions WHERE json_extract(question, '$.answerDue') IS NOT NULL`
-      assert.deepStrictEqual(due, [], 'a third start has nothing left to tell')
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the start's record, one read per round
+      while ((yield* sql`SELECT id FROM inbox_questions WHERE tell_at IS NOT NULL`).length > 0) yield* Effect.yieldNow
+      assert.strictEqual(yield* Queue.size(turns), 0)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

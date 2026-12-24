@@ -130,6 +130,8 @@ export const Question = Schema.Struct({
   id: Schema.String,
   /** Who asked (an agent's participant id) and on behalf of whom: the person whose inbox shows it. */
   askedBy: Schema.String,
+  /** The turn that asked: once it is over, an answer reaches the agent as a message. Absent on older rows. */
+  runId: Schema.optionalKey(Schema.String),
   recipient: Schema.String,
   threadId: Schema.NullOr(Schema.String),
   /** The top thread of the asking thread's delegation chain, where the question is relayed; absent when asked in a top-level thread. */
@@ -185,8 +187,6 @@ export const Question = Schema.Struct({
    * before questions timed out on the server.
    */
   waitsForPerson: Schema.optionalKey(Schema.Boolean),
-  /** Answered, and its asking thread not told yet: the send it was answered in, so a retry or the next start tells that send once. */
-  answerDue: Schema.optionalKey(Schema.String),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,

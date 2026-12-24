@@ -13,7 +13,7 @@ import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
-import { LastTurn } from './last-turn.ts'
+import { LastTurn, nextTurnOf } from './last-turn.ts'
 import {
   agentQueueAdd,
   agentQueueList,
@@ -220,7 +220,6 @@ const automationOf = (row: Row) =>
 
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
 const decodeWakeTurn = Schema.decodeUnknownOption(Schema.Struct({ wake: Schema.Struct({ keeperId: Schema.String }) }))
-const externalPrefix = 'agent.external.'
 
 const toMessage = (row: Row): QueuedMessage => ({
   id: row.id,
@@ -447,11 +446,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, cursor: seq - 1, limit: 1 })).messages
       if (Option.isSome(last) && message !== undefined && last.value.createdAt >= message.at) return { runId: last.value.runId }
-      const own = Option.isSome(last) && last.value.kind.startsWith(externalPrefix) ? last.value.kind.slice(externalPrefix.length) : undefined
-      const agent = row.posted_for ?? own
-      const turn: typeof agentRun.input.Type = agent === undefined ? { threadId: row.thread_id } : { threadId: row.thread_id, agent }
 
-      return yield* kernel.invoke(agentRun, turn).pipe(
+      return yield* kernel.invoke(agentRun, nextTurnOf(row.thread_id, Option.getOrUndefined(last), row.posted_for)).pipe(
         Effect.map(started => ({ runId: started.runId })),
         Effect.catchTag('NothingToRun', error => (Option.isSome(last) ? Effect.succeed({ runId: last.value.runId }) : Effect.fail(error))),
       )
@@ -510,20 +506,17 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const target = steers ?? Option.getOrUndefined(last)?.runId
       /**
        * Posts the whole message, pictures included, then starts the turn that answers it on the thread's agent and route
-       * (owner 2026-12-15: both stick to the thread). A thread a CLI runtime served keeps that runtime: its turns are
-       * not the loop's, so no `agent-loop.agent` names it.
+       * (owner 2026-12-15: both stick to the thread).
        */
       const postAndRun = (previous: Option.Option<{ readonly runId: string; readonly kind: string }>) =>
         Effect.gen(function* () {
-          const agent = Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix) ? previous.value.kind.slice(externalPrefix.length) : undefined
           const before = yield* Clock.currentTimeMillis
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts, once }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
           // Another sender of this row had posted it: only its turn may be missing.
           if (message.at < before) return yield* runPosted(row, message.seq, yield* LastTurn.of(row.thread_id)).pipe(posted)
 
-          const threadId = row.thread_id
-          const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
+          const turn = nextTurnOf(row.thread_id, Option.getOrUndefined(previous))
           return { runId: (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId }
         })
       // A steer on an active turn carries the whole row, pictures and annotations included; a turn that already ended

@@ -531,7 +531,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 155. ◐ Starting a thread never fails on the repository's local `main`: workspace creation branches from the remote-tracking tip (`main@origin` or `trunk()`) when local `main` is conflicted or ahead with unpushed commits, the first message is stored before workspace work so it is never left unsent, a calm inline notice offers one press to reset local `main` (preserving local-only commits under `keep/` bookmarks) or keep it for the visit, and agent shell commands that would move or publish local `main` are refused because landings go through the queue. missing: browser screenshots of the notice and the visual council.
 
-156. ✓ An agent on any harness (the native loop, Claude Code, Codex) can ask one or several questions in one call, each with single or multi choice options plus free text, and the timeline shows one inline form that answers the batch at once; answering reaches the waiting call and the questions store, from the web timeline, the CLI or MCP. missing: none.
+156. ✓ An agent on any harness (the native loop, Claude Code, Codex) can ask one or several questions in one call, each with single or multi choice options plus free text, and the timeline shows one inline form that answers the batch at once; answering reaches the waiting call and the questions store, from the web timeline, the CLI or MCP. Stop leaves the question open: an answer given afterwards reaches the agent once and starts its next turn, also across a restart. missing: none.
 
 157. ✓ A failed, refused or conflicted landing stays on the thread's Landing card with Dismiss until a person dismisses it or enqueues the thread again; a dismissed landing stays in the queue's history. missing: none.
 
