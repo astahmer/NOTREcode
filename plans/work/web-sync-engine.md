@@ -18,6 +18,10 @@ audience: internal
 - [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
 - [ ] Draw the composer that keeps unsent text as a web scene (`apps/web/sandbox/islands.ts` has no island for `drafts`), then name it as the web evidence of `kept-draft` in `plugins/drafts/features.json` (ask n31anv3z) ^kdraftwb
 - [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
+- [ ] Make one reading of the open Host panel's feed (`host.watch`) smaller: it already leaves out the history points and
+  process rows it sent before, but a row that changed goes whole and the machine's own numbers go every time, about 3 kB a
+  reading (51,659 bytes in the 30 s cold recording of 2026-12-24). Send only the fields that changed, then lower the
+  budget row (ask n31anv3z) ^h6wtchsz
 
 ### What settles the three parts (council of 2026-12-24, provisional until measured)
 
