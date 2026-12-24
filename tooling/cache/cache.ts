@@ -2,7 +2,7 @@ import { Host } from '@notrecode/host'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Gates } from '../land/gates.ts'
 import { digest, readTree, selectInputs, type Tree } from './inputs.ts'
-import { typecheckToolchain, unitKey, unitsOf, type TypecheckUnit } from './packages.ts'
+import { checkerArgs, typecheckToolchain, unitKey, unitsOf, type TypecheckUnit } from './packages.ts'
 import type { Task } from './tasks.ts'
 import { type Entry, type Signer, type Store, Stores, type Trust, type TrustedKeys } from './store.ts'
 
@@ -230,7 +230,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   }
   const tree = yield* readTree(cwd)
   const units = yield* unitsOf({ root: cwd, tree })
-  const toolchain = typecheckToolchain({ tree, toolchain: yield* toolchainOf(cwd) })
+  const toolchain = yield* typecheckToolchain({ root: cwd, tree, toolchain: yield* toolchainOf(cwd) })
   const outcomes: Array<TypecheckUnitOutcome> = []
   const misses: Array<{ readonly unit: TypecheckUnit; readonly key: string }> = []
   // A lookup verifies an Ed25519 signature per entry, and 231 units are 231 verifications: 25 s in sequence, under 1 s
@@ -266,8 +266,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   }
   // This machine can store or read a pass, so the units that did not move are served and the rest run together.
   // `--no-state`: these units moved, and a previous landing's tsbuildinfo costs more than it saves (measured, tooling/typecheck/README.md).
-  const args = ['tooling/typecheck/main.ts', '--include', include.join(','), '--no-cache', '--no-state']
-  const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
+  const result = yield* Gates.runCommand({ command: 'node', args: checkerArgs(include), cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
   if (!ok) return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
