@@ -22,7 +22,33 @@ describe('JJ checkout lifetime', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live('a failure after registration forgets the workspace, removes its folder and allows a retry', () =>
+  it.live('registers an empty workspace first, so no file is written while jj holds the repository lock', () =>
+    Effect.gen(function* () {
+      const { root } = yield* initRepo
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = yield* fs.makeTempDirectoryScoped()
+      const wrapper = path.join(folder, 'look-after-add')
+      const seen = path.join(folder, 'seen')
+      const directory = `${root}-threads/thread-early`
+      yield* fs.writeFileString(
+        wrapper,
+        `#!/bin/sh
+"${yield* executable('jj')}" "$@" || exit $?
+case " $* " in
+  *" workspace add "*) if [ -e "${directory}/README.md" ]; then echo written; else echo empty; fi > "${seen}" ;;
+esac
+`,
+      )
+      yield* fs.chmod(wrapper, 0o755)
+      const kernel = yield* workspaceKernel({ command: wrapper })
+      const created = yield* kernel.invoke(workspacesCreate, { thread: 'early', project: root })
+      assert.strictEqual((yield* fs.readFileString(seen)).trim(), 'empty')
+      assert.strictEqual(yield* fs.readFileString(`${created.path}/README.md`), 'base\n')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live.each(['workspace add', 'sparse reset'])('a failure after %s forgets the workspace, removes its folder and allows a retry', command =>
     Effect.gen(function* () {
       const { root, jj } = yield* initRepo
       const fs = yield* FileSystem.FileSystem
@@ -33,7 +59,7 @@ describe('JJ checkout lifetime', () => {
         `#!/bin/sh
 "${yield* executable('jj')}" "$@" || exit $?
 case " $* " in
-  *" workspace add "*) echo "Error: checkout interrupted" >&2; exit 17 ;;
+  *" ${command} "*) echo "Error: checkout interrupted" >&2; exit 17 ;;
 esac
 `,
       )

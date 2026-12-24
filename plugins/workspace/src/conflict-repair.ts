@@ -2,6 +2,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { addWorkspace, checksOutWholeTree } from './checkout.ts'
 import type { Jj } from './jj.ts'
 
 /**
@@ -240,7 +241,13 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
     const dropScratch = deps.jj
       .text(['workspace', 'forget', name], { cwd: root.value })
       .pipe(Effect.ignore, Effect.andThen(deps.fs.remove(holder.value, { recursive: true, force: true }).pipe(Effect.ignore)))
-    const added = yield* deps.jj.text(['workspace', 'add', '-r', request.tip, '--name', name, directory], { cwd: root.value }).pipe(Effect.option)
+    const added = yield* addWorkspace(deps.jj, {
+      project: root.value,
+      directory,
+      name,
+      revision: request.tip,
+      full: yield* checksOutWholeTree(deps.jj, root.value),
+    }).pipe(Effect.option)
     if (Option.isNone(added)) {
       yield* dropScratch
       return refused(`a scratch workspace at ${request.tip} could not be created`)

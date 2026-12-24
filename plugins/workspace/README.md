@@ -330,6 +330,9 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
   identity. Merged over the host environment.
 - `command` (default `jj`) and `timeoutMs` (default 60 s): how long a caller waits. Past it a read is killed; a command that may write is
   left to finish, because a killed one can leave the repository locked. Cancellable checkouts wait for JJ to finish writing the tree.
+- A new workspace is registered empty, then `jj sparse reset` writes its files under that workspace's own lock. `jj workspace add` would
+  write them while it holds the lock of the whole repository (when JJ shares it with git), and every other `jj` command would wait
+  ([bench](../../verification/bench/workspace-lock/README.md)). A project with a sparse checkout passes its patterns on in one step.
 - On macOS, full JJ workspaces can share tracked files with the project through APFS. JJ checks out the tree, then a
   Python 3 helper swaps each file for a clone of the project's copy when the clone matches the selected revision,
   keeping JJ's recorded size and mtime. Changed files and symlinks keep JJ's copy. Sparse workspaces keep their

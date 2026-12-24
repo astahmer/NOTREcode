@@ -200,7 +200,13 @@ const create = Effect.fn('agent-workspace create')(function* (input: {
     })
   }
   const base = yield* resolveBase({ context: input.context, base: input.base })
-  const [created] = yield* Effect.timed(jj(input.context, ['workspace', 'add', '--name', name, '--revision', base.revision, root]))
+  const add = ['workspace', 'add', '--name', name, '--revision', base.revision, root]
+  // `workspace add` holds the repository's lock until its last file is written; `sparse reset` writes them under the new
+  // workspace's own lock (plugins/workspace/src/checkout.ts). A sparse checkout passes its own patterns on.
+  const whole = (yield* jjRead(input.context, ['sparse', 'list'])).trim() === '.'
+  const [created] = yield* Effect.timed(
+    whole ? Effect.andThen(jj(input.context, [...add, '--sparse-patterns', 'empty']), jj(input.context, ['sparse', 'reset'], root)) : jj(input.context, add),
+  )
   const installMillis = input.install && (yield* fs.exists(path.join(root, 'pnpm-lock.yaml'))) ? yield* install(input.context, root) : undefined
 
   return {

@@ -58,6 +58,31 @@ const cloneEnabled = Config.Boolean('NOTRECODE_WORKSPACE_CLONES').pipe(
   Effect.orElseSucceed(() => false),
 )
 
+/** Whether the project checks out every file. An unreadable answer counts as no: jj then copies the project's own patterns. */
+export const checksOutWholeTree = (jj: Jj, project: string) =>
+  jj.text(['sparse', 'list'], { cwd: project, ignoreWorkingCopy: true }).pipe(
+    Effect.map(patterns => patterns === '.'),
+    Effect.orElseSucceed(() => false),
+  )
+
+/**
+ * Registers a workspace, then writes its files. In a repository shared with git, `jj workspace add` holds one lock for the
+ * whole repository until the last file is written, and every other `jj` that records a working copy waits: 38 s in this
+ * repository (2026-12-24). `jj sparse reset` writes the same files under the new workspace's own lock.
+ * A project with a sparse checkout (`full` false) passes its patterns on, so jj writes its few files itself.
+ */
+export const addWorkspace = Effect.fn('workspace add')(function* (
+  jj: Jj,
+  input: { readonly project: string; readonly directory: string; readonly name: string; readonly revision: string; readonly full: boolean },
+) {
+  const add = ['workspace', 'add', input.directory, '--name', input.name, '-r', input.revision]
+  if (!input.full) return yield* jj.text(add, { cwd: input.project })
+  const added = yield* jj.text([...add, '--sparse-patterns', 'empty'], { cwd: input.project })
+  yield* jj.text(['sparse', 'reset'], { cwd: input.directory })
+
+  return added
+})
+
 export const checkout = Effect.fn('workspace checkout')(function* (input: {
   readonly jj: Jj
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -67,20 +92,20 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
   readonly revision: string
 }) {
   const { jj, spawner, project, directory, name, revision } = input
-  const add = ['workspace', 'add', directory, '--name', name, '-r', revision]
   const read = { cwd: project, ignoreWorkingCopy: true }
-  const full =
+  const full = yield* checksOutWholeTree(jj, project)
+  const added = yield* addWorkspace(jj, { project, directory, name, revision, full })
+  const cloned =
+    full &&
     (yield* cloneEnabled) &&
-    (yield* spawner.string(ChildProcess.make('/usr/bin/uname', ['-s'], { stdin: 'ignore' })).pipe(Effect.orElseSucceed(() => ''))).trim() === 'Darwin' &&
-    (yield* jj.text(['sparse', 'list'], read).pipe(Effect.orElseSucceed(() => ''))) === '.'
-  if (!full) return yield* jj.text(add, { cwd: project })
+    (yield* spawner.string(ChildProcess.make('/usr/bin/uname', ['-s'], { stdin: 'ignore' })).pipe(Effect.orElseSucceed(() => ''))).trim() === 'Darwin'
+  if (!cloned) return added
 
   const files = yield* jj
     .raw(['file', 'list', '-r', revision, '-T', manifest], { ...read, maxOutputBytes: 16 * 1024 * 1024 })
     .pipe(Effect.orElseSucceed(() => ''))
-  if (files === '' || files.startsWith('… (') || !files.endsWith('\0')) return yield* jj.text(add, { cwd: project })
+  if (files === '' || files.startsWith('… (') || !files.endsWith('\0')) return added
 
-  const added = yield* jj.text(add, { cwd: project })
   yield* spawner
     .exitCode(
       ChildProcess.make('python3', ['-I', '-c', cloneFiles, project, directory], {
