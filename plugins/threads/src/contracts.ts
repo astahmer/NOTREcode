@@ -937,8 +937,7 @@ export const messagesList = defineOperation({
         '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: what a timeline draws before a row is opened: tool payloads, reasoning, reports and long agent mail cut to their first lines and counted (`dropped`); read that message again for the rest. Default `full`.',
     }),
     texts: Schema.optionalKey(Schema.Literal('whole')).annotate({
-      description:
-        'With `view: "page"`, long agent mail stays whole too: for a search over what was said.',
+      description: 'With `view: "page"`, long agent mail stays whole too: for a search over what was said.',
     }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
