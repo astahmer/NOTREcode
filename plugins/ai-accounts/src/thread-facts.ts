@@ -26,7 +26,7 @@ export const threadFactsContribution = whenLoaded(
               ? Effect.succeed(facts)
               : kernel.invoke(accountsThread, { thread: facts.thread }).pipe(
                   Effect.map(routed => {
-                    const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
+                    const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === (entry.standIn ?? entry.account)))
                     const provider = facts.model.split('/')[0] ?? ''
                     const account = (views.find(view => view.account.provider === provider) ?? views[0])?.account
                     return { ...facts, account: account?.displayName ?? '' }
