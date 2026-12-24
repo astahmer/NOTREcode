@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Glob, Path, type PlatformError } from 'effect'
+import { Clock, Effect, FileSystem, Glob, Option, Path, type PlatformError } from 'effect'
 
 /** VCS metadata: never walked and never listed. */
 export const vcsDirectories: ReadonlySet<string> = new Set(['.git', '.jj', '.hg', '.svn'])
@@ -8,6 +8,8 @@ const skippedDirectories = new Set([...vcsDirectories, 'node_modules'])
 export const isDependencyDirectory = (name: string) => name === 'node_modules'
 
 interface IgnoreRule {
+  /** The line and the directory it was read in: two rules with the same source hide the same files. */
+  readonly source: string
   readonly glob: Glob.Glob
   readonly negate: boolean
   readonly directoryOnly: boolean
@@ -29,7 +31,7 @@ const parseGitignore = (text: string, base: string): ReadonlyArray<IgnoreRule> =
     if (pattern.startsWith('/')) pattern = pattern.slice(1)
     if (pattern === '') return []
     const prefix = base === '' ? '' : `${base}/`
-    return [{ glob: Glob.make(anchored ? `${prefix}${pattern}` : `${prefix}**/${pattern}`, { dot: true }), negate, directoryOnly }]
+    return [{ source: `${base}\n${line}`, glob: Glob.make(anchored ? `${prefix}${pattern}` : `${prefix}**/${pattern}`, { dot: true }), negate, directoryOnly }]
   })
 
 export const isIgnored = (rules: ReadonlyArray<IgnoreRule>, relative: string, directory: boolean): boolean => {
@@ -50,6 +52,36 @@ interface Walked {
   readonly files: ReadonlyArray<string>
   readonly complete: boolean
 }
+
+/** One folder as the last walk read it: what it listed after the ignore rules, and the stamps that say it still holds. */
+interface KeptFolder {
+  /** The rules from the folders above: the same array while none of them changed. */
+  readonly inherited: ReadonlyArray<IgnoreRule>
+  /** The folder's own stamp: an entry added, removed or renamed moves it. */
+  readonly stamp: string | null
+  /** Its ignore files and their stamps: an edit in place moves these and not the folder's. */
+  readonly ignoreFiles: ReadonlyArray<string>
+  readonly ignoreStamp: string | null
+  /** The rules over its entries, handed down to its subfolders. */
+  readonly rules: ReadonlyArray<IgnoreRule>
+  readonly files: ReadonlyArray<string>
+  readonly directories: ReadonlyArray<string>
+}
+
+/** A finished walk, kept so the next one of the same place reads only the folders that changed. */
+interface KeptWalk {
+  readonly rules: ReadonlyArray<IgnoreRule>
+  readonly folders: ReadonlyMap<string, KeptFolder>
+}
+
+/** How many walks are kept, the latest used first: about 17,000 paths each for a checkout of this repository. */
+const keptWalks = 8
+
+/** A stamp this young proves nothing: a second change in the same tick of the file system's clock leaves it as it is (git's "racy" rule). */
+const settledAfterMs = 2_000
+
+const sameRules = (left: ReadonlyArray<IgnoreRule>, right: ReadonlyArray<IgnoreRule>) =>
+  left.length === right.length && left.every((rule, index) => rule.source === right[index]?.source)
 
 /** Per-directory ignore files, in ripgrep's order: a rule in `.ignore` wins over one in `.gitignore`. */
 const ignoreFileNames = ['.gitignore', '.ignore']
@@ -128,41 +160,96 @@ export const makeWorkspaceWalk = Effect.fn('workspace walk make')(function* (opt
 
   const ignoreRules = (input: WalkOptions) => ancestorRules(input, true)
 
+  const kept = new Map<string, KeptWalk>()
+
+  /** When and how a file or folder last changed, or null when that cannot be told apart from a change made right now. */
+  const stampOf = (file: string) =>
+    Effect.gen(function* () {
+      const info = yield* fs.stat(file)
+      const changed = Option.getOrUndefined(info.mtime)?.getTime()
+      const settled = changed !== undefined && changed < (yield* Clock.currentTimeMillis) - settledAfterMs
+
+      return settled ? `${changed}:${info.size}` : null
+    }).pipe(Effect.orElseSucceed(() => null))
+
+  const stampsOf = (directory: string, names: ReadonlyArray<string>) =>
+    Effect.map(
+      Effect.forEach(names, name => stampOf(path.join(directory, name))),
+      stamps => (stamps.includes(null) ? null : stamps.join('\n')),
+    )
+
+  /** A folder's entries after the ignore rules: the kept ones while its stamps hold, else read again. Stamps are read before what they vouch for. */
+  const folderAt = (input: {
+    readonly directory: string
+    readonly relative: string
+    readonly inherited: ReadonlyArray<IgnoreRule>
+    readonly before: KeptFolder | undefined
+  }): Effect.Effect<KeptFolder, PlatformError.PlatformError> =>
+    Effect.gen(function* () {
+      const { directory, relative, inherited } = input
+      const before = input.before?.inherited === inherited ? input.before : undefined
+      const stamp = yield* stampOf(directory)
+      if (before !== undefined && stamp !== null && stamp === before.stamp) {
+        const ignoreStamp = yield* stampsOf(directory, before.ignoreFiles)
+        if (ignoreStamp !== null && ignoreStamp === before.ignoreStamp) return before
+      }
+      const entries = yield* fs.readDirectoryEntries(directory)
+      const ignoreFiles = ignoreFileNames.filter(name => entries.some(entry => entry.name === name))
+      const ignoreStamp = yield* stampsOf(directory, ignoreFiles)
+      // The same rules stay the same array, so a file added here does not make every folder below read again.
+      const sameOwn = before !== undefined && ignoreStamp !== null && ignoreStamp === before.ignoreStamp && ignoreFiles.join() === before.ignoreFiles.join()
+      const own = sameOwn ? [] : yield* directoryRules({ directory, relative, names: ignoreFiles })
+      const rules = sameOwn ? before.rules : own.length === 0 ? inherited : [...inherited, ...own]
+      const files: Array<string> = []
+      const directories: Array<string> = []
+      for (const entry of entries) {
+        const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+        const directoryEntry = entry.type === 'Directory'
+        if (directoryEntry && skippedDirectories.has(entry.name)) continue
+        if (!isIgnored(rules, child, directoryEntry)) (directoryEntry ? directories : files).push(child)
+      }
+
+      return { inherited, stamp, ignoreFiles, ignoreStamp, rules, files, directories }
+    })
+
   /**
    * Lists the non-ignored files under `base` as root-relative `/`-separated paths, sorted. Symbolic links are listed,
    * never followed, so a walk cannot leave the workspace. The walk stops at `maxFiles`: a huge tree is never listed
    * whole into memory on a search.
+   *
+   * A finished walk is kept, and the next one of the same place asks each folder for its stamp and reads only those that
+   * changed, as git's untracked cache does: the answer is the one a whole walk gives, with no watcher to hold open.
    */
   const walk = Effect.fn('workspace walk')(function* (input: WalkOptions & { readonly maxFiles: number }) {
     const files: Array<string> = []
     let complete = true
+    const place = `${input.root}\n${input.base}`
+    const before = kept.get(place)
+    const read = yield* ancestorRules(input, false)
+    const outer = before !== undefined && sameRules(before.rules, read) ? before.rules : read
+    const folders = new Map<string, KeptFolder>()
 
     const visit = (directory: string, relative: string, inherited: ReadonlyArray<IgnoreRule>): Effect.Effect<void, PlatformError.PlatformError> =>
       Effect.gen(function* () {
         if (!complete) return
-        const entries = yield* fs.readDirectoryEntries(directory)
-        const own = yield* directoryRules({ directory, relative, names: entries.map(entry => entry.name) })
-        const rules = own.length === 0 ? inherited : [...inherited, ...own]
-        const subdirectories: Array<{ readonly absolute: string; readonly relative: string }> = []
-        for (const entry of entries) {
-          const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-          const directoryEntry = entry.type === 'Directory'
-          if (directoryEntry && skippedDirectories.has(entry.name)) continue
-          if (isIgnored(rules, child, directoryEntry)) continue
-          if (directoryEntry) subdirectories.push({ absolute: path.join(directory, entry.name), relative: child })
-          else if (files.length < input.maxFiles) files.push(child)
-          else {
-            complete = false
-            return
-          }
+        const folder = yield* folderAt({ directory, relative, inherited, before: before?.folders.get(relative) })
+        folders.set(relative, folder)
+        const room = input.maxFiles - files.length
+        for (const file of folder.files.slice(0, room)) files.push(file)
+        if (folder.files.length > room) {
+          complete = false
+          return
         }
-        yield* Effect.forEach(subdirectories, subdirectory => visit(subdirectory.absolute, subdirectory.relative, rules), {
+        yield* Effect.forEach(folder.directories, child => visit(path.join(input.root, child), child, folder.rules), {
           concurrency: 16,
           discard: true,
         })
       })
 
-    yield* visit(path.join(input.root, input.base), input.base, yield* ancestorRules(input, false))
+    yield* visit(path.join(input.root, input.base), input.base, outer)
+    kept.delete(place)
+    if (complete) kept.set(place, { rules: outer, folders })
+    for (const oldest of [...kept.keys()].slice(0, Math.max(0, kept.size - keptWalks))) kept.delete(oldest)
 
     return { files: files.sort(), complete } satisfies Walked
   })
