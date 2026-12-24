@@ -3291,6 +3291,8 @@ const ThreadListDef = Html.component({
     factsAt: Schema.Record(Schema.String, Schema.Number),
     /** The rows and version the `threads.facts` read in flight serves; `null` when none runs. */
     factsReading: Schema.NullOr(FactsRead),
+    /** Reads whose own rows moved meanwhile and are all wanted again: part of the next key, or the same rows would start no read. */
+    factsRepeats: Schema.Number,
     /** The wanted rows a facts read answered without (it failed, or the server knows no such row). */
     factsMissed: Schema.Array(Schema.String),
     /**
@@ -3438,6 +3440,7 @@ const makeThreadList = (compact: boolean) =>
           factsVersion: 0,
           factsAt: {},
           factsReading: null,
+          factsRepeats: 0,
           factsMissed: [],
           factsRead: false,
           countsReading: false,
@@ -3504,10 +3507,12 @@ const makeThreadList = (compact: boolean) =>
       // cancelled 12 of 14 reads on :7340 (owner 2026-12-19), each asking for more rows than the last.
       Subscription.make(
         'facts',
-        $.model.factsReading === null
-          ? ([wantedFacts($.model), $.model.factsVersion] as const)
-          : ([$.model.factsReading.wanted, $.model.factsReading.version] as const),
-        input => readFacts(input, !$.model.painted),
+        [
+          $.model.factsReading?.wanted ?? wantedFacts($.model),
+          $.model.factsReading?.version ?? $.model.factsVersion,
+          ...($.model.factsRepeats === 0 ? [] : [$.model.factsRepeats]),
+        ] as const,
+        ([wanted, version]) => readFacts([wanted, version], !$.model.painted),
       ),
       Subscription.make('last-sections', sectionsToKeep($.model), rememberLastSections),
       Subscription.make(
@@ -4205,7 +4210,10 @@ const makeThreadList = (compact: boolean) =>
         const askedNone = $.model.factsReading?.wanted === '' && $.model.threads.some(thread => $.model.facts[thread.id] === undefined)
         const coversRows = $.model.firstPage !== undefined && !askedNone
         const answered = new Set(facts.map(fact => fact.thread))
-        const asked = [...$.model.factsMissed, ...($.model.factsReading?.wanted.split(',') ?? [])]
+        const reading = $.model.factsReading
+        const wanted = reading?.wanted.split(',') ?? []
+        const asked = [...$.model.factsMissed, ...wanted]
+        const moved = wanted.some(thread => $.model.factsAt[thread] === factsStale)
         const read = {
           facts: {
             ...$.model.facts,
@@ -4223,7 +4231,11 @@ const makeThreadList = (compact: boolean) =>
           factsMissed: [...new Set(asked)].filter(id => id !== '' && !answered.has(id)),
           factsRead: $.model.factsRead || coversRows,
         }
-        return $.evolve({ ...read, painted: paintedAfter({ ...$.model, ...read }) })
+        // A turn that ended while its row was read: the answer can still say working. When the same rows are wanted again the
+        // key is the one that just ended, which starts no read, and Running kept a thread that was done (2026-12-24).
+        const same = moved && wantedFacts({ ...$.model, ...read }) === reading?.wanted
+        const factsRepeats = same ? $.model.factsRepeats + 1 : $.model.factsRepeats
+        return $.evolve({ ...read, factsRepeats, painted: paintedAfter({ ...$.model, ...read }) })
       },
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this

@@ -1855,6 +1855,39 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  it.effect('scene: a turn that ends while its own row is being read is read once more: the row does not stay at work', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      s.subscription(factsKey(), ThreadListMessage.ReadingFacts({ wanted: 'a,b', version: 0 }))
+      s.subscription(factsKey(), ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false)] }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      const reading = factsKey()
+      s.subscription(reading, ThreadListMessage.ReadingFacts({ wanted: 'b', version: 0 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
+      assert.strictEqual(factsKey(), reading, 'the read in flight keeps running')
+      s.subscription(reading, ThreadListMessage.LoadedFacts({ facts: [{ ...fact('b', false), state: 'working' }] }))
+
+      const again = factsKey()
+      assert.notStrictEqual(again, reading, 'the same key would start no read: the ended one holds it')
+      s.subscription(again, ThreadListMessage.ReadingFacts({ wanted: 'b', version: 0 }))
+      s.subscription(again, ThreadListMessage.LoadedFacts({ facts: [fact('b', false)] }))
+      assert.strictEqual(s.model.facts['b']?.state, 'idle', 'Running no longer counts it')
+      assert.isTrue(factsKey().startsWith(Subscription.keyOf('facts', ['', 0])), 'nothing is wanted any more')
+    }),
+  )
+
+  it.effect('scene: a facts read that failed is not asked again and again', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3)])
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      const reading = factsKey()
+      s.subscription(reading, ThreadListMessage.ReadingFacts({ wanted: 'a', version: 0 }))
+      s.subscription(reading, ThreadListMessage.LoadedFacts({ facts: [] }))
+      assert.strictEqual(factsKey(), reading, 'the ended read keeps its key, so no new one starts')
+    }),
+  )
+
   it.effect('scene: a row that ages past the settle delay while the list is open reads as done and reads its facts again', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('quiet', 6_000)])
