@@ -45,6 +45,11 @@ states; [plans/15-inspiration.md](../../plans/15-inspiration.md) HA3, TA1, CM2):
    step had not started are skipped. Interrupted and skipped calls get an error result telling the model why, so the
    prompt never has a call without its result. A `now` steer is not an interrupt: the run keeps going.
 
+A stop of the turn (`agent.interrupt`) cuts a running call the same way, through the same code (`cuttable` in `turn.ts`), and
+then the run ends. A command's whole process group gets SIGTERM and, 3 seconds later, SIGKILL; the run's record keeps what
+the command printed until then and who stopped it. A command the agent started in the background on purpose belongs to
+the server: it lives on after a normal end, a `now` message, Stop and Force stop, and `shell.kill` stops it.
+
 Each steering message reports its delivery on `agent.events` as `SteerDelivery { messageId, messageSeq, mode, state }`:
 `queued` when posted, `delivered` when a model call's prompt includes it, `applied` once that call answered without being
 cut. States only move forward. The registry is per thread and in process (`steering.ts`); the message itself is a durable
@@ -232,7 +237,7 @@ implemented it, which is the part notrecode adds; it also answers in place from 
 3. The summary request itself is not bounded: a summarized span larger than the summarizer's window fails the compaction (dshfiles chunks it).
 4. `postOnce` reconciles against the 50 newest messages; a re-run step behind more than 50 newer messages would post again.
 5. Instructions are resolved for the workspace root only; touched paths (for nested and `applyTo` rules) are not passed yet. The frozen memory digest lives in process: a restart reads it once more (one cache miss). A note saved mid-thread reaches the prompt only after the next compaction.
-6. Interruption cuts model calls only in the process running the turn; a tool call in flight finishes first.
+6. A change in flight other than `steering.interruptibleTools` finishes before a stop ends the turn; only a force stop does not wait for it. Neither ends a background command (`shell.kill` does).
 7. Follow-up turns (messages that arrived as a turn completed) start only for turns forked by `agent.run` in this process, not for turns resumed by `runs.approve` or recovery.
 8. No images/attachments to the model (attachment refs become text), no per-step model or reasoning-effort choice, no parallel tool calls.
 9. Deferred tools a search loads are appended after the always-loaded tools, so a load changes the tool list and the provider cache misses once from there. Plan mode changes the tool list the same way, once per switch.

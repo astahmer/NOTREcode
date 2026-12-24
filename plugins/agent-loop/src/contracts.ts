@@ -387,7 +387,7 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends one that never reaches a boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command is ended with its child processes (what it printed is kept) and a running read is cut, any other change that started finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Commands this loop started in the background keep running either way: shell.kill stops each. Runs only when the user asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),

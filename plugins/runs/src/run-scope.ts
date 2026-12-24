@@ -3,7 +3,7 @@ import type { OperationDenied } from '@notrecode/kernel/errors'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
-import type { RunState, WaitReason } from './run-schemas.ts'
+import type { RunState, StoppedBy, WaitReason } from './run-schemas.ts'
 
 /**
  * An error a run's seam can carry across the journal. Only its tag survives a settlement or a saga step (`describe`
@@ -63,8 +63,8 @@ export interface RunScopeShape {
   readonly lookup: (name: string) => Effect.Effect<Option.Option<string>, RunControl>
   /** Applies pending signals; fails with `RunSuspended` once the run is no longer running (paused, cancelled). */
   readonly boundary: Effect.Effect<void, RunControl>
-  /** Completes once a cancel is recorded for this run; a body cuts in-flight work with it. Never in replay or compensate. */
-  readonly stopRequested: Effect.Effect<void>
+  /** Answers who stopped this run once a cancel is recorded for it; a body cuts in-flight work with it. Never in replay or compensate. */
+  readonly stopRequested: Effect.Effect<StoppedBy>
   /**
    * Whether a newer claim drives this run now (another process took it once this one's lease lapsed). A body that is cut
    * asks before it stops outside work the new drive continues. False for a cancelled run: nobody continues that.

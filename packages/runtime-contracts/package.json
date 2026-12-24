@@ -44,6 +44,7 @@
     "./notification-kind-data": "./src/notification-kind-data.ts",
     "./notifications": "./src/notifications.ts",
     "./notre-command": "./src/notre-command.ts",
+    "./output-so-far": "./src/output-so-far.ts",
     "./owner-authority": "./src/owner-authority.ts",
     "./page-commands": "./src/page-commands.ts",
     "./plugin-needs": "./src/plugin-needs.ts",

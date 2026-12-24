@@ -893,7 +893,8 @@ const makeEngine = (options: {
                     .pipe(
                       Effect.catch(error => Effect.logWarning(`run ${runId} could not read pending signals; waiting for a wake`, error).pipe(Effect.as([]))),
                     )
-                  if (signals.some(signal => signal.kind === 'cancel')) return
+                  const cancel = signals.find(signal => signal.kind === 'cancel')
+                  if (cancel !== undefined) return stopperOf(cancel.payload)
 
                   yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
                 }
