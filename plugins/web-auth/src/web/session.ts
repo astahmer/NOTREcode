@@ -1,6 +1,7 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
 import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'
@@ -363,7 +364,7 @@ const verdictOf = (call: Effect.Effect<unknown, ClientError>): Effect.Effect<Ses
 const probe = (token: string): Effect.Effect<SessionProblem> =>
   verdictOf(
     Effect.scoped(
-      connect(wsOrigin, { token, client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) } }).pipe(
+      connect(wsOrigin, { token, client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) }, loadCode: chunkTries }).pipe(
         Effect.flatMap(client => client.invoke(uiContributions, {})),
       ),
     ).pipe(Effect.provide(BrowserSocket.layerWebSocketConstructor)),

@@ -1,6 +1,5 @@
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
-import { chunkTries } from './chunk-tries.ts'
 
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
@@ -41,21 +40,31 @@ const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
  */
 type Compiler = typeof import('./contract-documents.ts')
 let loadedCompiler: Compiler | undefined
-const compilerTries: Effect.Effect<Compiler, unknown> = Effect.suspend(() =>
-  loadedCompiler === undefined
-    ? Effect.tap(
-        chunkTries(() => import('./contract-documents.ts')),
-        loaded =>
-          Effect.sync(() => {
-            loadedCompiler = loaded
-          }),
-      )
-    : Effect.succeed(loadedCompiler),
-)
-const compiler = Effect.orDie(compilerTries)
+const compilerBy = (loadCode: LoadCode): Effect.Effect<Compiler, unknown> =>
+  Effect.suspend(() =>
+    loadedCompiler === undefined
+      ? Effect.tap(
+          loadCode(() => import('./contract-documents.ts')),
+          loaded =>
+            Effect.sync(() => {
+              loadedCompiler = loaded
+            }),
+        )
+      : Effect.succeed(loadedCompiler),
+  )
 
-/** A page whose server went away cannot fetch the compiler: its client asks here first, so the call fails and the page lives. */
-export const contractsReady: Effect.Effect<void, unknown> = Effect.asVoid(compilerTries)
+/** How code imported on first use is loaded. A page passes `chunkTries`: its server may be away at that moment. */
+export type LoadCode = <A>(load: () => Promise<A>) => Effect.Effect<A, unknown>
+
+/** One try: the code of a server or a command is on its own disk. */
+const loadOnce: LoadCode = load => Effect.tryPromise(load)
+const compiler = Effect.orDie(compilerBy(loadOnce))
+
+/** The code that reads a contract, imported on first use. */
+export class ContractCompiler {
+  /** A page whose server went away cannot fetch it: its client asks here first, so the call fails and the page lives. */
+  static readonly ready = (loadCode: LoadCode = loadOnce): Effect.Effect<void, unknown> => Effect.asVoid(compilerBy(loadCode))
+}
 
 /** A client sends such a write again on its own (`client.ts`), so the server's promise is part of the contract. */
 const repeatsOf = (operation: AnyOperation): OperationContract['repeats'] => {

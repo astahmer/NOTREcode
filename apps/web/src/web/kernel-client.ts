@@ -1,4 +1,5 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
 import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
@@ -132,6 +133,7 @@ export const kernelClientLayer = (options: {
         catalogs: pageCatalogs,
         // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
         probe,
+        loadCode: chunkTries,
       }).pipe(
         Effect.tapErrorTag('Unauthenticated', () =>
           Effect.andThen(

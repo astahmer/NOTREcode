@@ -25,7 +25,7 @@ import {
   SubscriptionRef,
 } from 'effect'
 import { Socket } from 'effect/socket'
-import { contractFingerprint, contractsReady } from './contracts.ts'
+import { ContractCompiler, contractFingerprint, type LoadCode } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import type { SyncProbe, SyncSnapshot } from './sync-snapshot.ts'
 import {
@@ -256,6 +256,8 @@ export interface ConnectOptions {
   readonly catalogs?: ReadonlyArray<string>
   /** Loads the schema comparison a drifted contract needs. Default: this package's own module, imported on first use. */
   readonly comparison?: () => Promise<ContractComparison>
+  /** Loads the code that fingerprints a contract. Default: one try; a page passes `chunkTries` from `./chunk-tries`. */
+  readonly loadCode?: LoadCode
 }
 
 type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
@@ -519,6 +521,7 @@ export const connect = Effect.fn('client connect')(function* (
   let negotiated = 1
   const range = options.protocol ?? supportedProtocol
   const window = Math.max(1, options.streamWindow ?? defaultStreamWindow)
+  const contractsReady = ContractCompiler.ready(options.loadCode)
   const loadComparison = options.comparison ?? (() => import('./contract-compat.ts'))
   const grantEvery = Math.max(1, Math.floor(window / 2))
 

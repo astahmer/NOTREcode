@@ -96,10 +96,12 @@
   const key = 'notrecode.start-reloads'
   const minute = 60_000
   const mayReload = () => {
+    // oxlint-disable-next-line no-restricted-properties -- a plain script that runs because no module could load, so WallClock is out of reach
+    const now = Date.now()
     try {
-      const recent = JSON.parse(sessionStorage.getItem(key) ?? '[]').filter(at => Date.now() - at < minute)
+      const recent = JSON.parse(sessionStorage.getItem(key) ?? '[]').filter(at => now - at < minute)
       if (recent.length >= 3) return false
-      sessionStorage.setItem(key, JSON.stringify([...recent, Date.now()]))
+      sessionStorage.setItem(key, JSON.stringify([...recent, now]))
       return true
     } catch {
       // Without storage nothing counts the reloads, so none happens by itself.

@@ -61,6 +61,8 @@ describe('transport server entry', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          // What a page passes as `ConnectOptions.loadCode`; kept out of `./client` so servers and the SDK bundle do not carry it.
+          './chunk-tries': './src/chunk-tries.ts',
           './client': './src/client.ts',
           // The page's socket wrapper that revalidates reads; kept out of `./client` so the SDK bundle does not carry it.
           './conditional-reads': './src/conditional-reads.ts',
