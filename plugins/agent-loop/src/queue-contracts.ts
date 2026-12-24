@@ -5,8 +5,8 @@ import { Schema } from 'effect'
 /**
  * A thread's message queue (DSH's queued input): what a person typed while a turn ran and wants sent after it, not
  * read by the running turn the way a steer is. Each message waits unposted; when the thread's turn completes, the first
- * one is sent as the next turn, the rest wait for theirs. A failed or stopped turn sends nothing: the person decides,
- * with Send now or Remove.
+ * one is sent as the next turn, the rest wait for theirs. A failed or stopped turn sends nothing: the queue says why
+ * (`held`), and the person decides, with Send now or Remove.
  *
  * A row stays stored until its turn has started (plans/work/claude-runtime.md S6): `sending` while it is posted, `failed`
  * when the post or the start refused it (with the reason), and `uncertain` when the server stopped after it was posted
@@ -40,6 +40,10 @@ export const QueuedMessage = Schema.Struct({
 })
 export type QueuedMessage = typeof QueuedMessage.Type
 
+/** The failed turn a thread's queue waits behind, and its failure in one line. */
+export const QueueHold = Schema.Struct({ runId: Schema.String, reason: Schema.String })
+export type QueueHold = typeof QueueHold.Type
+
 /** The queue could not be read or changed. Recovery is in `hint`. */
 export class QueueFailure extends Schema.TaggedError<QueueFailure>()('QueueFailure', {
   message: Schema.String,
@@ -52,7 +56,13 @@ export const agentQueueList = defineOperation({
   exposure: ['ui', 'guest'],
   description: "The thread's queued messages, oldest first: what is sent, one per turn, after the turn that runs now completes. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue is read.' }) }),
-  output: Schema.Struct({ messages: Schema.Array(QueuedMessage), paused: Schema.Boolean }),
+  output: Schema.Struct({
+    messages: Schema.Array(QueuedMessage),
+    paused: Schema.Boolean,
+    held: Schema.NullOr(QueueHold).annotate({
+      description: 'Why nothing is sent although messages wait: the last turn failed. Send now, or a later turn that completes, goes on. Null otherwise.',
+    }),
+  }),
   error: QueueFailure,
 })
 

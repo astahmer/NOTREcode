@@ -5,6 +5,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsDriving, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
+import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Stream } from 'effect'
@@ -219,6 +220,15 @@ const toMessage = (row: Row): QueuedMessage => ({
   retryAt: row.retry_at ?? null,
   posted: row.posted_seq !== null && row.posted_seq !== undefined,
 })
+
+const reasonLimit = 240
+
+/** What went wrong in one bounded line: the queue says why it waits, the run keeps the error's name, its hint and the rest. */
+const firstLine = (reason: string) => {
+  const line = (RunReason.parse(reason).detail || reason).trim().split('\n', 1)[0] ?? ''
+
+  return line.length > reasonLimit ? `${line.slice(0, reasonLimit - 1)}…` : line
+}
 
 type Refusal = { readonly _tag: string; readonly message?: string }
 
@@ -632,6 +642,20 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       })
     })
 
+  /** The failed turn the thread's waiting messages are held behind; a paused queue, or one with nothing to send, has none. */
+  const heldBehind = (threadId: string, waiting: boolean) =>
+    waiting
+      ? lastTurn(threadId).pipe(
+          Effect.map(last =>
+            Option.isSome(last) && last.value.state === 'failed'
+              ? { runId: last.value.runId, reason: firstLine(last.value.reason ?? 'no reason was recorded') }
+              : null,
+          ),
+          // A reader who may not list runs (an invited guest), or a home without them, still reads the queue.
+          Effect.catchCause(cause => Effect.as(Effect.logDebug(`why the queue waits could not be read: ${Cause.pretty(cause)}`), null)),
+        )
+      : Effect.succeed(null)
+
   /** The next queued message of a thread whose turn just completed; `null` when nothing was sent. */
   const sendNext = (threadId: string) =>
     Effect.gen(function* () {
@@ -897,7 +921,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         strength: 'default',
         run: input =>
           Effect.all([list(input.threadId), isPaused(input.threadId)]).pipe(
-            Effect.map(([messages, paused]) => ({ messages, paused })),
+            Effect.flatMap(([messages, paused]) =>
+              Effect.map(heldBehind(input.threadId, !paused && messages.some(message => message.state === 'queued')), held => ({ messages, paused, held })),
+            ),
             Effect.mapError(failure('reading the queue')),
           ),
       }),

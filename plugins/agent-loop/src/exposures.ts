@@ -156,7 +156,11 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
     operation: 'agent.queue.list',
     render: {
       _tag: 'Text',
-      lines: ['paused: {paused|yes:yes}{paused|no:no}', { each: 'messages', lines: ['{id}\t{state}\t{text|firstLine|head:80}'], empty: 'nothing is queued.' }],
+      lines: [
+        'paused: {paused|yes:yes}{paused|no:no}',
+        '[[waits: the last turn failed: {held.reason}]]',
+        { each: 'messages', lines: ['{id}\t{state}\t{text|firstLine|head:80}'], empty: 'nothing is queued.' },
+      ],
     },
   },
 

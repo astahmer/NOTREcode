@@ -38,7 +38,7 @@ const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) 
     const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy, paused, pending: [], ...unsent })
 
     assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('queue', ['t1', 'v1'])])
-    s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false })).expectMount(DragQueued({}))
+    s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
     return s
   })
 
@@ -66,9 +66,10 @@ const sendingQueue = (input: {
       sends: input.sends,
       wait: input.wait,
     })
-    s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [...(input.messages ?? three)], paused: false })).expectMount(
-      DragQueued({}),
-    )
+    s.subscription(
+      Subscription.keyOf('queue', ['t1', 'v1']),
+      QueueMessage.Loaded({ messages: [...(input.messages ?? three)], paused: false, held: null }),
+    ).expectMount(DragQueued({}))
 
     return s
   })
@@ -91,10 +92,12 @@ describe('the queue in the composer stack', () => {
       s.click(header)
       // Folded, no row draws, so nothing mounts the drag.
       const again = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      again.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false }))
+      again.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
       again.expect(header).toHaveAttribute('aria-expanded', 'false')
       const otherTab = yield* HtmlScene.make(Queue, { panel: 'p2', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      otherTab.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false })).expectMount(DragQueued({}))
+      otherTab
+        .subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+        .expectMount(DragQueued({}))
       otherTab.expect(header).toHaveAttribute('aria-expanded', 'true')
       again.click(header).expectMount(DragQueued({}))
       again.expect(Locator.attr('data-queued')).toHaveCount(3)
@@ -137,7 +140,7 @@ describe('the queue in the composer stack', () => {
       s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
       s.expect(act('q1', 'send-now')).toBeAbsent()
       // The panel reads the queue again after a change: the stored order wins over the drawn one.
-      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [three[1]!, three[2]!], paused: false }))
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [three[1]!, three[2]!], paused: false, held: null }))
       s.expect(Locator.attr('data-queued')).toHaveCount(2)
     }),
   )
@@ -222,21 +225,47 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
+  // Lead 2026-12-24: the line said that the turn failed and not why, so nobody knew whether Send now would help.
+  it.effect('after a failed turn the queue says why the turn failed, beside Send now', () =>
+    Effect.gen(function* () {
+      const reason = 'Claude reached its limit; it resets at 14:00'
+      const held = (paused: 'stopped' | 'failed') =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused, pending: [], ...unsent })
+          s.subscription(
+            Subscription.keyOf('queue', ['t1', 'v1']),
+            QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason } }),
+          ).expectMount(DragQueued({}))
+
+          return s
+        })
+      const line = Locator.attr('data-part', 'queue-paused')
+      const failed = yield* held('failed')
+      failed.expect(line).toHaveText(/^Queue paused after the turn failed: Claude reached its limit; it resets at 14:00.*Send now$/u)
+      // A person's Stop is its own reason.
+      const stopped = yield* held('stopped')
+      stopped.expect(line).toHaveText(/^Queue paused after Stop.*Send now$/u)
+    }),
+  )
+
   // Owner 2026-12-15 (thread dbe0ea6f): Steer on a picture during a running turn was refused, and nothing on the row led
   // anywhere. A row the running turn refused offers one way out: stop that turn and send this message as the next one.
   it.effect('a row the running turn refused offers Stop and send, which stops that turn and sends it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       const held = { ...queued('q1', 'look at this'), heldBy: 'run-1' }
-      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held, queued('q2', 'second')], paused: false })).expectMount(
-        DragQueued({}),
-      )
+      s.subscription(
+        Subscription.keyOf('queue', ['t1', 'v1']),
+        QueueMessage.Loaded({ messages: [held, queued('q2', 'second')], paused: false, held: null }),
+      ).expectMount(DragQueued({}))
       s.expect(act('q1', 'stop-and-send')).toHaveText('Stop and send')
       s.expect(act('q2', 'stop-and-send')).toBeAbsent()
       s.click(act('q1', 'stop-and-send')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'StopAndSend', runId: 'run-1' } }))
       // Once no turn runs, Send now is the way: nothing is left to stop.
       const idle = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: null, pending: [], ...unsent })
-      idle.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held], paused: false })).expectMount(DragQueued({}))
+      idle
+        .subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held], paused: false, held: null }))
+        .expectMount(DragQueued({}))
       idle.expect(act('q1', 'stop-and-send')).toBeAbsent()
     }),
   )
@@ -248,7 +277,7 @@ describe('the queue in the composer stack', () => {
       const uncertain = { ...queued('q2', 'second'), state: 'uncertain' as const, error: 'The server stopped after this message was posted.' }
       s.subscription(
         Subscription.keyOf('queue', ['t1', 'v1']),
-        QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')], paused: false }),
+        QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')], paused: false, held: null }),
       ).expectMount(DragQueued({}))
       s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveText('the turn could not start')
       s.expect(Locator.inside(row('q2'), Locator.attr('data-state', 'uncertain'))).toHaveText('Maybe sent')
@@ -267,7 +296,7 @@ describe('the queue in the composer stack', () => {
       const waiting = { ...queued('q1', 'first'), error: 'The server is restarting and starts no new turn', retryAt: 5_000, posted: true }
       s.subscription(
         Subscription.keyOf('queue', ['t1', 'v1']),
-        QueueMessage.Loaded({ messages: [waiting, queued('q2', 'second')], paused: false }),
+        QueueMessage.Loaded({ messages: [waiting, queued('q2', 'second')], paused: false, held: null }),
       ).expectMount(DragQueued({}))
       const said = Locator.inside(row('q1'), Locator.attr('data-state', 'queued'))
       s.expect(said).toHaveText('Tries again by itself')
@@ -297,7 +326,7 @@ describe('the queue in the composer stack', () => {
       }
       s.subscription(
         Subscription.keyOf('queue', ['t1', 'v1']),
-        QueueMessage.Loaded({ messages: [carrying, queued('q2', 'plain')], paused: false }),
+        QueueMessage.Loaded({ messages: [carrying, queued('q2', 'plain')], paused: false, held: null }),
       ).expectMount(DragQueued({}))
       // Owner 2026-12-14: the bordered "6 images · 1 annotation" pill read badly; dshfiles draws muted icon and count glyphs.
       s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveText('214')
@@ -319,7 +348,9 @@ describe('the queue in the composer stack', () => {
         imageRef: `@Image${n}`,
       })
       const carrying = { ...queued('q1', 'compare @Image1 with @Image2 and @Image9'), attachments: [picture(1), picture(2)] }
-      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying], paused: false })).expectMount(DragQueued({}))
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying], paused: false, held: null })).expectMount(
+        DragQueued({}),
+      )
       s.expect(Locator.inside(row('q1'), Locator.attr('data-image-reference'))).toHaveCount(2)
       s.expect(row('q1')).toHaveText(/compare @Image1 with @Image2 and @Image9/u)
       s.click(Locator.inside(row('q1'), Locator.attr('data-image-reference', '@Image2'))).emitted(
@@ -345,16 +376,16 @@ describe('the queue in the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: null, pending: [], ...unsent })
       const key = Subscription.keyOf('queue', ['t1', 'v1'])
-      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false })).expectMount(DragQueued({}))
+      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/3 queued · top runs first/u)
       s.expect(Locator.attr('data-queue-action', 'pause')).toHaveAttribute('data-tip', 'Pause the queue')
       s.click(Locator.attr('data-queue-action', 'pause')).emitted(QueueEvents.Pause({ paused: true }))
-      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: true }))
+      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: true, held: null }))
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/Paused · 3 queued/u)
       // The rows stay editable and Send now still sends while paused.
       s.click(act('q1', 'remove')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Remove' } }))
       s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
-      s.subscription(key, QueueMessage.Loaded({ messages: [], paused: true }))
+      s.subscription(key, QueueMessage.Loaded({ messages: [], paused: true, held: null }))
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/Paused · 0 queued/u)
       s.expect(Locator.attr('data-queue-action', 'resume')).toHaveText(/Resume$/u)
       s.expect(Locator.attr('data-queue-action', 'resume')).toHaveAttribute('data-tip', 'Resume the queue')
@@ -365,7 +396,7 @@ describe('the queue in the composer stack', () => {
   it.effect('an empty queue draws nothing but its anchor', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: null, pending: [], ...unsent })
-      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [], paused: false }))
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [], paused: false, held: null }))
       s.expect(Locator.attr('data-part', 'queue-header')).toBeAbsent()
     }),
   )
@@ -402,7 +433,10 @@ describe('the queue in the composer stack', () => {
       })
       answered.expectMount(DragQueued({})).expect(pending).toHaveCount(1)
       answered
-        .subscription(Subscription.keyOf('queue', ['t1', 'v2']), QueueMessage.Loaded({ messages: [queued('q1', 'check the subagents')], paused: false }))
+        .subscription(
+          Subscription.keyOf('queue', ['t1', 'v2']),
+          QueueMessage.Loaded({ messages: [queued('q1', 'check the subagents')], paused: false, held: null }),
+        )
         .emitted(QueueEvents.Read())
       answered.expect(pending).toBeAbsent()
       answered.expect(Locator.attr('data-queued')).toHaveCount(1)

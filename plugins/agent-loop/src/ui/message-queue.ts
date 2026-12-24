@@ -1,6 +1,6 @@
 import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { agentQueueList, QueuedMessage } from '../queue-contracts.ts'
+import { agentQueueList, QueuedMessage, QueueHold } from '../queue-contracts.ts'
 import { Quotes } from '@notrecode/threads/contracts'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
@@ -57,7 +57,7 @@ const Drag = Schema.Union([
 type Drag = typeof Drag.Type
 
 export const QueueMessage = UiSchema.TaggedEnum({
-  Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean },
+  Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean, held: Schema.NullOr(QueueHold) },
   Failed: { message: Schema.String },
   Toggled: {},
   PauseToggled: {},
@@ -122,6 +122,8 @@ const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
   /** A person paused the thread's queue: nothing moves it but a resume or a Send now. */
   paused: Schema.Boolean,
+  /** The failed turn the queue waits behind, and why it failed. */
+  held: Schema.NullOr(QueueHold),
   error: Schema.String,
   /** The header's fold: the rows hide, the header stays. */
   folded: Schema.Boolean,
@@ -133,11 +135,11 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
   Stream.fromEffect(
     KernelClient.use(client =>
       client.invoke(agentQueueList, { threadId }).pipe(
-        Effect.map(found => QueueMessage.Loaded({ messages: found.messages, paused: found.paused })),
+        Effect.map(found => QueueMessage.Loaded(found)),
         Effect.catch(error =>
           Effect.succeed(
             unlessNotExposed<typeof QueueMessage.Type>(error, {
-              quiet: QueueMessage.Loaded({ messages: [], paused: false }),
+              quiet: QueueMessage.Loaded({ messages: [], paused: false, held: null }),
               failed: said => QueueMessage.Failed({ message: `Could not read the queue: ${said}` }),
             }),
           ),
@@ -274,6 +276,8 @@ const styles = {
   fold: css.class({ marginLeft: 'auto' }),
   /** After Stop: one line that says why nothing went out, and the one step that sends it. */
   paused: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
+  /** The words may run over several lines: a failure's reason is read in full, on a phone too. */
+  pausedWords: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -512,6 +516,7 @@ export const Queue = QueueDef.make({
     $.set({
       messages: [],
       paused: false,
+      held: null,
       error: '',
       folded: StripFold.read('queue', [{ panel: $.props.panel, thread: $.props.threadId }]) === false,
       drag: null,
@@ -519,8 +524,8 @@ export const Queue = QueueDef.make({
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],
   update: {
     // Only an answered pending row waits for a read: the panel hears of one then, and of none otherwise.
-    Loaded: ($, { messages, paused }) => {
-      const loaded = $.evolve({ messages, paused, error: '' })
+    Loaded: ($, { messages, paused, held }) => {
+      const loaded = $.evolve({ messages, paused, held, error: '' })
       return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
@@ -567,7 +572,9 @@ export const Queue = QueueDef.make({
             .class(styles.paused)
             .attr('data-part', 'queue-paused')
             .children(
-              h.span.children(pausedWords[h.props.paused]),
+              h.span
+                .class(styles.pausedWords)
+                .children(pausedWords[h.props.paused], h.props.paused === 'failed' && model.held !== null ? `: ${model.held.reason}` : ''),
               h.button
                 .attr('type', 'button')
                 .attr('data-queue-action', 'send-paused')

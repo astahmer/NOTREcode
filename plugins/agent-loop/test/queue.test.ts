@@ -1145,6 +1145,55 @@ describe('the message queue', () => {
   )
 })
 
+describe('a turn that failed on its own', () => {
+  for (const { what, reason } of [
+    { what: 'its limit', reason: 'Claude reached its limit; it resets at 14:00' },
+    { what: 'a login', reason: 'the external agent exited with code 1. Check that claude is authenticated' },
+    { what: 'its own error', reason: 'the model refused the request\nwith a second line of detail' },
+  ])
+    live(`holds the queue after ${what}, says why, and Send now sends`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+        const turns = yield* Ref.make(0)
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultAgent: 'ext', agents: [{ id: 'ext', model: 'ext/unservable' }] },
+            plugins: [externalRuntime(gates, turns, reason)],
+            turns: [],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'failed turn' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext' })
+            yield* Deferred.await(gates.reached)
+            const { queued } = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+            assert.isNull((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).held, 'a running turn holds nothing: its end sends')
+
+            yield* Deferred.succeed(gates.release, undefined)
+            const waiting = yield* kernel
+              .invoke(agentQueueList, { threadId: thread.id })
+              .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.held !== null }), Effect.timeout('5 seconds'))
+            assert.include(waiting.held?.reason ?? '', reason.split('\n')[0]!)
+            assert.notInclude(waiting.held?.reason ?? '', 'second line', 'one line, the run keeps the rest')
+            assert.notMatch(waiting.held?.reason ?? '', /^\w+(Error|Failure|Failed): /u, "the words, not the error's name")
+            assert.deepStrictEqual(
+              waiting.messages.map(message => message.state),
+              ['queued'],
+            )
+
+            yield* kernel.invoke(agentQueueSend, { threadId: thread.id, id: queued.id })
+            yield* Deferred.await(gates.followed).pipe(Effect.timeout('5 seconds'))
+            assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
+          }),
+        )
+      }),
+    )
+})
+
 describe('a turn whose process was lost', () => {
   live('sends the next queued message as a fresh turn instead of holding it behind the lost one', () =>
     Effect.gen(function* () {

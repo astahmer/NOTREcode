@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -127,6 +128,36 @@ describe.concurrent('a turn every account refused for quota resumes after the re
         assert.include(text, `profile:${fixture.profiles}/ok`)
         const turns = yield* kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 })
         assert.strictEqual(turns.length, 2, 'one failure starts one follow-up')
+      }),
+    ),
+  )
+
+  live('a message queued behind the waiting follow-up is held by nothing and goes out after the reset, by itself', () =>
+    boot({ quotaResume: true, resetAfter: 3_000 }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* post(fixture.threadId, 'first')
+        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        const follow = yield* followUpOf(first.runId).pipe(
+          Effect.filterOrFail(run => run.state === 'waiting'),
+          Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+        )
+        yield* kernel.invoke(agentQueueAdd, { threadId: fixture.threadId, text: 'second' })
+        const waiting = yield* kernel.invoke(agentQueueList, { threadId: fixture.threadId })
+        assert.deepStrictEqual(
+          waiting.messages.map(message => message.state),
+          ['queued'],
+        )
+        assert.isNull(waiting.held, 'the refill sends it, no person has to')
+
+        yield* Ref.set(fixture.spent, false)
+        assert.strictEqual((yield* settled(follow.runId)).state, 'completed', 'the queue did not cancel the follow-up')
+        const text = yield* messagesOf(fixture.threadId).pipe(
+          Effect.map(textOf),
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes('prompt:second') }),
+          Effect.timeout('10 seconds'),
+        )
+        assert.isBelow(text.indexOf('prompt:first'), text.indexOf('prompt:second'), 'the refused message is answered first')
       }),
     ),
   )
