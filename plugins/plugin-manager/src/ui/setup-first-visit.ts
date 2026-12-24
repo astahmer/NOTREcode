@@ -1,6 +1,8 @@
 import { threadsList } from '@notrecode/threads/contracts'
-import type { KernelClient } from '@notrecode/web-plugin/client'
-import { type Context, Effect, Option, Schema } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { type Context, Effect, Option, Stream } from 'effect'
+import { onboardingStatus } from '../contracts.ts'
 import { SetupAddress } from './setup-address.ts'
 
 type Kernel = Context.Service.Shape<typeof KernelClient>
@@ -14,10 +16,10 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
 const key = 'web.setupOpens'
 
 /**
- * What `config.get` answers for the key, as much as this check reads. Called by id: config's contracts would make this
- * plugin and config import each other.
+ * The checklist as a starting page reads it: this check and the first-run card mount one after the other, so the second
+ * takes the first's answer. A write in between drops it, as for every read the client shares.
  */
-const SettingRead = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+const report = (client: Kernel) => client.invoke(onboardingStatus, {}, { maxAge: 5_000 })
 
 /**
  * Whether this page speaks for the installation's owner: an invitation's guest (`guest:<invite>:<n>`) never does, and a
@@ -37,22 +39,22 @@ const opens = (options: {
   readonly owner: boolean
 }) => options.owner && options.setting !== 'never' && !options.complete && !options.remote && options.threads === 0
 
-/** Asks the installation whether this visit opens setup; a refused read keeps the shell, which is never a dead end. */
+/**
+ * Asks whether this visit opens setup; a refused read keeps the shell, which is never a dead end. The setting comes from
+ * the `web.*` values the page already follows, and only an installation that may still open setup is asked for a thread.
+ */
 const check = (client: Kernel, options: { readonly complete: boolean; readonly remote: boolean; readonly owner: boolean }) =>
-  options.complete || options.remote || !options.owner
-    ? Effect.succeed(false)
-    : Effect.all(
-        {
-          setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
-          threads: client.invoke(threadsList, { limit: 1 }),
-        },
-        { concurrency: 'unbounded' },
-      ).pipe(
-        Effect.map(read =>
-          opens({ setting: read.setting.settings[0]?.value, complete: false, remote: false, owner: true, threads: read.threads.threads.length }),
-        ),
-        Effect.orElseSucceed(() => false),
-      )
+  Effect.gen(function* () {
+    if (options.complete || options.remote || !options.owner) return false
+    const followed = yield* Stream.runHead(pageSettings.of().follow([key])).pipe(Effect.provideService(KernelClient, client))
+    // A page without the config plugin follows nothing, and the setting that ends this visit could not be written.
+    if (Option.isNone(followed)) return false
+    const asked = { setting: followed.value[0], complete: options.complete, remote: options.remote, owner: options.owner }
+    if (!opens({ ...asked, threads: 0 })) return false
+    const { threads } = yield* client.invoke(threadsList, { limit: 1 })
+
+    return opens({ ...asked, threads: threads.length })
+  }).pipe(Effect.orElseSucceed(() => false))
 
 /**
  * The shell's first status read hands over to the setup page when this visit opens it: the page loads again on
@@ -69,6 +71,7 @@ const settle = (client: Kernel) => client.invokeById('config.set', { key, value:
 export class SetupFirstVisit {
   static readonly owner = owner
   static readonly opens = opens
+  static readonly report = report
   static readonly handOver = handOver
   static readonly settle = settle
 }
