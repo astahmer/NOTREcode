@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { agentCliFallback } from '@notrecode/agent-loop/contracts'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -133,7 +134,7 @@ const router = (request: ModelRequest): ScriptedTurn => {
 
 const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => router)
 
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = []) => {
+const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = [], afterMinutes = 0) => {
   const extra = [
     builtin({
       id: 'models',
@@ -165,7 +166,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     // Every minute in a live installation; the sweep's own clock here, so the test reads the resume without waiting.
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
-      delegationPlugin({ limitResume: { afterMinutes: 0, checkEveryMillis: 50 } }),
+      delegationPlugin({ limitResume: { afterMinutes, checkEveryMillis: 50 } }),
       ...plugins,
     ],
   })
@@ -426,6 +427,64 @@ describe('a child whose turn hit a limit is started again by a new message', () 
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
+    60_000,
+  )
+
+  // Work item v7k3h8mq: @executor waited for its API accounts' reset though its Vibe account had room.
+  it.live(
+    'before the reset, the child starts again as soon as its agent has a CLI with room, and not earlier',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-elsewhere-' })
+        const asked: Array<string | undefined> = []
+        const started: Array<number> = []
+        const cliHasRoom = definePlugin({
+          id: 'cli-has-room',
+          version: '0.0.0',
+          operations: [agentCliFallback, triggersCreate],
+          setup: Effect.succeed([
+            // No room at the first two looks, then room.
+            contribute(agentCliFallback).around({
+              name: 'room at the third look',
+              wrap: () => input =>
+                Effect.sync(() => {
+                  asked.push(input.agent)
+                  return asked.length < 3 ? null : { harness: 'vibe', model: 'vibe/deepseek-v4-1-flash-1017' }
+                }),
+            }),
+            contribute(triggersCreate).around({
+              name: 'when the resume starts',
+              wrap: next => input =>
+                inSweep(
+                  Effect.sync(() => started.push(asked.length)),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            yield* firstMessage(parent.id, text => text.includes('### apples — completed')).pipe(Effect.timeout('30 seconds'))
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            const { messages } = yield* kernel.invoke(messagesList, { thread: apples.threadId, limit: 200 })
+            const resumed = messages.map(textPart).filter(text => text.startsWith('Your last turn stopped on a limit'))
+            assert.strictEqual(resumed.length, 1)
+            assert.include(resumed[0], 'Another account has room')
+            assert.notInclude(resumed[0], 'The limit has reset')
+            assert.deepStrictEqual(started, [3], 'started once, at the first look that found room')
+            assert.deepStrictEqual([...new Set(asked)], ['worker'], "asked for the child's own agent")
+          }),
+          [cliHasRoom],
+          // The scripted limit names no reset, so this wait stands for it: far past the test's end.
+          600,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
     60_000,
   )
 

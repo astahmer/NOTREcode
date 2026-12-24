@@ -628,6 +628,23 @@ export const agentThreadRoute = defineOperation({
 })
 
 /**
+ * Whether the thread's next turn would leave its spent API accounts for a CLI, decided as `agent.run` decides it. For whoever
+ * holds a turn back until a limit resets (`plugins/delegation`): with another route open there is nothing to wait for.
+ */
+export const agentCliFallback = defineOperation({
+  id: 'agent.cliFallback',
+  kind: 'query',
+  description:
+    'The CLI and model the next turn of a thread would run on because the API accounts its agent names have no room now, or null when that turn stays on the API or its account was named. Read-only.',
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id the turn would run on.' }),
+    agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id that would run it; default: the thread’s own.' }),
+  }),
+  output: Schema.NullOr(Schema.Struct({ harness: Schema.String, model: Schema.String })),
+  error: AgentLoopFailure,
+})
+
+/**
  * The operations of this module. `agent.context` (`./context`) and the plan-mode operations (`./modes`) live in their own
  * modules so a client that imports these contracts (the web entry) does not carry their schemas; the plugin registers all.
  */
@@ -644,6 +661,7 @@ export const operations = [
   agentEvents,
   agentContextInject,
   agentThreadRoute,
+  agentCliFallback,
 ] as const
 
 /**

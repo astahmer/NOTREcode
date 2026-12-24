@@ -10,6 +10,7 @@ import { messagesList, messagesSend, threadsGet } from '@notrecode/threads/contr
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema } from 'effect'
 import {
+  agentCliFallback,
   AgentLoopFailure,
   AgentModelMissing,
   AgentRunNotFound,
@@ -313,6 +314,29 @@ const threadRole = (sources: AgentLoopSources, threadId: string) =>
     return sources.settings.agents.some(agent => agent.id === id) ? id : undefined
   })
 
+/**
+ * A native agent whose fallbacks include a CLI: the first of its routes with room runs the turn, on the API or on that CLI.
+ * None when it stays on the API, or when the call or a person named the route's account: that one is exact.
+ */
+const cliMove = (turn: { readonly threadId: string; readonly agent: ResolvedAgent; readonly model: string; readonly asked: ThreadModelRoute | undefined }) =>
+  turn.model === turn.agent.model && (turn.asked === undefined || turn.asked.account === null)
+    ? harnessMove(turn.agent, turn.threadId)
+    : Effect.succeed(Option.none())
+
+/** `agent.cliFallback`: `cliMove` for the turn a bare `agent.run` would start on the thread now. */
+const nextCliMove = Effect.fn('agent cli fallback')(function* (sources: AgentLoopSources, input: typeof agentCliFallback.input.Type) {
+  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const named = input.agent ?? Option.getOrUndefined(overrides.agent)
+  // An agent a CLI already runs has no API account to leave.
+  if (sources.settings.agents.find(entry => entry.id === named)?.harness !== undefined) return null
+  const agent = yield* sources.settings.agent(named)
+  const asked = Option.getOrUndefined(overrides.route)
+  const { model } = yield* turnChoice(sources, { threadId: input.threadId, agent, requested: asked?.model })
+  const move = yield* cliMove({ threadId: input.threadId, agent, model, asked })
+
+  return Option.isNone(move) ? null : { harness: move.value.harness, model: move.value.model }
+})
+
 /** `agent.run`'s implementation: the runtime a bare model or role names, else the native turn loop. */
 const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) =>
   Effect.gen(function* () {
@@ -454,10 +478,10 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
     const unserved = agent.fallbacks.length === 0 ? yield* (yield* Kernel).invoke(modelsUnserved, { model }).pipe(Effect.orElseSucceed(() => null)) : null
     if (unserved !== null && !(yield* fallbackCovers(model)))
       return yield* new AgentLoopFailure({ message: `${unserved.message}, so no turn was started`, hint: unserved.hint })
-    // A native agent whose fallbacks include a CLI: the first of its routes with room runs the turn, on the API or on that
-    // CLI. A route whose account the call or a person named is exact, and a turn already running here is joined, never doubled.
-    const free = model === agent.model && (asked === undefined || asked.account === null)
-    const move = free && Option.isNone(yield* Turns.runningTurn(sources, input.threadId)) ? yield* harnessMove(agent, input.threadId) : Option.none()
+    // A turn already running here is joined, never doubled on a CLI.
+    const move = Option.isNone(yield* Turns.runningTurn(sources, input.threadId))
+      ? yield* cliMove({ threadId: input.threadId, agent, model, asked })
+      : Option.none()
     if (Option.isSome(move)) {
       if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
       if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, RoutePick.free(explicitRoute))
@@ -548,7 +572,7 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
     return { runId: run.runId, started: true, state: run.state, eventsFrom, ...claimed.posted }
   }).pipe(Effect.catchTag(runErrorTags, runsFailure))
 
-/** The turn's run kind and `agent.run`'s own native implementation. */
+/** The turn's run kind, and the native implementations of `agent.run` and of where it would run next. */
 export const agentLoopTurnsDomain: ContributionDomain = {
   file: 'turns.ts',
   order: 7,
@@ -564,5 +588,11 @@ export const agentLoopTurnsDomain: ContributionDomain = {
         fork: forkTurn,
       }),
       contribute(agentRun).impl({ name: 'native', strength: 'default', run: input => startTurn(sources, input) }),
+      // An agent that cannot start a turn at all moves nowhere: its own start says why.
+      contribute(agentCliFallback).impl({
+        name: 'native',
+        strength: 'default',
+        run: input => nextCliMove(sources, input).pipe(Effect.orElseSucceed(() => null)),
+      }),
     ]),
 }

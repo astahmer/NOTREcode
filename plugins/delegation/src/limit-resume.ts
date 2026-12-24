@@ -104,9 +104,14 @@ export const limitResumeOf = (question: LimitResumeQuestion): LimitResume => {
  * What the child reads when it starts again: the task restated in its own thread, since a turn that failed left its own
  * answer unsettled, and the reason it stopped so it does not read the failure as a verdict on its work.
  */
-export const resumeText = (input: { readonly task: string; readonly reason: string | null }) =>
+export const resumeText = (input: {
+  readonly task: string
+  readonly reason: string | null
+  /** The limit still stands: the turn runs on another of the agent's routes. */
+  readonly elsewhere: boolean
+}) =>
   [
     `Your last turn stopped on a limit, not on the task${input.reason === null ? '' : `: ${oneLine(input.reason, 200)}`}`,
-    'The limit has reset, so the task is worth another attempt now. Continue where it stopped; do not start over.',
+    `${input.elsewhere ? 'Another account has room' : 'The limit has reset'}, so the task is worth another attempt now. Continue where it stopped; do not start over.`,
     input.task,
   ].join('\n\n')

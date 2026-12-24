@@ -351,7 +351,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 26. ◐ A cap on how many agent turns run at once holds for the whole installation, whichever server starts them, and a message a person sends never waits behind agents. missing: a server on an older build still starts its own turns over the cap until it is updated.
 27. ✓ An account's chip shows the newest stored quota, whichever server of the installation read it, within seconds and without a reload.
 28. ✓ When a provider resets an account's quota before its period ends, the account's number follows within minutes while its turns report, and a card whose reading is older than an hour says how old it is.
-29. ◐ An agent runs on whichever of its accounts has room, by API or by a provider's official CLI, and the thread says which account took the turn and why the ones before it were skipped. missing: an agent whose last API account runs out in the middle of a turn still waits for that account's reset.
+29. ✓ An agent runs on whichever of its accounts has room, by API or by a provider's official CLI, and the thread says which account took the turn and why the ones before it were skipped. An agent handed a task goes on at once on such an account when its own runs out in the middle of the turn, instead of waiting for the reset.
 
 ## 10. Interfaces
 

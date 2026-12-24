@@ -95,6 +95,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'runs.forkInput impl agent.turn keys=agent.turn',
         'runs.kinds finalize agent.turn',
         'agent.run impl native strength=default',
+        'agent.cliFallback impl native strength=default',
         'agent.steer impl native strength=default',
         'agent.interrupt impl native strength=default',
         'agent.steer.deliver impl native strength=default',
