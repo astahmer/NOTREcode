@@ -55,16 +55,13 @@ interface Carried {
   readonly to: string | null
 }
 
-const sessionCarrier = (carried: Ref.Ref<ReadonlyArray<Carried>>) =>
+const sessionCarrier = (carried: Ref.Ref<ReadonlyArray<Carried>>, copies: boolean) =>
   contribute(agentExternalSessionCarry).impl({
     name: 'carry',
     run: request =>
       Effect.as(
         Ref.update(carried, entries => [...entries, { sessionId: request.sessionId, from: request.from, to: request.to }]),
-        {
-          carried: true,
-          detail: 'copied',
-        },
+        { carried: copies, detail: copies ? 'copied' : 'the disk is full' },
       ),
   })
 
@@ -107,6 +104,10 @@ const accountRouter = (input: {
   readonly reported?: Ref.Ref<ReadonlyArray<Reported>>
   /** Set: also fills the session-carry seam, records each carry and answers `carried: true`. */
   readonly carried?: Ref.Ref<ReadonlyArray<Carried>>
+  /** False: a carry is recorded and fails. */
+  readonly copies?: boolean
+  /** Set: leases the account a live session runs on when a turn asks for exactly that one, after this ran. */
+  readonly asked?: Effect.Effect<void>
   /** Set: also fills the plan-check seam: whether the plan of the account a turn runs on is spent, asked every `nextCheckMs`. */
   readonly planSpent?: { readonly of: (account: string) => Effect.Effect<boolean>; readonly nextCheckMs: number }
 }) =>
@@ -122,12 +123,18 @@ const accountRouter = (input: {
     ],
     setup: Effect.succeed([
       ...(input.reported === undefined ? [] : [rateLimitsRecorder(input.reported)]),
-      ...(input.carried === undefined ? [] : [sessionCarrier(input.carried)]),
+      ...(input.carried === undefined ? [] : [sessionCarrier(input.carried, input.copies ?? true)]),
       ...(input.planSpent === undefined ? [] : [planChecker(input.planSpent)]),
       contribute(agentExternalAccount).impl({
         name: 'lease',
         run: request =>
           Effect.gen(function* () {
+            const environmentOf = (id: string) => ({ CLAUDE_CONFIG_DIR: `${input.profiles}/${id}`, ANTHROPIC_API_KEY: null })
+            if (input.asked !== undefined && request.requiredAccount !== undefined) {
+              yield* input.asked
+
+              return { account: request.requiredAccount, environment: environmentOf(request.requiredAccount) }
+            }
             const refused = new Set((yield* Ref.get(input.refused)).map(entry => entry.account))
             const account = (yield* Ref.get(input.preference)).find(id => !request.exclude.includes(id) && !refused.has(id))
             if (account === undefined)
@@ -137,7 +144,7 @@ const accountRouter = (input: {
                 hint: 'Add another account.',
               })
 
-            return { account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}`, ANTHROPIC_API_KEY: null } }
+            return { account, environment: environmentOf(account) }
           }),
       }),
       contribute(agentExternalAccountFailed).impl({
@@ -151,20 +158,86 @@ const accountRouter = (input: {
     ]),
   })
 
+/** Closes the warm sessions of a home, as a server making room does, and waits until they left. */
+const closeSessions = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    yield* Effect.forEach(
+      names.filter(name => name.startsWith('session-') && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length)),
+      runId => Effect.flatMap(KeeperClient.find({ home, runId }), record => (Option.isSome(record) ? KeeperClient.reap(record.value) : Effect.void)),
+      { discard: true },
+    )
+  }).pipe(Effect.ignore)
+
 /** Ends the warm sessions a test leaves, whatever it proved. */
-const reapedAtEnd = (home: string) =>
-  Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-      yield* Effect.forEach(
-        names.filter(name => name.startsWith('session-') && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length)),
-        runId => Effect.flatMap(KeeperClient.find({ home, runId }), record => (Option.isSome(record) ? KeeperClient.reap(record.value) : Effect.void)),
-        { discard: true },
-      )
-    }).pipe(Effect.ignore),
+const reapedAtEnd = (home: string) => Effect.addFinalizer(() => closeSessions(home))
+
+const linesOf = (file: string) =>
+  Effect.flatMap(FileSystem.FileSystem, fs =>
+    fs.readFileString(file).pipe(
+      Effect.map(text => text.split('\n').filter(Boolean)),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    ),
   )
+
+/**
+ * A thread whose first turn ran on `ok` and left its session open there, then a second message leased on `spare`.
+ * `between` runs before that message; `asked` while its turn decides whether the open session takes it.
+ */
+const secondOnSpare = (options: { readonly between?: 'closes'; readonly asked?: 'closes'; readonly copies?: boolean }) =>
+  Effect.gen(function* () {
+    const services = yield* Effect.context<NodeServices.NodeServices>()
+    const dirs = yield* scratch
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const beside = (name: string) => path.join(path.dirname(dirs.home), name)
+    const files = { spawns: beside('spawns.log'), profiles: beside('profiles.log') }
+    const script = yield* path.fromFileUrl(new URL('./fixtures/fake-claude-warm.mjs', import.meta.url))
+    const claude = beside('claude')
+    yield* fs.writeFileString(
+      claude,
+      `#!/bin/sh\nexec env FAKE_CLI_SPAWNS='${files.spawns}' FAKE_WARM_PROFILES='${files.profiles}' '${process.execPath}' '${script}' "$@"\n`,
+    )
+    yield* fs.chmod(claude, 0o755)
+    yield* reapedAtEnd(dirs.home)
+    const close = closeSessions(dirs.home).pipe(Effect.provideContext(services))
+    const profiles = `${dirs.home}/profiles`
+    const preference = yield* Ref.make<ReadonlyArray<string>>(['ok'])
+    const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+    const carried = yield* Ref.make<ReadonlyArray<Carried>>([])
+    const router = accountRouter({
+      profiles,
+      preference,
+      refused,
+      carried,
+      copies: options.copies ?? true,
+      asked: options.asked === 'closes' ? close : Effect.void,
+    })
+
+    return yield* session(
+      { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [router] },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'an open session' })
+        yield* post(thread.id, 'first')
+        yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+        if (options.between === 'closes') yield* close
+        yield* Ref.set(preference, ['spare'])
+        yield* post(thread.id, 'second')
+        const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+
+        return {
+          run: yield* kernel.invoke(runsGet, { runId: started.runId }),
+          carried: yield* Ref.get(carried),
+          spawns: yield* linesOf(files.spawns),
+          ranIn: (yield* linesOf(files.profiles)).map(profile => profile.slice(profiles.length + 1)),
+          text: textOf(yield* messagesOf(thread.id)),
+        }
+      }),
+    )
+  })
 
 const textOf = (messages: ReadonlyArray<Message>) =>
   messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
@@ -390,6 +463,54 @@ describe.concurrent('external turns run as an account', () => {
           assert.match(run.reason ?? '', /Add another account/)
         }),
       )
+    }),
+  )
+})
+
+// 2026-12-24, 16:00 to 17:00: 15 of 19 session copies were for a message its thread's open session then took.
+describe.concurrent('a message leased on another account than the open session of its thread', () => {
+  const oneCopy = [{ sessionId: 'warm-1', from: 'ok', to: 'spare' }]
+
+  live('joins that session, and nothing is copied', () =>
+    Effect.gen(function* () {
+      const second = yield* secondOnSpare({})
+      assert.strictEqual(second.run.state, 'completed', second.run.reason ?? '')
+      assert.deepInclude(second.run.output, { account: 'ok' })
+      assert.lengthOf(second.spawns, 1)
+      assert.deepStrictEqual(second.carried, [])
+    }),
+  )
+
+  live('copies the session once when it closed before, and resumes it on the leased account', () =>
+    Effect.gen(function* () {
+      const second = yield* secondOnSpare({ between: 'closes' })
+      assert.strictEqual(second.run.state, 'completed', second.run.reason ?? '')
+      assert.deepInclude(second.run.output, { account: 'spare' })
+      assert.deepStrictEqual(second.carried, oneCopy)
+      assert.deepStrictEqual(second.ranIn, ['ok', 'spare'])
+      assert.include(second.spawns[1] ?? '', '--resume warm-1')
+    }),
+  )
+
+  live('copies the session once when it closes while the message is on its way to it', () =>
+    Effect.gen(function* () {
+      const second = yield* secondOnSpare({ asked: 'closes' })
+      assert.strictEqual(second.run.state, 'completed', second.run.reason ?? '')
+      assert.deepInclude(second.run.output, { account: 'spare' }, 'counted on the account that answered')
+      assert.deepStrictEqual(second.carried, oneCopy)
+      assert.deepStrictEqual(second.ranIn, ['ok', 'spare'])
+      assert.include(second.spawns[1] ?? '', '--resume warm-1')
+    }),
+  )
+
+  live('starts one fresh session, told what it continues, when the copy fails', () =>
+    Effect.gen(function* () {
+      const second = yield* secondOnSpare({ between: 'closes', copies: false })
+      assert.strictEqual(second.run.state, 'completed', second.run.reason ?? '')
+      assert.deepStrictEqual(second.carried, oneCopy, 'the failed copy is not tried again')
+      assert.lengthOf(second.spawns, 2)
+      assert.notInclude(second.spawns[1] ?? '', '--resume')
+      assert.include(second.text, 'the earlier session ran as ok and could not be carried to spare')
     }),
   )
 })
