@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop'
+import { agentContext } from '@notrecode/agent-loop/context'
 import { agentQueueList } from '@notrecode/agent-loop/queue'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { questionsAnswer, questionsList } from '@notrecode/agent-loop/questions'
@@ -8,7 +9,7 @@ import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsGet, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   builtinProtocols,
@@ -98,9 +99,10 @@ describe.concurrent('codex app-server: one process per thread', () => {
       const [firstText = ''] = textsOf(first)
       const [secondText = ''] = textsOf(second)
       assert.strictEqual(pidOf(secondText), pidOf(firstText), 'the second turn must reuse the process the first started')
-      assert.deepStrictEqual(tagsOf(first), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(tagsOf(first), ['Session', 'Text', 'ToolCall', 'ToolResult', 'ToolClock', 'Context', 'Usage'])
       assert.deepStrictEqual(first[0], { _tag: 'Session', sessionId: 'thr_1' })
-      assert.deepStrictEqual(first[4], {
+      assert.deepStrictEqual(first[5], { _tag: 'Context', tokens: 120, window: 258_400 })
+      assert.deepStrictEqual(first[6], {
         _tag: 'Usage',
         provider: 'codex',
         model: null,
@@ -108,6 +110,7 @@ describe.concurrent('codex app-server: one process per thread', () => {
         outputTokens: 30,
         cachedTokens: 20,
         costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
       })
       assert.strictEqual(session.threadId, 'thr_1')
     }),
@@ -117,13 +120,52 @@ describe.concurrent('codex app-server: one process per thread', () => {
     Effect.gen(function* () {
       const session = yield* serverOf({ mode: ['--fake-child-thread'] })
       const events = yield* eventsOfTurn(session, 'spawn')
-      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(
+        tagsOf(events),
+        ['Session', 'Usage', 'Text', 'ToolCall', 'ToolResult', 'ToolClock', 'Context', 'Usage'],
+        'the turn pays the spawned agent’s call',
+      )
+      assert.deepStrictEqual(
+        events.filter(event => event._tag === 'Context').map(event => event.tokens),
+        [120],
+        'the size is the turn’s own conversation, never the spawned agent’s',
+      )
       assert.deepStrictEqual(
         events.filter(event => event._tag === 'Session'),
         [{ _tag: 'Session', sessionId: 'thr_1' }],
       )
       assert.notInclude(textsOf(events), 'child')
       assert.match(textsOf(events).join('\n'), /prompt:spawn thread:thr_1/)
+    }),
+  )
+
+  live('the last answer of a turn follows its own size, and is not lost with a server that never reports one', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-final-answer'] })
+      const events = yield* eventsOfTurn(session, 'hello')
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'Text', 'ToolCall', 'ToolResult', 'ToolClock', 'Context', 'Text', 'Usage'])
+      assert.deepStrictEqual(events[6], { _tag: 'Text', text: 'the last answer' })
+      const gone = yield* serverOf({ mode: ['--fake-final-answer-lost'] })
+      const seen: Array<string> = []
+      const exit = yield* gone.turn('hello').pipe(
+        Stream.runForEach(event => Effect.sync(() => event._tag === 'Text' && seen.push(event.text))),
+        Effect.exit,
+      )
+      assert.isTrue(Exit.isFailure(exit), 'the turn fails: the server stopped before it completed')
+      assert.strictEqual(seen.at(-1), 'the last answer')
+    }),
+  )
+
+  live('the last answer of a turn does not wait for a size the server never reports', () =>
+    Effect.gen(function* () {
+      // This server says nothing after its last answer: no size, no end of the turn.
+      const session = yield* serverOf({ mode: ['--fake-final-answer-silent'] })
+      const answer = yield* session.turn('hello').pipe(
+        Stream.filter(event => event._tag === 'Text' && event.text === 'the last answer'),
+        Stream.runHead,
+        Effect.timeoutOption('5 seconds'),
+      )
+      assert.isTrue(Option.isSome(answer) && Option.isSome(answer.value), 'the answer is out while the server stays silent')
     }),
   )
 
@@ -221,7 +263,7 @@ describe.concurrent('codex app-server: one process per thread', () => {
       const events = yield* eventsOfTurn(session, 'listed')
       // The server only finishes the turn once it has the client's decision, and the decision is a decline. The asked
       // command's row goes out before the ask, once: its completion adds only the result.
-      assert.deepStrictEqual(tagsOf(events), ['Session', 'ToolCall', 'Text', 'ToolResult', 'Usage'])
+      assert.deepStrictEqual(tagsOf(events), ['Session', 'ToolCall', 'ToolClock', 'Text', 'ToolResult', 'ToolClock', 'Context', 'Usage'])
       assert.deepStrictEqual(events[1], { _tag: 'ToolCall', callId: 'item_1_2', tool: 'shell', input: { command: 'ls' } })
       assert.match(textsOf(events).join('\n'), /decision:decline/)
     }),
@@ -532,7 +574,7 @@ describe('codex app-server protocol', () => {
     )
   })
 
-  it('reads the thread it started, the usage a turn spent and the error it reported', () => {
+  it('reads the thread it started, the context and usage of a turn and the error it reported', () => {
     assert.deepStrictEqual(eventsOf({ method: 'thread/started', params: { threadId: 'thr_1' } }), [{ _tag: 'Session', sessionId: 'thr_1' }])
     // Recorded from codex-cli 0.174 (2026-12-07), two turns on one thread: `turn/completed` carries no usage; each model
     // response reports `thread/tokenUsage/updated`, whose `total` is the whole thread's and `last` that response's own.
@@ -551,15 +593,37 @@ describe('codex app-server protocol', () => {
             outputTokens: output,
             reasoningOutputTokens: 0,
           },
+          // codex-cli 0.179 `ThreadTokenUsage.modelContextWindow`; null when the server does not know the model's.
+          modelContextWindow: total === last ? 258_400 : null,
         },
       },
     })
     assert.deepStrictEqual(eventsOf(updated(31_035, 31_035, 6_912, 106)), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 31_035, outputTokens: 106, cachedTokens: 6_912, costMicros: 0 },
+      { _tag: 'Context', tokens: 31_035, window: 258_400 },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 31_035,
+        outputTokens: 106,
+        cachedTokens: 6_912,
+        costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     // The second turn spends its own response, not the thread's 63 268 so far.
     assert.deepStrictEqual(eventsOf(updated(63_268, 32_233, 30_848, 48)), [
-      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 32_233, outputTokens: 48, cachedTokens: 30_848, costMicros: 0 },
+      { _tag: 'Context', tokens: 32_233 },
+      {
+        _tag: 'Usage',
+        provider: 'codex',
+        model: null,
+        inputTokens: 32_233,
+        outputTokens: 48,
+        cachedTokens: 30_848,
+        costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
+      },
     ])
     assert.deepStrictEqual(eventsOf({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 't', status: 'completed' } } }), [])
     assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [
@@ -608,7 +672,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
                   description: 'Codex through its app-server.',
                   protocol: 'codex-app-server',
                   binary: process.execPath,
-                  args: [fixture],
+                  args: [fixture, '--fake-final-answer'],
                 },
                 protocols: [],
               },
@@ -623,6 +687,9 @@ describe('codex app-server: a runtime that names the protocol', () => {
             // The fake answers with what it received: the prompt on a `turn/start`, on the thread `thread/start` opened.
             assert.match(textOf(messages), /prompt:[^]*hello app-server[^]*thread:thr_1 threads:1 resumes:0 turn:1/)
             assert.deepStrictEqual(sessionMarkers(messages), ['thr_1'])
+            // What the context meter reads: Codex's own figures, not an estimate of the mirrored thread.
+            const context = yield* kernel.invoke(agentContext, { threadId, model: 'openai/gpt-5', summary: true })
+            assert.deepInclude(context.window, { size: 258_400, used: 120 })
           }),
         )
       }),

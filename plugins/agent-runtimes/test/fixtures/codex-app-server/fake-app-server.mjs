@@ -172,9 +172,21 @@ const finishTurn = (threadId, turnId, prompt, decision) => {
     exitCode: 0,
     status: 'completed',
   })
+  // codex-cli 0.179 marks the text that ends a turn, then reports that response's size.
+  if (argv.some(flag => flag.startsWith('--fake-final-answer')))
+    completedItem(threadId, turnId, { id: `item_${seen.turns}_3`, type: 'agentMessage', text: 'the last answer', phase: 'final_answer' })
+  if (argv.includes('--fake-final-answer-silent')) return
+  if (argv.includes('--fake-final-answer-lost')) {
+    process.stdout.write('', () => process.exit(1))
+    return
+  }
   // codex-cli 0.174: spend per model response on `thread/tokenUsage/updated`, nothing on `turn/completed`.
   const last = { totalTokens: 150, inputTokens: 120, cachedInputTokens: 20, outputTokens: 30, reasoningOutputTokens: 5 }
-  notify('thread/tokenUsage/updated', { threadId, turnId, tokenUsage: { total: { ...last, inputTokens: 120 * seen.turns }, last } })
+  notify('thread/tokenUsage/updated', {
+    threadId,
+    turnId,
+    tokenUsage: { total: { ...last, inputTokens: 120 * seen.turns }, last, modelContextWindow: 258_400 },
+  })
   recordTurn(threadId, turnId, { input_tokens: 120, cached_input_tokens: 20, output_tokens: 30 })
   notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
 }
@@ -252,6 +264,8 @@ const runTurn = (id, params) => {
     notify('item/started', { threadId: child, turnId: childTurn, item: command })
     completedItem(child, childTurn, { ...command, aggregatedOutput: 'child', exitCode: 0, status: 'completed' })
     completedItem(child, childTurn, { id: `${childTurn}_say`, type: 'agentMessage', text: 'child' })
+    const spent = { totalTokens: 9_010, inputTokens: 9_000, cachedInputTokens: 0, outputTokens: 10, reasoningOutputTokens: 0 }
+    notify('thread/tokenUsage/updated', { threadId: child, turnId: childTurn, tokenUsage: { total: spent, last: spent, modelContextWindow: 258_400 } })
     notify('turn/completed', { threadId: child, turn: { id: childTurn, status: 'completed' } })
   }
   if (crashes) {

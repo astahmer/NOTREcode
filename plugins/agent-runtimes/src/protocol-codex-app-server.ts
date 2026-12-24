@@ -130,7 +130,9 @@ const TurnCompleted = Schema.Struct({
   turn: Schema.Struct({ id: Schema.optionalKey(Schema.String), status: Schema.optionalKey(Schema.String) }),
 })
 /** `total` is the whole thread's so far (a resumed thread included); `last` is the newest model response's own. */
-const TokenUsageUpdated = Schema.Struct({ tokenUsage: Schema.Struct({ last: CodexUsage }) })
+const TokenUsageUpdated = Schema.Struct({
+  tokenUsage: Schema.Struct({ last: CodexUsage, modelContextWindow: Schema.optionalKey(Schema.NullOr(Schema.Number)) }),
+})
 const decodeTokenUsageUpdated = Schema.decodeUnknownOption(TokenUsageUpdated)
 const TurnError = Schema.Struct({ error: JsonRpcError })
 const ThreadReply = Schema.Struct({ thread: Schema.Struct({ id: Schema.String }) })
@@ -142,12 +144,19 @@ const decodeTurnError = Schema.decodeUnknownOption(TurnError)
 const decodeThreadReply = Schema.decodeUnknownOption(ThreadReply)
 const decodeTurnStarted = Schema.decodeUnknownOption(Schema.Struct({ turn: Schema.Struct({ id: Schema.String }) }))
 
+/** codex-cli 0.179 `MessagePhase`: the text that ends a turn says so, on the models that report it. */
+const FinalAnswer = Schema.Struct({
+  threadId: Schema.String,
+  item: Schema.Struct({ type: Schema.Literal('agentMessage'), phase: Schema.Literal('final_answer') }),
+})
+const isFinalAnswer = Schema.is(FinalAnswer)
 const decodeOnThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
 
 /**
  * Whether a notification belongs to another thread of this server: an agent the turn spawned runs on its own thread
  * (codex-cli 0.177.1 `Thread.parentThreadId`), and its items, its `thread/started` and its `turn/completed` would
- * otherwise read as the turn's own rows, a second session or the turn's end. Its spend still counts: the turn paid it.
+ * otherwise read as the turn's own rows, a second session or the turn's end. Its spend still counts: the turn paid it;
+ * the size of its context does not, and `turnEvents` drops that.
  */
 const onOtherThread = (message: ServerMessage, threadId: string) =>
   message.method !== 'thread/tokenUsage/updated' &&
@@ -336,6 +345,8 @@ const toolClock = (decoded: Option.Option<typeof ItemCompleted.Type>, running: b
 /** The approval asks about a command or a patch, whose call the turn shows before it asks. */
 const callApprovals = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'])
 
+/** How long a turn's last answer waits for the size Codex reports after it, when the server says nothing more. */
+const answerWait = '500 millis'
 /** How long an ask waits for its call's row; an older server that announces no row is asked about after it anyway. */
 const rowGrace = '2 seconds'
 
@@ -367,8 +378,10 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
   if (message.method === 'thread/tokenUsage/updated') {
     const decoded = decodeTokenUsageUpdated(message.params)
     if (Option.isNone(decoded)) return null
-    const usage = decoded.value.tokenUsage.last
+    const { last: usage, modelContextWindow: window } = decoded.value.tokenUsage
     return [
+      // The prompt of the newest response, cached part included, is what the conversation holds now.
+      { _tag: 'Context', tokens: Math.trunc(usage.inputTokens), ...(window === undefined || window === null ? {} : { window: Math.trunc(window) }) },
       {
         _tag: 'Usage',
         provider: codexProtocolId,
@@ -500,6 +513,7 @@ export const codexAppServerThread = (
         },
       }).pipe(Effect.mapError(couldNotStart))
       const handle = yield* spawner.spawn(command).pipe(Effect.mapError(couldNotStart))
+      const scope = yield* Effect.scope
       const messages = yield* Queue.unbounded<ServerMessage, ExternalAgentFailure>()
       /** The calls each `item/started` announced, by item id: an ask about one of them reads the patch it would apply. */
       const startedItems = new Map<string, typeof CodexItem.Type>()
@@ -692,8 +706,39 @@ export const codexAppServerThread = (
           announced.add(call.callId)
           return [call, ...clock]
         }
-        const events = (notificationEvents(message) ?? []).filter(event => event._tag !== 'ToolCall' || !announced.has(event.callId))
+        const elsewhere = Option.exists(decodeOnThread(message.params), params => params.threadId !== threadId)
+        const events = (notificationEvents(message) ?? []).filter(
+          event => (event._tag !== 'ToolCall' || !announced.has(event.callId)) && (event._tag !== 'Context' || !elsewhere),
+        )
         return message.method === 'item/completed' ? [...events, ...toolClock(decodeItemCompleted(message.params), false)] : events
+      }
+
+      /**
+       * A step names the size known when it is posted, and Codex reports a response's size after its text: at most 69 ms
+       * after 47 last answers recorded with codex-cli 0.177 and 0.179. A turn's last answer waits for whatever the server
+       * says next, `answerWait` at most, so its step carries its own size; every other text goes out at once.
+       */
+      const sizedAnswers = () => {
+        const held: ExternalEvent[] = []
+        const release = () => held.splice(0)
+        const read = (message: ServerMessage): ReadonlyArray<ExternalEvent> => {
+          const events = readChild(message, turnEvents)
+          const before = release()
+          if (message.method === 'item/completed' && isFinalAnswer(message.params) && message.params.threadId === threadId) {
+            held.push(...events)
+            return before
+          }
+          if (before.length === 0) return events
+          return [...events.filter(event => event._tag === 'Context'), ...before, ...events.filter(event => event._tag !== 'Context')]
+        }
+        // The wait ends as a line of the queue, so the answer keeps its place among what the server says.
+        const waitEnds = Effect.andThen(Effect.sleep(answerWait), Queue.offer(messages, {}))
+        const next = (message: ServerMessage) =>
+          Effect.suspend(() => {
+            const events = read(message)
+            return held.length === 0 ? Effect.succeed(events) : Effect.as(Effect.forkIn(waitEnds, scope), events)
+          })
+        return { next, release }
       }
 
       const turn = (prompt: string, images: ReadonlyArray<ExternalImage> = []): Stream.Stream<ExternalEvent, ExternalAgentFailure> =>
@@ -708,13 +753,14 @@ export const codexAppServerThread = (
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
 
+            const answers = sizedAnswers()
             const answered = Stream.fromQueue(messages).pipe(
               Stream.filter(message => message.method === 'item/started' || message.method === 'item/completed' || !onOtherThread(message, threadId)),
               Stream.tap(message =>
                 message.method === 'turn/completed' ? Ref.set(end, 'completed') : message.method === 'error' ? Ref.set(end, 'reported') : Effect.void,
               ),
               Stream.takeUntil(endsTurn),
-              Stream.map(message => readChild(message, turnEvents)),
+              Stream.mapEffect(answers.next),
               Stream.flattenIterable,
               Stream.ensuring(Effect.andThen(Ref.set(running, null), Deferred.succeed(ended, undefined))),
             )
@@ -725,7 +771,9 @@ export const codexAppServerThread = (
             )
             // The thread's id first, so a resumed thread records its marker again: the turn answers on that thread.
             const session: ExternalEvent = { _tag: 'Session', sessionId: threadId }
-            return Stream.concat(Stream.make(session), Stream.concat(answered, stopped))
+            // A server that went away after its last answer still gave it.
+            const given = answered.pipe(Stream.catchCause(cause => Stream.concat(Stream.fromIterable(answers.release()), Stream.failCause(cause))))
+            return Stream.make(session).pipe(Stream.concat(given), Stream.concat(stopped))
           }),
         )
 

@@ -197,7 +197,8 @@ const contextOf = Effect.fn('toolkit context read')(function* (request: Describe
   const kernel = yield* Kernel
   const report = yield* kernel.invoke(
     agentContext,
-    request.agent === undefined ? { threadId: request.threadId } : { threadId: request.threadId, agent: request.agent },
+    // Only the figures: the prompt text would read the whole thread.
+    { threadId: request.threadId, summary: true, ...(request.agent === undefined ? {} : { agent: request.agent }) },
   )
 
   const context: ToolkitContext = {

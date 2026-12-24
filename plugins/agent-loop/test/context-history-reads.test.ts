@@ -3,9 +3,9 @@ import { assert, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsFork } from '@notrecode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
-import { agentContext } from '../src/index.ts'
+import { agentContext, agentRun, agentTools } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -91,6 +91,64 @@ live('the figures of a thread a CLI answers read its newest messages, not its hi
         const full = yield* kernel.invoke(agentContext, { threadId: thread.id })
         assert.isAtLeast(yield* Ref.get(rows), 61, 'the prompt text itself is the whole thread')
         assert.deepStrictEqual({ ...full, system: '', messages: [], tools: [] }, summary, 'both answers name the same figures')
+      }),
+    )
+  }),
+)
+
+/** What a CLI leaves on a thread: `count` mirrored messages, then its step with the size it reported. */
+const mirrored = (threadId: string, count: number) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* Effect.forEach(
+      Array.from({ length: count }, (_, index) => `mirrored ${index}`),
+      text => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }),
+    )
+    const step = { runId: 'cli-run', step: 1, promptThrough: count, context: { tokens: 50_000, window: 200_000, compactAt: 167_000 } }
+    yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Extension', kind: 'agent.step', data: step }] })
+  })
+
+live('agent.tools reads the newest messages of a thread only a CLI answered, not its history', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const rows = yield* Ref.make(0)
+    yield* session(
+      { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'scripted/default' }, turns: [], plugins: [rowCounter(rows)] },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'cli tools' })
+        yield* mirrored(thread.id, 60)
+
+        const toolset = yield* kernel.invoke(agentTools, { threadId: thread.id })
+        assert.isAtMost(yield* Ref.get(rows), 20, 'one page of the newest messages')
+        assert.deepStrictEqual(toolset.loaded, [])
+      }),
+    )
+  }),
+)
+
+live('agent.tools still names the tools a search loaded before a CLI took the thread over, in a fork too', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        agentLoop: { defaultModel: 'scripted/default', deferred: 'always' },
+        turns: [{ toolCalls: [{ name: 'tools_search', params: { query: 'list threads', limit: 3 } }] }, { text: ['done'] }],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'taken over' })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'find a tool' }] })
+        yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+        const { loaded } = yield* kernel.invoke(agentTools, { threadId: thread.id })
+        assert.isAbove(loaded.length, 0, 'the search loaded its matches')
+        yield* mirrored(thread.id, 30)
+
+        assert.deepStrictEqual((yield* kernel.invoke(agentTools, { threadId: thread.id })).loaded, loaded)
+        const fork = yield* kernel.invoke(threadsFork, { threadId: thread.id })
+        assert.deepStrictEqual((yield* kernel.invoke(agentTools, { threadId: fork.id })).loaded, loaded, 'a fork has the messages, not the runs')
       }),
     )
   }),
