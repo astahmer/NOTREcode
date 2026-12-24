@@ -50,7 +50,7 @@ import { type LeftoverReason, reasonLabels, Reasons } from '../reason.ts'
 
 const groups = ['reason', 'kind', 'project'] as const
 const sorts = ['size', 'age', 'name'] as const
-const reasons = ['', 'unlanded', 'in-use', 'ignored-files', 'unreadable', 'safe'] as const
+const reasons = ['', 'unlanded', 'in-use', 'ignored-files', 'pictures', 'unreadable', 'safe'] as const
 
 /** A link's value that names no option reads as the default, never as an error (the address bar is not a form). */
 const oneOf = <A extends string>(allowed: ReadonlyArray<A>, value: string, fallback: A): A => allowed.find(option => option === value) ?? fallback
@@ -580,6 +580,7 @@ const styles = {
     '&[data-reason="unlanded"]': { backgroundColor: 'warning' },
     '&[data-reason="in-use"]': { backgroundColor: 'accent' },
     '&[data-reason="ignored-files"]': { backgroundColor: 'warning' },
+    '&[data-reason="pictures"]': { backgroundColor: 'warning' },
     '&[data-reason="unreadable"]': { backgroundColor: 'danger' },
     '&[data-reason="safe"]': { backgroundColor: 'transparent', borderWidth: '1px', borderStyle: 'solid', borderColor: 'fg-subtle' },
   }),
@@ -827,7 +828,7 @@ interface RowGroup {
 }
 
 /** The sections in reading order: what a thread's clean-up does (kept first, then the order it runs in), then the reasons of any other row. */
-const reasonGroupOrder = ['keep', 'turn-off', 'run', 'stop', 'delete', 'unlanded', 'in-use', 'ignored-files', 'unreadable', 'safe'] as const
+const reasonGroupOrder = ['keep', 'turn-off', 'run', 'stop', 'delete', 'unlanded', 'in-use', 'ignored-files', 'pictures', 'unreadable', 'safe'] as const
 
 const groupsOf = (model: typeof PanelModel.Type, items: ReadonlyArray<Leftover>): ReadonlyArray<RowGroup> => {
   const map = new Map<string, Array<Leftover>>()
@@ -924,6 +925,7 @@ const sectionLabels = new Map<string, string>(
     unlanded: 'Holds work',
     'in-use': 'In use',
     'ignored-files': 'Holds ignored files',
+    pictures: 'Holds pictures',
     unreadable: 'Could not be read',
     safe: 'Safe to remove',
   }),
@@ -952,6 +954,7 @@ const holdsOf = (item: Leftover): string => {
     item.inUse === null || item.inUse === undefined ? null : `used by ${item.inUse.by}${item.inUse.pid === null ? '' : ` ${String(item.inUse.pid)}`}`,
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
     (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
+    (item.pictures ?? 0) === 0 ? null : TextKit.plural({ count: item.pictures ?? 0, one: 'picture' }),
     Reasons.of(item).includes('unreadable') ? 'not readable' : null,
     item.gone === true ? 'checkout gone' : null,
   ].filter((part): part is string => part !== null)
@@ -1762,6 +1765,7 @@ export const PanelNoDeps = PanelDef.make({
           ['unlanded', 'Holds work'],
           ['in-use', 'In use'],
           ['ignored-files', 'Ignored files'],
+          ['pictures', 'Pictures'],
           ['unreadable', 'Unreadable'],
           ['safe', 'Safe'],
         ] as const

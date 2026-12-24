@@ -125,9 +125,9 @@ export const ArtifactsOptions = Schema.Struct({
   maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))).annotate({
     description: 'Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB.',
   }),
-  /** Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30. */
+  /** Days an unpinned artifact (a tool's text output) is kept. Pictures, recordings and message attachments stay. Default 30. */
   retentionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36_500 }))).annotate({
-    description: 'Days an unpinned artifact (a tool screenshot) is kept. Message attachments are pinned and kept. Default 30.',
+    description: "Days an unpinned artifact (a tool's text output) is kept. Pictures, recordings and message attachments stay. Default 30.",
   }),
   /** Seconds a read handle from `artifacts.get` stays valid. Default 300. */
   handleTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 86_400 }))).annotate({

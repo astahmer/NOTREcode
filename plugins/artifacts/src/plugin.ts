@@ -54,6 +54,7 @@ import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
 import { makeThumbnails } from './thumbnails.ts'
 import { storeLossNotice } from './store-loss.ts'
+import { Pictures } from '@notrecode/leftovers/pictures'
 import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
@@ -485,7 +486,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         if (lost !== undefined) yield* raiseNotice(lost)
       }
 
-      /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed. */
+      /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed, never a picture. */
       const release = (holder: string) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
@@ -493,7 +494,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           let freedBytes = 0
           for (const id of yield* entries.release(holder)) {
             const artifact = yield* entries.get(id)
-            if (artifact === undefined || artifact.pinned || artifact.expiresAt === null || artifact.expiresAt > now) continue
+            if (artifact === undefined || artifact.pinned || Pictures.is(artifact.mediaType) || artifact.expiresAt === null || artifact.expiresAt > now)
+              continue
             yield* entries.remove(id)
             yield* store.remove(id).pipe(Effect.mapError(blobFailure))
             removed += 1

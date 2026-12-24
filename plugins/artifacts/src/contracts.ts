@@ -234,7 +234,7 @@ export const artifactsPrune = defineOperation({
   id: 'artifacts.prune',
   kind: 'mutation',
   description:
-    'Delete every unpinned artifact past its expiry (message attachments are pinned and stay). Also runs when the plugin starts. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Delete every unpinned artifact past its expiry (message attachments are pinned and stay, and so does every picture and recording: delete one with artifacts.remove). Also runs when the plugin starts. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Schema.Int, freedBytes: Bytes }),
   error: ArtifactStorageFailure,
@@ -247,7 +247,7 @@ export const artifactsRelease = defineOperation({
   id: 'artifacts.release',
   kind: 'mutation',
   description:
-    'Drop every hold one holder keeps and delete the files nothing else holds (`space:<pageId>` when a page is deleted, `run:<runId>` when a run is pruned). A file another holder keeps, a pinned one, or one still inside its own retention stays. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Drop every hold one holder keeps and delete the files nothing else holds (`space:<pageId>` when a page is deleted, `run:<runId>` when a run is pruned). A file another holder keeps, a pinned one, a picture or recording, or one still inside its own retention stays. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
     holder: Holder.annotate({ description: 'The holder whose holds to drop, as `artifacts.list` prints it: `space:<pageId>` or `run:<runId>`.' }),
     confirm: Schema.Literal(true),

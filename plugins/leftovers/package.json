@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./pictures": "./src/pictures.ts",
     "./reason": "./src/reason.ts",
     "./settings": "./src/settings.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",
@@ -33,6 +34,7 @@
   "notrecode": {
     "id": "leftovers",
     "extends": [
+      "./pictures",
       "./reason"
     ],
     "tui": [

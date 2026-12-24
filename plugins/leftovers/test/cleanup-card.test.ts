@@ -164,6 +164,7 @@ describe('the Clean-up card', () => {
     const view = cardOf([
       row({ id: 'workspace:a', kind: 'workspace', title: 'a', ignoredFiles: 1, brief: '.tmp/notes.md' }),
       row({ id: 'workspace:c', kind: 'workspace', title: 'c', ignoredFiles: 2 }),
+      row({ id: 'owned:scratch/p', kind: 'owned', title: 'p', pictures: 2, keptAfter: 'It holds 2 pictures.' }),
       row({ id: 'trigger:f', kind: 'trigger', title: 'f', keptAfter: 'It comes from a file.' }),
       row({ id: 'workspace:b', kind: 'workspace', title: 'b', ownerGone: true, removable: true, blocker: null, inUse: { by: 'node', pid: 1 } }),
     ])
@@ -172,6 +173,7 @@ describe('the Clean-up card', () => {
       [
         ['Keep', '1 uncommitted file: .tmp/notes.md'],
         ['Keep', '2 uncommitted files'],
+        ['Keep', '2 pictures to look at first'],
         ['Keep', 'It comes from a file'],
         ['Keep', 'in use by node'],
       ],

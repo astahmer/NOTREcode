@@ -8,6 +8,7 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsList, artifactsPut } from '../src/contracts.ts'
 import { artifactsPlugin } from '../src/index.ts'
+import { pngBase64 } from './harness.ts'
 
 /** A scratch database, since the SQLite blob store keeps the bytes in it; the scope removes it. */
 const database = Layer.unwrap(
@@ -62,6 +63,26 @@ describe('leftovers kind artifact', () => {
           'the pinned artifact was not touched',
         )
         assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: pinned.id })).artifact.id, pinned.id)
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    // It boots a SQLite store and migrates two tables.
+    15_000,
+  )
+
+  it.effect(
+    'lists an expired picture as kept, and removing it as a leftover deletes nothing',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([artifactsPlugin({ expose: false }), leftoversPlugin({ kinds: ['artifact'] })])
+        const picture = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'after.png', ttlSeconds: 1 })
+        yield* TestClock.adjust('2 seconds')
+
+        const [listed] = (yield* kernel.invoke(leftoversList, { kinds: ['artifact'] })).items
+        assert.deepStrictEqual([listed?.id, listed?.removable, listed?.pictures, listed?.reasons], [`artifact:${picture.id}`, false, 1, ['pictures']])
+        assert.include(listed?.blocker ?? '', `notre artifacts remove ${picture.id}`, 'it says how a person deletes it once they saw it')
+
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [`artifact:${picture.id}`], confirm: true })
+        assert.deepStrictEqual(removed.outcomes, [{ id: `artifact:${picture.id}`, removed: false, message: listed?.blocker ?? '' }])
+        assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: picture.id, include: 'base64' })).base64, pngBase64)
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     // It boots a SQLite store and migrates two tables.
     15_000,

@@ -95,10 +95,10 @@ export const Leftover = Schema.Struct({
   ownerGone: Schema.Boolean,
   /**
    * Every reason this leftover needs a decision, in precedence order: `in-use` > `unlanded` > `ignored-files` >
-   * `unreadable`. Empty means safe. A row can be several at once, and `safe` is never a reason here: it is the absence
+   * `pictures` > `unreadable`. Empty means safe. A row can be several at once, and `safe` is never a reason here: it is the absence
    * of one, so "select all safe" cannot sweep a copy that still holds work.
    */
-  reasons: Schema.optionalKey(Schema.Array(Schema.Literals(['in-use', 'unlanded', 'ignored-files', 'unreadable']))).annotate({
+  reasons: Schema.optionalKey(Schema.Array(Schema.Literals(['in-use', 'unlanded', 'ignored-files', 'pictures', 'unreadable']))).annotate({
     description: 'Every reason this leftover needs a decision; empty means safe. Derived by `leftovers.list`, never by an owner.',
   }),
   /** True when its checkout is already gone: removing forgets a record and loses no work. */
@@ -111,6 +111,8 @@ export const Leftover = Schema.Struct({
   commits: Schema.optionalKey(Schema.Int),
   /** How many ignored files a delete would destroy. */
   ignoredFiles: Schema.optionalKey(Schema.Int),
+  /** How many pictures and recordings a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
+  pictures: Schema.optionalKey(Schema.Int),
   /** What holds it right now (a turn, a supervised process), or null: fail-closed, an unknown holder is never null. */
   inUse: Schema.optionalKey(Schema.NullOr(Schema.Struct({ by: Schema.String, pid: Schema.NullOr(Schema.Int) }))),
   /** Why it cannot be decided yet, each with the one action that unblocks it. */
@@ -321,6 +323,8 @@ export const OwnedRecord = Schema.Struct({
    * points there, so a branch someone else moved since is never deleted. Null for a thing that is not a ref.
    */
   revision: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** True when every file in `path` is a copy of something kept elsewhere (a commit's export), so no picture in it waits for a look. */
+  copies: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** The tool call a clean-up step makes; null for everything that is not a step. */
   step: Schema.NullOr(CleanupStep).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
@@ -359,6 +363,10 @@ export const OwnedInput = Schema.Struct({
   revision: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description: 'The commit a declared bookmark or remote branch points at; release acts only while the ref still matches.',
   }),
+  /** Every file in `path` is a copy of something kept elsewhere: said by the plugin that wrote them, never by a thread. */
+  copies: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'True when every file in `path` is a copy of something kept elsewhere, such as the export of a commit; its pictures then do not keep it.',
+  }),
   /** The tool call a clean-up step makes. */
   step: Schema.optionalKey(Schema.NullOr(CleanupStep)).annotate({
     description: 'For kind `step` only: the tool call to make when the thread is cleaned up.',
@@ -367,7 +375,7 @@ export const OwnedInput = Schema.Struct({
 export type OwnedInput = typeof OwnedInput.Type
 
 /** What a thread declares about something it created: an owned record without an owner, which is always the caller's thread. */
-const DeclareInput = OwnedInput.mapFields(Struct.omit(['owner']))
+const DeclareInput = OwnedInput.mapFields(Struct.omit(['owner', 'copies']))
 
 /**
  * The agent's half of the ledger: a thread declares, as it goes, what it created that outlives the call (a bookmark, a

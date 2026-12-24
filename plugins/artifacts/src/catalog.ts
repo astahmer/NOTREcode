@@ -198,10 +198,12 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
           Effect.mapError(storageFailure),
         ),
 
+  /** What `prune` deletes. Never a picture or a recording: nothing records whether a person has looked at it yet. */
   expired: (now: number) =>
     sql
       .unsafe(
         `SELECT ${columns} FROM artifacts WHERE pinned = 0 AND expires_at IS NOT NULL AND expires_at <= ?
+          AND media_type NOT LIKE 'image/%' AND media_type NOT LIKE 'video/%'
           AND NOT EXISTS (SELECT 1 FROM artifact_holders h WHERE h.artifact_id = artifacts.id)`,
         [now],
       )

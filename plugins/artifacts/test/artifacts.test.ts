@@ -302,20 +302,47 @@ describe('artifacts limits', () => {
 })
 
 describe('artifacts retention', () => {
+  it.effect('no clean-up deletes a picture or a recording: prune, release and a start keep it, removing it by id does not', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const picture = yield* kernel.invoke(artifactsPut, { base64: pngBase64, ttlSeconds: 1 })
+      const recording = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(mp4Header), ttlSeconds: 1 })
+      const held = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(webmHeader), holder: 'run:r1' })
+      const text = yield* kernel.invoke(artifactsPut, { text: 'tool output', ttlSeconds: 1 })
+      assert.deepStrictEqual(
+        [picture, recording, held].map(each => each.mediaType),
+        ['image/png', 'video/mp4', 'video/webm'],
+      )
+      yield* TestClock.adjust('2 seconds')
+
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsRelease, { holder: 'run:r1', confirm: true }), { holder: 'run:r1', removed: 0, freedBytes: 0 })
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: text.size }, 'only the text goes')
+      // A second start on the same store prunes again.
+      const restarted = yield* artifactsKernel({ scratch: dir })
+      const kept = (yield* restarted.invoke(artifactsList, {})).artifacts.map(artifact => artifact.id)
+      assert.deepStrictEqual(kept.toSorted(), [picture.id, recording.id, held.id].toSorted())
+      assert.strictEqual((yield* restarted.invoke(artifactsGet, { id: picture.id, include: 'base64' })).base64, pngBase64, 'its bytes are still there')
+
+      yield* restarted.invoke(artifactsRemove, { id: picture.id, confirm: true })
+      assert.strictEqual((yield* restarted.invoke(artifactsList, {})).artifacts.length, 2, 'a call that names the picture deletes it')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('prune deletes unpinned artifacts past their expiry and keeps pinned ones', () =>
     Effect.gen(function* () {
       const dir = yield* scratch
       const fs = yield* FileSystem.FileSystem
       const kernel = yield* artifactsKernel({ scratch: dir, artifacts: { retentionDays: 1 } })
-      const screenshot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, ttlSeconds: 60 })
+      const output = yield* kernel.invoke(artifactsPut, { text: 'tool output', ttlSeconds: 60 })
       const attachment = yield* kernel.invoke(artifactsPut, { text: 'keep me', pinned: true })
       const retained = yield* kernel.invoke(artifactsPut, { text: 'one day' })
       assert.strictEqual(retained.expiresAt, retained.createdAt + 86_400_000)
       assert.isNull(attachment.expiresAt)
       assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 0, freedBytes: 0 })
       yield* TestClock.adjust('61 seconds')
-      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: 70 })
-      const hex = screenshot.id.slice('sha256:'.length)
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: 11 })
+      const hex = output.id.slice('sha256:'.length)
       assert.isFalse(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
       yield* TestClock.adjust('1 day')
       assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: 7 })

@@ -6,12 +6,12 @@ import type { Leftover } from './contracts.ts'
  * absence of every one, which is what makes "select all safe" mean "nothing to lose" rather than "labelled safe".
  *
  * Precedence, most protecting first: something holds it, then work nothing durable keeps, then files a delete would
- * destroy, then a read that could not answer. A copy can carry several at once, which is why the reason is a list and the
+ * destroy, then pictures nobody is known to have looked at, then a read that could not answer. A copy can carry several at once, which is why the reason is a list and the
  * row's counters are drawn whatever group it sits in.
  */
 
 /** Every reason a leftover can need a decision, in precedence order. */
-const leftoverReasons = ['in-use', 'unlanded', 'ignored-files', 'unreadable'] as const
+const leftoverReasons = ['in-use', 'unlanded', 'ignored-files', 'pictures', 'unreadable'] as const
 export type LeftoverReason = (typeof leftoverReasons)[number]
 
 /** The reasons one leftover carries, most protecting first. */
@@ -20,8 +20,10 @@ const reasonsOf = (item: Leftover): ReadonlyArray<LeftoverReason> => {
   if ((item.inUse ?? null) !== null) reasons.push('in-use')
   if ((item.commits ?? 0) > 0) reasons.push('unlanded')
   if ((item.ignoredFiles ?? 0) > 0) reasons.push('ignored-files')
+  if ((item.pictures ?? 0) > 0) reasons.push('pictures')
   // An owner that neither removed it nor explained it with work or files could not read it: a doubt protects the copy.
-  if (!item.removable && (item.commits ?? 0) === 0 && (item.ignoredFiles ?? 0) === 0 && item.blocker !== null) reasons.push('unreadable')
+  if (!item.removable && (item.commits ?? 0) === 0 && (item.ignoredFiles ?? 0) === 0 && (item.pictures ?? 0) === 0 && item.blocker !== null)
+    reasons.push('unreadable')
   return reasons
 }
 
@@ -43,6 +45,7 @@ export const reasonLabels = {
   'in-use': 'In use',
   unlanded: 'Holds work',
   'ignored-files': 'Ignored files',
+  pictures: 'Pictures',
   unreadable: 'Unreadable',
   safe: 'Safe',
 } satisfies Readonly<Record<LeftoverReason | 'safe', string>>

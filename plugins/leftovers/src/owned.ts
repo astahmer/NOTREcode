@@ -7,6 +7,7 @@ import { Clock, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
 import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
 import type { Owners } from './owners.ts'
+import { Pictures } from './pictures.ts'
 
 /**
  * The `owned` kind: what a starter recorded in the ledger, listed once the thread, run, test or person that owns it is
@@ -130,6 +131,16 @@ const judgeOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Kernel> =
         ...(scratchKinds.has(record.kind) ? { brief: 'scratch files' } : {}),
       })
 
+/** The pictures the folder of a record holds; a folder of copies, or a record that deletes no folder, has none to keep it for. */
+const picturesOf = Effect.fn('leftovers owned pictures')(function* (record: OwnedRecord) {
+  if (record.pid !== null || record.path === null || record.copies || releasedByOwner.has(record.kind)) return { count: 0, blocker: null }
+  const [fs, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
+  // Without a file system nothing can be deleted either: the removal says so itself.
+  if (Option.isNone(fs) || Option.isNone(path)) return { count: 0, blocker: null }
+
+  return yield* Pictures.inFolder({ fs: fs.value, path: path.value }, path.value.resolve(record.path))
+})
+
 /** The most entries a scratch folder is walked for: past it the row says so instead of making the list wait. */
 const maxMeasured = 2_000
 
@@ -226,11 +237,13 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
       listed,
       ({ record, state }) =>
         Effect.gen(function* () {
-          const judgement = yield* judgeOf(record)
+          const judged = yield* judgeOf(record)
+          const pictures = judged.blocker === null ? yield* picturesOf(record) : { count: 0, blocker: null }
+          const judgement = { ...judged, blocker: judged.blocker ?? pictures.blocker }
           // Only a thread's own few folders are walked; the whole installation's keep the Storage panel's sizes.
           const facts = thread === null ? {} : yield* scratchFacts(record)
 
-          return { record, state, judgement, facts }
+          return { record, state, judgement, facts: { ...facts, ...((pictures.count ?? 0) === 0 ? {} : { pictures: pictures.count ?? 0 }) } }
         }),
       { concurrency: 4 },
     )
@@ -333,7 +346,7 @@ const stopRecordedPid = (deps: OwnedDeps, record: { readonly id: string; readonl
  */
 const removeRecordedPath = (
   deps: OwnedDeps,
-  record: { readonly id: string; readonly path: string; readonly marker: string; readonly processGroup: number | null },
+  record: { readonly id: string; readonly path: string; readonly marker: string; readonly processGroup: number | null; readonly copies: boolean },
 ) => {
   if (Option.isNone(deps.fs) || Option.isNone(deps.path)) return Effect.succeed(missing(`delete ${record.path}`))
   if (record.processGroup !== null && Option.isNone(deps.host)) return Effect.succeed(missing(`check process group ${record.processGroup}`))
@@ -359,6 +372,9 @@ const removeRecordedPath = (
         removed: false,
         message: `${root} does not carry the marker this record wrote (${record.marker}), so it is not proven to be this record's own folder. Nothing was deleted.`,
       }
+    // Looked at again right before the delete: a picture may have been written since the list was read.
+    const pictures = record.copies ? null : (yield* Pictures.inFolder({ fs, path }, root)).blocker
+    if (pictures !== null) return { removed: false, message: `${pictures} Nothing was deleted.` }
     yield* fs.remove(root, { recursive: true })
     const gone = !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true)))
 
@@ -384,7 +400,7 @@ const removeRecord = (deps: OwnedDeps, record: OwnedRecord) => {
   if (releasedByOwner.has(record.kind)) return releaseThroughOwner(record)
   if (record.pid !== null && record.command !== null) return stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
   if (record.pid === null && record.path !== null && record.marker !== null)
-    return removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup })
+    return removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup, copies: record.copies })
   return Effect.succeed({ removed: false, message: unprovedBlocker })
 }
 
@@ -396,6 +412,7 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
   Effect.gen(function* () {
     const fresh = yield* ownedScan(deps)(input)
     const listed = new Set(fresh.filter(item => item.removable).map(item => item.id))
+    const blockers = new Map(fresh.flatMap(item => ((item.pictures ?? 0) === 0 || item.blocker === null ? [] : [[item.id, item.blocker] as const])))
     const ledger = new Map((yield* deps.owners.list).map(record => [record.id, record]))
     const rankOf = (id: string) => {
       const record = ledger.get(id)
@@ -415,7 +432,7 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
           return {
             id,
             removed: false,
-            message: 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
+            message: blockers.get(id) ?? 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
           }
         const record = (yield* deps.owners.list).find(entry => entry.id === id)
         if (record === undefined) return { id, removed: false, message: 'The ledger no longer holds this record: nothing was removed.' }

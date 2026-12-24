@@ -42,6 +42,12 @@ describe('what a leftover needs decided', () => {
     assert.strictEqual(Reasons.primary(both), 'unlanded')
   })
 
+  it('pictures nobody is known to have looked at keep an item, and the note says what to do', () => {
+    const pictured = leftover({ id: 'owned:scratch/a', removable: false, pictures: 2, blocker: 'It holds 2 pictures.' })
+    assert.deepStrictEqual(Reasons.of(pictured), ['pictures'])
+    assert.deepStrictEqual([Actions.judgeOf('remove', pictured).outcome, Actions.judgeOf('remove', pictured).note], ['blocked', 'It holds 2 pictures.'])
+  })
+
   it('a kind that could not read its item is a doubt, never safe', () => {
     const unreadable = leftover({ id: 'workspace:t9', removable: false, blocker: 'its folder could not be read' })
     assert.deepStrictEqual(Reasons.of(unreadable), ['unreadable'])

@@ -132,6 +132,7 @@ const judgeOf = (action: LeftoverAction, item: Leftover): Judgement => {
       if (held !== null) return { outcome: 'blocked', note: `${held}: remove it when the turn stops.` }
       if (reasons.includes('unlanded')) return { outcome: 'blocked', note: `It holds ${commits} commit(s) nothing durable keeps: land or abandon them first.` }
       if (reasons.includes('ignored-files')) return { outcome: 'blocked', note: `It holds ${files} ignored file(s): save them first.` }
+      if (reasons.includes('pictures')) return { outcome: 'blocked', note: item.blocker ?? 'It holds pictures: look at them, then delete it yourself.' }
       if (reasons.includes('unreadable')) return { outcome: 'blocked', note: item.blocker ?? 'Its owner could not read it: remove it after reading it again.' }
       return { outcome: 'will', note: null }
   }

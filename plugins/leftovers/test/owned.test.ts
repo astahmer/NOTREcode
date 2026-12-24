@@ -243,6 +243,61 @@ describe('the ownership ledger', () => {
     20_000,
   )
 
+  it.live(
+    'never deletes a folder that holds a picture, and says which one',
+    () =>
+      Effect.gen(function* () {
+        const { home, dir, fs, path } = yield* fixture()
+        const kernel = yield* kernelWith(home)
+        const folder = (name: string, copies?: boolean) =>
+          Effect.gen(function* () {
+            const root = path.join(dir, name)
+            const marker = path.join(root, '.notrecode-owned')
+            yield* fs.makeDirectory(path.join(root, 'deep', 'shots'), { recursive: true })
+            const { id } = yield* kernel.invoke(leftoversOwn, {
+              kind: 'scratch',
+              key: root,
+              title: name,
+              detail: 'a scratch folder',
+              owner: { thread: null, by: null, test: true, pid: 999_996, since: 0 },
+              path: root,
+              marker,
+              ...(copies === undefined ? {} : { copies }),
+            })
+            yield* fs.writeFileString(marker, `${id}\n`)
+
+            return { id, root, shot: path.join(root, 'deep', 'shots', 'phone.webp') }
+          })
+        const remove = (id: string) => Effect.map(kernel.invoke(leftoversRemove, { ids: [id], confirm: true }), result => result.outcomes[0])
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const pictured = yield* folder('pictured')
+            yield* fs.writeFileString(pictured.shot, 'a picture')
+            const [listed] = (yield* kernel.invoke(leftoversList, { kinds: ['owned'] })).items
+            assert.deepStrictEqual([listed?.removable, listed?.pictures, listed?.reasons], [false, 1, ['pictures']])
+            assert.include(listed?.blocker ?? '', path.join('deep', 'shots', 'phone.webp'))
+            const refused = yield* remove(pictured.id)
+            assert.strictEqual(refused?.removed, false)
+            assert.include(refused?.message ?? '', 'No clean-up deletes pictures')
+            assert.isTrue(yield* fs.exists(pictured.shot))
+
+            // A commit's export holds only what the commit keeps, so its pictures are not lost with it.
+            const exported = yield* folder('exported', true)
+            yield* fs.writeFileString(exported.shot, 'a committed picture')
+            assert.deepStrictEqual(yield* remove(exported.id), { id: exported.id, removed: true, message: 'Deleted.' })
+
+            // An installed package's icon is not work waiting for a look.
+            const installed = yield* folder('installed')
+            yield* fs.makeDirectory(path.join(installed.root, 'node_modules', 'icons'), { recursive: true })
+            yield* fs.writeFileString(path.join(installed.root, 'node_modules', 'icons', 'logo.png'), 'an icon')
+            assert.deepStrictEqual(yield* remove(installed.id), { id: installed.id, removed: true, message: 'Deleted.' })
+          }),
+          fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
   it.effect('an owner nobody can judge is never listed: a thread owner without the threads plugin stays a doubt', () =>
     Effect.gen(function* () {
       const { home, dir, fs } = yield* fixture()

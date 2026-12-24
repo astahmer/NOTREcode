@@ -9,7 +9,7 @@ import { Effect, FileSystem, Logger, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
-import { alice, artifactsKernel, scratch, type Scratch } from './harness.ts'
+import { alice, artifactsKernel, pngBase64, pngBytes, scratch, type Scratch } from './harness.ts'
 
 /**
  * Auto-reap over the real owners: the threads plugin dates each archive, the artifacts plugin lists and deletes its
@@ -122,6 +122,35 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         })
       }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     // It boots SQLite for threads and artifacts and migrates both.
+    15_000,
+  )
+
+  it.effect(
+    'keeps every picture of a thread archived long ago: a stored one, and the scratch home that holds one',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const picture = yield* kernel.invoke(artifactsPut, { base64: pngBase64, thread: old.id })
+        const text = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+        const pictured = yield* scratchHome(kernel, dir, 'pictured', old.id)
+        const plain = yield* scratchHome(kernel, dir, 'plain', old.id)
+        const shot = path.join(pictured.root, 'shots', 'After.PNG')
+        yield* fs.makeDirectory(path.dirname(shot), { recursive: true })
+        yield* fs.writeFile(shot, pngBytes())
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+        const event = yield* Queue.take(sweeps)
+
+        assert.isTrue(yield* exists(kernel, picture.id), 'nobody is known to have looked at it')
+        assert.isTrue(yield* fs.exists(shot), 'nor at this one')
+        // Positive control: the same sweep did run and took what holds no picture.
+        assert.deepInclude(event[1], { removed: [`artifact:${text.id}`, plain.id].toSorted() })
+        assert.isFalse(yield* fs.exists(plain.root))
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )
 

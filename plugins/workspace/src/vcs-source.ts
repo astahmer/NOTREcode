@@ -583,6 +583,7 @@ export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDire
             owner: { thread: owner.thread, by: { id: invocation.participant.id, kind: invocation.participant.kind }, test: false, pid: null, since: at },
             path: folder,
             marker: store.markerOf(commitId),
+            copies: true,
           }).pipe(Effect.ignore)
           yield* sweep(cache)
 
