@@ -2,7 +2,7 @@
 work: plan
 id: w8rdpn4k
 workstream: rcjhw814
-short: One word
+short: Words
 audience: internal
 ---
 
