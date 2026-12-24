@@ -13,6 +13,7 @@ const quiet = {
   reloadedRecently: false,
   waited: 0,
   afterOutage: false,
+  nothingDrawn: false,
 }
 
 describe('the moment a newer build reloads the page', () => {
@@ -63,6 +64,12 @@ describe('the moment a newer build reloads the page', () => {
     assert.strictEqual(ReloadMoment.decide({ ...back, reloadedRecently: true }), 'ask', 'a reload that did not fix the skew asks')
   })
 
+  it('reloads a page that has drawn nothing at once, also in front of the person, and asks when that did not help', () => {
+    const empty = { ...quiet, away: false, sinceActivity: 0, nothingDrawn: true }
+    assert.strictEqual(ReloadMoment.decide(empty), 'now')
+    assert.strictEqual(ReloadMoment.decide({ ...empty, reloadedRecently: true }), 'ask', 'the card says it instead of a loop')
+  })
+
   it('counts the field the person is in, the composer and its files included, so a reload never lands under their hands', () => {
     document.body.innerHTML = `
       <div data-part="composer-card">
@@ -74,33 +81,35 @@ describe('the moment a newer build reloads the page', () => {
     const rename = document.getElementById('rename')
     composer?.focus()
     assert.isFalse(
-      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
       'an empty composer holds nothing',
     )
     if (composer !== null) composer.textContent = 'half a message'
     assert.isTrue(
-      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
       'the composer is focused and holds a word',
     )
     if (composer !== null) composer.textContent = ''
     document.getElementById('attachments')?.appendChild(document.createElement('img'))
     assert.isTrue(
-      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
       'a file beside the field goes with the reload',
     )
     document.getElementById('attachments')?.replaceChildren()
-    assert.isFalse(ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds)
+    assert.isFalse(
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
+    )
     // A file still being read is not in the draft store yet: a reload would lose it, so it holds too.
     if (composer !== null) composer.setAttribute('aria-busy', 'true')
     assert.isTrue(
-      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
       'a file still being read goes with the reload',
     )
     if (composer !== null) composer.removeAttribute('aria-busy')
     if (rename instanceof HTMLInputElement) rename.value = 'typed'
     rename?.focus()
     assert.isTrue(
-      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true }).focusedHolds,
+      ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: true, nothingDrawn: false }).focusedHolds,
       'any focused field the person is in counts',
     )
   })
@@ -117,11 +126,14 @@ describe('the moment a newer build reloads the page', () => {
     title.dispatchEvent(new Event('input', { bubbles: true }))
     document.getElementById('agree')?.dispatchEvent(new Event('input', { bubbles: true }))
     ReloadMoment.followInput()
-    const page = ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: false })
+    const page = ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: false, nothingDrawn: false })
     assert.isTrue(page.unkeptText, 'typed before the wait')
     assert.isFalse(page.overlayOpen, 'visibility: hidden')
     title.value = ''
-    assert.isFalse(ReloadMoment.read({ document, startedAt: 0, wallClockMs: 0, afterOutage: false }).unkeptText, 'a ticked box holds no text')
+    assert.isFalse(
+      ReloadMoment.read({ document, startedAt: 0, wallClockMs: 0, afterOutage: false, nothingDrawn: false }).unkeptText,
+      'a ticked box holds no text',
+    )
   })
 
   it('reads the page: activity from the last key, every field typed in, only visible overlays, its last reload', () => {
@@ -130,7 +142,7 @@ describe('the moment a newer build reloads the page', () => {
       <input id="rename" type="text" value="">
       <div role="dialog" style="display: none"></div>`
     const wallClockMs = 1_797_600_000_000
-    const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs, afterOutage: false })
+    const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs, afterOutage: false, nothingDrawn: false })
     ReloadMoment.followInput()
     assert.isBelow(read().sinceActivity, ReloadMoment.awayPauseMs, 'the first look waits one pause: nothing says when the person last typed before it')
     assert.isFalse(ReloadQuiet.quietNow(document), 'a reload nobody asked for holds off that pause')

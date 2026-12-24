@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
-import { pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
@@ -5002,7 +5002,7 @@ const FindMarks = Mount.make(
   { args: { root: Schema.String, query: Schema.String, messageId: Schema.String, occurrence: Schema.Int } },
   (_node: Element, args) =>
     Effect.gen(function* () {
-      const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
+      const { FindMarks: marks } = yield* pageCode(() => import('@notrecode/web-plugin/find-marks'))
       const root = document.getElementById(args.root)
       if (root === null) return Component.noop
       const owner = findOwnerOf(args.root)
@@ -5018,7 +5018,7 @@ const FindMarks = Mount.make(
 /** Closed: drops this tab's marks. */
 const FindCleared = Mount.make('ThreadFindCleared', { args: { root: Schema.String } }, (_node: Element, args) =>
   Effect.gen(function* () {
-    const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
+    const { FindMarks: marks } = yield* pageCode(() => import('@notrecode/web-plugin/find-marks'))
     yield* Effect.sync(() => marks.clear(findOwnerOf(args.root)))
 
     return Component.noop

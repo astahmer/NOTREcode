@@ -1,5 +1,6 @@
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
+import { chunkTries } from './chunk-tries.ts'
 
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
@@ -40,10 +41,10 @@ const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
  */
 type Compiler = typeof import('./contract-documents.ts')
 let loadedCompiler: Compiler | undefined
-const compiler: Effect.Effect<Compiler> = Effect.suspend(() =>
+const compilerTries: Effect.Effect<Compiler, unknown> = Effect.suspend(() =>
   loadedCompiler === undefined
     ? Effect.tap(
-        Effect.promise(() => import('./contract-documents.ts')),
+        chunkTries(() => import('./contract-documents.ts')),
         loaded =>
           Effect.sync(() => {
             loadedCompiler = loaded
@@ -51,6 +52,10 @@ const compiler: Effect.Effect<Compiler> = Effect.suspend(() =>
       )
     : Effect.succeed(loadedCompiler),
 )
+const compiler = Effect.orDie(compilerTries)
+
+/** A page whose server went away cannot fetch the compiler: its client asks here first, so the call fails and the page lives. */
+export const contractsReady: Effect.Effect<void, unknown> = Effect.asVoid(compilerTries)
 
 /** A client sends such a write again on its own (`client.ts`), so the server's promise is part of the contract. */
 const repeatsOf = (operation: AnyOperation): OperationContract['repeats'] => {

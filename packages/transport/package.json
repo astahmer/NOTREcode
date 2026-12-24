@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./chunk-tries": "./src/chunk-tries.ts",
     "./client": "./src/client.ts",
     "./conditional-reads": "./src/conditional-reads.ts",
     "./contracts": "./src/contracts.ts",

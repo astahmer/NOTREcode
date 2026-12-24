@@ -1,7 +1,7 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Command, Component } from '@effect/ui'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { chunkTries } from '@notrecode/web-plugin/chunk-tries'
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -321,14 +321,16 @@ const ReloadPage = Command.make('ReloadPage', { args: {} }, () =>
  * `web.reloadOnUpdate`: looks every second for the moment a reload onto the newer build loses nothing (`reload-moment.ts`);
  * the update then reloads unless the setting turned off meanwhile. A moment that never comes hands the choice to the card.
  */
-const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: {} }, () =>
+const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: { nothingDrawn: Schema.Boolean } }, ({ nothingDrawn }) =>
   Effect.gen(function* () {
     const { ReloadMoment } = yield* pageCode(() => import('../reload-moment.ts'))
     ReloadMoment.followInput()
     const startedAt = globalThis.performance.now()
     const moment = yield* Clock.currentTimeMillis.pipe(
       Effect.map(wallClockMs =>
-        ReloadMoment.decide(ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs, afterOutage: BuildSkew.foundAfterOutage() })),
+        ReloadMoment.decide(
+          ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs, afterOutage: BuildSkew.foundAfterOutage(), nothingDrawn }),
+        ),
       ),
       Effect.repeat({ schedule: Schedule.spaced('1 second'), until: each => each !== 'wait' }),
     )
@@ -1148,12 +1150,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ReceivedUpdate: (): ShellStep => {
         if (!model.reloadOnUpdate) return step({ ...model, updateReady: true })
         if (model.reloadWaiting) return step(model)
-        return step({ ...model, reloadWaiting: true }, [ReloadWhenQuiet.make()])
+        return step({ ...model, reloadWaiting: true }, [ReloadWhenQuiet.make({ nothingDrawn: !model.panels.restored })])
       },
       ReceivedReloadOnUpdate: (message): ShellStep => {
         if (!message.on && model.reloadWaiting) return step({ ...model, reloadOnUpdate: false, updateReady: true })
         if (!message.on || !model.updateReady || model.reloadWaiting) return step({ ...model, reloadOnUpdate: message.on })
-        return step({ ...model, reloadOnUpdate: true, updateReady: false, reloadWaiting: true }, [ReloadWhenQuiet.make()])
+        return step({ ...model, reloadOnUpdate: true, updateReady: false, reloadWaiting: true }, [
+          ReloadWhenQuiet.make({ nothingDrawn: !model.panels.restored }),
+        ])
       },
       ReceivedHot: (message): ShellStep => step({ ...model, hot: message.hot }),
       ReloadNeedsPerson: (): ShellStep => step({ ...model, reloadWaiting: false, updateReady: true }),

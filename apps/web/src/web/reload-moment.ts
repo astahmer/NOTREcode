@@ -18,6 +18,8 @@ import { saveBeforeReload } from '@notrecode/web-plugin/reload-save'
  * typing"): not within `pauseAfterActivityMs` of their last key, edit, pointer or touch, and not while the field they are
  * in, the composer included, holds text or an attachment (`reload-quiet.ts`). The page waits those 10 s out and then
  * reloads, and past `longestWaitMs` the card asks instead of holding the update back forever.
+ * A page that has drawn no arrangement yet reloads at once: its reads are refused, so it is empty and nothing of the
+ * person's is on it to protect. A second refusal right after that reload asks, as any other.
  */
 export type ReloadVerdict = 'now' | 'wait' | 'ask'
 
@@ -41,6 +43,8 @@ export interface PageQuiet {
   readonly waited: number
   /** The newer build was found when the connection came back from a drop. */
   readonly afterOutage: boolean
+  /** No arrangement was drawn yet: the person looks at an empty page. */
+  readonly nothingDrawn: boolean
 }
 
 /** A person who left a tab this long without input is not coming back mid-gesture. */
@@ -57,6 +61,7 @@ const loopGuardMs = 60_000
  */
 const decide = (quiet: PageQuiet): ReloadVerdict => {
   if (quiet.unkeptText || quiet.reloadedRecently) return 'ask'
+  if (quiet.nothingDrawn) return 'now'
   const keptDraftHolds = !quiet.away && quiet.focusedHolds && quiet.sinceActivity < longestWaitMs
   const typing = quiet.sinceActivity < ReloadQuiet.pauseAfterActivityMs
   const blocked = quiet.overlayOpen || quiet.busy || keptDraftHolds || (quiet.afterOutage ? typing : !quiet.away || quiet.sinceActivity < awayPauseMs)
@@ -77,7 +82,13 @@ const playing = (document: Document) => [...document.querySelectorAll('audio, vi
 const reloadedAt = () => Number(globalThis.sessionStorage.getItem(reloadedAtKey) ?? Number.NEGATIVE_INFINITY)
 
 /** The page as `decide` reads it now: `startedAt` is when the wait began (`performance.now()`), `wallClockMs` the time now. */
-const read = (options: { readonly document: Document; readonly startedAt: number; readonly wallClockMs: number; readonly afterOutage: boolean }): PageQuiet => {
+const read = (options: {
+  readonly document: Document
+  readonly startedAt: number
+  readonly wallClockMs: number
+  readonly afterOutage: boolean
+  readonly nothingDrawn: boolean
+}): PageQuiet => {
   const now = globalThis.performance.now()
   return {
     away: options.document.visibilityState === 'hidden' || !options.document.hasFocus(),
@@ -89,6 +100,7 @@ const read = (options: { readonly document: Document; readonly startedAt: number
     reloadedRecently: options.wallClockMs - reloadedAt() < loopGuardMs,
     waited: now - options.startedAt,
     afterOutage: options.afterOutage,
+    nothingDrawn: options.nothingDrawn,
   }
 }
 

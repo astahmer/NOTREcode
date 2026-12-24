@@ -5,6 +5,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { retryButton } from '@notrecode/web-plugin/retry-button'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Layer, Option, Record, Schema } from 'effect'
@@ -887,7 +888,7 @@ const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, 
 
 /** Names the keys beside a menu's entries and lets the arrows step them, with the lazy key table and list keys. */
 const MenuKeys = Mount.make('LayoutMenuKeys', { args: {} }, (node: HTMLElement) =>
-  Effect.promise(() => Promise.all([import('../keys.ts'), import('@notrecode/web-plugin/list-keys')])).pipe(
+  pageCode(() => Promise.all([import('../keys.ts'), import('@notrecode/web-plugin/list-keys')])).pipe(
     Effect.flatMap(([keys, lists]) => {
       keys.KeyHints.labelMenu(node)
       return lists.ListKeys.navigate({ list: node, row: '[role="menuitem"]' })
@@ -915,7 +916,7 @@ const fetchRailPopovers = () =>
   })
 
 const ShowRailPopovers = Mount.make('LayoutShowRailPopovers', { args: {} }, () =>
-  Effect.promise(fetchRailPopovers).pipe(Effect.as(LayoutMessage.LoadedBody({ key: railPopoversKey }))),
+  pageCode(fetchRailPopovers).pipe(Effect.as(LayoutMessage.LoadedBody({ key: railPopoversKey }))),
 )
 
 /** The rail popovers' chunk as a scene test drives it: fetch it, then answer the mount that asks for it. */
@@ -930,7 +931,7 @@ const closePromptKey = 'docklayout:close-prompt'
 let closePromptChunk: typeof import('./close-prompt.ts').ClosePrompt | undefined
 
 const ShowClosePrompt = Mount.make('LayoutShowClosePrompt', { args: {} }, () =>
-  Effect.promise(() =>
+  pageCode(() =>
     import('./close-prompt.ts').then(module => {
       closePromptChunk = module.ClosePrompt
     }),

@@ -25,7 +25,7 @@ import {
   SubscriptionRef,
 } from 'effect'
 import { Socket } from 'effect/socket'
-import { contractFingerprint } from './contracts.ts'
+import { contractFingerprint, contractsReady } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import type { SyncProbe, SyncSnapshot } from './sync-snapshot.ts'
 import {
@@ -549,11 +549,28 @@ export const connect = Effect.fn('client connect')(function* (
   // when every call and answer still reads as it was written.
   const comparisons = new WeakMap<AnyOperation, Map<string, string | undefined>>()
 
+  /**
+   * The code that compares contracts did not load. A page still connected has lost it to a newer build, which only a reload
+   * repairs; one whose server is away asks again with the call after the reconnect.
+   */
+  const contractsMissing = (connection: Connection, operation: AnyOperation): ProtocolError | Disconnected =>
+    current === connection
+      ? new ProtocolError({
+          kind: 'contract',
+          message: `${operation.id} was not sent: the code that checks it against the server did not load`,
+          hint: 'Reload the page: the server may have been updated.',
+        })
+      : new Disconnected({ message: `${operation.id} was not sent: the server went away` })
+
   /** This client's fingerprint and the server's when they differ; `undefined` when they match or there is none to check. */
   const driftOn = (connection: Connection, operation: AnyOperation) => {
     const remote = connection.contracts?.[operation.id]
     if (remote === undefined || encodedOperations.has(operation)) return Effect.undefined
-    return Effect.map(contractFingerprint(operation), local => (local === remote ? undefined : { operation: operation.id, local, remote }))
+    return contractsReady.pipe(
+      Effect.mapError(() => contractsMissing(connection, operation)),
+      Effect.andThen(contractFingerprint(operation)),
+      Effect.map(local => (local === remote ? undefined : { operation: operation.id, local, remote })),
+    )
   }
 
   /**
@@ -642,7 +659,14 @@ export const connect = Effect.fn('client connect')(function* (
       return Effect.flatMap(driftOn(connection, subscription.operation), drift => {
         if (drift === undefined) return Effect.catchTag(sendStream(connection, subscription), 'InvalidInput', refuse)
         return apart === undefined ? settled(drift) : Effect.asVoid(Effect.forkIn(settled(drift), apart))
-      })
+      }).pipe(
+        Effect.catchTag('ProtocolError', refuse),
+        // The connection went while the comparing code loaded: the reconnect sends this subscription, so its stream lives on.
+        Effect.catchIf(
+          () => apart === undefined && current !== connection,
+          () => Effect.void,
+        ),
+      )
     })
 
   // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already ended the request; the reconnect resubscribes

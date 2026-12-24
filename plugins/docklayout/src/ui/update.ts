@@ -16,6 +16,7 @@ import {
   type Panel,
   type SplitNode,
 } from '@notrecode/runtime-contracts/layout'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, sameParams } from './model.ts'
@@ -48,7 +49,7 @@ export const FocusSelector = Command.make(
         yield* revealInside(element)
       }
       if (opened === undefined || !(element instanceof HTMLElement)) return LayoutMessage.FocusedElement()
-      const firstField = yield* Effect.promise(() => import('../first-field.ts'))
+      const firstField = yield* pageCode(() => import('../first-field.ts'))
       yield* firstField.focusFirstField({ panel: opened, tab: element })
 
       return LayoutMessage.FocusedElement()
@@ -373,7 +374,7 @@ const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: b
         Effect.sync(() => document.addEventListener('keydown', listener)),
         () => Effect.sync(() => document.removeEventListener('keydown', listener)),
       )
-      keys = yield* Effect.promise(() => import('../keys.ts'))
+      keys = yield* pageCode(() => import('../keys.ts'))
       for (const event of early) listener(event)
       return yield* Effect.never
     }),
@@ -388,7 +389,7 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
   if (dependencies.value === 'idle') return Stream.empty
   const path = dependencies.path === '' ? [] : dependencies.path.split('.').map(Number)
   const tracking = dependencies.value === 'pressed' || dependencies.value === 'dragging'
-  const loadDom = Effect.promise(() => import('../dom.ts'))
+  const loadDom = pageCode(() => import('../dom.ts'))
   const moved = (event: PointerEvent) =>
     loadDom.pipe(
       Effect.map(dom => {

@@ -88,3 +88,58 @@
     // An old WebKit without these APIs keeps the default behaviour.
   }
 })()
+
+// The page's first module, or one it imports, could not be fetched (the server went away between the page and its code): no
+// code of the app runs then, so this script says so, waits until the server answers and loads the page again. Three
+// reloads a minute at most: a build whose file is really missing stops there and leaves the link.
+;(() => {
+  const key = 'notrecode.start-reloads'
+  const minute = 60_000
+  const mayReload = () => {
+    try {
+      const recent = JSON.parse(sessionStorage.getItem(key) ?? '[]').filter(at => Date.now() - at < minute)
+      if (recent.length >= 3) return false
+      sessionStorage.setItem(key, JSON.stringify([...recent, Date.now()]))
+      return true
+    } catch {
+      // Without storage nothing counts the reloads, so none happens by itself.
+      return false
+    }
+  }
+  const say = words => {
+    const app = document.getElementById('app')
+    // The offline copy of the page already says what to do (`sw.js`).
+    if (app === null || app.querySelector('[data-offline-shell]') !== null) return
+    const line = document.createElement('p')
+    line.setAttribute('role', 'status')
+    line.dataset.startFailed = ''
+    line.style.cssText = 'font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px'
+    const reload = document.createElement('a')
+    reload.href = location.pathname + location.search
+    reload.style.cssText = 'display:inline-block;padding:10px 0;color:inherit'
+    reload.textContent = 'Reload the page'
+    line.append(`${words} `, reload)
+    app.replaceChildren(line)
+  }
+  const askAgain = pause =>
+    setTimeout(async () => {
+      const answers = await fetch('/', { cache: 'no-store' }).then(
+        response => response.ok,
+        () => false,
+      )
+      if (!answers) return askAgain(Math.min(pause * 2, 10_000))
+      if (mayReload()) return location.reload()
+      say('The page could not start: a part of its code is missing. If it stays this way, run `notre serve` again on the server.')
+    }, pause)
+  let failed = false
+  addEventListener(
+    'error',
+    event => {
+      if (failed || !(event.target instanceof HTMLScriptElement) || event.target.type !== 'module') return
+      failed = true
+      say('The server is not answering. The page starts by itself once it is back.')
+      askAgain(500)
+    },
+    true,
+  )
+})()

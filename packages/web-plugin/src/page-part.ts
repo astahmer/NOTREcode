@@ -1,6 +1,6 @@
 import { Component } from '@effect/ui'
 import { Effect } from 'effect'
-import { chunkTries, triesNow } from './chunk-tries.ts'
+import { chunkTries, triesNow } from '@notrecode/transport/chunk-tries'
 import { toasts } from './toast.ts'
 
 /**

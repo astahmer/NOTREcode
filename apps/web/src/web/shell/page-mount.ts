@@ -1,4 +1,4 @@
-import { chunkTries } from '@notrecode/web-plugin/chunk-tries'
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { BrowserHost } from '@effect/ui/html'
 import type { PageRoute } from '@notrecode/web-plugin/page-route'
@@ -14,6 +14,7 @@ import { pageRegistry } from './page-registry.ts'
 import { makePluginContributions } from './plugin-contributions.ts'
 import { retriedPluginUi } from './plugin-ui-retry.ts'
 import { makeShellRoot } from './root.ts'
+import { stoppedPage } from './stopped-page.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 
@@ -113,7 +114,7 @@ export class PageMount {
         viewer.participant = Option.some(client.participant.id)
         yield* Effect.forkScoped(learnInstallation)
         yield* Effect.forkScoped(options.connected)
-        yield* BrowserHost.mountEffect(ShellRoot, {}, options.container)
+        yield* BrowserHost.mountEffect(ShellRoot, {}, options.container, { fallback: stoppedPage })
       }).pipe(Effect.provide(context))
     })
 }

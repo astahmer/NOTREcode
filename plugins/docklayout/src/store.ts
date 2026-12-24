@@ -1,5 +1,6 @@
 import type { OperationDef } from '@notrecode/kernel/operation'
 import type { ClientError } from '@notrecode/web-plugin/errors'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Context, Effect } from 'effect'
 import type { LayoutDocumentMissing, LayoutPresetMissing, LayoutStorageFailure } from '@notrecode/runtime-contracts/layout-operations'
 import type { PresetShape, LayoutDocument, LayoutDocumentInvalid } from '@notrecode/runtime-contracts/layout'
@@ -44,8 +45,8 @@ export type Invoke = <I, O, E>(operation: OperationDef<I, O, E, 'query' | 'mutat
 export const describe = (error: unknown): string =>
   typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error)
 
-const contracts = Effect.promise(() => import('@notrecode/runtime-contracts/layout-operations'))
-const presetCalls = Effect.promise(() => import('./preset-calls.ts'))
+const contracts = pageCode(() => import('@notrecode/runtime-contracts/layout-operations'))
+const presetCalls = pageCode(() => import('./preset-calls.ts'))
 
 export const kernelStore = (options: { readonly device: string; readonly invoke: Invoke }): LayoutStoreShape => ({
   load: contracts.pipe(

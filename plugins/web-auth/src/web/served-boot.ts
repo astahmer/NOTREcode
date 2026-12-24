@@ -1,3 +1,4 @@
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import type { TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { ServedShellOptions } from '@notrecode/web-plugin/page-route'
@@ -14,12 +15,14 @@ import { connectionWakes, watchHeldSession } from './session-watch.ts'
 type LoginProps = Parameters<typeof mountLogin>[1]
 
 const showLogin = async (container: HTMLElement, props: LoginProps) => {
-  const page = await import('./login-page.ts')
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
+  const page = await Effect.runPromise(chunkTries(() => import('./login-page.ts')))
   page.mountLogin(container, props)
 }
 
 const showLock = async (container: HTMLElement, props: { readonly token: string; readonly error: string }) => {
-  const page = await import('./phone-lock-page.ts')
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
+  const page = await Effect.runPromise(chunkTries(() => import('./phone-lock-page.ts')))
   page.mountPhoneLock(container, props)
 }
 
