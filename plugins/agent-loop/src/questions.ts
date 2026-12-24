@@ -406,8 +406,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
     ).pipe(Effect.asVoid, Effect.mapError(storageFailure))
   /**
    * Moves a question on from `from` (open, or expired for a late answer); false when another answer (or the expiry) got
-   * there first. Whoever settles it closes its inbox row, so a Skip, a withdrawal or an answer whose asking call already
-   * stopped leaves no open notice behind.
+   * there first. Whoever settles it closes its inbox row and its row in the thread, so a Skip, a withdrawal or an answer
+   * whose asking call already stopped leaves nothing open behind.
    */
   const settle = (question: Question, from: 'open' | 'expired' | 'held' = 'open', fromMessageId?: string) =>
     Effect.flatMap(
@@ -422,7 +422,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
       Effect.map(updated => updated.length > 0),
       Effect.mapError(storageFailure),
       // The thread's one notice follows what still waits: a batch of three stays listed until its last question is answered.
-      Effect.tap(settled => (settled ? Effect.andThen(announce([question]), refreshNotice(question).pipe(Effect.catchCause(() => Effect.void))) : Effect.void)),
+      Effect.tap(settled =>
+        settled
+          ? Effect.all([announce([question]), refreshNotice(question).pipe(Effect.catchCause(() => Effect.void)), closeAskRow(question)], { discard: true })
+          : Effect.void,
+      ),
     )
   /** Rewrites the record in place whatever its status (an appended link): false when the row is gone. */
   const save = (question: Question) =>
@@ -860,7 +864,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const postAskRow = (questions: ReadonlyArray<Question>, threadId: string) =>
     Effect.gen(function* () {
       const first = questions[0]
-      if (first === undefined) return false
+      if (first === undefined) return
       const kernel = yield* Kernel
       const callId = relayCallId(first.id)
       const input = {
@@ -874,27 +878,43 @@ export const questionContributions = Effect.fn('question contributions')(functio
         })),
         questionIds: questions.map(question => question.id),
       }
-      const sent = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'ToolCall', callId, tool: questionsAsk.id, input }] })
+      const sent = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'ToolCall', callId, tool: questionsAsk.id, input }], once: callId })
       yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, callId, sent.id), { discard: true })
-
-      return true
     }).pipe(
-      Effect.catchCause(cause =>
-        Effect.logDebug(`question ${questions[0]?.id ?? '?'}: no timeline row (the threads plugin did not take the message)`, cause).pipe(Effect.as(false)),
-      ),
+      Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: no timeline row (the threads plugin did not take the message)`, cause)),
     )
 
-  /** Closes the tool-call row `postAskRow` wrote once its call settled. */
-  const postAskResult = (questions: ReadonlyArray<Question>, outcome: AskOutcome) =>
+  /**
+   * Closes the tool-call row `postAskRow` wrote once none of the ask's questions is open, and once whoever closes it: the
+   * one that settles the last question, or the call of the next server, which may post the row only after the answer. A
+   * call that stops while its question waits closes nothing, since another server may have gone on with the turn.
+   */
+  const closeAskRow = (question: Question) =>
     Effect.gen(function* () {
-      const first = questions[0]
-      if (first === undefined || first.threadId === null) return
+      const thread = question.threadId
+      const callId = relayCallId(batchIdOf(question))
+      if (thread === null || (yield* anchorsOfCall(thread, callId)).length === 0) return
+      const asked = yield* siblingsOf(question)
+      if (asked.some(each => each.status === 'open')) return
       const kernel = yield* Kernel
-      yield* kernel.invoke(messagesSend, {
-        thread: first.threadId,
-        parts: [{ _tag: 'ToolResult', callId: relayCallId(first.id), output: { ...outcome }, isError: false }],
-      })
-    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: its timeline row did not close`, cause)))
+      const invocation = yield* CurrentInvocation
+      // The row is the asker's, whoever settles the question: written as the person who answered, it read as their message.
+      const asker: Participant =
+        invocation.participant.id === question.askedBy
+          ? invocation.participant
+          : { id: question.askedBy, kind: 'agent', onBehalfOf: { id: question.recipient, kind: 'human' } }
+      yield* kernel
+        .invoke(messagesSend, {
+          thread,
+          parts: [{ _tag: 'ToolResult', callId, output: { ...outcomeOf(asked) }, isError: false }],
+          once: `${callId}:result`,
+        })
+        .pipe(withInvocation({ ...invocation, participant: asker }))
+    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: its timeline row did not close`, cause)))
+
+  /** Waits for the ask to settle and closes what shows it. */
+  const waitAndClose = (questions: ReadonlyArray<Question>) =>
+    wait(questions).pipe(Effect.tap(outcome => Effect.andThen(closeRelay(questions, outcome), Effect.forEach(questions.slice(0, 1), closeAskRow))))
 
   /** The person is asked now: the question is relayed to the top thread (a subagent's) and the thread's notice lists it. */
   const reachPerson = (questions: ReadonlyArray<Question>) =>
@@ -1030,9 +1050,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (known.length > 0) {
         for (const question of known) yield* (yield* QuestionStored)(question)
         if (detached) return detachedOutcome(known)
-        const outcome = yield* wait(known)
-        yield* closeRelay(known, outcome)
-        return outcome
+        const first = known[0]!
+        // A server that died right after it stored the questions never showed them in the thread.
+        if (threadId !== null && first.relayThreadId === undefined && (yield* anchorCount(first.id)) === 0 && !(yield* anchorAsk(known, input.questions)))
+          yield* postAskRow(known, threadId)
+
+        return yield* waitAndClose(known)
       }
       const chain = settings.relayToParent === false || threadId === null ? null : yield* delegationChain(threadId)
       const relay = chain?.ancestors.at(-1) ?? null
@@ -1085,32 +1108,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (heldBy === undefined) yield* reachPerson(questions)
       else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the agent above could not be reached' })
       if (detached) return detachedOutcome(questions)
-      const postedRow = relay === null && !anchored && threadId !== null ? yield* postAskRow(questions, threadId) : false
-      const outcome = yield* wait(questions).pipe(
-        Effect.onInterrupt(() =>
-          postedRow
-            ? postAskResult(questions, {
-                questionId: batchId,
-                status: 'withdrawn',
-                selected: [],
-                custom: null,
-                answers: questions.map(question => ({
-                  questionId: question.id,
-                  question: question.question,
-                  ...(question.header === undefined ? {} : { header: question.header }),
-                  status: 'withdrawn' as const,
-                  selected: [],
-                  custom: null,
-                })),
-                note: 'The question was withdrawn: its answer is no longer needed, so continue without it.',
-              })
-            : Effect.void,
-        ),
-      )
-      yield* closeRelay(questions, outcome)
-      if (postedRow) yield* postAskResult(questions, outcome)
+      if (relay === null && !anchored && threadId !== null) yield* postAskRow(questions, threadId)
 
-      return outcome
+      return yield* waitAndClose(questions)
     }).pipe(Effect.withSpan('question ask', { attributes: { questions: input.questions.length } }))
 
   /**
