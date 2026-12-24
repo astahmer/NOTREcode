@@ -19,10 +19,12 @@ import {
 } from '@notrecode/agent-runtime-contracts/accounts'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import { KeeperClient } from '../src/keeper/client.ts'
-import { scratch, session } from './harness.ts'
+import { firstBootInSetup, scratch, session } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */
 const timeout = 12_000
+
+firstBootInSetup()
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
@@ -226,7 +228,7 @@ describe.concurrent('external turns run as an account', () => {
           assert.include(textOf(afterFirst), `prompt:first resume:none cwd:`)
           assert.include(textOf(afterFirst), `profile:${profiles}/ok`)
           assert.notInclude(textOf(afterFirst), 'usage limit', 'the refused attempt posted no content')
-          assert.deepStrictEqual(markers(afterFirst).at(-1), { agent: 'claude-code', sessionId: 'sess-1', account: 'ok' })
+          assert.deepStrictEqual(markers(afterFirst).at(-1), { agent: 'claude-code', sessionId: 'sess-1', account: 'ok', thread: thread.id })
 
           // Same account next turn: the session resumes. Another account, with no plugin to carry the session into its
           // profile: a fresh session, told what it continues before the pending message.
@@ -279,7 +281,7 @@ describe.concurrent('external turns run as an account', () => {
           assert.include(textOf(messages), 'prompt:third resume:sess-1')
           assert.include(textOf(messages), `profile:${profiles}/spare`)
           // The session is marked again under the account it now lives in, so the next turn on it needs no carry.
-          assert.deepStrictEqual(markers(messages).at(-1), { agent: 'claude-code', sessionId: 'sess-1', account: 'spare' })
+          assert.deepStrictEqual(markers(messages).at(-1), { agent: 'claude-code', sessionId: 'sess-1', account: 'spare', thread: thread.id })
           yield* post(thread.id, 'fourth')
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           assert.lengthOf(yield* Ref.get(carried), 1)
