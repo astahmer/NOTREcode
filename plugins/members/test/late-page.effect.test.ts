@@ -96,7 +96,7 @@ const bobsList = Effect.gen(function* () {
   deliverPage(yield* readPage)
   assert.deepStrictEqual(drawn(), [thread.id])
 
-  return { kernel, thread, list, readPage, deliverPage, takeAway, drawn }
+  return { kernel, thread, list, watch, readPage, deliverPage, takeAway, drawn }
 })
 
 describe('a page of the thread list that answers after access was taken away', () => {
@@ -112,6 +112,24 @@ describe('a page of the thread list that answers after access was taken away', (
       assert.deepStrictEqual(drawn(), [])
       deliverPage(late)
       assert.deepStrictEqual(drawn(), [])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: leave the relist out of the watch filter. Nobody changes the thread, so bob waits for it for good.
+  it.effect('a thread shared again comes back on its own, with a list read anew', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, list, watch, readPage, deliverPage, takeAway, drawn } = yield* bobsList
+      yield* takeAway
+      assert.deepStrictEqual(drawn(), [])
+      yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
+      const events = [yield* watch.take, yield* watch.take]
+      assert.deepStrictEqual(
+        events.map(event => event._tag),
+        ['Gone', 'Snapshot'],
+      )
+      for (const event of events) list.subscription('threads', ThreadListMessage.Watched({ event }))
+      deliverPage(yield* readPage)
+      assert.deepStrictEqual(drawn(), [thread.id])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
