@@ -155,6 +155,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const rateLimit = options.rateLimit ?? { max: 30, perSeconds: 60 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
       const wakeAdvice = options.wakeAdvice ?? 'off'
+      const forkScope = yield* Effect.scope
 
       const asMailer = (from: Participant, invocation: Invocation) =>
         withInvocation({ ...invocation, participant: { id: `mail:${from.id}`, kind: 'automation', onBehalfOf: from } })
@@ -441,7 +442,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const agent = input.agent ?? Option.getOrUndefined(Option.flatMap(previous, turn => Option.fromUndefinedOr(turn.agent)))
           const signal = yield* Deferred.make<Option.Option<Wake>>()
           // Subscribed before anything is posted, so the event naming the mail cannot be missed.
-          if (input.wake) yield* Effect.forkDetach(follow({ mailId: input.mail.id, threadId: input.threadId, wake: signal }), { startImmediately: true })
+          // It outlives this call but not the plugin: detached, its wait of `followMillis` kept a stopped server's process
+          // alive until its forced exit, at nearly every restart (2026-12-24). `settle` finds what is read after that.
+          if (input.wake) yield* Effect.forkIn(follow({ mailId: input.mail.id, threadId: input.threadId, wake: signal }), forkScope, { startImmediately: true })
           const outcome = yield* Effect.gen(function* () {
             if (input.wake && Option.isSome(previous) && (input.agent === undefined || input.agent === previous.value.agent)) {
               const steered = yield* kernel

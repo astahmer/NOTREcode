@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
+import { agentEvents, agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
 import { agentSteer } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueResume } from '@notrecode/agent-loop/queue'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
@@ -162,8 +162,26 @@ const rulesJudge = (options: { readonly asked: Ref.Ref<ReadonlyArray<string>>; r
     ]),
   })
 
+/** Holds every follow of a thread's turn open, as a mail nobody reads yet does, and counts the ones still open. */
+const unreadThreads = (follows: { readonly begun: Deferred.Deferred<void>; readonly open: Ref.Ref<number> }) =>
+  definePlugin({
+    id: 'agent-mail-test-unread-threads',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(agentEvents).around({
+        name: 'unread',
+        wrap: () => () =>
+          Stream.unwrap(
+            Ref.update(follows.open, open => open + 1).pipe(Effect.andThen(Deferred.succeed(follows.begun, undefined)), Effect.as(Stream.never)),
+          ).pipe(Stream.ensuring(Ref.update(follows.open, open => open - 1))),
+      }),
+    ]),
+  })
+
 const session = <A, E>(
   options: {
+    readonly unread?: { readonly begun: Deferred.Deferred<void>; readonly open: Ref.Ref<number> }
     readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
     readonly mail?: AgentMailOptions
     readonly budgets?: BudgetsOptions
@@ -228,6 +246,7 @@ const session = <A, E>(
         ...(options.notice === undefined ? [] : [noticeGate(options.notice)]),
         ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
         ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
+        ...(options.unread === undefined ? [] : [unreadThreads(options.unread)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -755,6 +774,26 @@ describe('agent mail', () => {
     // Boots the local runtime (SQLite).
     15_000,
   )
+  it.live(
+    'a server that stops leaves no follower of an unread mail behind, which would keep its process alive',
+    () =>
+      Effect.gen(function* () {
+        const unread = { begun: yield* Deferred.make<void>(), open: yield* Ref.make(0) }
+        yield* session(
+          { pingPong: false, unread },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: nobody reads this before the server stops.' })
+            yield* Deferred.await(unread.begun)
+            assert.strictEqual(yield* Ref.get(unread.open), 1, 'the mail is followed past the call that sent it')
+          }),
+        )
+        assert.strictEqual(yield* Ref.get(unread.open), 0, 'the follower ended with the server')
+      }),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+
   it.live(
     'a local message cannot carry a reply address: a peer’s reply channel is refused with a hint',
     () =>

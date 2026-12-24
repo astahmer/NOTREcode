@@ -138,8 +138,9 @@ by waking a turn, which an agent or person asked for.
    message in a turn; mail reuses it (`agent.steer`), plus `agent.run`'s caller-chosen run id for a first turn. Remote
    agents reuse VT1's `federation.agents.remote.run`; people reuse the inbox.
 2. **State is durable, the read signal is live.** Rows live in SQLite (`agent_mail`, `agent_mailboxes`); `read` comes
-   from `agent.events` (this process, or every process with `events.backend: sqlite`), followed by one detached fiber
-   per woken message, bounded by `followMillis`. A process that dies first leaves the mail `delivered`.
+   from `agent.events` (this process, or every process with `events.backend: sqlite`), followed by one fiber
+   per woken message, bounded by `followMillis` and by the plugin's life: a server that stops does not wait for it. A
+   mail read after that is found in the thread's messages the next time mail is listed.
 3. **States only move forward.** `delivered → read` only from `delivered`; `answered` from any live state and stamps
    `readAt` when the read event lost the race.
 4. **A peer's answer is pushed, not polled.** The answering turn already runs in the peer's granted thread, so the reply
