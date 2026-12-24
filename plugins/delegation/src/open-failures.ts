@@ -67,9 +67,20 @@ export class TurnRuns {
   }
 
   /**
-   * The newest turn of each thread that ever had a failed or cancelled turn, by thread. A thread left out has no such turn,
-   * so its newest one is neither: most children only ever completed, and asking for the few that did not is one read. Only
-   * turns are asked for: a thread's background runs would hide its turn behind them.
+   * Whether the thread went on after its last failure: its last written turn is another, created since, that neither failed
+   * nor was cancelled.
+   */
+  private static movedOn(input: { readonly failed: RunSummary | undefined; readonly newest: RunSummary | undefined }) {
+    const { failed, newest } = input
+    if (failed === undefined || newest === undefined) return false
+    return newest.state !== 'failed' && newest.state !== 'cancelled' && newest.createdAt >= failed.createdAt
+  }
+
+  /**
+   * The newest turn of each thread whose last failed or cancelled turn may still be its newest, by thread. A thread left out
+   * never had one, or went on since: most children did one of the two, and asking for the last failed turn and the last turn
+   * of each finds them in two rows, where the turns of every thread that ever failed were 1,250 rows for one coordinator
+   * (2026-12-24). Only turns are asked for: a thread's background runs would hide its turn behind them.
    * `always` names threads to answer about whatever their runs say. `worth` leaves out the threads whose last failure the
    * caller has no use for, before their turns are read: the last one written, which is not the newest turn's only when an
    * older failed turn was run again since.
@@ -83,12 +94,10 @@ export class TurnRuns {
     return Effect.gen(function* () {
       const failed = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'], kinds: input.turnKinds })
       const { worth } = input
-      const suspects = [...failed].flatMap(([thread, runs]) => (worth === undefined || runs.some(worth) ? [thread] : []))
-      const recent = yield* TurnRuns.recentOf({
-        threads: [...suspects, ...(input.always ?? [])],
-        perThread: turnWindow,
-        kinds: input.turnKinds,
-      })
+      const suspects = [...failed].filter(([, runs]) => worth === undefined || runs.some(worth))
+      const newest = yield* TurnRuns.recentOf({ threads: suspects.map(([thread]) => thread), perThread: 1, kinds: input.turnKinds })
+      const open = suspects.flatMap(([thread, runs]) => (TurnRuns.movedOn({ failed: runs[0], newest: newest.get(thread)?.[0] }) ? [] : [thread]))
+      const recent = yield* TurnRuns.recentOf({ threads: [...open, ...(input.always ?? [])], perThread: turnWindow, kinds: input.turnKinds })
 
       return new Map([...recent].map(([thread, runs]) => [thread, TurnRuns.latest(runs, input.turnKinds)]))
     })
