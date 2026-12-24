@@ -5,10 +5,13 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacePlugin } from '@notrecode/workspace'
 import { workspacesCreate } from '@notrecode/workspace/contracts'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { reviewsMarkViewed, reviewsThreadDiff } from '../src/index.ts'
 import { messagesOf, scratch, session, startThread } from './harness.ts'
+
+/** What `annotations.add` answers, as far as a send needs it: the ids of the drafts to list. */
+const Drafts = Schema.Struct({ annotations: Schema.Array(Schema.Struct({ id: Schema.String })) })
 
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
@@ -118,9 +121,14 @@ describe("a thread's whole change set and its line comments", () => {
             yield* kernel.invoke(agentRun, { threadId, wait: true })
             yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'first\nsecond\n')
 
-            // A line comment on the change set is an annotation draft (plans/09-decisions.md): the next message carries it.
-            yield* kernel.invokeEncoded('annotations.add', { threadId, text: 'second', comment: 'name it better', path: 'feature.txt', startLine: 2 })
-            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'one more thing' }] })
+            // A line comment on the change set is an annotation draft (plans/09-decisions.md): the next message that lists it carries it.
+            const added = yield* kernel.invokeEncoded('annotations.add', { threadId, text: 'second', comment: 'name it better', path: 'feature.txt', startLine: 2 })
+            const { annotations } = yield* Schema.decodeUnknownEffect(Drafts)(added)
+            yield* kernel.invoke(messagesSend, {
+              thread: threadId,
+              annotations: annotations.map(draft => draft.id),
+              parts: [{ _tag: 'Text', text: 'one more thing' }],
+            })
             const messages = yield* messagesOf(threadId)
             const carrying = messages.filter(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'quote'))
             assert.strictEqual(carrying.length, 1, 'the comment rides one message')
