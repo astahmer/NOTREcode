@@ -9,8 +9,13 @@ export const Pending = Schema.Struct({
   size: Schema.Number,
   dataUrl: Schema.String,
   imageRef: Schema.optionalKey(Schema.String),
+  /** The upload its bytes went ahead under while the message was written (`EarlyUploads`), when they did. */
+  upload: Schema.optionalKey(Schema.String),
 })
 export type Pending = typeof Pending.Type
+
+/** Ends a file's early upload, by its `upload`: here, not in `early-uploads.ts`, which loads with the first file read. */
+export const earlyDrops = new Map<string, () => void>()
 
 /** A browser `File` in a Message: never encoded, only checked, so the Message union keeps decoding without services. */
 export const PickedFile = Schema.declare(

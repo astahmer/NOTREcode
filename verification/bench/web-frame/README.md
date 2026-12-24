@@ -30,7 +30,9 @@ open; `--live` also sends that thread a message every 250 ms, as while an agent 
 `--send-only` runs only sends, each once with the server answering (`"idle"`) and once with its process stopped for 400 ms
 of every 500 (`"slowed"`): a text alone, and a text with annotations and a picture. In ms after Enter it prints when the
 text, the annotations and the picture left the composer, when the message showed and its "Sending…" went, and when each
-call left the page and was answered. Turns answer from a script, so no model is timed.
+call left the page and was answered. Turns answer from a script, so no model is timed. The sends with a picture run with
+`artifacts.uploadEarly` on and off in turn: `send-annotated` types for about 2 s between the paste and Enter,
+`send-picture-at-once` presses Enter as soon as the picture shows.
 
 | field                                          | what it is                                                                                                     |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -117,6 +119,25 @@ six, so the old code alone has the slowest minutes):
 3. What is left is the server: the picture's upload (62 to 626 ms here, a 600x600 picture of noise) and its answer to `messages.send`. The spread of the
    uploads is larger than the gain, so the medians of "Sending…" say little on their own: in the four sends of the first
    run it read 177 → 345 with an idle server, all of it upload time. On a slowed server it is nearly all waiting.
+
+## Measured 2026-12-24: a picture that goes while the message is written
+
+The `--send-only` sends with a 600x600 picture of noise, `artifacts.uploadEarly` off and on in turn in one build on one
+machine (cachyos, load 11-20), a thread of 20,000 messages, six rounds; median (fastest-slowest) in ms from Enter until
+"Sending…" ends. The run reached its 600 s limit in its last round, so one case has five sends.
+
+| send                                               | server | with the message | while writing  | faster in |
+| -------------------------------------------------- | ------ | ---------------- | -------------- | --------- |
+| annotations and a picture, 2 s of typing after it  | idle   | 410 (378-2629)   | 298 (188-668)  | 6 of 6    |
+| annotations and a picture, 2 s of typing after it  | slowed | 1214 (477-4527)  | 484 (436-1476) | 5 of 6    |
+| a picture, Enter as soon as it shows               | idle   | 480 (291-1136)   | 366 (324-469)  | 4 of 6    |
+| a picture, Enter as soon as it shows (5 sends off) | slowed | 955 (473-22063)  | 982 (525-2945) | 4 of 5    |
+
+1. After 2 s of typing the picture was on the server in all 12 sends: none sent a byte of it after Enter, only the small
+   `artifacts.put` that names it. What is left is that call and `messages.send`.
+2. A send pressed at once waits for the rest of the upload, so it gains little or nothing. The read of the setting before
+   the first part did not show as a cost, but on a slowed server the spread hides anything under some 500 ms.
+3. The server was slowed from just before Enter, not while the message was written.
 
 ## Measured 2026-12-06: the three fixes of roadmap row 23
 
