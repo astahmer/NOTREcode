@@ -238,6 +238,18 @@ These come from the owner's question of 2026-12-23, "why are our tests slow? how
 - [x] Close the review points left on running a tool in the test's own process (`tooling/vitest/run-program.ts`): each program has an exit code of its own, also under `runCoded`, so any number run side by side; a served command keeps its time limit and ends with 124; temporary folders, file URLs, inherited input and output and printed values are those of a real start ^b03q72tm
 - [ ] Merge the storage migrations into one starting schema, while no user has a home to migrate: a first start in a new home runs 227 to 230 of them, about 0.5 s (967 ms against 458 ms in a used home, plain Node on emi-wsl on 2026-12-24; SQLite is 327 ms of it in 2,876 calls, `ALTER` 178 ms). Every test that starts the CLI in a new home pays it too ^tr7qdvsg
 
+## Measurements still to take
+
+Each needs a quiet fleet host. The first two serve the owner's ask at the top of this file; the orchestrator asked for the third.
+
+- [ ] Measure what one `runCliIn` start costs in `doctor`, `command-aliases`, `artifacts`, `models-cli` and `packs` (`apps/cli/test`): a saving there has to come from the shared helper in `packages/cli-testing`, not from single files ^c7rnstrt
+- [ ] Time `agent-mail.test.ts` and `budgets.test.ts` again: their recorded 22.6 s and 9.6 s may be older than their recorded plugin sets (23 December) ^bt5tmgx2
+- [ ] Measure how long a person waits for the first screen of the TUI on the built CLI; over 1 s, name the largest part ^tqfrst8w
+
+Two of the 24 terminal files picked for a start with only the needed plugins keep the full start, because their claim needs it:
+`apps/tui/test/generations.test.ts` watches and loads plugin files, and `apps/tui/test/screen-decisions-marked.test.ts` covers
+every plugin's operations.
+
 ## Resume here
 
 Nothing is built. Start T1, T3, T5 and T4's shadow; run T2's replay on the next week of batches before switching it on.
