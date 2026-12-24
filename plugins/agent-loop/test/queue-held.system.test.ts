@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The queue behind a failed turn on the real app: a message waits while the turn works, the turn fails on its account's
@@ -32,7 +32,7 @@ describe('web: the queue says why it waits after a failed turn', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
-          const { open, paths, pageErrors } = yield* openLiveSession(script, { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          const { open, paths, pageErrors } = yield* openSession(script, { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
           yield* fs.makeDirectory(path.join(paths.artifacts, 'queue-held'), { recursive: true })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
