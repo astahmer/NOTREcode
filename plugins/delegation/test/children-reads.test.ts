@@ -364,19 +364,39 @@ describe("reading a coordinator's children in batches", () => {
         // A page asks for the whole list again each time one child moves: only the child that spoke is read, ended ones too.
         const again = yield* listed
         assert.deepStrictEqual([again.rows, again.read], [three.rows, 0])
-        yield* kernel
-          .invokeEncoded(messagesSend.id, {
-            thread: near,
-            parts: [
-              { _tag: 'Text', text: 'said more' },
-              { _tag: 'ToolCall', callId: 'call-more', tool: 'Look', input: { path: 'file-more' } },
-            ],
-          })
-          .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'more' })))
-        const moved = yield* listed
-        assert.isTrue(moved.rows.find(each => each.threadId === near)?.current?.includes('file-more'))
-        assert.isAbove(moved.read, 0)
-        assert.isAtMost(moved.read, 20)
+        const says = (parts: ReadonlyArray<unknown>) =>
+          kernel
+            .invokeEncoded(messagesSend.id, { thread: near, parts })
+            .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'more' })))
+        const nearNow = Effect.map(listed, ({ rows, read }) => {
+          const found = rows.find(each => each.threadId === near)
+          return { model: found?.model, file: /file-\w+/u.exec(found?.current ?? '')?.[0], read }
+        })
+        yield* says([
+          { _tag: 'Text', text: 'said more' },
+          { _tag: 'ToolCall', callId: 'call-more', tool: 'Look', input: { path: 'file-more' } },
+        ])
+        assert.deepStrictEqual(yield* nearNow, { model: 'm-119', file: 'file-more', read: 1 }, 'only what it said since is read')
+        yield* says([{ _tag: 'Text', text: 'thinking' }])
+        assert.deepStrictEqual(yield* nearNow, { model: 'm-119', file: 'file-more', read: 1 }, 'words alone change neither its step nor its model')
+
+        // More than a short page since the last look: the newest page is read as on a first look.
+        yield* Effect.forEach(
+          Array.from({ length: 25 }, (_, index) => index),
+          index =>
+            says([
+              {
+                _tag: 'Extension',
+                kind: 'agent.step',
+                data: { runId: 'later', step: index, model: { provider: 'fixture', model: `n-${index}`, effort: null } },
+              },
+              { _tag: 'ToolCall', callId: `later-${index}`, tool: 'Look', input: { path: `file-later${index}` } },
+            ]),
+          { discard: true },
+        )
+        const caughtUp = yield* nearNow
+        assert.deepStrictEqual([caughtUp.model, caughtUp.file], ['n-24', 'file-later24'])
+        assert.isAtMost(caughtUp.read, 40)
 
         // What one person was shown is never another's answer: each reader reads for themselves.
         const other = yield* listed.pipe(Effect.provideService(CurrentInvocation, human('bob', { correlationId: 'bob' })))

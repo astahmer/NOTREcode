@@ -531,6 +531,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return [...first.messages, ...rest.messages]
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
+      /** A child's messages after `seq`, newest first; null when they are more than one short page, or cannot be read. */
+      const messagesSince = (threadId: string, seq: number) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'asc', cursor: seq, limit: 20 })
+
+          return page.next === null && page.messages.length > 0 ? page.messages.toReversed() : null
+        }).pipe(Effect.orElseSucceed(() => null))
+
       const answerIn = (messages: ReadonlyArray<Message>) => {
         const answer = messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
         return answer === undefined ? null : { text: textOf(answer), at: answer.at }
@@ -1363,7 +1372,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       type Spoken = { readonly model: string | null; readonly current: string | null; readonly answer: { readonly line: string; readonly text: string } | null }
       /**
        * What each child last said, by viewer and thread, with the newest message it was read at: messages are only added, so
-       * it holds until the thread has a newer one. A page's watch asks for every child again each time one of them moves.
+       * it holds until the thread has a newer one, and a working child's next look reads only what came since. A page's watch
+       * asks for every child again each time one of them moves.
        */
       const spokenOf = new Map<string, Spoken & { readonly seq: number; readonly settled: boolean }>()
       const spoken = (input: {
@@ -1377,11 +1387,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const key = `${viewer}\u0000${input.threadId}`
           const known = spokenOf.get(key)
           if (known !== undefined && known.seq === input.newestSeq && known.settled === input.settled) return known
-          const messages = yield* recentMessages(input.threadId, newest => modelIn(newest) !== null && (!input.settled || answerIn(newest) !== null))
+          const working = known !== undefined && !known.settled && !input.settled && input.newestSeq !== undefined && known.seq < input.newestSeq
+          const since = working ? yield* messagesSince(input.threadId, known.seq) : null
+          const messages = since ?? (yield* recentMessages(input.threadId, newest => modelIn(newest) !== null && (!input.settled || answerIn(newest) !== null)))
+          const before = since === null ? undefined : known
           const answer = input.settled ? (answerIn(messages)?.text ?? null) : null
           const read: Spoken = {
-            model: modelIn(messages),
-            current: input.settled ? null : ChildOutcome.currentStep({ messages, views: yield* input.views }),
+            model: modelIn(messages) ?? before?.model ?? null,
+            current: input.settled ? null : (ChildOutcome.currentStep({ messages, views: yield* input.views }) ?? before?.current ?? null),
             answer: answer === null ? null : { line: oneLine(answer), text: TextKit.clip({ text: answer.trim(), max: 4_000 }) },
           }
           // An unreadable thread answers no message: that is asked again, never kept.
