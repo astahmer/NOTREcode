@@ -309,27 +309,21 @@ describe('a commenter’s line comments go to people (multiplayer M15)', () => {
     }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
   )
 
-  it.effect('a long passage goes to people shortened, with the whole comment and its place; a comment that fills the room goes alone', () =>
+  it.effect('a very long passage and a very long comment go to people whole', () =>
     Effect.gen(function* () {
       const { kernel, thread, message } = yield* withProject
       const cleo = withInvocation(people.commenter)
-      const text = 'Retry the fetch on failure. '.repeat(400)
-      const long = 'w'.repeat(3_990)
-      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, comment: 'How many times?', messageId: message }).pipe(cleo)
-      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, messageId: message }).pipe(cleo)
-      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, comment: long, messageId: message }).pipe(cleo)
+      const passage = 'Retry the fetch on failure.\n'.repeat(40_000).trimEnd()
+      const comment = 'How many times? '.repeat(20_000).trimEnd()
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: passage, comment, messageId: message }).pipe(cleo)
 
+      const listed = yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(cleo)
+      assert.isTrue(listed.annotations[0]?.text === passage && listed.annotations[0]?.comment === comment, 'the annotation keeps every character')
       const discussed = yield* kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(cleo)
-      assert.strictEqual(discussed.posted, 3)
+      assert.strictEqual(discussed.posted, 1)
       const { comments } = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))
-      assert.deepStrictEqual(
-        comments.map(comment => comment.anchor.id),
-        [message, message, message],
-      )
-      const [first, bare, alone] = comments.map(comment => comment.text)
-      assert.match(first ?? '', /^> Retry the fetch on failure\.[^]*\(shortened: [^]*\n\nHow many times\?$/u)
-      assert.match(bare ?? '', /^> Retry the fetch on failure\.[^]*\(shortened: /u)
-      assert.strictEqual(alone, long)
+      const quote = `> ${passage.replaceAll('\n', '\n> ')}`
+      assert.isTrue(comments[0]?.text === `${quote}\n\n${comment}`, 'people read the whole passage and the whole comment')
     }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
   )
 })

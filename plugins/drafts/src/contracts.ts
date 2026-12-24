@@ -21,15 +21,6 @@ export const draftMetaName = 'meta'
 /** The map key the title lives under. */
 export const draftTitleKey = 'title'
 
-/** Characters one draft holds. A shared prompt or plan is small; past this a write is refused and nothing changes. */
-export const maxDraftCharacters = 200_000
-
-/** Decoded bytes one `drafts.update` may carry; updates are deltas, not whole documents. */
-export const maxUpdateBytes = 8 * 1024 * 1024
-
-/** Base64 of `maxUpdateBytes`, checked before the bytes are decoded: a channel never hands the plugin a huge string. */
-const maxUpdateBase64Length = Math.ceil(maxUpdateBytes / 3) * 4 + 4
-
 /** Updates a draft's log keeps before it is compacted into a snapshot. The log is a re-read window, not a history. */
 export const defaultMaxLogUpdates = 64
 
@@ -65,8 +56,11 @@ const CursorAnchor = Schema.NullOr(Schema.String.check(Schema.isMaxLength(512)))
 /** The title a thread's composer draft is created with; the CRDT owns it afterwards, like any other draft title. */
 export const composerDraftTitle = 'Composer'
 
-/** Base64 of a Yjs update: a full state (`encodeStateAsUpdate`) or a delta a client produced from one. */
-const DraftBytes = Schema.String.check(Schema.isMaxLength(maxUpdateBase64Length))
+/**
+ * Base64 of a Yjs update: a full state (`encodeStateAsUpdate`) or a delta a client produced from one. A draft has no size
+ * limit (owner, 2026-12-24); a page sends a large edit as several updates, so no request meets the transport's frame limit.
+ */
+const DraftBytes = Schema.String
 
 /** One shared draft's metadata. The body lives in the CRDT; `drafts.get` returns it with the state. */
 export const DraftSummary = Schema.Struct({
@@ -106,7 +100,6 @@ export type DraftDocument = typeof DraftDocument.Type
 export const DraftEvent = Schema.Union([
   Schema.TaggedStruct('Snapshot', {
     draft: DraftSummary,
-    text: Schema.String,
     state: DraftBytes,
     seq: Count,
   }),
@@ -117,8 +110,8 @@ export const DraftEvent = Schema.Union([
     title: DraftTitle,
     /** The delta to apply to the client's document. */
     update: DraftBytes,
-    /** The whole body after the delta, so a terminal watcher does not need a CRDT to read it. */
-    text: Schema.String,
+    /** Body characters after the delta. Never the body: it would travel whole to every watcher on each key press. */
+    characters: Count,
     seq: Count,
   }),
   Schema.TaggedStruct('Removed', { draftId: Schema.String }),
@@ -147,12 +140,6 @@ export class DraftInputInvalid extends Schema.TaggedError<DraftInputInvalid>()('
   hint: Schema.String,
 }) {}
 
-export class DraftTooLarge extends Schema.TaggedError<DraftTooLarge>()('DraftTooLarge', {
-  characters: Schema.Int,
-  limit: Schema.Int,
-  hint: Schema.String,
-}) {}
-
 export class DraftLimitReached extends Schema.TaggedError<DraftLimitReached>()('DraftLimitReached', {
   drafts: Schema.Int,
   limit: Schema.Int,
@@ -170,9 +157,9 @@ export class DraftComposerOff extends Schema.TaggedError<DraftComposerOff>()('Dr
   hint: Schema.String,
 }) {}
 
-const WriteError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftLimitReached, DraftStorageFailure])
+const WriteError = Schema.Union([DraftInputInvalid, DraftLimitReached, DraftStorageFailure])
 /** An edit names a draft that may be gone, so a missing one is a contract error of its own. */
-const UpdateError = Schema.Union([DraftInputInvalid, DraftTooLarge, DraftNotFound, DraftStorageFailure])
+const UpdateError = Schema.Union([DraftInputInvalid, DraftNotFound, DraftStorageFailure])
 
 export const draftsList = defineOperation({
   id: 'drafts.list',
@@ -216,11 +203,11 @@ export const draftsCreate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. Past the draft count or character bound nothing is created.',
+    'Create a shared draft from an optional starting text, optionally linked to a thread and a message (a shared prompt or plan: references, not copies). `owner` marks the draft as owned by another operation (a space page body): its body is addressed by id with `drafts.get`, it stays out of `drafts.list` and out of the draft count, and `project` names the project scope a guard decides its edits on. Runs only when the user asked. The title defaults to the first line of the text and is a CRDT value like the body, so a co-editor can rename it with an update. Returns the draft with its whole state, ready to open as a Yjs document. The text can be of any size. Past the draft count nothing is created.',
   input: Schema.Struct({
     /** Omit to label the draft from the first line of `text`. */
     title: Schema.optionalKey(DraftTitle),
-    text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxDraftCharacters))),
+    text: Schema.optionalKey(Schema.String),
     /** The thread this draft belongs to. */
     thread: Schema.optionalKey(DraftReference),
     /** The message this draft was started from. */
@@ -239,7 +226,7 @@ export const draftsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Apply one edit to a shared draft: a CRDT update as base64, the bytes of a Yjs `doc.on("update")` delta produced from the state `drafts.get` or `drafts.watch` returned. The body and the title are both in the document, so a rename travels the same way. Runs only when the user asked. Concurrent editors never conflict: the update merges with what is stored, in any arrival order. Returns the new log position; past the character bound nothing changes.',
+    'Apply one edit to a shared draft: a CRDT update as base64, the bytes of a Yjs `doc.on("update")` delta produced from the state `drafts.get` or `drafts.watch` returned. The body and the title are both in the document, so a rename travels the same way. Runs only when the user asked. Concurrent editors never conflict: the update merges with what is stored, in any arrival order. Returns the new log position.',
   input: Schema.Struct({ draftId: DraftId, update: DraftBytes }),
   output: Schema.Struct({
     draft: DraftSummary,
@@ -254,12 +241,10 @@ export const draftsAppend = defineOperation({
   id: 'drafts.append',
   kind: 'mutation',
   description:
-    "Add to the end of a shared draft without reading its state: `text` joins the body (a blank line between them, nothing added to an empty body) and `items` join the JSON array kept under the meta key `metaKey` (a composer's pictures and files under `parts`). Both land as minimal CRDT edits, so a person typing in the draft keeps their position and their words. Runs only when the user asked (a message moved into a thread's composer). Returns the draft and its new log position; past the character bound nothing changes.",
+    "Add to the end of a shared draft without reading its state: `text` joins the body (a blank line between them, nothing added to an empty body) and `items` join the JSON array kept under the meta key `metaKey` (a composer's pictures and files under `parts`). Both land as minimal CRDT edits, so a person typing in the draft keeps their position and their words. Runs only when the user asked (a message moved into a thread's composer). Returns the draft and its new log position.",
   input: Schema.Struct({
     draftId: DraftId.annotate({ description: 'The shared draft to add to.' }),
-    text: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(maxDraftCharacters)).annotate({ description: 'Text to join to the body after a blank line.' }),
-    ),
+    text: Schema.optionalKey(Schema.String.annotate({ description: 'Text to join to the body after a blank line.' })),
     metaKey: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*$/u), Schema.isMaxLength(64)).annotate({
         description: 'The meta key whose JSON array the items join (never the title).',
@@ -291,7 +276,7 @@ export const draftsClaim = defineOperation({
   input: Schema.Struct({
     draftId: DraftId.annotate({ description: 'The shared draft being sent: a thread composer draft from `drafts.open`.' }),
     seq: Count.annotate({ description: "The draft's log position the sender's editor last saw (`drafts.watch` `seq`)." }),
-    text: Schema.String.check(Schema.isMaxLength(maxDraftCharacters)).annotate({ description: 'The text the sender is about to send.' }),
+    text: Schema.String.annotate({ description: 'The text the sender is about to send.' }),
   }),
   output: Schema.Struct({
     claimed: Schema.Boolean,

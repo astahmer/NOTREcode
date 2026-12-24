@@ -1,4 +1,3 @@
-import { maxDraftCharacters } from '@notrecode/drafts/contracts'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
@@ -14,9 +13,6 @@ import { Schema } from 'effect'
  * format, a trivial merge). See plugins/spaces/README.md and plans/spaces.md.
  */
 
-/** Characters one page body holds, the contract bound. The drafts configuration may set a lower one; a refusal says so. */
-export const maxPageCharacters = maxDraftCharacters
-
 /** Rows `spaces.page.history` returns at most. */
 export const maxHistoryLimit = 200
 
@@ -29,8 +25,8 @@ export const maxSearchLimit = 100
 /** Hits `spaces.search` returns by default. */
 export const defaultSearchLimit = 20
 
-/** The Markdown characters a page edit may add or remove in one call: the whole bound, shared with `drafts`. */
-const PageText = Schema.String.check(Schema.isMaxLength(maxPageCharacters))
+/** The Markdown of a page or of one edit: any size, like the drafts document that holds it. */
+const PageText = Schema.String
 
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -225,13 +221,6 @@ export class PageLimitReached extends Schema.TaggedError<PageLimitReached>()('Pa
   hint: Schema.String,
 }) {}
 
-/** A page body is a drafts document, so it is bounded by the drafts configuration, not by a second setting. */
-export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()('PageTooLarge', {
-  characters: Count,
-  limit: Count,
-  hint: Schema.String,
-}) {}
-
 /** The plugin a body operation needs is not loaded; the tree operations keep working. */
 export class SpacesDependencyMissing extends Schema.TaggedError<SpacesDependencyMissing>()('SpacesDependencyMissing', {
   plugin: Schema.String,
@@ -250,7 +239,7 @@ export class SpacesInputInvalid extends Schema.TaggedError<SpacesInputInvalid>()
 
 const NotFound = Schema.Union([SpaceNotFound, PageNotFound])
 const Storage = Schema.Union([SpacesStorageFailure, SpacesInputInvalid])
-const Body = Schema.Union([SpacesDependencyMissing, PageTooLarge, SpacesStorageFailure])
+const Body = Schema.Union([SpacesDependencyMissing, SpacesStorageFailure])
 
 export const spacesCreate = defineOperation({
   id: 'spaces.create',
@@ -318,7 +307,7 @@ export const spacesPageRead = defineOperation({
     'Read one page by path (`launch/plan`) or uuid: its metadata, its whole Markdown body, the `version` a whole-body write must pass as `baseVersion`, and the newest revision. `maxChars` returns a prefix and sets `truncated`. Read-only.',
   input: Schema.Struct({
     page: PageAddress,
-    maxChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxPageCharacters }))),
+    maxChars: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   }),
   output: PageView,
   error: Schema.Union([NotFound, Body]),
@@ -356,8 +345,8 @@ export const spacesPagePatch = defineOperation({
     page: PageAddress,
     edits: Schema.NonEmptyArray(
       Schema.Struct({
-        find: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(maxPageCharacters)),
-        replace: Schema.String.check(Schema.isMaxLength(maxPageCharacters)),
+        find: PageText.check(Schema.isNonEmpty()),
+        replace: PageText,
       }),
     ),
   }),

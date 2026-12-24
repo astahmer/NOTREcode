@@ -189,6 +189,26 @@ const settled = (kernel: KernelShape, thread: string, text: string, doms: Readon
     Effect.tap(held => Effect.sync(() => assert.strictEqual(held, text, 'the server draft holds the text once'))),
   )
 
+/** Far past the bound a draft once had (200,000 characters), with characters of three bytes. */
+const large = Array.from({ length: 20_000 }, (_, line) => `Line ${line} of a very long plan, with an é and a ✓.\n`).join('')
+
+/** As `settled`, for a text too long to print: a miss names the lengths. */
+const holdsLarge = (kernel: KernelShape, thread: string, text: string, doms: ReadonlyArray<Composer>) =>
+  until('every field to hold the large text', () => (doms.every(dom => dom.field.value === text) ? true : undefined)).pipe(
+    Effect.catch(() => Effect.fail(new Error(`expected ${text.length} characters, the fields held ${doms.map(dom => dom.field.value.length).join(', ')}`))),
+    Effect.andThen(serverText(kernel, thread)),
+    Effect.tap(held => Effect.sync(() => assert.isTrue(held === text, `the server holds ${held.length} of ${text.length} characters`))),
+  )
+
+/** A browser that notes the characters of each edit it sends. */
+const measured = (client: PresenceGateClient, sizes: Array<number>): PresenceGateClient => ({
+  ...client,
+  invoke: (operation, input) => {
+    if (operation.id === draftsUpdate.id) sizes.push(JSON.stringify(input).length)
+    return client.invoke(operation, input)
+  },
+})
+
 /** A pause long enough for an edit to reach the server and come back, so a wrong extra copy would have arrived. */
 // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves an absence: no signal says a duplicate will not arrive
 const roundTrips = Effect.sleep('300 millis')
@@ -639,6 +659,85 @@ describe.concurrent('the shared composer writes each text once', () => {
         yield* bound(tab)
         yield* roundTrips
         yield* settled(kernel, 'thread-tabs', 'Hi there, Bob', [tab, bob])
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'a very large paste reaches everybody whole, in requests small enough for any connection',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        const alice = composerDom()
+        const bob = composerDom()
+        const sizes: Array<number> = []
+        yield* bind({ client: measured(browserOf({ kernel, id: 'alice' }), sizes), dom: alice, thread: 'thread-large' })
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-large' })
+        yield* bound(alice, bob)
+        typeInto(alice.field, large)
+        yield* holdsLarge(kernel, 'thread-large', large, [alice, bob])
+        assert.isAbove(sizes.length, 1, 'the paste left as several requests')
+        assert.isBelow(Math.max(...sizes), 600_000, 'none is near the 1 MiB frame a paired phone may send')
+
+        typeInto(bob.field, '!')
+        yield* holdsLarge(kernel, 'thread-large', `${large}!`, [alice, bob])
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'a page that reloads with a very large draft keeps the words typed alone and does not write the draft twice',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        const alice = composerDom()
+        const bob = composerDom()
+        const first = yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: alice, thread: 'thread-large-reload' })
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-large-reload' })
+        yield* bound(alice, bob)
+        typeInto(alice.field, large)
+        yield* holdsLarge(kernel, 'thread-large-reload', large, [alice, bob])
+        yield* Fiber.interrupt(first)
+        // Bob goes on at the end while Alice's page is away, and Alice wrote at the start before her page was bound again.
+        typeInto(bob.field, ' from Bob')
+        yield* roundTrips
+
+        // The browser's storage under another object: a new page, whose memory holds nothing.
+        const kept = alice.storage
+        const reloaded = composerDom({ ...kept, getItem: key => kept.getItem(key), length: kept.length })
+        typeInto(reloaded.field, `Alice: ${large}`)
+        yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: reloaded, thread: 'thread-large-reload' })
+        yield* bound(reloaded)
+        yield* until('Bob sees Alice’s words', () => (bob.field.value.includes('Alice: ') ? true : undefined))
+        yield* roundTrips
+        const text = yield* serverText(kernel, 'thread-large-reload')
+        assert.isTrue(reloaded.field.value === text && bob.field.value === text, 'both pages hold the server’s text')
+        assert.isTrue(text.includes('Alice: ') && text.includes(' from Bob'), 'the words of both are kept')
+        assert.isBelow(text.length, large.length + 100, 'the draft is there once')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    15_000,
+  )
+
+  it.live(
+    'a very large draft that was sent does not come back with the thread',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([draftsPlugin])
+        const alice = composerDom()
+        const bob = composerDom()
+        const first = yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: alice, thread: 'thread-large-sent' })
+        yield* bind({ client: browserOf({ kernel, id: 'bob' }), dom: bob, thread: 'thread-large-sent' })
+        yield* bound(alice, bob)
+        typeInto(alice.field, large)
+        yield* holdsLarge(kernel, 'thread-large-sent', large, [alice, bob])
+        yield* Fiber.interrupt(first)
+        bob.field.value = ''
+        bob.field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }))
+        yield* roundTrips
+
+        yield* bind({ client: browserOf({ kernel, id: 'alice' }), dom: alice, thread: 'thread-large-sent' })
+        yield* roundTrips
+        yield* holdsLarge(kernel, 'thread-large-sent', '', [alice, bob])
       }).pipe(Effect.scoped, Effect.provide(database)),
     15_000,
   )

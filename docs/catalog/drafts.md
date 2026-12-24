@@ -13,4 +13,4 @@ Shared drafts: several people and agents co-edit one prompt, plan or note at onc
 
 ## Key settings
 
-1. `drafts.maxCharacters`: the largest draft accepted.
+1. `drafts.maxDrafts`: how many drafts one installation keeps. One draft has no size limit.

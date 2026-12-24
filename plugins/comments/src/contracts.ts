@@ -12,8 +12,6 @@ import { Schema } from 'effect'
  * line on top, Outdated once the line changes), Figma comments (one popover per thread, reply field at its foot).
  */
 
-/** Characters one comment keeps. */
-const maxTextLength = 4_000
 /** Characters of the anchored message a comment keeps as its excerpt. */
 export const maxExcerptLength = 280
 /** Comments one thread holds: past it, `comments.add` refuses. */
@@ -22,7 +20,7 @@ export const maxCommentsPerThread = 1_000
 const ThreadId = Schema.NonEmptyString.annotate({ description: 'The thread the comments are on.' })
 const CommentId = Schema.NonEmptyString.annotate({ description: 'The comment, as `comments.list` names it.' })
 const LineNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
-const Text = Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(maxTextLength)).annotate({
+const Text = Schema.String.check(Schema.isPattern(/\S/u)).annotate({
   description: 'What the person says; `@name` mentions a participant of the thread, who gets an inbox row. Surrounding whitespace is dropped.',
 })
 

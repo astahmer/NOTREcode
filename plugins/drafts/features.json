@@ -4,10 +4,10 @@
     {
       "id": "shared-drafts",
       "title": "One draft several people and agents edit at once",
-      "summary": "drafts.create makes a draft from a prompt, plan or note and links it to a thread or message by reference; drafts.get returns its whole text and CRDT state, and drafts.update applies one editor's CRDT delta. Two editors that never saw each other's writes merge instead of one overwriting the other, and an edit past the character bound is refused. Run `notre drafts list`, `notre drafts get <id>` or open a draft in the web composer.",
+      "summary": "drafts.create makes a draft from a prompt, plan or note and links it to a thread or message by reference; drafts.get returns its whole text and CRDT state, and drafts.update applies one editor's CRDT delta. Two editors that never saw each other's writes merge instead of one overwriting the other, and a draft has no size limit. Run `notre drafts list`, `notre drafts get <id>` or open a draft in the web composer.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["drafts.create", "drafts.get", "drafts.list", "drafts.update", "drafts.remove"],
-      "settings": ["drafts.maxCharacters", "drafts.maxDrafts", "drafts.maxUpdateBytes"],
+      "settings": ["drafts.maxDrafts"],
       "proof": [
         {
           "kind": "unit",

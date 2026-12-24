@@ -10,7 +10,7 @@ import { type DraftEvent, draftsGet, draftsWatch } from '../contracts.ts'
 const describeEvent = (event: DraftEvent): string => {
   return Match.valueTags(event, {
     Snapshot: event => `${event.seq} · snapshot · ${event.draft.title} · ${event.draft.characters} characters`,
-    Updated: event => `${event.seq} · updated · ${event.title} · ${event.text.length} characters`,
+    Updated: event => `${event.seq} · updated · ${event.title} · ${event.characters} characters`,
     Removed: event => `${event.draftId} · removed · the draft is gone`,
     Cursor: event => {
       // Live carets are ephemeral: print who moved, with no log position and no stored row.

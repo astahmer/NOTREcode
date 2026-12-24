@@ -2,7 +2,7 @@
  * What a frame of the built web page costs during the everyday interactions: typing in the composer, scrolling a long
  * thread, opening the palette and switching threads.
  *
- *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--send-only] [--live]
+ *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--send-only] [--live] [--draft 0,1000000] [--annotation 1000,1000000]
  *
  * Builds the page (production mode, unminified unless `--minify`, so a CPU profile names its functions), seeds a scratch
  * home in `/tmp` over the SDK with one long thread and one short one, starts `notre serve` from source on that home with
@@ -17,7 +17,7 @@
  */
 import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, type Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
 import { buildWeb } from '../../../apps/web/src/build.ts'
@@ -496,7 +496,7 @@ const program = Effect.gen(function* () {
     })
 
   /** `notre`'s own door, as another client would call it. */
-  const invoke = (operation: string, input: { readonly [field: string]: string | boolean }) =>
+  const invoke = (operation: string, input: Schema.Json) =>
     Effect.promise(() =>
       fetch(`${url}/invoke/${operation}`, {
         method: 'POST',
@@ -654,7 +654,98 @@ const program = Effect.gen(function* () {
       }
     return
   }
+  /** Typing at the end of a draft that already holds `size` characters, kept in the browser as an earlier page left it. */
+  const draftSizes = (flag('draft') ?? '')
+    .split(',')
+    .filter(size => size !== '')
+    .map(Number)
+  const typeInDraft = (size: number) =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() =>
+        page.evaluate(
+          async ({ key, characters }) => {
+            // The draft typed before is kept at its pause; written after it, this one is what the reload reads.
+            await new Promise(resolve => setTimeout(resolve, 1000))
+            const line = 'A line of a long draft, as somebody pastes a log into it.\n'
+            const draft = line.repeat(Math.ceil(characters / line.length)).slice(0, characters)
+            localStorage.setItem(key, JSON.stringify({ draft, pending: [] }))
+          },
+          { key: `notrecode.draft.${seeded.long}`, characters: size },
+        ),
+      )
+      yield* Effect.promise(() => page.reload())
+      yield* longRows()
+      yield* visible('notre-composer-editor')
+      yield* settle()
+      yield* Effect.promise(() => page.click('notre-composer-editor'))
+      yield* Effect.promise(() => page.keyboard.press('ControlOrMeta+End'))
+      yield* measure(
+        `type-in-draft-${String(size)}`,
+        20,
+        Effect.promise(() => page.keyboard.type('twenty more letters.', { delay: 40 })),
+      )
+    })
+
+  const annotationSizes = (flag('annotation') ?? '')
+    .split(',')
+    .filter(size => size !== '')
+    .map(Number)
+  /** The answer of a call the bench builds on; a refusal ends the run with what the server said. */
+  const answerOf = (operation: string, input: Schema.Json) =>
+    invoke(operation, input).pipe(
+      // SAFETY: the three operations this calls answer an object with an `id` or an `annotations` list.
+      Effect.map(text => JSON.parse(text) as { readonly id?: string; readonly annotations?: ReadonlyArray<{ readonly id: string }> }),
+      Effect.tap(answer =>
+        answer.id === undefined && answer.annotations === undefined
+          ? Effect.die(new Error(`${operation} refused: ${JSON.stringify(answer).slice(0, 300)}`))
+          : Effect.void,
+      ),
+    )
+  /** A thread whose one message is `size` characters: typing beside it, then with all of it annotated, then with that sent. */
+  const typeWithAnnotation = (size: number) =>
+    Effect.gen(function* () {
+      const line = 'A line of a long passage, as somebody marks a whole log. '
+      const passage = line
+        .repeat(Math.ceil(size / line.length))
+        .slice(0, size)
+        .trim()
+      const thread = yield* answerOf('threads.create', { title: `Annotation of ${String(size)}` })
+      const message = yield* answerOf('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: passage }] })
+      const type = (name: string) =>
+        measure(
+          `${name}-${String(size)}`,
+          20,
+          Effect.promise(() => page.keyboard.type('twenty more letters.', { delay: 40 })),
+        )
+      yield* visible(`#select-${thread.id}`)
+      yield* measure(
+        `open-with-passage-${String(size)}`,
+        1,
+        Effect.promise(() => page.click(`#select-${thread.id}`)).pipe(Effect.andThen(visible(`[id$="msg-${message.id}"]`))),
+      )
+      yield* Effect.promise(() => page.click('notre-composer-editor'))
+      yield* type('type-before-annotation')
+      const held = yield* answerOf('annotations.add', { threadId: thread.id, text: passage, comment: passage, messageId: message.id })
+      yield* visible('[data-annotations="chip"]')
+      yield* type('type-with-annotation')
+      yield* answerOf('messages.send', {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'See my note' }],
+        annotations: (held.annotations ?? []).map(draft => draft.id),
+      })
+      yield* visible('[data-part="message-quote"]')
+      yield* type('type-after-sent-annotation')
+    })
+
   for (let round = 0; round < rounds; round++) {
+    if (annotationSizes.length > 0) {
+      for (const size of annotationSizes) yield* typeWithAnnotation(size)
+      continue
+    }
+    if (draftSizes.length > 0) {
+      for (const size of draftSizes) yield* typeInDraft(size)
+      continue
+    }
     for (const frozen of [false, true]) {
       for (const [name, kind] of [
         ['paste-text', 'text'],

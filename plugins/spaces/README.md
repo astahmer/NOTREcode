@@ -139,8 +139,7 @@ a caller opens it before acting. Nothing about a change is replayable: a watcher
 | `maxPages`            | 2000    | Pages one installation keeps.                                           |
 | `pinnedInlineChars`   | 4000    | Inline characters a thread's pinned pages add to its instructions (C5). |
 
-A page body's character bound is the **drafts** `maxCharacters` bound, not a second setting: a page body is a drafts
-document, and a refusal names that setting.
+A page body has no size limit: it is a drafts document.
 
 ## Storage
 

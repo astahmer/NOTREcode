@@ -5,7 +5,7 @@ import { Effect, Hash, Match, Option, Result, Schedule, Schema, Stream } from 'e
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import { draftMetaName, draftsCursor, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftEvent, type DraftSummary } from '../contracts.ts'
-import { textDiff } from '../text-diff.ts'
+import { LargeText, textDiff } from '../text-diff.ts'
 import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from './composer-cursors.ts'
 import type { DraftField } from './draft-field.ts'
 
@@ -30,6 +30,9 @@ import type { DraftField } from './draft-field.ts'
  * 6. The field is the page's own until the draft's snapshot is in it: nothing is diffed against a document that does
  *    not hold the draft yet, and the text the page kept is brought in once, at bind, as an edit since the text it last
  *    showed (M76, D178).
+ * 7. A draft has no size limit, and a large one costs a key press no more than comparing its text: the whole document is
+ *    never encoded while the person types, and a large paste leaves as several updates, so no request meets a limit of
+ *    the connection.
  */
 
 const decodeBytes = (base64: string) => Result.getOrUndefined(Base64.decode(base64))
@@ -44,6 +47,13 @@ interface Shown {
   readonly state: Uint8Array
   readonly text: string
 }
+
+/** Characters one edit inserts at most; a longer paste is several edits. At three bytes each, one stays under `sentBytes`. */
+const pieceLength = 128 * 1024
+/** Bytes of edits one request carries at most: a paired phone's relay closes a connection on a frame over 1 MiB, encoded twice. */
+const sentBytes = 400 * 1024
+/** Characters a page's text and the draft's have in common before they count as two versions of one text. */
+const sameTextLength = 1_000
 
 /** Drafts remembered per browser: a few threads visited in turn, not every draft it ever showed. */
 const shownLimit = 50
@@ -109,6 +119,19 @@ const touchStored = (storage: Storage, draftId: string) => {
   storage.setItem(shownKey, JSON.stringify(next))
 }
 
+/** Forgets what a draft held: a state older than the text it shows would bring words back (rule 6), none at all does not. */
+const forgetShown = (storage: Storage | undefined, draftId: string) => {
+  memoryOf(storage).delete(draftId)
+  try {
+    storage?.removeItem(shownKeyOf(draftId))
+  } catch {
+    // Storage refused: nothing was kept there.
+  }
+}
+
+/** Whether a document of this many bytes outgrew the browser's storage, once written as base64. */
+const outgrowsStorage = (bytes: number) => Math.ceil(bytes / 3) * 4 > shownStoredLimit
+
 const rememberShown = (storage: Storage | undefined, draftId: string, shown: Shown) => {
   const memory = memoryOf(storage)
   memory.delete(draftId)
@@ -116,11 +139,10 @@ const rememberShown = (storage: Storage | undefined, draftId: string, shown: Sho
   const oldest = memory.keys().next()
   if (memory.size > shownLimit && oldest.done !== true) memory.delete(oldest.value)
   if (storage === undefined) return
-  const state = Base64.encode(shown.state)
   try {
-    if (state.length > shownStoredLimit) storage.removeItem(shownKeyOf(draftId))
+    if (outgrowsStorage(shown.state.length)) storage.removeItem(shownKeyOf(draftId))
     else {
-      storage.setItem(shownKeyOf(draftId), JSON.stringify({ state, text: shown.text }))
+      storage.setItem(shownKeyOf(draftId), JSON.stringify({ state: Base64.encode(shown.state), text: shown.text }))
       touchStored(storage, draftId)
     }
   } catch {
@@ -142,6 +164,28 @@ const rememberShown = (storage: Storage | undefined, draftId: string, shown: Sho
 const broughtInClient = (draftId: string, base: Uint8Array, text: string): number =>
   // Neither a draft id nor base64 holds a line break, so no two triples spell the same text.
   Hash.string(`${draftId}\n${Base64.encode(base)}\n${text}`) >>> 0 || 1
+
+type TextEdit = ReturnType<typeof textDiff>
+
+/** What the page's own text adds to a draft at bind: the document it is an edit of, and the edits, first to last. */
+interface BroughtIn {
+  readonly state: Uint8Array
+  readonly edits: ReadonlyArray<TextEdit>
+}
+
+/** Writes one edit into `text`: a long insertion as several transactions, so each update fits one request (rule 7). */
+const writeEdit = (doc: Y.Doc, text: Y.Text, edit: TextEdit) => {
+  const [first = '', ...rest] = LargeText.pieces(edit.insert, pieceLength)
+  doc.transact(() => {
+    if (edit.remove > 0) text.delete(edit.index, edit.remove)
+    if (first !== '') text.insert(edit.index, first)
+  })
+  let at = edit.index + first.length
+  for (const piece of rest) {
+    text.insert(at, piece)
+    at += piece.length
+  }
+}
 
 /** The transport surface a bound field needs: a call and a subscription, nothing else (a test binds a kernel directly). */
 export type DraftClient = Pick<TransportClient, 'invoke' | 'stream'>
@@ -193,6 +237,12 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const doc = new Y.Doc()
   const text = doc.getText(draftTextName)
   const meta = doc.getMap<unknown>(draftMetaName)
+  /** The document's text, built once per change: the binder reads it several times per key press. */
+  let drawn: string | undefined
+  text.observe(() => {
+    drawn = undefined
+  })
+  const textNow = () => (drawn ??= text.toString())
   const cursors = options.cursors
   let folded: CursorState = []
   const titleOf = () => {
@@ -215,7 +265,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const refreshField = (anchors: ReadonlyArray<Y.RelativePosition> | undefined) => {
     // Held until the composition commits: rewriting the field now would take the word out from under the input method.
     if (composingNow()) return
-    const value = text.toString()
+    const value = textNow()
     if (field.value !== value) {
       const fieldFocused = globalThis.document.activeElement === field
       field.value = value
@@ -250,7 +300,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
     const bytes = decodeBytes(base64)
     if (bytes === undefined) return emit({ _tag: 'Failed', message: 'the server sent a draft update this page cannot read; reload the page' })
     const shown = field.value
-    const anchors = shown === text.toString() ? caretAnchors() : undefined
+    const anchors = shown === textNow() ? caretAnchors() : undefined
     Y.applyUpdate(doc, bytes, remote)
     refreshField(anchors)
     // Only a change is reported: the echo of this tab's own edit reaches the parent after its next keystroke, and the
@@ -340,8 +390,15 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   let inFlight = false
   const flush = (): void => {
     if (inFlight || pending.length === 0) return
-    const merged = pending.length === 1 ? pending[0] : Y.mergeUpdates(pending)
-    pending = []
+    let count = 0
+    let bytes = 0
+    for (const update of pending) {
+      if (count > 0 && bytes + update.length > sentBytes) break
+      bytes += update.length
+      count += 1
+    }
+    const merged = count === 1 ? pending[0] : Y.mergeUpdates(pending.slice(0, count))
+    pending = pending.slice(count)
     if (merged === undefined) return
     inFlight = true
     emit({ _tag: 'Saving', saving: true })
@@ -375,12 +432,11 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
    * the edit: the binder is bound and no remote edit was applied since the field last drew it.
    */
   const takeField = () => {
-    const diff = textDiff(text.toString(), field.value)
+    const value = field.value
+    const diff = textDiff(textNow(), value)
     if (diff.remove === 0 && diff.insert === '') return
-    doc.transact(() => {
-      if (diff.remove > 0) text.delete(diff.index, diff.remove)
-      if (diff.insert !== '') text.insert(diff.index, diff.insert)
-    })
+    writeEdit(doc, text, diff)
+    drawn = value
     showsDocument()
   }
 
@@ -418,7 +474,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
     if (!bound || composingNow()) return
     if (composing || held.length > 0) return settle()
     // In step: the parent has drawn the reports it holds, so the next write to the field is the page's own again.
-    if (field.value === text.toString()) {
+    if (field.value === textNow()) {
       reported = []
       return
     }
@@ -457,14 +513,31 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const onCompositionEnd = () => settle()
   /** The page unloads (a reload): what it showed is remembered as a thread switch remembers it (rule 6). */
   const remember = () => {
-    if (bound) rememberShown(storage, draftId, { state: Y.encodeStateAsUpdate(doc), text: text.toString() })
+    if (!bound) return
+    const state = Y.encodeStateAsUpdate(doc)
+    rememberShown(storage, draftId, { state, text: textNow() })
+    outgrownAt = outgrowsStorage(state.length) ? text.length : undefined
   }
+  /** The characters the draft had when its document last outgrew the browser's storage; none while it fits. */
+  let outgrownAt: number | undefined
+  /** Too large to encode on each key press. A draft sent or cut to half since is looked at again. */
+  const large = () => text.length > shownStoredLimit || (outgrownAt !== undefined && text.length > outgrownAt / 2)
+  /** A large draft's older state is already forgotten. */
+  let forgotten = false
   /**
    * The field shows the document again after an edit: remembered at once, as the page keeps the text it draws, so a page
    * that goes without cleanup leaves a state as new as its text (rule 6). A word being composed is not shown text yet.
+   * A large draft leaves no state instead, until the page lets it go: encoding it takes longer than a key press may.
    */
   const showsDocument = () => {
-    if (!composingNow() && field.value === text.toString()) remember()
+    if (composingNow() || field.value !== textNow()) return
+    if (!large()) {
+      remember()
+      forgotten = false
+    } else if (!forgotten) {
+      forgetShown(storage, draftId)
+      forgotten = true
+    }
   }
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -505,40 +578,44 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
    * of the draft, when the draft still holds it: the text unchanged since is not brought back (the draft was sent or
    * edited meanwhile), text typed alone since is an edit. Without one: the draft's own state when the page's text holds
    * it whole (an empty draft, or text typed after it); none when the draft holds the page's text whole (an older copy
-   * of it); otherwise both were typed apart, and the page's text joins the draft's as a concurrent edit.
+   * of it); otherwise both were typed apart, and the page's text joins the draft's as a concurrent edit. A large draft
+   * leaves no state across a reload: when the two are versions of one text, only what the page's has of its own joins, so a passage
+   * someone deleted meanwhile can come back, and no words are lost.
    */
-  const baseOf = (local: string, server: string): Shown | undefined => {
+  const baseOf = (local: string, server: string): BroughtIn | undefined => {
     const kept = shownOf(storage, draftId)
     const contained =
       kept !== undefined &&
       [...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(kept.state))].every(([client, clock]) => clock <= Y.getState(doc.store, client))
-    if (kept !== undefined && contained) return local === kept.text ? undefined : kept
-    if (server === '' || local.includes(server)) return { state: Y.encodeStateAsUpdate(doc), text: server }
-    return server.includes(local) ? undefined : { state: Y.encodeStateAsUpdate(new Y.Doc()), text: '' }
+    if (kept !== undefined && contained) return local === kept.text ? undefined : { state: kept.state, edits: [textDiff(kept.text, local)] }
+    if (server === '' || local.includes(server)) return { state: Y.encodeStateAsUpdate(doc), edits: [textDiff(server, local)] }
+    if (server.includes(local)) return undefined
+    const { common, inserts } = LargeText.missing(server, local)
+    if (common < sameTextLength || common < Math.min(server.length, local.length) / 2)
+      return { state: Y.encodeStateAsUpdate(new Y.Doc()), edits: [textDiff('', local)] }
+    return inserts.length === 0 ? undefined : { state: Y.encodeStateAsUpdate(doc), edits: inserts }
   }
 
   /**
-   * Brings `local` into the draft as an edit since `base`, written by a client every page computes alike from the same
+   * Brings `local` into the draft as an edit since `state`, written by a client every page computes alike from the same
    * draft, state and text (D178): two tabs bringing the same text into an empty draft at once write the same items, so
    * the draft holds it once; different texts are both kept. A plain Yjs update, so a server or a page of an earlier
    * build merges it as any other.
    */
-  const bringIn = (base: Shown, local: string) => {
+  const bringIn = ({ state, edits }: BroughtIn, local: string) => {
     const scratch = new Y.Doc()
-    Y.applyUpdate(scratch, base.state, remote)
+    Y.applyUpdate(scratch, state, remote)
     const client = broughtInClient(draftId, Y.encodeSnapshot(Y.snapshot(scratch)), local)
     // A client the draft already knows (one chance in four billion) would be extended by another writer: a fresh one.
     // Set before the edit and after the base is in: only the edit is written under it.
     if (Y.getState(scratch.store, client) === 0 && Y.getState(doc.store, client) === 0 && client !== doc.clientID) scratch.clientID = client
     const scratchText = scratch.getText(draftTextName)
-    const diff = textDiff(scratchText.toString(), local)
-    scratch.transact(() => {
-      if (diff.remove > 0) scratchText.delete(diff.index, diff.remove)
-      if (diff.insert !== '') scratchText.insert(diff.index, diff.insert)
-    })
-    const edit = Y.encodeStateAsUpdate(scratch, Y.encodeStateVectorFromUpdate(base.state))
+    const updates: Array<Uint8Array> = []
+    scratch.on('update', update => updates.push(update))
+    // Last to first, so an edit never moves the place of one still to come.
+    for (const edit of edits.toReversed()) writeEdit(scratch, scratchText, edit)
     scratch.destroy()
-    Y.applyUpdate(doc, edit, broughtIn)
+    for (const update of updates) Y.applyUpdate(doc, update, broughtIn)
   }
 
   /** The draft's first snapshot: the page's own text is brought in, once, then the field shows the draft (rule 6). */
@@ -547,7 +624,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
     if (bytes === undefined) return emit({ _tag: 'Failed', message: 'the server sent a draft update this page cannot read; reload the page' })
     const local = field.value
     Y.applyUpdate(doc, bytes, remote)
-    const server = text.toString()
+    const server = textNow()
     const base = local === server ? undefined : baseOf(local, server)
     if (base !== undefined) bringIn(base, local)
     refreshField(undefined)

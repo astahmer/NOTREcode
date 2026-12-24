@@ -2,8 +2,8 @@ import { Schema } from 'effect'
 
 /**
  * The plugin configuration (`plugins.builtin.spaces.config`), schema-only so a boot that never enables spaces pays
- * nothing for Yjs. Every field has a default, so enabling the built-in needs nothing else. The page body bound is not
- * here: it is the drafts `maxCharacters` bound, because a page body is a drafts document.
+ * nothing for Yjs. Every field has a default, so enabling the built-in needs nothing else. A page body has no
+ * size limit: it is a drafts document.
  */
 
 /** Seconds between two checkpoints of one person's edits, when the author does not change. */

@@ -218,36 +218,43 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
-  // Owner 2026-12-24, 14:41: 4,001 characters is the first length that was refused.
-  it.live('a passage of 4,001 and one of 20,000 characters reach the message and the model from first to last character', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* session(
-        { home: dirs.home, turns: [{ text: ['Read.'] }] },
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'Exact' })
-          const comment = 'then same for these'
-          const passages = [4_001, 20_000].map(length => {
-            const [start, end] = [`<start ${String(length)}>`, `<end ${String(length)}>`]
-            return `${start}${'x'.repeat(length - start.length - end.length)}${end}`
-          })
-          for (const text of passages) yield* kernel.invokeEncoded(annotationsAdd.id, { threadId: thread.id, text, comment, messageId: 'm1' })
-          const drafts = (yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations
-          const sent = yield* kernel.invoke(messagesSend, {
-            thread: thread.id,
-            parts: [{ _tag: 'Text', text: 'See my notes' }],
-            annotations: drafts.map(draft => draft.id),
-          })
-          assert.deepStrictEqual(
-            Quotes.of(sent.parts),
-            passages.map(text => ({ text, comment, messageId: 'm1' })),
-          )
-          const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
-          for (const text of passages) assert.include(prompt, text)
-        }),
-      )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  // Owner 2026-12-24, 14:41: 4,001 characters is the first length that was refused; that night: "allow any size".
+  it.live(
+    'a passage of 4,001, one of 20,000 and one of 2,000,000 characters reach the message and the model from first to last character',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, turns: [{ text: ['Read.'] }] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Exact' })
+            const comment = `then same for these ${'y'.repeat(1_000_000)} to here`
+            const passages = [4_001, 20_000, 2_000_000].map(length => {
+              const [start, end] = [`<start ${String(length)}>`, `<end ${String(length)}>`]
+              return `${start}${'x'.repeat(length - start.length - end.length)}${end}`
+            })
+            for (const text of passages) yield* kernel.invokeEncoded(annotationsAdd.id, { threadId: thread.id, text, comment, messageId: 'm1' })
+            const drafts = (yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations
+            const sent = yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [{ _tag: 'Text', text: 'See my notes' }],
+              annotations: drafts.map(draft => draft.id),
+            })
+            const quotes = Quotes.of(sent.parts)
+            assert.lengthOf(quotes, passages.length)
+            assert.isTrue(
+              quotes.every((quote, at) => quote.text === passages[at] && quote.comment === comment),
+              'each passage and its comment are whole in the message',
+            )
+            const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
+            // Not `include`: a failure would print millions of characters.
+            for (const text of [...passages, comment]) assert.isTrue(prompt.includes(text), `the model reads all ${String(text.length)} characters`)
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    // Several million characters go through the store, the message and the prompt: 8 s on a busy machine.
+    30_000,
   )
 
   // Owner 2026-12-24: a message's error speaks to the person who sent it, not to whoever runs the database.

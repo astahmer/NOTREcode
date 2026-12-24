@@ -1,7 +1,7 @@
 # What a frame of the built web page costs
 
 ```sh
-node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--send-only] [--live]
+node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--send-only] [--live] [--draft 0,1000000] [--annotation 1000,1000000]
 ```
 
 Builds the page in production mode (unminified unless `--minify`, so a profile names its functions), seeds a scratch home
@@ -34,6 +34,11 @@ call left the page and was answered. Turns answer from a script, so no model is 
 `artifacts.uploadEarly` on and off in turn: `send-annotated` types for about 2 s between the paste and Enter,
 `send-picture-at-once` presses Enter as soon as the picture shows.
 
+`--draft <sizes>` runs only typing: 20 letters at the end of a draft that already holds that many characters
+(`type-in-draft-<size>`). `--annotation <sizes>` opens a thread whose one message has that many characters
+(`open-with-passage-<size>`) and types 20 letters three times: before anything is annotated, with the whole message annotated
+under a comment as long (`type-with-annotation-<size>`), and with that annotation sent (`type-after-sent-annotation-<size>`).
+
 | field                                          | what it is                                                                                                     |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `taskMsPerAction`, `scriptMsPerAction`, …      | `Performance.getMetrics` deltas (TaskDuration, ScriptDuration, RecalcStyleDuration, LayoutDuration) ÷ actions  |
@@ -44,6 +49,39 @@ call left the page and was answered. Turns answer from a script, so no model is 
 `TaskDuration` counts every main-thread task, Playwright's input dispatch and the bench's own polling included, so compare
 it between runs of this script, not with other numbers. The profiler roughly doubles it: take timings without `--profile`
 and attributions with it. Event Timing rounds to 8 ms, so `16` is "the next frame".
+
+## Measured 2026-12-24: a very long annotation
+
+`--annotation 1000,1000000 --messages 300 --rounds 3`, m1 (load 19-33), headless Chromium, the code that has no size limit
+(there is no "before": it refused these). Median of three rounds, main-thread ms per key; the slowest key in brackets.
+
+| typing 20 letters in the composer        | 1,000 characters | 1,000,000 characters |
+| ---------------------------------------- | ---------------- | -------------------- |
+| before anything is annotated             | 6.5 (16)         | 5.7 (24)             |
+| with the whole message annotated         | 4.8 (24)         | 24.1 (40)            |
+| after the annotation went with a message | 4.7 (16)         | 6.2 (24)             |
+
+1. Opening the thread took 397-435 ms with the long message, with a longest frame of 150-165 ms, against 183-186 ms (941 the
+   first time) with the short one.
+2. While a passage of a million characters waits to be sent, a key costs about 18 ms more. No frame was over 50 ms. Under 1 ms
+   of it is script and 0.6 ms style and layout, so the rest is most likely the browser painting the mark over the whole
+   passage; no profile was taken. It ends when the annotation is sent.
+
+## Measured 2026-12-25: typing at the end of a very long draft
+
+`--draft 0,200000,1000000 --messages 300 --rounds 2`, m1 (load about 21), headless Chromium, run in the order split, whole,
+whole, split. "Whole" is the same code with the draft drawn as one block; everything else is equal, so this is the gain of
+drawing a long draft in blocks alone. Median of four rounds, main-thread ms per key; the slowest key of all rounds in
+brackets.
+
+| characters already in the draft | drawn whole | split in blocks |
+| ------------------------------- | ----------- | --------------- |
+| 0                               | 5.6 (24)    | 6.5 (32)        |
+| 200,000                         | 12.3 (184)  | 7.7 (24)        |
+| 1,000,000                       | 33.0 (40)   | 15.8 (24)       |
+
+An empty draft is not split, so its difference is noise. The 184 ms key came once, in the first round of the whole drawing,
+with the only frame over 50 ms (125 ms).
 
 ## Measured 2026-12-24: a pasted file shows before it is read
 

@@ -51,15 +51,10 @@ const selected = (input: { readonly root: Element; readonly selection: Selection
   return { text, messageId: message.getAttribute('data-message-id') ?? '', rect: boxOf(rect), end: boxOf(last) }
 }
 
-const textNodes = (block: Element): ReadonlyArray<{ readonly node: Text; readonly start: number }> => {
+const textNodes = (block: Element): ReadonlyArray<Text> => {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  const nodes: Array<{ node: Text; start: number }> = []
-  let start = 0
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    if (!(node instanceof Text)) continue
-    nodes.push({ node, start })
-    start += node.data.length
-  }
+  const nodes: Array<Text> = []
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (node instanceof Text) nodes.push(node)
   return nodes
 }
 
@@ -67,32 +62,33 @@ const textNodes = (block: Element): ReadonlyArray<{ readonly node: Text; readonl
 const rangeOf = (input: { readonly block: Element; readonly text: string }): Range | undefined => {
   const needle = squash(input.text)
   if (needle === '') return undefined
-  const nodes = textNodes(input.block)
+  // Where each text node's characters start among the block's, whitespace left out: the text is searched whole and only
+  // the two nodes that hold its ends are read character by character, so a very long passage costs no more to place.
+  const nodes: Array<{ readonly node: Text; readonly start: number }> = []
   let flat = ''
-  const offsets: Array<number> = []
-  for (const { node, start } of nodes) {
-    for (let index = 0; index < node.data.length; index += 1) {
-      const character = node.data[index] ?? ''
-      if (/\s/u.test(character)) continue
-      offsets.push(start + index)
-      flat += character
-    }
+  for (const node of textNodes(input.block)) {
+    nodes.push({ node, start: flat.length })
+    flat += squash(node.data)
   }
   const at = flat.indexOf(needle)
   if (at < 0) return undefined
-  const locate = (offset: number) => {
-    const found = nodes.findLast(entry => entry.start <= offset)
-    return found === undefined ? undefined : { node: found.node, offset: offset - found.start }
+  /** The node and the place in it of the block's character number `position`. */
+  const locate = (position: number) => {
+    const found = nodes.findLast(entry => entry.start <= position)
+    if (found === undefined) return undefined
+    let left = position - found.start
+    for (const word of found.node.data.matchAll(/\S+/gu)) {
+      if (left < word[0].length) return { node: found.node, offset: word.index + left }
+      left -= word[0].length
+    }
+    return undefined
   }
-  const start = offsets[at]
-  const end = offsets[at + needle.length - 1]
-  if (start === undefined || end === undefined) return undefined
-  const from = locate(start)
-  const to = locate(end + 1)
-  if (from === undefined || to === undefined) return undefined
+  const from = locate(at)
+  const last = locate(at + needle.length - 1)
+  if (from === undefined || last === undefined) return undefined
   const range = input.block.ownerDocument.createRange()
   range.setStart(from.node, from.offset)
-  range.setEnd(to.node, to.offset)
+  range.setEnd(last.node, last.offset + 1)
   return range
 }
 

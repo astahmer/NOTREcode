@@ -47,6 +47,20 @@ describe('a draft edited and then reloaded', () => {
     assert.deepStrictEqual(Drafts.read('t-large')?.pending, [])
   })
 
+  it('keeps a very large draft when the page goes, without writing it on each key press', () => {
+    globalThis.localStorage.clear()
+    const large = 'A line of a very long draft.\n'.repeat(20_000)
+    const page = openThread(ThreadViewPart.init().model, 't-very-large', 'Very large', undefined)
+    const typed = ThreadViewPart.update(page, ThreadViewMessage.ComposerTyped({ value: large })).model
+    ThreadViewPart.update(typed, ThreadViewMessage.ComposerTyped({ value: `${large}!` }))
+    const kept = () => globalThis.localStorage.getItem('notrecode.draft.t-very-large')
+    assert.isNull(kept(), 'a key press wrote nothing')
+    assert.isTrue(Drafts.read('t-very-large')?.draft === `${large}!`, 'the page itself reads the newest words')
+
+    globalThis.dispatchEvent(new Event('pagehide'))
+    assert.isTrue(kept()?.includes('draft.\\n!') === true, 'the page that goes keeps the last words')
+  })
+
   it('names again a kept picture whose @Image the kept words lost', () => {
     globalThis.localStorage.clear()
     globalThis.localStorage.setItem(

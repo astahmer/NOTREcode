@@ -7,8 +7,8 @@ import { Result } from 'effect'
 import { SqlClient } from 'effect/sql'
 import * as Y from 'yjs'
 import { draftsList } from '../src/contracts.ts'
-import { defaultMaxCachedDocuments, defaultMaxDrafts, draftsPlugin, makeDraftsPlugin, makeFollower, makeStore, maxDraftCharacters } from '../src/index.ts'
-import { alice, bob, clientFrom, createDraft, database, databaseAt, getDraft, push, snapshotDraft, withDatabaseFile } from './harness.ts'
+import { defaultMaxCachedDocuments, defaultMaxDrafts, draftsPlugin, makeDraftsPlugin, makeFollower, makeStore } from '../src/index.ts'
+import { alice, bob, clientFrom, createDraft, database, databaseAt, getDraft, push, snapshotDraft, textIn, withDatabaseFile } from './harness.ts'
 
 /** How many rows one draft's log holds, read from the store rather than from an operation. */
 const logRows = (draft: string) =>
@@ -42,10 +42,8 @@ const decode = (base64: string): Uint8Array => {
 
 /** The bounds `makeDraftsPlugin` uses when the caller only cares about the log bound. */
 const boundsWith = (maxLogUpdates: number) => ({
-  maxCharacters: maxDraftCharacters,
   maxLogUpdates,
   maxDrafts: defaultMaxDrafts,
-  maxUpdateBytes: 8 * 1024 * 1024,
   maxCachedDocuments: defaultMaxCachedDocuments,
 })
 
@@ -164,7 +162,7 @@ describe('the bounded update log', () => {
       const caught = yield* follower.catchUp()
       const snapshot = caught.find(event => event._tag === 'Snapshot')
       assert.ok(snapshot !== undefined, 'a lagging watcher gets a fresh snapshot, never silence')
-      assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.text : '', `v0${'!'.repeat(12)}`)
+      assert.strictEqual(snapshot._tag === 'Snapshot' ? textIn(snapshot.state) : '', `v0${'!'.repeat(12)}`)
       assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.seq : -1, 12)
       assert.deepStrictEqual(yield* follower.catchUp(), [], 'once caught up, the follower has nothing to add')
       editor.close()

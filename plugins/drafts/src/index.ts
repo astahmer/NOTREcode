@@ -1,4 +1,4 @@
-export { draftsCreate, draftsGet, draftsUpdate, maxDraftCharacters } from './contracts.ts'
+export { draftsCreate, draftsGet, draftsUpdate } from './contracts.ts'
 export { defaultMaxCachedDocuments, defaultMaxDrafts } from './settings.ts'
 export { DraftDocuments } from './document.ts'
 export { draftsPlugin, draftsTopicName, makeDraftsPlugin, makeFollower } from './plugin.ts'

@@ -95,6 +95,16 @@ const typed = (document: { readonly state: string; readonly text: string }, afte
     return Option.getOrThrow(delta.success)
   })
 
+/** The text an editor shows after these states and deltas: an event carries the change, never the whole text beside it. */
+const textAfter = (...updates: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const crdt = yield* DraftDocuments.load()
+    const doc = crdt.empty()
+    for (const update of updates) assert.isTrue(Result.isSuccess(crdt.apply(doc, update)), 'the bytes are a valid update')
+
+    return crdt.text(doc)
+  })
+
 describe('federation: two installations co-edit a shared thread composer (multiplayer M49)', () => {
   it.live(
     "bob's edits and caret, typed on B, land in the draft A hosts; A's edits reach bob's watch on B",
@@ -120,7 +130,8 @@ describe('federation: two installations co-edit a shared thread composer (multip
         const onHost = yield* shared.a.kernel.invoke(draftsGet, { draftId: hosted.draft.id }).pipe(as(shared.alice))
         assert.strictEqual(onHost.text, 'hello from bob', "bob's edit is in the host's draft")
         const updated = yield* Queue.take(events)
-        assert.isTrue(updated._tag === 'Updated' && updated.text === 'hello from bob', "alice's open editor receives bob's edit live")
+        if (updated._tag !== 'Updated') return assert.fail("alice's open editor receives bob's edit live")
+        assert.strictEqual(yield* textAfter(hosted.state, updated.update), 'hello from bob', "alice's open editor receives bob's edit live")
 
         yield* shared.b.kernel.invoke(draftsCursor, { draftId: opened.draft.id, session: 'bob-tab', anchor: 'AQ==', head: 'AQ==' }).pipe(as(shared.bob))
         const caret = yield* Queue.take(events)
@@ -138,11 +149,14 @@ describe('federation: two installations co-edit a shared thread composer (multip
           Effect.forkScoped,
         )
         const snapshot = yield* Queue.take(seen)
-        assert.isTrue(snapshot._tag === 'Snapshot' && snapshot.draft.thread === shared.resource && snapshot.text === 'hello from bob')
+        if (snapshot._tag !== 'Snapshot') return assert.fail('a watch opens with a snapshot')
+        assert.strictEqual(snapshot.draft.thread, shared.resource)
+        assert.strictEqual(yield* textAfter(snapshot.state), 'hello from bob')
         const fromAlice = yield* typed(onHost, 'hello from bob and alice')
         yield* shared.a.kernel.invoke(draftsUpdate, { draftId: hosted.draft.id, update: fromAlice }).pipe(as(shared.alice))
         const echoed = yield* Queue.take(seen).pipe(Effect.repeat({ until: event => event._tag === 'Updated' }), Effect.timeout('5 seconds'))
-        assert.isTrue(echoed._tag === 'Updated' && echoed.text === 'hello from bob and alice', "alice's edit reaches bob's editor on B")
+        if (echoed._tag !== 'Updated') return assert.fail("alice's edit reaches bob's editor on B")
+        assert.strictEqual(yield* textAfter(snapshot.state, echoed.update), 'hello from bob and alice', "alice's edit reaches bob's editor on B")
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations, two live draft watches and a handful of loopback peer calls.
     20_000,

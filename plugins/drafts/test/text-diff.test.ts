@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as Y from 'yjs'
-import { textDiff } from '../src/text-diff.ts'
+import { LargeText, textDiff } from '../src/text-diff.ts'
 
 /**
  * An edit of a shared draft travels as the span `textDiff` reports, applied to a Y.Text by UTF-16 offset and sent to the
@@ -72,5 +72,37 @@ describe('textDiff', () => {
   it('leaves text without astral characters alone', () => {
     assert.deepStrictEqual(textDiff('abc', 'aXc'), { index: 1, remove: 1, insert: 'X' })
     assert.deepStrictEqual(textDiff('abc', 'abc'), { index: 3, remove: 0, insert: '' })
+  })
+
+  it('finds one key press in a very large text, at either end and in the middle', () => {
+    const large = 'abc😀\n'.repeat(200_000)
+    for (const at of [0, 5_000, 600_000, large.length]) {
+      const after = `${large.slice(0, at)}#${large.slice(at)}`
+      assert.deepStrictEqual(textDiff(large, after), { index: at, remove: 0, insert: '#' })
+      assert.deepStrictEqual(textDiff(after, large), { index: at, remove: 1, insert: '' })
+    }
+  })
+
+  it('cuts a long insertion in pieces that never split an emoji and join back to it', () => {
+    const text = `x${'😀'.repeat(50)}`
+    const pieces = LargeText.pieces(text, 10)
+    assert.strictEqual(pieces.join(''), text)
+    assert.isTrue(pieces.every(piece => piece.length <= 10 && piece.isWellFormed()))
+    assert.deepStrictEqual(LargeText.pieces('', 10), [])
+  })
+
+  it('joins two versions of one text, each edited apart, with the shared text once', () => {
+    const line = (index: number) => `Line ${index} of the plan 😀.\n`
+    const lines = Array.from({ length: 2_000 }, (_, index) => line(index))
+    const held = [...lines.slice(0, 500), 'Bob, in the middle.\n', ...lines.slice(500), 'Bob, at the end.\n'].join('')
+    const other = ['Alice, at the start.\n', ...lines.slice(0, 1_500), 'Alice, further on.\n', ...lines.slice(1_500)].join('')
+    const { common, inserts } = LargeText.missing(held, other)
+    const joined = inserts.reduceRight((text, edit) => text.slice(0, edit.index) + edit.insert + text.slice(edit.index), held)
+    const lineSet = joined.split('\n')
+    for (const own of ['Alice, at the start.', 'Alice, further on.', 'Bob, in the middle.', 'Bob, at the end.', line(0).trim(), line(1_999).trim()])
+      assert.strictEqual(lineSet.filter(text => text === own).length, 1, `${own} is there once`)
+    assert.strictEqual(joined.length, held.length + 'Alice, at the start.\nAlice, further on.\n'.length)
+    assert.isAtLeast(common, lines.join('').length - 100)
+    assert.deepStrictEqual(LargeText.missing(held, held).inserts, [])
   })
 })

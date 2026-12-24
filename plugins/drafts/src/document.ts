@@ -37,6 +37,8 @@ export interface DraftCrdt {
   readonly state: (doc: Doc) => string
   readonly apply: (doc: Doc, update: string) => Result.Result<void, DraftInputInvalid>
   readonly text: (doc: Doc) => string
+  /** The body's length, which Yjs keeps: an edit of a large draft never builds the whole text to count it. */
+  readonly characters: (doc: Doc) => number
   /**
    * The Yjs client ids `update` brings into `doc` for the first time, read before it is applied: who wrote a client's
    * first edit is who wrote it (multiplayer M41). A client the document already knew is left out, so a delta that
@@ -104,6 +106,7 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
     return Result.succeed(undefined)
   },
   text: doc => doc.getText(draftTextName).toString(),
+  characters: doc => doc.getText(draftTextName).length,
   newClients: (doc, update) => {
     const decoded = Base64.decode(update)
     if (Result.isFailure(decoded)) return []
@@ -130,8 +133,7 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
     for (let item = doc.getText(draftTextName)._start; item !== null; item = item.right) {
       if (item.deleted || !item.countable) continue
       const client = item.id.client
-      const content: ReadonlyArray<unknown> = item.content.getContent()
-      const piece = content.every(character => typeof character === 'string') ? content.join('') : ''
+      const piece = 'str' in item.content && typeof item.content.str === 'string' ? item.content.str : ''
       const own = runs.get(client) ?? []
       // A deleted stretch between two of one client's items leaves them side by side in the text: one run.
       if (last === client && own.length > 0) own[own.length - 1] += piece

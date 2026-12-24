@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Latch, Layer, Stream } from 'effect'
 import { draftsWatch } from '../src/contracts.ts'
 import { draftsTopicName, makeDraftsPlugin } from '../src/index.ts'
-import { alice, bob, clientFrom, createDraft, database, push } from './harness.ts'
+import { alice, bob, clientFrom, createDraft, database, push, textIn } from './harness.ts'
 
 /**
  * One event per topic: the second write evicts the first, so a watcher that has not read yet lags. `hold` keeps the
@@ -56,7 +56,7 @@ describe('slow draft watcher', () => {
         ['Snapshot'],
       )
       const [snapshot] = caught
-      assert.strictEqual(snapshot?._tag === 'Snapshot' ? snapshot.text : '', 'v0!!')
+      assert.strictEqual(snapshot?._tag === 'Snapshot' ? textIn(snapshot.state) : '', 'v0!!')
       assert.strictEqual(snapshot?._tag === 'Snapshot' ? snapshot.seq : -1, 2)
       editor.close()
       otherEditor.close()

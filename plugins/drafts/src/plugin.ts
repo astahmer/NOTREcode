@@ -51,10 +51,8 @@ import { composerBinder } from './ui-metadata.ts'
 const readBatch = 256
 
 const boundsOf = (options: DraftsOptionsType): DraftBounds => ({
-  maxCharacters: options.maxCharacters ?? defaultsOf.maxCharacters,
   maxLogUpdates: options.maxLogUpdates ?? defaultsOf.maxLogUpdates,
   maxDrafts: options.maxDrafts ?? defaultsOf.maxDrafts,
-  maxUpdateBytes: options.maxUpdateBytes ?? defaultsOf.maxUpdateBytes,
   maxCachedDocuments: options.maxCachedDocuments ?? defaultsOf.maxCachedDocuments,
 })
 
@@ -258,7 +256,7 @@ export const makeFollower = Effect.fn('follower make')(function* (options: {
   const crdt = yield* DraftDocuments.load()
   const initial = yield* options.store.get(options.id)
   const state = crdt.state(initial.doc)
-  const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
+  const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, state, seq: initial.summary.seq }
   let cursor = initial.summary.seq
   let local = crdt.empty()
   const restored = crdt.apply(local, state)
@@ -277,7 +275,6 @@ export const makeFollower = Effect.fn('follower make')(function* (options: {
     return {
       _tag: 'Snapshot',
       draft: current.summary,
-      text: crdt.text(current.doc),
       state: currentState,
       seq: current.summary.seq,
     } satisfies DraftEvent
@@ -306,7 +303,7 @@ export const makeFollower = Effect.fn('follower make')(function* (options: {
           const applied = crdt.apply(local, row.update_base64)
           if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
           title = crdt.title(local, title)
-          events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
+          events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, characters: crdt.characters(local), seq: row.seq })
           cursor = row.seq
         }
         rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })

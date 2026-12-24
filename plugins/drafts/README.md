@@ -125,6 +125,15 @@ with both null, and nothing reads them for a named draft.
 5. **Switchable.** `plugins.builtin.drafts.config.composer` is `auto` (the default: the thread composer binds to the shared
    draft) or `off`; with `off`, `drafts.open` fails with reason `composer-off` and a hint naming the setting.
 
+## Any size
+
+A draft has no size limit, and a long one costs a key press nothing extra ([numbers](../../verification/bench/large-draft/README.md)):
+
+1. an editor sends and receives only the change. A watch event carries the delta and the new length, never the text;
+2. a large paste travels as several updates, each well under what one request carries, and the draft joins them;
+3. the browser keeps a very large draft when typing pauses and when the page goes, not on every key press;
+4. the server folds the log into one stored state every `maxLogUpdates` edits. That one write grows with the draft.
+
 ## Configuration
 
 `plugins.builtin.drafts` (`config.json`). The built-in is **on by default** (invite-collab lead decision, 2026-11-26):
@@ -134,10 +143,8 @@ turns it off, and nothing else is required.
 
 | Field                | Default | Meaning                                                                                                    |
 | -------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `maxCharacters`      | 200 000 | Characters one draft holds; a write past it is refused with `DraftTooLarge`.                               |
 | `maxLogUpdates`      | 64      | CRDT updates the log keeps before folding into a snapshot.                                                 |
 | `maxDrafts`          | 500     | Drafts one installation keeps; creating past it is refused with `DraftLimitReached`.                       |
-| `maxUpdateBytes`     | 8 MiB   | Decoded bytes one `drafts.update` may carry.                                                               |
 | `maxCachedDocuments` | 32      | Materialized documents kept in memory for the co-edited drafts.                                            |
 | `composer`           | `auto`  | `auto` shares the thread composer as the thread's one draft; `off` keeps it local (reason `composer-off`). |
 
@@ -183,7 +190,7 @@ reload resumes from the last `seq` and re-sends the snapshot, so the client's vi
 1. a draft is created with a derived title, its references and its state, which opens as a real Yjs document;
 2. listing is newest-first, filters by thread and searches title/id; an empty draft gets `Shared draft`;
 3. removal needs `confirm: true` (the contract refuses anything else) and the draft is then not found;
-4. an edit applies and a draft past `maxCharacters` is refused, changing nothing and taking no log position;
+4. a draft of any size is created, edited, joined and read back whole, and a watcher receives the change alone;
 5. a rename travels as a CRDT update and the mirrored title column follows it;
 6. **two clients editing at the same time converge to the same text**, both edits present, and the stored draft is that
    text (not one editor winning);

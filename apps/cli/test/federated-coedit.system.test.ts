@@ -88,6 +88,16 @@ const typed = (document: { readonly state: string; readonly text: string }, afte
     return Option.getOrThrow(delta.success)
   })
 
+/** The text an editor shows after these states and deltas: an event carries the change, never the whole text beside it. */
+const textAfter = (...updates: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const crdt = yield* DraftDocuments.load()
+    const doc = crdt.empty()
+    for (const update of updates) assert.isTrue(Result.isSuccess(crdt.apply(doc, update)), 'the bytes are a valid update')
+
+    return crdt.text(doc)
+  })
+
 // The CLI takes no dependency on the presence plugin: its page calls these by id, and so does the test.
 const presenceWatch = encodedOperation('presence.watch', 'mutation')
 const presenceTyping = encodedOperation('presence.typing', 'mutation')
@@ -181,8 +191,8 @@ describe('two notre serve processes co-edit one shared thread (multiplayer M54)'
 
         // Bob types on B: his edit reaches alice's editor on A.
         const written = yield* bob.invoke(draftsUpdate, { draftId: opened.draft.id, update: yield* typed(opened, 'ship the retry cap') })
-        const edited = yield* next(onA, event => (event._tag === 'Updated' ? event.text : undefined))
-        assert.strictEqual(edited, 'ship the retry cap', "bob's edit lands in the draft alice edits")
+        const edited = yield* next(onA, event => (event._tag === 'Updated' ? event.update : undefined))
+        assert.strictEqual(yield* textAfter(hosted.state, edited), 'ship the retry cap', "bob's edit lands in the draft alice edits")
 
         // Carets both ways, each named with the person who moved it.
         yield* bob.invoke(draftsCursor, { draftId: opened.draft.id, session: 'bob-tab', anchor: 'AQ==', head: 'AQ==' })

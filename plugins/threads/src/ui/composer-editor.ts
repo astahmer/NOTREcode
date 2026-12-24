@@ -20,6 +20,11 @@
  * first (`data-picked`, the browser's selection around it), Enter or Space then opens its card (`mentionOpen`, which
  * `mention-card.ts` answers), Escape closes the card and puts the caret back in the text after it, and the next arrow
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
+ *
+ * A long draft (`blocksFrom`) is drawn in blocks of whole lines. A browser lays out the whole block a letter is typed in,
+ * so in one block of a million characters each key waited for all of them (`verification/bench/web-frame`, `--draft`).
+ * Only the drawing is split: the draft is the same text, and an edit that reaches past one block is the editor's own
+ * (`#acrossBlocks`), since a browser would join the two blocks its own way.
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
@@ -37,14 +42,31 @@ interface DomPoint {
   readonly offset: number
 }
 
+/** One reference of the draft to draw: where its token stands, and what it reads as. */
+interface ReferenceFace {
+  readonly start: number
+  readonly end: number
+  readonly face: Node
+}
+
 const isReference = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.dataset.token !== undefined
+
+/** From this many characters a draft is drawn in blocks; below it one text costs a key press nothing a person notices. */
+const blocksFrom = 20_000
+/** A block ends at the first line break after this many characters: about 40 lines. */
+const blockLength = 2_000
+
+/** A run of whole lines of a long draft: its text ends with its last line break, and it adds none of its own. */
+const isBlock = (node: Node): node is HTMLDivElement => node instanceof HTMLDivElement && node.dataset.block !== undefined
 
 /**
  * The `<br>` that ends the field: ours, for a draft that ends in a line break to show its empty last line, or the one a
  * browser leaves after a deletion to keep the line's height. A block's last `<br>` draws no line of its own.
  */
 const isTail = (node: Node): boolean =>
-  node instanceof HTMLBRElement && (node.dataset.tail !== undefined || (node.nextSibling === null && node.parentElement?.localName === composerEditorTag))
+  node instanceof HTMLBRElement &&
+  (node.dataset.tail !== undefined ||
+    (node.nextSibling === null && node.parentElement !== null && (node.parentElement.localName === composerEditorTag || isBlock(node.parentElement))))
 
 /**
  * A reference that starts a line has no text before it on that line, so a browser has nowhere to put the caret left of it:
@@ -72,6 +94,7 @@ const textOf = (node: Node): string => {
   if (node instanceof HTMLBRElement) return '\n'
   let text = ''
   for (const child of node.childNodes) text += textOf(child)
+  if (isBlock(node)) return text
   // A block the browser wrapped a line in (Enter in an editor that ignores plain-text editing) is a line of its own.
   return node instanceof HTMLDivElement || node instanceof HTMLParagraphElement ? `\n${text}` : text
 }
@@ -85,6 +108,13 @@ const tokenSpans = (input: { readonly value: string; readonly kept: ReadonlySet<
   Mentions.spans(input.value).filter(
     span => (span.end < input.value.length && span.end !== input.typingAt) || input.kept.has(`${span.start}:${input.value.slice(span.start, span.end)}`),
   )
+
+/** The text of a block that is nothing but text, with whether it draws the draft's empty last line; null for any other. */
+const plainBlock = (node: Node): { readonly text: string; readonly tail: boolean } | null => {
+  const [text, tail, ...rest] = node.childNodes
+  if (!isBlock(node) || text?.nodeType !== Node.TEXT_NODE || rest.length > 0 || (tail !== undefined && !isTail(tail))) return null
+  return { text: textOf(text), tail: tail !== undefined }
+}
 
 const nothingKept: ReadonlySet<string> = new Set()
 
@@ -417,7 +447,7 @@ export class ComposerEditor extends HTMLElement {
     this.dataset.empty = this.value === '' ? 'true' : 'false'
   }
 
-  #faces(value: string, kept: ReadonlySet<string>, typingAt: number) {
+  #faces(value: string, kept: ReadonlySet<string>, typingAt: number): ReadonlyArray<ReferenceFace> {
     const mentions =
       this.#references === null
         ? []
@@ -446,19 +476,86 @@ export class ComposerEditor extends HTMLElement {
 
   /** Rebuilds the DOM for `value`: its text and each available reference. */
   #render(value: string, kept: ReadonlySet<string> = nothingKept, typingAt = value.length) {
-    const nodes: Array<Node> = []
-    let at = 0
     // A redraw (a label arrived) keeps the picked reference picked: the node that stands at its offset takes it over.
     const pickedAt = this.#picked?.isConnected === true ? this.#spanOf(this.#picked)[0] : -1
     this.#picked = null
-    for (const span of this.#faces(value, kept, typingAt)) {
-      if (span.start < at) continue
+    const faces = this.#faces(value, kept, typingAt)
+    if (value.length < blocksFrom) this.replaceChildren(...this.#drawing({ value, faces, from: 0, to: value.length, pickedAt }))
+    else this.#renderBlocks(value, faces, pickedAt)
+    this.#markEmpty()
+  }
+
+  /** Draws a long draft, keeping the blocks at its start and its end that already say what they should. */
+  #renderBlocks(value: string, faces: ReadonlyArray<ReferenceFace>, pickedAt: number) {
+    const drawn = [...this.childNodes]
+    const fits = (node: Node, from: number, text: string, tail: boolean) => {
+      const to = from + text.length
+      const last = to === value.length
+      return (
+        isBlock(node) &&
+        text !== '' &&
+        (last || text.endsWith('\n')) &&
+        tail === (last && text.endsWith('\n')) &&
+        !faces.some(face => face.start >= from && face.start < to)
+      )
+    }
+    let from = 0
+    let before = 0
+    for (; before < drawn.length; before++) {
+      const node = drawn[before]
+      const block = node === undefined ? null : plainBlock(node)
+      if (node === undefined || block === null || !value.startsWith(block.text, from) || !fits(node, from, block.text, block.tail)) break
+      from += block.text.length
+    }
+    let to = value.length
+    let after = drawn.length
+    for (; after > before; after--) {
+      const node = drawn[after - 1]
+      const block = node === undefined ? null : plainBlock(node)
+      if (node === undefined || block === null) break
+      const start = to - block.text.length
+      if (start < from || !value.startsWith(block.text, start) || !fits(node, start, block.text, block.tail)) break
+      to = start
+    }
+    // A block starts a line: one whose line now begins before it is drawn again with that beginning.
+    while (after < drawn.length && to > from && value[to - 1] !== '\n') {
+      to += textOf(drawn[after] ?? this).length
+      after++
+    }
+    const blocks: Array<Node> = []
+    while (from < to) {
+      const lineEnd = from + blockLength >= to ? -1 : value.indexOf('\n', from + blockLength)
+      const end = lineEnd === -1 || lineEnd >= to ? to : lineEnd + 1
+      const block = document.createElement('div')
+      block.dataset.block = ''
+      block.append(...this.#drawing({ value, faces, from, to: end, pickedAt }))
+      blocks.push(block)
+      from = end
+    }
+    const next = drawn[after] ?? null
+    for (const node of drawn.slice(before, after)) node.remove()
+    for (const block of blocks) this.insertBefore(block, next)
+  }
+
+  /** The nodes that draw `[from, to)` of the draft: its text, each available reference, and the draft's empty last line. */
+  #drawing(input: {
+    readonly value: string
+    readonly faces: ReadonlyArray<ReferenceFace>
+    readonly from: number
+    readonly to: number
+    readonly pickedAt: number
+  }): ReadonlyArray<Node> {
+    const { value, to } = input
+    const nodes: Array<Node> = []
+    let at = input.from
+    for (const span of input.faces) {
+      if (span.start < at || span.start >= to) continue
       if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
       if (span.start === 0 || value[span.start - 1] === '\n') nodes.push(document.createTextNode(caretStop))
       const reference = document.createElement('span')
       reference.contentEditable = 'false'
       reference.dataset.token = value.slice(span.start, span.end)
-      if (span.start === pickedAt) {
+      if (span.start === input.pickedAt) {
         reference.dataset.picked = ''
         this.#picked = reference
       }
@@ -466,14 +563,18 @@ export class ComposerEditor extends HTMLElement {
       nodes.push(reference)
       at = span.end
     }
-    if (at < value.length) nodes.push(document.createTextNode(value.slice(at)))
-    if (value.endsWith('\n') || value === '') {
+    if (at < to) nodes.push(document.createTextNode(value.slice(at, to)))
+    if (to === value.length && (value.endsWith('\n') || value === '')) {
       const tail = document.createElement('br')
       tail.dataset.tail = ''
       nodes.push(tail)
     }
-    this.replaceChildren(...nodes)
-    this.#markEmpty()
+    return nodes
+  }
+
+  /** What the field holds, in order: its texts, references and line breaks, through the blocks of a long draft. */
+  #drawnNodes(): ReadonlyArray<Node> {
+    return [...this.childNodes].flatMap(child => (isBlock(child) ? [...child.childNodes] : [child]))
   }
 
   /**
@@ -483,7 +584,7 @@ export class ComposerEditor extends HTMLElement {
   #drawn(): ReadonlyArray<string> {
     const drawn: Array<string> = []
     let at = 0
-    for (const child of this.childNodes) {
+    for (const child of this.#drawnNodes()) {
       const text = textOf(child)
       if (isReference(child)) drawn.push(`${at}:${text}`)
       at += text.length
@@ -509,6 +610,10 @@ export class ComposerEditor extends HTMLElement {
     let total = 0
     const walk = (parent: Node): boolean => {
       for (const child of parent.childNodes) {
+        if (child === node && isBlock(child)) {
+          for (const inner of [...child.childNodes].slice(0, offset)) total += textOf(inner).length
+          return true
+        }
         if (child === node) {
           total += child.nodeType === Node.TEXT_NODE ? draftLength(child.textContent ?? '', offset) : textOf(child).length * (offset > 0 ? 1 : 0)
           return true
@@ -519,7 +624,7 @@ export class ComposerEditor extends HTMLElement {
             total += textOf(child).length
             return true
           }
-          if (child instanceof HTMLDivElement || child instanceof HTMLParagraphElement) total += 1
+          if (!isBlock(child) && (child instanceof HTMLDivElement || child instanceof HTMLParagraphElement)) total += 1
           if (walk(child)) return true
           continue
         }
@@ -532,19 +637,21 @@ export class ComposerEditor extends HTMLElement {
   }
 
   /** The DOM point at a draft offset: inside a text node, or beside a reference (never inside one). */
-  #pointAt(index: number): DomPoint {
+  #pointAt(index: number, within: Node = this): DomPoint {
     let left = Math.max(0, index)
-    const children = [...this.childNodes]
+    const children = [...within.childNodes]
     for (const [position, child] of children.entries()) {
       const length = textOf(child).length
+      // The end of a block is the start of the next one: the caret goes on the line it would type on.
+      if (isBlock(child) && (left < length || position === children.length - 1)) return this.#pointAt(left, child)
       // The end of a line's text and the caret stop on the next line are one draft offset: the caret goes on the new line.
       const stopFollows = left === length && children[position + 1]?.textContent === caretStop
       if (child.nodeType === Node.TEXT_NODE && left <= length && !stopFollows) return { node: child, offset: domOffset(child.textContent ?? '', left) }
-      if (isReference(child) && left < length) return { node: this, offset: left * 2 < length ? position : position + 1 }
-      if (isTail(child)) return { node: this, offset: position }
+      if (isReference(child) && left < length) return { node: within, offset: left * 2 < length ? position : position + 1 }
+      if (isTail(child)) return { node: within, offset: position }
       left -= length
     }
-    return { node: this, offset: children.length }
+    return { node: within, offset: children.length }
   }
 
   #readSelection(): readonly [number, number] {
@@ -584,7 +691,8 @@ export class ComposerEditor extends HTMLElement {
 
   /** Where `reference` starts and ends in the draft. */
   #spanOf(reference: HTMLElement): readonly [number, number] {
-    const start = this.#offsetOf(this, [...this.childNodes].indexOf(reference))
+    const parent = reference.parentNode ?? this
+    const start = this.#offsetOf(parent, [...parent.childNodes].indexOf(reference))
     return [start, start + textOf(reference).length]
   }
 
@@ -593,7 +701,7 @@ export class ComposerEditor extends HTMLElement {
     const [start, end] = this.#readSelection()
     if (start !== end) return null
     let at = 0
-    for (const child of this.childNodes) {
+    for (const child of this.#drawnNodes()) {
       const length = textOf(child).length
       if (isReference(child) && (side === 'after' ? at === start : at + length === start)) return child
       at += length
@@ -604,8 +712,9 @@ export class ComposerEditor extends HTMLElement {
   #pick(reference: HTMLElement) {
     this.#picked = reference
     reference.dataset.picked = ''
-    const index = [...this.childNodes].indexOf(reference)
-    globalThis.getSelection()?.setBaseAndExtent(this, index, this, index + 1)
+    const parent = reference.parentNode ?? this
+    const index = [...parent.childNodes].indexOf(reference)
+    globalThis.getSelection()?.setBaseAndExtent(parent, index, parent, index + 1)
     this.#selection = this.#spanOf(reference)
   }
 
@@ -721,9 +830,54 @@ export class ComposerEditor extends HTMLElement {
       this.#pick(joined)
       return
     }
-    if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return
+    if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') {
+      this.#acrossBlocks(event)
+      return
+    }
     event.preventDefault()
     this.#insert('\n')
+  }
+
+  /** Whether `node` is one of the draft's own nodes, not one inside a reference. */
+  #holds(node: Node): boolean {
+    const parent = node.parentNode
+    return parent === this || (parent !== null && parent.parentNode === this && isBlock(parent))
+  }
+
+  /**
+   * An edit of a long draft that reaches past one block, or takes the line break a block ends with: the browser would join
+   * the two blocks its own way, so the editor makes the edit in the draft and draws what changed.
+   */
+  #acrossBlocks(event: InputEvent): boolean {
+    const deletes = event.inputType.startsWith('delete')
+    if (this.#composing || event.isComposing || (!deletes && !event.inputType.startsWith('insert')) || ![...this.childNodes].some(isBlock)) return false
+    const range = event.getTargetRanges()[0]
+    const selected = this.#readSelection()
+    const inside = range !== undefined && this.contains(range.startContainer) && this.contains(range.endContainer)
+    let start = inside ? this.#offsetOf(range.startContainer, range.startOffset) : selected[0]
+    let end = inside ? this.#offsetOf(range.endContainer, range.endOffset) : selected[1]
+    const value = this.value
+    // Either side of the line break between two blocks can be one draft offset: a deletion there takes that line break.
+    if (deletes && start === end && selected[0] === selected[1]) {
+      if (event.inputType.endsWith('Backward')) start = Math.max(0, start - 1)
+      else if (event.inputType.endsWith('Forward')) end = Math.min(value.length, end + 1)
+      if (value.slice(start, end) !== '\n') return false
+    }
+    if (start === end) return false
+    let from = 0
+    for (const child of this.childNodes) {
+      const to = from + textOf(child).length
+      if (start >= from && start < to && (end < to || (end === to && to === value.length))) return false
+      from = to
+    }
+    event.preventDefault()
+    const text = deletes ? '' : (event.data ?? event.dataTransfer?.getData('text/plain') ?? '').replaceAll('\r\n', '\n')
+    const caret = start + text.length
+    this.#render(`${value.slice(0, start)}${text}${value.slice(end)}`, nothingKept, caret)
+    this.setSelectionRange(caret, caret)
+    this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: event.inputType, data: event.data }))
+    this.#revealCaret(caret)
+    return true
   }
 
   /**
@@ -735,7 +889,7 @@ export class ComposerEditor extends HTMLElement {
     if (!backward && event.inputType !== 'deleteContentForward') return false
     const selection = globalThis.getSelection()
     const node = selection?.anchorNode
-    if (selection === null || node === null || node === undefined || !selection.isCollapsed || node.textContent !== caretStop || node.parentNode !== this)
+    if (selection === null || node === null || node === undefined || !selection.isCollapsed || node.textContent !== caretStop || !this.#holds(node))
       return false
     event.preventDefault()
     if (!backward) {
@@ -768,7 +922,7 @@ export class ComposerEditor extends HTMLElement {
     if (!/^\s$/u.test(value.charAt(gap))) return null
     const joined = `${value.slice(0, gap)}${value.slice(gap + 1)}`
     let at = 0
-    for (const child of this.childNodes) {
+    for (const child of this.#drawnNodes()) {
       const token = textOf(child)
       if (isReference(child) && (backward ? at + token.length === gap : at === gap + 1)) return standsAt(joined, backward ? at : gap, token) ? null : child
       at += token.length
@@ -837,8 +991,10 @@ export class ComposerEditor extends HTMLElement {
   #insert(text: string) {
     const [start, end] = this.#readSelection()
     const before = this.value
+    // A selection may reach past a block of a long draft, which the browser must not join (`#acrossBlocks`).
+    const native = start === end || ![...this.childNodes].some(isBlock)
     // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that inserts as typing does
-    const inserted = text !== '' && !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
+    const inserted = native && text !== '' && !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
     if (!inserted || this.value === before) {
       const next = `${before.slice(0, start)}${text}${before.slice(end)}`
       this.#render(next)
@@ -915,7 +1071,7 @@ export class ComposerEditor extends HTMLElement {
     // A token that gained a following character, or text typed into one, changes what is drawn as a reference.
     const value = this.value
     if (this.#wanted(value) !== this.#drawn().join(' ')) this.redraw()
-    else if (value.endsWith('\n') && !isTail(this.lastChild ?? this)) this.redraw()
+    else if (value.endsWith('\n') && !isTail(this.#drawnNodes().at(-1) ?? this)) this.redraw()
   }
 
   readonly #onCompositionStart = () => {

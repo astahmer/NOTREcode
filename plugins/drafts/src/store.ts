@@ -3,7 +3,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
-import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
+import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary } from './contracts.ts'
 import { type DraftCoauthor, DraftCoauthors } from './coauthors.ts'
 import { type DraftCrdt, DraftDocuments } from './document.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -139,10 +139,8 @@ const decodeCoauthorsJson = Schema.decodeUnknownOption(Schema.fromJsonString(Dra
 
 /** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
 export interface DraftBounds {
-  readonly maxCharacters: number
   readonly maxLogUpdates: number
   readonly maxDrafts: number
-  readonly maxUpdateBytes: number
   readonly maxCachedDocuments: number
 }
 
@@ -402,17 +400,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly project?: string | undefined
       readonly createdBy: string
       readonly at: number
-    }): Effect.Effect<{ readonly summary: DraftSummary; readonly state: string }, DraftTooLarge | DraftLimitReached | DraftStorageFailure> =>
+    }): Effect.Effect<{ readonly summary: DraftSummary; readonly state: string }, DraftLimitReached | DraftStorageFailure> =>
       Effect.gen(function* () {
         const text = input.text ?? ''
-        if (text.length > bounds.maxCharacters)
-          return yield* Effect.fail(
-            new DraftTooLarge({
-              characters: text.length,
-              limit: bounds.maxCharacters,
-              hint: `start the draft under ${bounds.maxCharacters} characters (plugins.builtin.drafts.config.maxCharacters) and edit it with drafts.update`,
-            }),
-          )
         const title = input.title ?? DraftDocuments.titleFromText(text)
         const id = WallClock.randomId()
         const crdt = yield* DraftDocuments.load()
@@ -515,17 +505,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly writer?: DraftCoauthor | undefined
     }): Effect.Effect<
       { readonly summary: DraftSummary; readonly seq: number; readonly compacted: number },
-      DraftNotFound | DraftInputInvalid | DraftTooLarge | DraftStorageFailure
+      DraftNotFound | DraftInputInvalid | DraftStorageFailure
     > =>
       Effect.gen(function* () {
-        // Updates are deltas, not documents: a caller sending megabytes is not merging, it is doing something else.
-        if (input.update.length > Math.ceil(bounds.maxUpdateBytes / 3) * 4 + 4)
-          return yield* Effect.fail(
-            new DraftInputInvalid({
-              message: `the update carries more than ${bounds.maxUpdateBytes} bytes`,
-              hint: 'send one `doc.on("update")` delta per call; a whole document goes through drafts.create',
-            }),
-          )
         const crdt = yield* DraftDocuments.load()
         return yield* Effect.gen(function* () {
           const heads = yield* sql`UPDATE draft_documents SET seq = seq + 1, updated_at = ${input.at} WHERE id = ${input.id}
@@ -543,17 +525,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             forget(input.id)
             return yield* Effect.fail(applied.failure)
           }
-          const text = crdt.text(doc)
-          if (text.length > bounds.maxCharacters) {
-            forget(input.id)
-            return yield* Effect.fail(
-              new DraftTooLarge({
-                characters: text.length,
-                limit: bounds.maxCharacters,
-                hint: 'delete part of the draft, or raise plugins.builtin.drafts.config.maxCharacters; the rejected edit changed nothing',
-              }),
-            )
-          }
+          const characters = crdt.characters(doc)
           const title = crdt.title(doc, row.title)
           yield* sql`INSERT INTO draft_updates (draft_id, seq, update_bytes, at) VALUES (${input.id}, ${next.seq}, ${input.update}, ${input.at})`.pipe(
             Effect.mapError(storageFailure),
@@ -565,7 +537,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
                 VALUES (${input.id}, ${client}, ${writer.id}, ${writer.kind}, ${writer.installation ?? null}) ON CONFLICT DO NOTHING`.pipe(
                 Effect.mapError(storageFailure),
               )
-          yield* sql`UPDATE draft_documents SET title = ${title}, characters = ${text.length} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          yield* sql`UPDATE draft_documents SET title = ${title}, characters = ${characters} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           let compactedThrough = next.compacted_through
           let compacted = 0
           if (next.seq - next.compacted_through > bounds.maxLogUpdates) {
@@ -584,7 +556,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             summary: toSummary({
               ...row,
               title,
-              characters: text.length,
+              characters,
               seq: next.seq,
               compacted_through: compactedThrough,
               updated_at: input.at,

@@ -1,11 +1,12 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { draftsGet, draftsList, draftsRemove } from '../src/contracts.ts'
-import { draftsPlugin, makeDraftsPlugin } from '../src/index.ts'
-import { alice, bob, clientFrom, createDraft, database, getDraft, push, removeDraft } from './harness.ts'
+import { draftsAppend, draftsGet, draftsList, draftsRemove } from '../src/contracts.ts'
+import { draftsPlugin } from '../src/index.ts'
+import { alice, bob, clientFrom, createDraft, database, getDraft, push, removeDraft, takeUntil, watchDraft } from './harness.ts'
 
 describe('shared drafts', () => {
   it.effect('creates a draft with a derived title, its references and its CRDT state', () =>
@@ -93,26 +94,40 @@ describe('shared drafts', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('applies an edit and refuses one past the character bound', () =>
+  it.effect('a draft holds any size: a very large text is created, edited, joined and read whole', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([makeDraftsPlugin({ maxCharacters: 100 })])
-      const created = yield* createDraft(kernel, { text: 'short' })
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
+      const large = 'A line of a very long plan.\n'.repeat(80_000)
+      const created = yield* createDraft(kernel, { text: large })
+      assert.strictEqual(created.draft.characters, large.length)
+
       const client = clientFrom(created.state)
-      client.append(' and edited')
+      client.append(large)
       yield* push(kernel, created.draft.id, client)
+      yield* kernel.invoke(draftsAppend, { draftId: created.draft.id, text: large }).pipe(withInvocation(alice))
+      client.close()
 
       const read = yield* getDraft(kernel, created.draft.id)
-      assert.strictEqual(read.text, 'short and edited')
-      assert.strictEqual(read.seq, 1, 'one update is one log position')
-
-      client.append('x'.repeat(120))
-      const tooLarge = yield* push(kernel, created.draft.id, client).pipe(Effect.flip)
-      assert.strictEqual(tooLarge._tag, 'DraftTooLarge')
-      const unchanged = yield* getDraft(kernel, created.draft.id)
-      assert.strictEqual(unchanged.text, 'short and edited', 'the refused edit changed nothing')
-      assert.strictEqual(unchanged.seq, 1, 'the refused edit did not take a log position')
-      client.close()
+      const whole = `${large}${large}\n\n${large}`
+      assert.isTrue(read.text === whole, `the whole text is kept: ${read.text.length} of ${whole.length} characters`)
+      assert.strictEqual(read.draft.characters, whole.length)
     }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a watcher of a large draft receives the edit, never the text again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([draftsPlugin])
+      const large = 'x'.repeat(1_000_000)
+      const created = yield* createDraft(kernel, { text: large })
+      const watch = yield* watchDraft(kernel, { draftId: created.draft.id })
+      const client = clientFrom(created.state)
+      client.append('!')
+      yield* push(kernel, created.draft.id, client)
+      const updated = yield* takeUntil(watch.next, event => event._tag === 'Updated')
+      assert.isBelow(JSON.stringify(updated).length, 1_000, 'one key press is a small event at any size of the draft')
+      assert.strictEqual(updated._tag === 'Updated' ? updated.characters : -1, large.length + 1)
+      client.close()
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.effect('renames through the CRDT, so a co-editor sees the new title', () =>

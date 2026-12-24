@@ -55,6 +55,15 @@ export const snapshotDraft = (kernel: KernelShape, draft: string, as: Invocation
 export const removeDraft = (kernel: KernelShape, draft: string, as: Invocation = alice) =>
   kernel.invoke(draftsRemove, { draftId: draft, confirm: true }).pipe(withInvocation(as))
 
+/** The text a snapshot's state holds, read as an editor reads it: an event carries the state, never the text beside it. */
+export const textIn = (state: string): string => {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, decode(state))
+  const text = doc.getText('text').toString()
+  doc.destroy()
+  return text
+}
+
 const decode = (base64: string): Uint8Array => {
   const decoded = Base64.decode(base64)
   if (Result.isFailure(decoded)) throw new Error('expected base64 bytes')

@@ -6,7 +6,6 @@ import {
   draftsRemove,
   DraftNotFound,
   DraftStorageFailure,
-  DraftTooLarge,
   draftsUpdate,
 } from '@notrecode/drafts/contracts'
 import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@notrecode/artifacts/contracts'
@@ -34,7 +33,6 @@ import {
   PageChangedSinceRead,
   PageLimitReached,
   PageNotFound,
-  PageTooLarge,
   RevisionNotFound,
   type PinMode,
   type RevisionKind,
@@ -321,25 +319,17 @@ const requireArtifacts: Effect.Effect<void, SpacesDependencyMissing, Kernel> = E
   )
 }).pipe(Effect.asVoid)
 
-type DraftError = DraftNotFound | DraftTooLarge | DraftInputInvalid | DraftStorageFailure | DraftLimitReached
+type DraftError = DraftNotFound | DraftInputInvalid | DraftStorageFailure | DraftLimitReached
 
 /** Maps the drafts errors a page body can hit onto the page's own errors, at the call that produced them. */
 const mapDraftErrors =
   (pageId: string) =>
-  <A, R>(effect: Effect.Effect<A, DraftError | InvokeError, R>): Effect.Effect<A, PageTooLarge | SpacesStorageFailure | InvokeError, R> =>
+  <A, R>(effect: Effect.Effect<A, DraftError | InvokeError, R>): Effect.Effect<A, SpacesStorageFailure | InvokeError, R> =>
     effect.pipe(
       Effect.catchTags({
         DraftNotFound: () =>
           Effect.fail(
             storage(`the body draft of page ${pageId} is missing`, 'read the page again; if its body stays missing, remove the page and create it again'),
-          ),
-        DraftTooLarge: (error: DraftTooLarge) =>
-          Effect.fail(
-            new PageTooLarge({
-              characters: error.characters,
-              limit: error.limit,
-              hint: 'shorten the page or raise plugins.builtin.drafts.config.maxCharacters; the rejected edit changed nothing',
-            }),
           ),
         DraftStorageFailure: (error: DraftStorageFailure) => Effect.fail(storage(error.message, error.hint)),
         DraftInputInvalid: (error: DraftInputInvalid) => Effect.fail(storage(error.message, error.hint)),
@@ -385,8 +375,8 @@ const mapArtifactErrors = <A, R>(
   )
 
 /**
- * The drafts errors a body removal can hit, all reported as storage failures: a removal has no page text to be too
- * large or too small, and a body that is already gone is not a removal failure.
+ * The drafts errors a body removal can hit, all reported as storage failures: a body that is
+ * already gone is not a removal failure.
  */
 const mapRemovalErrors =
   (pageId: string) =>
@@ -395,8 +385,6 @@ const mapRemovalErrors =
       Effect.catchTags({
         // Already gone: the rows still have to go, and the log says why no body was removed.
         DraftNotFound: () => Effect.logDebug('spaces: a page body was already gone; removing its rows only'),
-        DraftTooLarge: (error: DraftTooLarge) =>
-          Effect.fail(storage(`the body of page ${pageId} is ${error.characters} characters, over its ${error.limit} limit`, error.hint)),
         DraftStorageFailure: (error: DraftStorageFailure) => Effect.fail(storage(error.message, error.hint)),
         DraftInputInvalid: (error: DraftInputInvalid) => Effect.fail(storage(error.message, error.hint)),
         DraftLimitReached: (error: DraftLimitReached) =>
@@ -520,7 +508,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
         readonly after: string
         readonly kind: RevisionKind
         readonly maxChars?: number | undefined
-      }): Effect.Effect<PageView, PageTooLarge | SpacesStorageFailure | SpacesDependencyMissing | InvokeError, Kernel> =>
+      }): Effect.Effect<PageView, SpacesStorageFailure | SpacesDependencyMissing | InvokeError, Kernel> =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const draft = yield* bodyOf(input.page)

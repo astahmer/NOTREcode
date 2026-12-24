@@ -32,6 +32,8 @@ const rebind = (saved: Saved): Saved => {
 
 /** The draft a thread left in this browser, or `null`. */
 const readDraft = (threadId: string): Saved | null => {
+  const unwritten = waiting.get(threadId)
+  if (unwritten !== undefined) return unwritten
   try {
     const text = globalThis.localStorage?.getItem(keyOf(threadId)) ?? null
     return text === null ? null : Option.getOrNull(Option.map(decode(text), rebind))
@@ -72,6 +74,43 @@ const writeDraft = (threadId: string, saved: Saved) => {
   }
 }
 
+/**
+ * A draft past this many characters is kept once the person pauses, not on each key press: writing it whole takes longer
+ * than a key press may. The page that goes (a reload, a phone's tab put away) keeps it first. The shared composer
+ * forgets its own older state at the same size (`draft-sync.ts`), so words kept a moment late are never read as deleted.
+ */
+const largeDraft = 256 * 1024
+const pauseMillis = 500
+
+/** The large drafts not kept yet, by thread, newest words only. */
+const waiting = new Map<string, Saved>()
+// oxlint-disable-next-line notrecode/no-module-state -- the one timer of `waiting`, which belongs to the page as the storage does
+let pause: ReturnType<typeof setTimeout> | undefined
+// oxlint-disable-next-line notrecode/no-module-state -- the page's listeners are added with its first large draft
+let listening = false
+
+const keepWaiting = () => {
+  clearTimeout(pause)
+  for (const [threadId, saved] of waiting) writeDraft(threadId, saved)
+  waiting.clear()
+}
+
+/** Keeps `saved` now, or at the next pause when it is large. */
+const keepSoon = (threadId: string, saved: Saved) => {
+  if (saved.draft.length <= largeDraft) {
+    waiting.delete(threadId)
+    writeDraft(threadId, saved)
+    return
+  }
+  waiting.set(threadId, saved)
+  clearTimeout(pause)
+  pause = setTimeout(keepWaiting, pauseMillis)
+  if (listening) return
+  listening = true
+  globalThis.addEventListener('pagehide', keepWaiting)
+  globalThis.document.addEventListener('visibilitychange', keepWaiting)
+}
+
 /** What each thread last wrote, so a draw that changed nothing writes nothing. */
 const written = new Map<string, Saved>()
 
@@ -82,6 +121,7 @@ const written = new Map<string, Saved>()
  */
 const moveDraft = (fromThreadId: string, toThreadId: string) => {
   if (fromThreadId === toThreadId) return
+  keepWaiting()
   const saved = readDraft(fromThreadId)
   // The page that moves it wrote both keys: the new thread's next draw starts from what it now holds, not from nothing.
   written.delete(fromThreadId)
@@ -107,7 +147,7 @@ const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) =
   if (last !== undefined && last.draft === draft && last.pending === pending) return
   written.set(threadId, { draft, pending })
   if (last === undefined) return
-  writeDraft(threadId, { draft, pending })
+  keepSoon(threadId, { draft, pending })
 }
 
 /**
@@ -117,7 +157,7 @@ const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) =
 const saveDraft = (input: { readonly threadId: string; readonly draft: string; readonly pending: Saved['pending'] }) => {
   const saved = { draft: input.draft, pending: input.pending }
   written.set(input.threadId, saved)
-  writeDraft(input.threadId, saved)
+  keepSoon(input.threadId, saved)
 }
 
 /** This browser's kept drafts: read one when a page opens, save each edit, keep it as each draw shows it, and move a new thread's. */

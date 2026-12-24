@@ -8,7 +8,21 @@ import type { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { draftsUpdate, draftsWatch } from '../src/contracts.ts'
 import { draftsPlugin } from '../src/index.ts'
-import { alice, bob, clientFrom, createDraft, database, databaseAt, getDraft, push, takeUntil, updateDraft, watchDraft, withDatabaseFile } from './harness.ts'
+import {
+  alice,
+  bob,
+  clientFrom,
+  createDraft,
+  database,
+  databaseAt,
+  getDraft,
+  push,
+  takeUntil,
+  textIn,
+  updateDraft,
+  watchDraft,
+  withDatabaseFile,
+} from './harness.ts'
 
 describe('co-editing a shared draft', () => {
   it.effect('two clients editing at the same time converge to the same text', () =>
@@ -94,7 +108,7 @@ describe('co-editing a shared draft', () => {
           const snapshot = watch.first
           assert.strictEqual(snapshot._tag, 'Snapshot')
           assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.seq : -1, 0)
-          assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.text : '', 'start')
+          assert.strictEqual(snapshot._tag === 'Snapshot' ? textIn(snapshot.state) : '', 'start')
 
           editor.append(' one')
           yield* push(kernel, created.draft.id, editor)
@@ -102,7 +116,7 @@ describe('co-editing a shared draft', () => {
 
           assert.strictEqual(updated._tag, 'Updated')
           assert.strictEqual(updated._tag === 'Updated' ? updated.seq : -1, 1)
-          assert.strictEqual(updated._tag === 'Updated' ? updated.text : '', 'start one')
+          assert.strictEqual(updated._tag === 'Updated' ? updated.characters : -1, 'start one'.length)
           // The delta is the client's bytes: another editor applies it without a re-read.
           const peer = clientFrom(snapshot._tag === 'Snapshot' ? snapshot.state : '')
           if (updated._tag === 'Updated') peer.apply(updated.update)
@@ -124,7 +138,7 @@ describe('co-editing a shared draft', () => {
           const snapshot = resumed.first
           assert.strictEqual(snapshot._tag, 'Snapshot')
           assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.seq : -1, 2)
-          assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.text : '', 'start one two', 'nothing committed while away is lost')
+          assert.strictEqual(snapshot._tag === 'Snapshot' ? textIn(snapshot.state) : '', 'start one two', 'nothing committed while away is lost')
         }),
       )
 
@@ -157,13 +171,13 @@ describe('co-editing a shared draft', () => {
         const created = yield* inWriter(createDraft(writerKernel, { text: 'shared across processes' }))
         const watch = yield* inReader(watchDraft(readerKernel, { draftId: created.draft.id }, bob))
         const snapshot = watch.first
-        assert.strictEqual(snapshot._tag === 'Snapshot' ? snapshot.text : '', 'shared across processes')
+        assert.strictEqual(snapshot._tag === 'Snapshot' ? textIn(snapshot.state) : '', 'shared across processes')
 
         const editor = clientFrom(snapshot._tag === 'Snapshot' ? snapshot.state : '')
         editor.append(' — edited elsewhere')
         yield* inReader(push(readerKernel, created.draft.id, editor, bob))
         const updated = yield* takeUntil(watch.next, event => event._tag === 'Updated')
-        assert.strictEqual(updated._tag === 'Updated' ? updated.text : '', 'shared across processes — edited elsewhere')
+        assert.strictEqual(updated._tag === 'Updated' ? updated.characters : -1, 'shared across processes — edited elsewhere'.length)
         editor.close()
 
         // The writer's operation sees the same row: one source of truth, two processes.
