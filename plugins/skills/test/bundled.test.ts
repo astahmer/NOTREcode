@@ -3,8 +3,11 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { skillsAdd, skillsGet, skillsList, skillsRemove } from '../src/contracts.ts'
+
+const booted = onlyBuiltins(['skills', 'doctor'])
 
 const session = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
   Effect.gen(function* () {
@@ -16,12 +19,13 @@ const session = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
 
     return yield* use.pipe(
       Effect.provide(
-        local({ project, pluginLoad: 'off' }).pipe(
+        local({ project, builtins: booted.entries, pluginLoad: 'off' }).pipe(
           Layer.provideMerge(
             Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: path.join(root, 'home') } }))),
           ),
         ),
       ),
+      booted.named,
     )
   }).pipe(Effect.provide(NodeServices.layer))
 
